@@ -161,8 +161,8 @@ import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
-import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, localImageBatchNotice, placeImageDropBatch } from './board-files';
-import { localImageAccept, localImageType, vectorFromText } from './image-formats';
+import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice } from './board-files';
+import { localImageAccept, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
@@ -173,7 +173,8 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
 import { pasteChangeLost, withoutLostForms } from './paste-history';
@@ -243,7 +244,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
-import { clipboardCode, clipboardTags, dressClipboard, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
+import { clipboardCode, clipboardImages, clipboardTags, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import { largestImage } from './board-export/largest-image';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText, shownBox } from './export-coverage';
@@ -325,7 +326,7 @@ type BoardContext = CanvasContextRequest & {
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
 const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule pour en faire une carte.';
-type ExternalPasteDraft = { masked?: boolean; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
+type ExternalPasteDraft = { masked?: boolean; styled?: boolean; images?: readonly File[]; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
 type CanvasModule = typeof import('./Canvas');
 
 function isPlacementControl(target: EventTarget | null) {
@@ -5009,7 +5010,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
 
   const readImage = useCallback((file: File, point: Point) => readLocalFile(async () => {
-    const object = await imageFromFile(file, point);
+    const object = await imageFromFile(file, point, undefined, true);
+    if (isStilledGif(object)) setNotice(stilledGifNotice);
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
@@ -12296,11 +12298,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { x: x + step * pasteStep, y: y + step * pasteStep };
   }, [sync]);
 
-  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
+  const pasteImages = useCallback((images: readonly File[], point: Point, stillCurrent?: () => boolean) => {
+    if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
+    if (images.length > 1) { addImageBatch.current(images, point); return; }
+    void readImage(images[0], point).then(object => {
+      if (!stillCurrent || stillCurrent()) createObjects([object]);
+    }).catch(error => {
+      if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
+    });
+  }, [createObjects, readImage, workshopToolAllowed]);
+
+  /** `asImage` : l’image du presse-papiers, même quand du texte l’accompagne. */
+  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, asImage = false) => {
     const text = data.getData('text/plain');
     const safeText = withoutSecretLinks(text, window.location.origin);
     const reportMasked = () => { if (safeText !== text) setNotice(maskedInvitationNotice); };
     setExternalPaste(undefined);
+    if (asImage) {
+      const images = clipboardImages(data);
+      if (images.length) pasteImages(images, point, stillCurrent);
+      else setNotice(noClipboardImage);
+      return true;
+    }
     try {
       const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
       const code = clipboardCode(data);
@@ -12318,18 +12337,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         createObjects(ranged?.objects ?? pasted.objects, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, clipboardTags(data));
         return true;
       }
-      const spreadsheet = readSpreadsheetPaste(text, data.getData('text/html'));
+      const html = data.getData('text/html');
+      const spreadsheet = readSpreadsheetPaste(text, html);
       const drawing = vectorFromText(text);
-      const images = drawing ? [drawing] : Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
-      const [image] = images;
-      if (image && !spreadsheet) {
-        if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return true; }
-        if (images.length > 1) { addImageBatch.current(images, point); return true; }
-        void readImage(image, point).then(object => {
-          if (!stillCurrent || stillCurrent()) createObjects([object]);
-        }).catch(error => {
-          if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
-        });
+      const images = drawing ? [drawing] : clipboardImages(data);
+      if (images.length && !spreadsheet && (drawing || !text.trim() || !htmlHoldsText(html))) {
+        pasteImages(images, point, stillCurrent);
         return true;
       }
       const linked = syncedCopyLinkFromClipboard(text);
@@ -12342,7 +12355,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!text.trim()) return false;
       const address = spreadsheet ? undefined : pastedWebAddress(text);
       if (address && pasteWebAddress(address, point)) return true;
-      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text, spreadsheet);
+      const support = sync.richCopyBatches && supportsShapeLabels(sync) && selectionReplicationAccess()
+        ? { lists: Boolean(sync.richTextLists), links: Boolean(sync.richTextLinks) } : undefined;
+      const styled = spreadsheet || cursorChatPrivate.current ? undefined : readStyledPaste(text, html, window.location.origin);
+      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text, spreadsheet, undefined, styled, support);
       if (plan) {
         const session = contextWriteSession.current;
         const scope = sync.draftScope;
@@ -12361,7 +12377,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setBoardContext(null);
         setToolPanel(null);
         setMenu(false);
-        setExternalPaste({ plan, point, session, scope, frame, masked: safeText !== text });
+        setExternalPaste({ plan, point, session, scope, frame, masked: safeText !== text, styled: Boolean(styled),
+          images: images.length && workshopToolAllowed('images') ? images : undefined });
         return true;
       }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
@@ -12372,20 +12389,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         reportMasked();
         return true;
       }
+      if (styled && support) {
+        const piece = styledParagraph(styled.lines[0], support);
+        const laid = placeExternalBoardPaste({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point, defaultStickyColor, undefined, canvasModule.fittedTextHeight);
+        if (createObjects(laid.objects, laid.formats)) reportMasked();
+        return true;
+      }
       const width = 320;
       const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
       const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height };
-      const styled = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
+      const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
       const links = new Set(linkedText?.format.label.runs?.flatMap(({ link }) => link ?? []));
-      if (!styled && links.size === 1) pastedText.linkUrl = [...links][0];
-      if (createObjects([pastedText], styled ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)
-        && !styled && !pastedText.linkUrl) reportMasked();
+      if (!withLinks && links.size === 1) pastedText.linkUrl = [...links][0];
+      if (createObjects([pastedText], withLinks ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)
+        && !withLinks && !pastedText.linkUrl) reportMasked();
     } catch (error) {
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, getSelection, isCurrentPasteFrame, navigationFrame, pasteWebAddress, pasteWorkshopSelection, readImage, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, canvasModule, createObjects, getSelection, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
 
   const dropAddress = useCallback((address: string, point: Point) => {
     const data = new DataTransfer();
@@ -13433,8 +13456,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const decoded: BoardObject[] = [];
           for (const file of files) {
             if (!stillCurrent()) return [];
-            decoded.push(await imageFromFile(file, point, encodedLimit));
+            decoded.push(await imageFromFile(file, point, encodedLimit, true));
           }
+          if (decoded.some(isStilledGif)) setNotice(stilledGifNotice);
           return decoded;
         });
         if (!images.length || !stillCurrent()) return;
@@ -15726,7 +15750,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
-  async function pasteBoardContext({ point }: CanvasContextRequest) {
+  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -15740,7 +15764,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (text?.types.includes('text/html')) {
           try {
             const html = await text.getType('text/html');
-            data.setData('text/html', await readClipboardHtml(html, spreadsheetHtmlLimit));
+            data.setData('text/html', await readClipboardHtml(html, styledHtmlLimit));
           } catch {
             // Optional hint. Clipboard permissions may expose only the plain representation.
           }
@@ -15756,7 +15780,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (!stillCurrent()) return;
-    if (!pasteBoardContent(data, point, stillCurrent)) setNotice('Le presse-papiers est vide.');
+    if (!pasteBoardContent(data, point, stillCurrent, asImage)) setNotice('Le presse-papiers est vide.');
   }
 
   function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalPasteMode) {
@@ -15769,7 +15793,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     try {
-      const { objects: laid, bounds } = placeExternalBoardPaste(mode, draft.point, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight);
+      const placed = placeExternalBoardPaste(mode, draft.point, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight);
+      const { objects: laid, bounds } = placed;
       const objects = mode.kind === 'link-cards' && !draft.frame ? placeInAreas(laid) : laid;
       const operations = objects.map(object => newOperation({ kind: 'create', object }));
       const selectionScope = selectionContext.current;
@@ -15779,7 +15804,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           resumeNavigation();
           if (mode.kind === 'link-cards') onSelection(objects.map(object => object.id));
           else if (draft.masked) setNotice(maskedInvitationNotice);
-          if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id));
+          else if (losesStyle(mode, placed)) setNotice('Le texte est collé sans sa mise en forme, trop riche pour cette forme.');
+          // Une forme choisie après coup repart du texte seul : elle perdrait la mise en forme.
+          if (draft.styled && mode.kind !== 'link-cards') onSelection(objects.map(object => object.id));
+          else if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id));
           setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
         reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
@@ -15787,6 +15815,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richSelection: { kind: 'create' as const, scene: { objects,
             textFormats: objects.map(({ id, text }) => ({ objectId: id, format: linkCardFormat(text ?? '') })) } },
         }),
+        ...(placed.formats && { richSelection: { kind: 'create' as const, scene: { objects, textFormats: placed.formats } } }),
       })) return;
       setExternalPaste({ ...draft, error: 'Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.' });
     } catch (error) {
@@ -16411,7 +16440,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       copies.push(menuItem('Copie', 'Couper', 'edit', () => void copyBoardContext(true), { shortcut: 'Control+X Meta+X' }));
     }
     if (textSources && canCopySelectionText(textSources)) copies.push(menuItem('Copie', 'Copier le texte', 'text', () => void copySelectionText(textSources)));
-    if (canEdit) copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+    if (canEdit) {
+      copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+      if (offered('images')) copies.push(menuItem('Copie', 'Coller comme image', 'image', () => void pasteBoardContext(context, true)));
+    }
     if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
       copies.push(menuItem('Style', 'Copier le style', 'copy', copySelectionStyle, { shortcut: 'Control+Alt+C Meta+Alt+C' }));
     }
@@ -16482,6 +16514,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
       }
       actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+      if (offered('images')) actions.push(menuItem('Copie', 'Coller comme image', 'image', () => void pasteBoardContext(context, true)));
     }
     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
       { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
@@ -18662,7 +18695,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       onRemove={content => { setDialog(null); removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
-      choose={mode => applyExternalPaste(externalPaste, mode)} close={() => setExternalPaste(undefined)}/>}
+      choose={mode => applyExternalPaste(externalPaste, mode)}
+      pasteImage={externalPaste.images && (() => { setExternalPaste(undefined); pasteImages(externalPaste.images!, externalPaste.point); })} close={() => setExternalPaste(undefined)}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">

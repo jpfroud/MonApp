@@ -148,7 +148,7 @@ const contextFolders = {
   'Ajouter du contenu': ['Ajouter un commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
   'Organiser': ['Mettre au premier plan', 'Avancer d’un niveau', 'Reculer d’un niveau', 'Mettre à l’arrière-plan', 'Grouper', 'Dissocier',
     'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
-  'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
+  'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Coller comme image', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
   'Télécharger': ['Image PNG', 'Image SVG', 'Post-it en CSV'],
   'Ajouter à': ['Zone', 'Plan de présentation', 'Bibliothèque de contenu'],
   'Verrouiller': ['Seuls les animateurs peuvent déverrouiller', 'Tout membre peut déverrouiller'],

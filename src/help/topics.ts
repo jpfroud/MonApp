@@ -207,7 +207,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
-          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
+          'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
@@ -378,6 +378,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Un texte de Word, de Google Docs ou écrit en Markdown garde ses titres, son gras, son italique, ses listes et ses liens. « Coller comme image », au clic droit, prend l’image copiée avec lui.',
           'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [

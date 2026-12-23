@@ -1,3 +1,5 @@
+import { stillImage } from './images/gif.ts';
+
 const reserve = 64;
 
 /**
@@ -25,7 +27,8 @@ export function createCanvasImages() {
       picture.referrerPolicy = 'no-referrer';
       picture.onload = loaded;
       images.set(url, { picture, shown: drawing });
-      picture.src = url;
+      // Un GIF bouge à côté du canevas, qui n’en garde que la première image.
+      picture.src = stillImage(url);
       return picture;
     },
   };

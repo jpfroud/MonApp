@@ -2,6 +2,8 @@ import type { BoardObject, Point } from './model';
 import { linkCardRows, withoutSecretLinks } from './links/link-card.ts';
 import { pastedWebAddress } from './links/web-address.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
+import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readDelimitedRows, serializeTableText, tableColumnLimit, tableRowLimit } from './table.ts';
 import { frameContentTop } from '../server/frame-appearance.mjs';
@@ -14,19 +16,32 @@ type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: 
 export type ExternalPasteMode = ExternalPasteTable
   | { kind: 'link-cards'; links: readonly string[] }
   | { kind: 'cell-notes'; layout: StickyCellLayout }
-  | { kind: 'row-notes'; texts: readonly string[] }
-  | { kind: 'paragraphs'; texts: readonly string[] }
-  | { kind: 'block'; text: string };
+  | { kind: 'row-notes'; texts: readonly string[]; styles?: readonly StyledPiece[] }
+  | { kind: 'paragraphs'; texts: readonly string[]; styles?: readonly StyledPiece[] }
+  | { kind: 'block'; text: string; styles?: readonly StyledPiece[] };
 export type ExternalPasteKind = ExternalPasteMode['kind'];
 
 /** Un format que ce texte dépasse reste annoncé avec sa raison, pour que le choix garde la même forme à chaque collage. */
 type ExternalPasteRefusal = { kind: ExternalPasteKind; reason: string };
-export type ExternalBoardPaste = { modes: ExternalPasteMode[]; refused: ExternalPasteRefusal[]; preview: string };
+export type ExternalBoardPaste = { modes: ExternalPasteMode[]; refused: ExternalPasteRefusal[]; preview: string;
+  /** Avertissement sur un collage volumineux. */
+  notice?: string };
 
 const lineBreak = /\r\n|[\r\n\u2028\u2029]/u;
 const maxCaption = 120;
 
-export const spreadsheetHtmlLimit = 64 * 1024;
+export const spreadsheetHtmlLimit = 1024 * 1024;
+const pasteLimit = 256 * 1024;
+const pasteWarning = 100 * 1024;
+
+const kilobytes = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString('fr-FR');
+function pasteSize(text: string) {
+  const size = text.length > pasteLimit ? text.length : new TextEncoder().encode(text).byteLength;
+  if (size > pasteLimit) {
+    throw new Error(`Ce collage pèse ${kilobytes(size)} Ko. Canevif en accepte 256 à la fois : collez-le en plusieurs parties.`);
+  }
+  return size;
+}
 
 function hasSpreadsheetMarker(tag: string, attrs: Map<string, string>) {
   switch (tag) {
@@ -73,7 +88,7 @@ function spreadsheetShape(html: string) {
 export function readSpreadsheetPaste(raw: string, html: string) {
   const shape = spreadsheetShape(html);
   if (!shape || !raw.trim()) return;
-  if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
+  pasteSize(raw);
   if (shape === 'range') return { kind: 'range' } as const;
 
   const input = raw.replace(/^\uFEFF/u, '');
@@ -130,12 +145,14 @@ function addressLines(raw: string) {
   return links.every(link => link !== undefined) ? links : undefined;
 }
 
-export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }, origin = pageOrigin()): ExternalBoardPaste | undefined {
-  if ((!spreadsheet && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
-  if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
+/** `styled` porte le même texte avec sa mise en forme : chaque forme proposée garde ce que le tableau sait en tenir. */
+export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }, origin = pageOrigin(),
+  styled?: StyledText, support?: StyledSupport): ExternalBoardPaste | undefined {
+  const size = pasteSize(raw);
+  if ((!spreadsheet && !styled && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
   const links = spreadsheet ? undefined : addressLines(raw);
   // Hors d’une carte, une invitation montrerait son jeton à tout lecteur du tableau.
-  const text = withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
+  const text = styled?.text ?? withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
   // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
   const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
   const rows = tabular ? readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
@@ -155,43 +172,67 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
       const { layout, issue } = stickyCellLayoutFromRows(rows);
       offer(layout ? { kind: 'cell-notes', layout } : { kind: 'cell-notes', reason: cellRefusal(issue) });
     }
+    const filled = styled?.lines.filter(line => line.text.trim());
+    const notes = filled?.map(line => styledNote(line, support));
+    const paragraphs = filled?.map(line => styledParagraph(line, support));
     const lines = populated.map(row => tabular ? row.join('\t') : row[0].trim());
     const longest = lines.reduce((length, line) => Math.max(length, line.length), 0);
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'row-notes', reason: refusals.notes }
-      : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: lines });
+      : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: notes?.map(note => note.text) ?? lines, ...(notes && { styles: notes }) });
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: `${count(stickyBatchLimits.notes)} paragraphes au plus` }
-      : longest > tableTextLimit ? { kind: 'paragraphs', reason: `${count(tableTextLimit)} caractères au plus par paragraphe` }
-        : { kind: 'paragraphs', texts: lines });
+      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > tableTextLimit ? { kind: 'paragraphs', reason: `${count(tableTextLimit)} caractères au plus par paragraphe` }
+        : { kind: 'paragraphs', texts: paragraphs?.map(paragraph => paragraph.text) ?? lines, ...(paragraphs && { styles: paragraphs }) });
   } else {
     const reason = rows ? 'Aucune cellule remplie' : refusals.quotes;
     for (const kind of ['table', 'cell-notes', 'row-notes', 'paragraphs'] as const) offer({ kind, reason });
   }
   // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
-  const block = text.replace(/[\r\n\u2028\u2029]+$/u, '');
-  offer(block.length > tableTextLimit ? { kind: 'block', reason: `${count(tableTextLimit)} caractères au plus` } : { kind: 'block', text: block });
+  const whole = styled && styledPiece(styled.lines, support);
+  const block = whole?.text ?? text.replace(/[\r\n\u2028\u2029]+$/u, '');
+  offer(block.length > tableTextLimit ? { kind: 'block', reason: `${count(tableTextLimit)} caractères au plus` } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
   if (!modes.length) throw new Error('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.');
   const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');
   const letters = Array.from(sample);
   const preview = letters.length > maxCaption ? `${letters.slice(0, maxCaption).join('')}…` : sample;
-  return { modes, refused, preview };
+  return { modes, refused, preview, ...(size >= pasteWarning && { notice: `Ce collage est volumineux (${kilobytes(size)} Ko) : le tableau peut mettre un moment à l’afficher.` }) };
 }
 
 function paragraphHeight(text: string) {
   return Math.max(64, text.split(lineBreak).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
 }
 
+type Fit = (object: BoardObject, format?: BoardLabelTextFormat) => number;
+type Laid = { bounds: { x: number; y: number; w: number; h: number }; objects: BoardObject[]; formats?: { objectId: string; format: BoardLabelTextFormat }[] };
+
+/** Au-delà, le collage et sa mise en forme ne tiennent plus dans un seul envoi : le texte passe seul. */
+const styledBatchLimit = 440 * 1024;
+
 /** `fit` mesure la hauteur réelle d’un texte ; sans elle, une estimation large évite tout chevauchement. */
-export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: (object: BoardObject) => number) {
+export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit): Laid {
+  const styles = 'styles' in mode ? mode.styles : undefined;
+  const laid = placeForms(mode, center, color, frame, fit);
+  const formats = laid.objects.flatMap(({ id }, index) => styles?.[index]?.format ? [{ objectId: id, format: styles[index].format }] : []);
+  if (!formats.length || new TextEncoder().encode(JSON.stringify([laid.objects, formats])).byteLength > styledBatchLimit) return laid;
+  return { ...laid, formats };
+}
+
+/** Vrai si la forme choisie laisse une partie de la mise en forme derrière elle. */
+export const losesStyle = (mode: ExternalPasteMode, laid: Laid) => 'styles' in mode
+  && Boolean(mode.styles?.some(style => style.lost) || !laid.formats && mode.styles?.some(style => style.format));
+
+function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: Fit): Laid {
   if (mode.kind === 'cell-notes') return stickyCellBatchPlacement(mode.layout, center, color, frame);
   if (mode.kind === 'link-cards') return linkCardRows(mode.links, pageOrigin(), center, frame && { id: frame.id, left: frame.x + 8,
     top: frameContentTop(frame) + 8, right: frame.x + frame.w - 8, bottom: frame.y + frame.h - 8 });
   if (mode.kind === 'row-notes') return stickyBatchPlacement(mode.texts, center, color, frame);
 
   const table = mode.kind === 'table';
+  const styles = table ? undefined : mode.styles;
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
   const width = table ? Math.max(280, mode.columns * 112) : 320;
   const heights = table ? [Math.max(185, mode.rows * 36)]
-    : items.map(text => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0 }) ?? paragraphHeight(text));
+    : items.map((text, index) => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }) }, styles?.[index].format)
+      ?? paragraphHeight(text) * (styles?.[index].fontSize ? 2 : 1));
   const gap = 16;
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
@@ -207,7 +248,7 @@ export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, 
   let nextY = y;
   const objects: BoardObject[] = items.map((text, index) => {
     const object: BoardObject = { id: crypto.randomUUID(), type: table ? 'table' : 'text', text,
-      x, y: nextY, w, h: heights[index] * scale, ...(frame && { frameParentId: frame.id }) };
+      x, y: nextY, w, h: heights[index] * scale, ...(styles?.[index].fontSize && { fontSize: styles[index].fontSize }), ...(frame && { frameParentId: frame.id }) };
     nextY += (heights[index] + gap) * scale;
     return object;
   });

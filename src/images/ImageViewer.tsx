@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { imageCaptionHidden } from '../image-caption';
 import type { BoardObject } from '../model';
+import { stillImage } from './gif';
 import './images.css';
 
 /** Agrandir davantage une petite image ne montrerait que ses pixels. */
@@ -14,6 +15,7 @@ export const canViewImage = (object: BoardObject | undefined): object is BoardOb
 export default function ImageViewer({ image, close, restoreFocus }: { image: BoardObject; close: () => void; restoreFocus: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const source = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? stillImage(image.url ?? '') : image.url, [image.url]);
   const leave = useRef(restoreFocus);
   leave.current = restoreFocus;
   useLayoutEffect(() => {
@@ -27,7 +29,7 @@ export default function ImageViewer({ image, close, restoreFocus }: { image: Boa
   const caption = imageCaptionHidden(image) ? '' : image.text?.trim();
   return <dialog ref={dialog} className="image-viewer" aria-label="Image en grand" onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => { if (!(event.target instanceof Element && event.target.closest('img,p'))) close(); }}>
-    <img src={image.url} alt={image.imageAlt || caption || 'Image du tableau'} referrerPolicy="no-referrer" draggable={false}
+    <img src={source} alt={image.imageAlt || caption || 'Image du tableau'} referrerPolicy="no-referrer" draggable={false}
       style={size && { maxWidth: `min(100%, ${size.width * largestScale}px)`, maxHeight: size.height * largestScale }}
       onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => setSize({ width, height })}/>
     {caption && <p>{caption}</p>}

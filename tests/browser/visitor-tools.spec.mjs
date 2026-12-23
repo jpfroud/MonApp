@@ -675,6 +675,16 @@ test('« Coller ici » reads the clipboard of the device, and falls back on what
     await paste(200, 160);
     await expect.poll(async () => (await objects('text')).map(({ text }) => text)).toEqual(['Venu d’ailleurs']);
 
+    // Un invité garde aussi la mise en forme, et choisit l’image quand le presse-papiers porte les deux.
+    await clipboard({ 'text/plain': 'Bilan\nfait', 'text/html': '<h1>Bilan</h1><p><b>fait</b></p>',
+      'image/svg+xml': '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60"/></svg>' });
+    await paste(-420, 200);
+    await guest.getByRole('button', { name: 'Coller en paragraphes', exact: true }).click();
+    await expect.poll(async () => (await objects('text')).map(({ text, fontSize }) => [text, fontSize])).toEqual([['Venu d’ailleurs', undefined], ['Bilan', 40], ['fait', undefined]]);
+    await stage.click(420, -260, { button: 'right' });
+    await guest.getByRole('menuitem', { name: 'Coller comme image', exact: true }).click();
+    await expect.poll(async () => (await objects('image')).length).toBe(1);
+
     await clipboard(null);
     await stage.click(420, -260);
     await paste(200, -200);

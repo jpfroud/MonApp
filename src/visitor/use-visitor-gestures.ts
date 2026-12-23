@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
-import { localImageType, vectorFromText } from '../image-formats';
-import { acceptsLocalImages, imageFromFile, localImageBatchNotice, placeImageDropBatch } from '../board-files';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
+import { vectorFromText } from '../image-formats';
+import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice, stilledGifNotice, placeImageDropBatch } from '../board-files';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
+import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from '../styled-paste';
 import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
@@ -39,7 +41,7 @@ async function readClipboard() {
   if (plain) data.setData('text/plain', await (await plain.getType('text/plain')).text());
   if (plain?.types.includes('text/html')) {
     const html = await plain.getType('text/html').catch(() => undefined);
-    if (html && html.size <= spreadsheetHtmlLimit) data.setData('text/html', await html.text());
+    if (html && html.size <= styledHtmlLimit) data.setData('text/html', await html.text());
   }
   const picture = items.find(({ types }) => types.some(type => type.startsWith('image/')));
   const type = picture?.types.find(kind => kind.startsWith('image/'));
@@ -66,7 +68,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
 }) {
   const [kept, setKept] = useState<Copied>();
   const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
-  const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; error?: string }>();
+  const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; images?: File[]; error?: string }>();
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   const [reading, setReading] = useState(false);
   /** Dernière taille de post-it enregistrée pendant la visite : le prochain post-it la reprend, comme pour un membre. */
@@ -98,8 +100,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     return sent;
   }
 
-  function create(created: BoardObject[], then?: 'type') {
-    if (!created.length || !send(creationGesture(objects, created))) return false;
+  function create(created: BoardObject[], then?: 'type', formats?: ReturnType<typeof placeExternalBoardPaste>['formats']) {
+    if (!created.length || !send(creationGesture(objects, created, formats && new Map(formats.map(({ objectId, format }) => [objectId, format]))))) return false;
     select(created.map(({ id }) => id));
     if (then) type(created[0].id);
     return true;
@@ -225,7 +227,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     setReading(true);
     try {
       const images: BoardObject[] = [];
-      for (const file of files) images.push(await imageFromFile(file, point));
+      for (const file of files) images.push(await imageFromFile(file, point, undefined, true));
+      if (images.some(isStilledGif)) say(stilledGifNotice);
       if (valid()) placed.current(placeImageDropBatch(images, point));
     } catch (error) { say(text(error)); }
     finally { setReading(false); }
@@ -241,8 +244,14 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     };
   });
 
-  function paste(data: DataTransfer, point: Point) {
+  function paste(data: DataTransfer, point: Point, asImage = false) {
     setExternalPaste(undefined);
+    if (asImage) {
+      const images = clipboardImages(data);
+      if (images.length) void importImages(images, point);
+      else say(noClipboardImage);
+      return true;
+    }
     const mark = data.getData(clipboardMark);
     if (mark) {
       if (kept?.id === mark) place(kept.objects, kept.formats, point);
@@ -252,10 +261,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const plain = data.getData('text/plain');
     const html = data.getData('text/html');
     try {
-      const spreadsheet = readSpreadsheetPaste(plain, html.length <= spreadsheetHtmlLimit ? html : '');
+      const spreadsheet = readSpreadsheetPaste(plain, html);
       const drawing = vectorFromText(plain);
-      const images = drawing ? [drawing] : Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
-      if (images.length && !spreadsheet) {
+      const images = drawing ? [drawing] : clipboardImages(data);
+      if (images.length && !spreadsheet && (drawing || !plain.trim() || !htmlHoldsText(html))) {
         void importImages(images, point);
         return true;
       }
@@ -268,40 +277,49 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
         create(placeExternalBoardPaste({ kind: 'row-notes', texts: [spreadsheet.text] }, point, defaultStickyColor).objects);
         return true;
       }
-      const plan = prepareExternalBoardPaste(plain, spreadsheet);
+      const support = { lists: true, links: true };
+      const styled = spreadsheet ? undefined : readStyledPaste(plain, html, window.location.origin);
+      const plan = prepareExternalBoardPaste(plain, spreadsheet, undefined, styled, support);
       if (plan) {
-        setExternalPaste({ plan, point });
+        setExternalPaste({ plan, point, images: images.length ? images : undefined });
         return true;
       }
       if (plain.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+      if (styled) {
+        const piece = styledParagraph(styled.lines[0], support);
+        const laid = placeExternalBoardPaste({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point, defaultStickyColor, undefined, module.fittedTextHeight);
+        create(laid.objects, undefined, laid.formats);
+        return true;
+      }
       create(placeExternalBoardPaste({ kind: 'block', text: plain }, point, defaultStickyColor).objects);
     } catch (error) { say(text(error)); }
     return true;
   }
 
   /** Depuis le menu, la page lit elle-même le presse-papiers ; à défaut, elle reprend ce qui a été copié pendant la visite. */
-  const pasted = useRef<(data: DataTransfer | undefined, point: Point) => void>(() => undefined);
+  const pasted = useRef<(data: DataTransfer | undefined, point: Point, asImage?: boolean) => void>(() => undefined);
   useLayoutEffect(() => {
-    pasted.current = (data, point) => {
-      if (data && paste(data, point)) return;
-      if (kept) place(kept.objects, kept.formats, point);
+    pasted.current = (data, point, asImage) => {
+      if (data && paste(data, point, asImage)) return;
+      if (kept && !asImage) place(kept.objects, kept.formats, point);
       else say(data ? 'Le presse-papiers est vide.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
     };
   });
-  async function pasteHere(point: Point) {
+  async function pasteHere(point: Point, asImage = false) {
     let data: DataTransfer | undefined;
     try { data = await readClipboard(); }
     catch { data = undefined; }
-    pasted.current(data, point);
+    pasted.current(data, point, asImage);
   }
 
   function applyExternalPaste(mode: ExternalPasteMode) {
     if (!externalPaste) return;
     try {
-      const { objects: laid, bounds } = placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor, undefined, module.fittedTextHeight);
+      const placed = placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor, undefined, module.fittedTextHeight);
+      const { objects: laid, bounds } = placed;
       const gesture = creationGesture(objects, laid);
       if ('refusal' in gesture) throw new Error(gesture.refusal);
-      if (!create(laid)) throw new Error('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
+      if (!create(laid, undefined, placed.formats)) throw new Error('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
       setExternalPaste(undefined);
       show(bounds);
     } catch (error) { setExternalPaste({ ...externalPaste, error: text(error) }); }
@@ -356,6 +374,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, prepareCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
-    externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
+    externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste,
+    pasteAsImage: externalPaste?.images && creationAllowed(editing.hiddenTools, { type: 'image' }) ? () => {
+      setExternalPaste(undefined);
+      void importImages(externalPaste.images!, externalPaste.point);
+    } : undefined, closeExternalPaste: () => setExternalPaste(undefined) };
 }
 export type VisitorGestures = ReturnType<typeof useVisitorGestures>;
