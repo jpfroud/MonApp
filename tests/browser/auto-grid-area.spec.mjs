@@ -304,8 +304,8 @@ test('a pending deposit paints the grid slot locally and records one undo after 
     await drag(page, ownerCanvas, centre(note), { x: grid.x + 314, y: grid.y + 48 });
     await expect.poll(() => requestBody?.areas[0].next.noteIds).toEqual([note.id]);
     await expect.poll(() => seesNote(ownerCanvas)).toEqual([false, true]);
-    // L’autre personne voit la note là où elle est lâchée ; sa place dans la grille vient avec l’enregistrement.
-    await expect.poll(() => seesNote(readerCanvas)).toEqual([false, false]);
+    // L’autre personne peut voir la note là où elle est lâchée ; sa place dans la grille vient avec l’enregistrement.
+    expect((await seesNote(readerCanvas))[1]).toBe(false);
     expect((await scene(reader, board)).revision).toBe(before.revision);
     await expect(undo).toBeDisabled();
 

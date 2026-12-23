@@ -15,13 +15,22 @@ const painted = (view, x, y) => view.getByTestId('board-canvas').evaluate((canva
 const shows = (view, x, y, timeout = 5000) => expect.poll(() => painted(view, x, y), { timeout }).toBe(true);
 const leaves = (view, x, y) => expect.poll(() => painted(view, x, y), { timeout: 8000 }).toBe(false);
 
-async function board(page, browser, objects, people) {
+/** `grid` : zone en grille qui range tous les objets de départ. */
+async function board(page, browser, objects, people, grid) {
   const errors = [];
   await page.setViewportSize(viewport);
   await registerByApi(page, 'Anne Geste');
   const created = await page.request.post('/api/boards/import', { data: { name: 'Voir bouger', objects } });
   expect(created.status()).toBe(201);
-  const { board: { id } } = await created.json();
+  const { board: { id, ownerId } } = await created.json();
+  if (grid) {
+    const scene = await (await page.request.get('/api/boards/' + id)).json();
+    const made = await page.request.post(`/api/boards/${id}/grid-areas`, { headers: { 'X-MonApp-Account': ownerId }, data: {
+      id: randomUUID(), draftScope: scene.draftScope, observedRevision: scene.revision,
+      areas: [{ id: randomUUID(), expected: null, next: { ...grid, noteIds: objects.map(object => object.id) } }],
+      notes: objects.map(object => ({ id: object.id, expected: { x: object.x, y: object.y, w: object.w, h: object.h, parentId: null } })) } });
+    expect(made.status()).toBe(200);
+  }
   await openAtStartView(page, id);
   const contexts = [];
   const others = [];
@@ -143,9 +152,8 @@ test('200 objets choisis envoient leur liste une seule fois, puis un déplacemen
 });
 
 test('une note sortie d’une grille, puis l’annulation, se voient chez les autres', async ({ page, browser }) => {
-  const grid = { id: randomUUID(), type: 'frame', x: -420, y: -260, w: 420, h: 240, text: 'Grille', color: '#e8eefc' };
-  const held = note({ x: -400, y: -220 });
-  const f = await board(page, browser, [{ ...grid, gridArea: { version: 1, noteIds: [held.id] } }, held], [{ name: 'Bruno Regard', role: 'viewer' }]);
+  const held = note({ x: -400, y: -240 });
+  const f = await board(page, browser, [held], [{ name: 'Bruno Regard', role: 'viewer' }], { x: -420, y: -260, w: 420, text: 'Grille' });
   const [bruno] = f.others;
   try {
     const { x, y } = await f.saved(held.id);
@@ -209,14 +217,20 @@ test('un visiteur voit bouger les objets, et ses propres gestes se voient chez l
       const before = (await shared.scene()).objects.find(({ id }) => id === item.id);
       await expect.poll(async () => (await place(watcher)).y - seen.y).toBeGreaterThan(30);
       expect((await shared.scene()).objects.find(({ id }) => id === item.id)).toMatchObject({ x: before.x, y: before.y });
+      // Bouton encore tenu : l’autre page rejoint la place exacte de la souris.
+      const own = (await place(author)).y - from.y;
+      expect(own).toBeGreaterThan(80);
+      await expect.poll(async () => Math.abs((await place(watcher)).y - seen.y - own)).toBeLessThan(6);
       const during = await place(watcher);
       await author.mouse.up();
       await expect.poll(async () => (await shared.scene()).objects.find(({ id }) => id === item.id).y).toBeGreaterThan(before.y + 20);
       // Ni retour en arrière ni saut au moment de l’enregistrement.
+      const trace = [];
       for (let step = 0; step < 15; step += 1) {
-        expect(Math.abs((await place(watcher)).y - during.y)).toBeLessThan(12);
+        trace.push((await place(watcher)).y - during.y);
         await watcher.waitForTimeout(100);
       }
+      expect(trace.map(Math.abs).filter(gap => gap >= 12), `écarts : ${trace}`).toEqual([]);
     }
   } finally { await shared.close(); }
 });

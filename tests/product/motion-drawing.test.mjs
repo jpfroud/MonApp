@@ -82,6 +82,7 @@ test('the received place is approached smoothly, and a gesture that ends or a lo
   overlay.receive({ started: [], moved: [[1, [110, 0]]], ended: [] });
   assert.equal(overlay.overlay.step(1016), true);
   assert.ok(x() > 10 && x() < 110);
+  assert.equal(overlay.overlay.step(1016), true, 'deux images de même heure ne finissent pas le mouvement');
   for (let time = 1032; time < 3000; time += 16) overlay.overlay.step(time);
   assert.equal(x(), 110);
   assert.equal(overlay.overlay.step(3016), false);

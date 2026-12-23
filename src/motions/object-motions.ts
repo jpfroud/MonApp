@@ -133,9 +133,9 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
       steppedAt = time;
       let moving = false;
       for (const stream of streams.values()) {
-        const before = JSON.stringify(stream.shown.values);
         stream.shown = nearer(stream.shown, stream.values, share);
-        moving ||= before !== JSON.stringify(stream.shown.values);
+        // Deux images peuvent porter la même heure : ne pas avancer ne veut pas dire être arrivé.
+        moving ||= JSON.stringify(stream.shown.values) !== JSON.stringify(stream.values);
       }
       return moving;
     },
