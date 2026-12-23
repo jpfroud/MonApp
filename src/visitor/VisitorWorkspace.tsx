@@ -25,7 +25,8 @@ import PasteOptions from '../board-shell/PasteOptions';
 import PresenceBar, { type PresencePerson } from '../board-shell/PresenceBar';
 import type { LastChoices } from '../board-shell/quick-place';
 import { connectorChoices, type ConnectorChoice } from '../board-shell/ShapesPanel';
-import { defaultBrushPresets, type BrushTool } from '../brush-settings';
+import { useDrawingTools } from '../drawing/use-drawing-tools';
+import { useSketch } from '../drawing/use-sketch';
 import { isConnectionLine } from '../connection-line';
 import LiveTimer from '../facilitation/LiveTimer';
 import PrivateNotice from '../facilitation/PrivateNotice';
@@ -105,7 +106,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
   const [connector, setConnector] = useState<ConnectorChoice>(connectorChoices[2]);
   const [connectionPoints, setConnectionPoints] = useState(true);
-  const [brushes, setBrushes] = useState(defaultBrushPresets);
   const [assistedDrawing, setAssistedDrawing] = useState(false);
   const [chosenPanel, setPanel] = useState<VisitorPanel | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -207,8 +207,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
   // L’animation peut retirer un outil pendant que son volet est ouvert.
   const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
-  const drawing = shownTool === 'pen' || shownTool === 'highlight' || shownTool === 'eraser';
-  const brush: BrushTool = shownTool === 'highlight' ? 'highlight' : 'pen';
+  const inkTools = useDrawingTools(shownTool, setTool);
+  const { drawing } = inkTools;
 
   const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
@@ -226,7 +226,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     : selection.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? selection[0];
   const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
   const placed = canPlace && placing === selected && !context ? placing : undefined;
-  const gestures = useVisitorGestures({ editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
+  const sketch = useSketch(drawing && !presenting, ids => {
+    const drawn = ids.filter(id => scene.some(object => object.id === id));
+    if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
+  });
+  const gestures = useVisitorGestures({ sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
     show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
@@ -563,7 +567,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
-          brushPresets={brushes} assistedDrawing={assistedDrawing} areaBatches={canEdit}
+          brushPresets={inkTools.canvasBrushes} eraser={tools?.drawing ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing} areaBatches={canEdit}
           getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
           onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
@@ -589,7 +593,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onCreationShortcut={(action, point) => {
             if (action === 'line') gestures.insert(point, 'line');
             else if (busyTyping()) return;
-            else if (action === 'connector') { if (allowed('connector')) chooseTool('connector'); } else if (tools?.images) pickImage();
+            else if (action === 'connector') { if (allowed('connector')) gestures.insert(point, 'connector'); } else if (tools?.images) pickImage();
           }}
           onPlaceText={(point, variant) => gestures.insert(point, variant)}
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
@@ -621,8 +625,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
         pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center} view={phoneView}/>
       {tapSelection.active && <MultiSelectBar count={selectedIds.length} done={() => { tapSelection.stop(); focusCanvas(); }}/>}
-      {drawing && <DrawBar tool={shownTool} choose={setTool} pens={tools?.drawing ?? false} brush={brushes[brush]}
-        change={preset => setBrushes(current => ({ ...current, [brush]: preset }))}
+      {drawing && <DrawBar tool={inkTools.active} choose={inkTools.choose} pens={tools?.drawing ?? false} brush={inkTools.preset} change={inkTools.change}
+        eraser={inkTools.eraser} changeEraser={inkTools.changeEraser}
         assisted={tools?.shapes ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
         history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo }}
         done={() => { setTool('select'); focusCanvas(); }}/>}

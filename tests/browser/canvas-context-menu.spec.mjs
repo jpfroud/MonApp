@@ -1056,8 +1056,14 @@ test('line connector and image shortcuts reuse the native canvas tools', async (
 
   await canvas.press('Escape');
   await canvas.press('Control+Alt+KeyC');
-  await expect(button('Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
+  // Sans sélection, la liaison naît au centre de la vue, choisie.
+  await expect.poll(async () => (await snapshot(page, boardId)).objects.filter(object => object.type === 'connector'))
+    .toEqual([expect.objectContaining({ x: -81, y: 0, w: 162, h: 0, lineEndArrow: 'arrow' })]);
+  await expect(button('Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+  await canvas.press('Delete');
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
+  await canvas.press('l');
+  await expect(button('Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   const bounds = await canvas.boundingBox();
   const from = await pointFor(first);
   const to = await pointFor(last);

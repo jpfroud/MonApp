@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { clipboardImages, noClipboardImage } from '../clipboard-exchange';
@@ -19,6 +19,8 @@ import { settleTable } from '../table-size';
 import { tableCopyPoint } from '../table-structure';
 import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
+import { joinSketch, type Sketch } from '../drawing/sketch';
+import { strokePieces } from '../drawing/stroke-cut';
 import type { VisitorEdit } from './edits';
 import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
@@ -55,7 +57,9 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView, view }: {
+export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView, view, sketch, connectorStyle }: {
+  sketch: RefObject<Sketch | undefined>;
+  connectorStyle: CanvasProps['connectorStyle'];
   editing: VisitorEditing;
   /** Tout le tableau, objets protégés ou masqués compris. */
   objects: BoardObject[];
@@ -117,6 +121,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   function insert(point: Point, kind: PlacementKind, centered = false) {
     let object = module.createCanvasObjectAt(point, kind);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
+    if (kind === 'connector') Object.assign(object, connectorStyle);
     if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind);
     if (kind === 'frame') object = keepInView({ ...object, ...fitToView(object, view()) }, view());
     return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
@@ -127,6 +132,11 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   const operation: CanvasProps['onOperation'] = (next, intent) => {
+    if (next.kind === 'create' && next.object.type === 'pen' && sketch.current) {
+      // Un invité ne groupe pas des objets déjà posés : chaque trait naît dans son croquis.
+      const { groupId } = joinSketch(sketch.current, next.object, id => objects.find(object => object.id === id));
+      return send(creationGesture(objects, [{ ...next.object, groupId }]));
+    }
     if (next.kind === 'create') return send(creationGesture(objects, [next.object]));
     const note = intent === 'sticky-resize' && next.kind === 'update' && objects.find(({ id }) => id === next.objectId);
     return submit([next], note ? { accept: () => rememberSize({ ...note, ...next.patch }) } : undefined);
@@ -153,7 +163,24 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     if (sent) select([]);
   }
 
-  function erase(ids: readonly string[]) {
+  function erase(ids: readonly string[], cuts?: ReadonlyMap<string, Point[][]>) {
+    const cut = cuts && ids.flatMap(id => {
+      const stroke = objects.find(object => object.id === id);
+      const pieces = cuts.get(id);
+      return stroke && pieces?.length ? [{ id, ...strokePieces(stroke, pieces) }] : [];
+    });
+    if (cut?.length) {
+      const removal = removalGesture(objects, ids);
+      if ('refusal' in removal) say(removal.refusal);
+      if (!('edits' in removal)) return false;
+      // Un invité ne réécrit pas un tracé existant : ce qui reste est redessiné, et le trait d’origine s’en va.
+      const pieces: VisitorEdit[] = cut.flatMap(({ id, kept, added }) => {
+        const stroke = objects.find(object => object.id === id)!;
+        return [{ ...stroke, ...kept, id: crypto.randomUUID() }, ...added]
+          .map(object => ({ id: crypto.randomUUID(), kind: 'create' as const, object }));
+      });
+      return submit([...pieces, ...removal.edits], { whole: true });
+    }
     const gesture = removalGesture(objects, ids);
     if ('edits' in gesture) return submit(gesture.edits, { whole: true });
     if ('refusal' in gesture) say(gesture.refusal);

@@ -135,9 +135,28 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
     expect((await objects('pen')).find(({ id }) => id !== stroke.id).opacity).toBeLessThan(1);
     await bar.getByRole('button', { name: /^Gomme/u }).click();
     await stage.drag([-220, -60], [-180, 160]);
-    await expect.poll(async () => (await objects('pen')).map(({ id }) => id)).not.toContain(stroke.id);
+    // La gomme par touches enlève le milieu : deux morceaux d’un même dessin remplacent le trait.
+    const rest = async () => (await objects('pen')).filter(({ opacity }) => (opacity ?? 1) === 1).sort((a, b) => a.x - b.x);
+    await expect.poll(async () => (await rest()).length).toBe(2);
+    const [left, right] = await rest();
+    expect([left.id, right.id]).not.toContain(stroke.id);
+    expect(left.groupId).toBe(right.groupId);
+    expect(left.x + left.w).toBeLessThan(right.x);
     await guest.keyboard.press('Control+z');
-    await expect.poll(async () => (await objects('pen')).find(({ id }) => id === stroke.id)).toEqual(stroke);
+    await expect.poll(rest).toEqual([stroke]);
+    await bar.getByRole('button', { name: /^Réglages de la gomme/u }).click();
+    await button(guest.getByRole('dialog', { name: 'Réglages de la gomme', exact: true }), 'Trait entier').click();
+    await guest.keyboard.press('Escape');
+    await stage.drag([-220, -60], [-180, 160]);
+    await expect.poll(rest).toEqual([]);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(rest).toEqual([stroke]);
+    // Les traits d’une même séance forment un seul croquis.
+    await button(bar, 'Crayon').click();
+    await stage.drag([-300, 200], [-200, 200]);
+    await stage.drag([-300, 230], [-200, 230]);
+    await expect.poll(async () => new Set((await objects('pen')).filter(({ y }) => y > 150).map(({ groupId }) => groupId)).size).toBe(1);
+    expect((await objects('pen')).filter(({ y, groupId }) => y > 150 && groupId)).toHaveLength(2);
     await button(bar, 'Terminer le dessin').click();
     await expect(bar).toHaveCount(0);
     await expect(visitorTool(guest, 'draw')).toBeVisible();

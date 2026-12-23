@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import type { CanvasProps } from '../model';
 import { shapeSections, type ShapeChoice } from '../shape-options';
+import { arrowWords, connectorWords, shapeWords } from '../shape-words';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import PanelSearch, { matchesSearch } from './PanelSearch';
@@ -43,9 +44,10 @@ export default function ShapesPanel({ place, surface, active, connectionPoints, 
 }) {
   const [query, setQuery] = useState('');
   const { preview, handlers } = usePlacementDrag(place);
-  const connectors = connectorChoices.filter(({ label }) => matchesSearch(`${label} connecteur lien`, query));
+  const connectors = connectorChoices.filter(({ label, style }) =>
+    matchesSearch(`${label} ${connectorWords} ${style.lineEndArrow === 'none' ? '' : arrowWords}`, query));
   const sections = shapeSections.map(section => ({ ...section,
-    choices: section.choices.filter(({ label }) => matchesSearch(`${label} ${section.label}`, query)) })).filter(section => section.choices.length);
+    choices: section.choices.filter(({ label, shape }) => matchesSearch(`${label} ${section.label} ${shapeWords[shape] ?? ''}`, query)) })).filter(section => section.choices.length);
   const previewShape = preview && !isConnectorChoice(preview.choice) ? preview.choice : undefined;
   return <ToolPanel id="shapes-panel" title="Formes et connecteurs" className="shapes-panel" close={close}
     hint="Reliez vos idées et dessinez vos schémas.">
