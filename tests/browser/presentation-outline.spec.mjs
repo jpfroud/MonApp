@@ -570,18 +570,17 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+a');
     await canvas.press('Shift+F10');
-    const create = 'Créer une zone autour de la sélection';
-    await (await contextCommand(actions(page), 'Nouvelle zone')).press('Enter');
-    const form = page.getByRole('dialog', { name: create });
-    await form.getByLabel('Titre de la zone').fill('Trajet du visiteur');
-    await button(form, 'Prévisualiser la zone').click();
-    await button(form, 'Créer la zone').click();
-    await expect(form).toHaveCount(0);
+    await (await contextCommand(actions(page), 'Zone')).press('Enter');
+    const title = page.getByTestId('canvas-text-editor');
+    await title.fill('Trajet du visiteur');
+    await title.press('Enter');
+    await expect(title).toHaveCount(0);
     const snapshot = async () => {
       const { revision, objects } = await (await page.request.get(path)).json();
       return { revision, objects };
     };
     await expect.poll(async () => (await snapshot()).objects.length).toBe(3);
+    await expect.poll(async () => (await snapshot()).objects.find(object => object.type === 'frame').text).toBe('Trajet du visiteur');
     const initial = await snapshot();
     const area = initial.objects.find(object => object.type === 'frame');
     expect(initial.objects.filter(object => object.frameParentId === area.id)).toHaveLength(2);

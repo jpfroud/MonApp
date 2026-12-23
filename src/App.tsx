@@ -227,7 +227,7 @@ import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type Grid
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { canonicalFillColor, canvasInk, colorInput, creationInk, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
-import { areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
+import { areaAround, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
 import PasteOptions from './board-shell/PasteOptions';
@@ -3914,7 +3914,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const noteSummaryOrigin = useRef<HTMLElement | null>(null);
   const [noteSummaryModule, noteSummaryLoadError] = useBoardModule(dialog === 'note-summary', loadNoteSummary);
   const NoteSummaryDialog = noteSummaryModule?.default;
-  const [placedNoteCluster, setPlacedNoteCluster] = useState<NoteClusterReceipt>();
+  const [placedNoteCluster, setPlacedNoteCluster] = useState<NoteClusterReceipt & { inPlace?: boolean }>();
   const noteClusterOrigin = useRef<HTMLElement | null>(null);
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
@@ -7490,6 +7490,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [focusBoardSurface, resumeNavigation, revealMindMapObject, sync]);
 
+  /** Choisit un objet qu’on vient de poser sans bouger la vue : il est déjà sous les yeux. */
+  const selectInPlace = useCallback((id: string) => {
+    if (!getProjectedObject(sync, id)) return;
+    setSelectedIds([id]);
+    if (!isCompactBoard()) return;
+    if (document.activeElement?.closest('.side-panel')) focusBoardSurface();
+    setPanel(null);
+  }, [focusBoardSurface, sync]);
+
   useEffect(() => {
     if (!recoveredObject || revision < recoveredObject.revision) return;
     setRecoveredObject(undefined);
@@ -7506,8 +7515,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!placedNoteCluster || revision < placedNoteCluster.lastRevision) return;
     setPlacedNoteCluster(undefined);
-    selectAndCenter(placedNoteCluster.frameId);
-  }, [placedNoteCluster, revision, selectAndCenter]);
+    if (placedNoteCluster.inPlace) selectInPlace(placedNoteCluster.frameId);
+    else selectAndCenter(placedNoteCluster.frameId);
+  }, [placedNoteCluster, revision, selectAndCenter, selectInPlace]);
 
   const jumpToCursor = useCallback((point: Point) => {
     resumeNavigation();
@@ -8515,10 +8525,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
     setCreatedGridArea(undefined);
-    selectAndCenter(createdGridArea.id);
+    selectInPlace(createdGridArea.id);
     // Le serveur confirme la zone : son titre ne s’ouvre que si la personne est restée sur le tableau.
     if (document.activeElement === document.body || isBoardCanvasSurface(document.activeElement)) setNodeToEdit(createdGridArea.id);
-  }, [createdGridArea, revision, selectAndCenter]);
+  }, [createdGridArea, revision, selectInPlace]);
 
   useEffect(() => {
     if (!createdGridNote) return;
@@ -8693,7 +8703,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } else {
         setRedoHistory(history => history.filter(candidate => candidate !== entry));
         setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
-        setPlacedNoteCluster(receipt);
+        setPlacedNoteCluster({ ...receipt, inPlace: group.parentArea });
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) noteClusterRetry.current = undefined;
@@ -10500,7 +10510,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(parentArea && { parentArea: true as const }) } };
     setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
     setRedoHistory([]);
-    setPlacedNoteCluster(receipt);
+    setPlacedNoteCluster({ ...receipt, inPlace: !!parentArea });
     setNotice(parentArea?.outline ? 'Zone ajoutée à la fin du plan de présentation.'
       : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
   }
@@ -10734,6 +10744,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     saveStickySize(user.id, initialBoard.id, { w: width, h: height });
   }, [initialBoard.id, user.id]);
 
+  /** Zone nouvelle : elle prend ce qu’elle entoure, et d’abord les objets choisis `picked`. */
+  const enqueueArea = useCallback((operation: Extract<BoardOperation, { kind: 'create' }>, picked?: readonly string[]) => {
+    const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object, picked);
+    const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
+    if (!content.ok) { setNotice(content.error.message); return false; }
+    if (crowded) setNotice(areaFullNotice);
+    const create = { ...operation, object: { ...operation.object, ...(parentId && { frameParentId: parentId }) } };
+    return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
+  }, [currentAreaScene, enqueue, enqueueAtomic, sync]);
+
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
     if (typeof localIntent === 'object') {
       const source = localIntent.keyboardShapeResize;
@@ -10761,16 +10781,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return enqueue({ ...operation, objectId: source.id });
       }
     }
-    if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) {
-      const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object);
-      const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
-      if (!content.ok) { setNotice(content.error.message); return false; }
-      if (crowded) setNotice(areaFullNotice);
-      const create = { ...operation, object: { ...operation.object, ...(parentId && { frameParentId: parentId }) } };
-      return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
-    }
+    if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) return enqueueArea(operation);
     return enqueue(operation);
-  }, [cardLookup, currentAreaScene, enqueue, enqueueAtomic, enqueueOperations, linkedCopyIds, rememberStickyDimensions, sync]);
+  }, [cardLookup, enqueue, enqueueArea, enqueueOperations, linkedCopyIds, rememberStickyDimensions, sync]);
 
   const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
     [initialBoard.id, user.id]);
@@ -14216,6 +14229,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !breakoutSession && !noteClusterBusy && !arrangementPending
     && areaMembers.every(object => !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
       && sync.objects.get(object.id) === object) ? parentAreaRoots(areaMembers) : undefined;
+  /** « Ajouter à › Zone » : la zone se pose autour de la sélection, sans fenêtre. Un serveur plus ancien garde la fenêtre d’avant. */
+  function surroundingArea() {
+    if (!areaGestures.current || !offered('tables') || !contextMenuEnabled || !canEdit || !sync.writeAllowed || sync.terminal || cursorChatPrivate.current
+      || presentationOpen || sharedPresentation || presentationOffer || breakoutSession) return;
+    return areaAround(currentAreaScene(), selectedIds, 32, declaredCanvasBounds);
+  }
+  function surroundSelection() {
+    const box = surroundingArea();
+    if (!box) { setNotice('La sélection a changé. Rouvrez le menu pour réessayer.'); return; }
+    if (hasRichTextWork()) { setNotice('Terminez la saisie en cours avant d’ajouter une zone.'); return; }
+    const object = { ...canvasModule.createPanelObject('frame', box), ...box };
+    if (!enqueueArea({ id: crypto.randomUUID(), kind: 'create', object }, selectedIds)) return;
+    setTool('select');
+    selectInPlace(object.id);
+    publishScene();
+    setNodeToEdit(object.id);
+  }
   const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
   const alignmentAvailable = canArrangeSelected
     && arrangementSelection.every(object => object.type !== 'frame' && !inGridArea(object) && !isConnectionLine(object));
@@ -15709,7 +15739,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     const destinations: BoardContextAction[] = [];
-    if (areaRoots && wholeSelection) destinations.push(menuItem('Destination', 'Nouvelle zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
+    if (wholeSelection && surroundingArea()) destinations.push(menuItem('Destination', 'Zone', 'frame', surroundSelection, { captureOnPress: true }));
+    else if (areaRoots && wholeSelection && !areaGestures.current) destinations.push(menuItem('Destination', 'Zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
     if (areaRoots && wholeSelection && outlineAreaAvailable) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openNoteCluster(undefined, areaRoots, outlineAreaAvailable), { captureOnPress: true }));
     } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
@@ -17544,8 +17575,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               stepping={!!pendingStep && pendingStep.guard.objectId === selected?.id}
               forward={steps.forward} backward={steps.backward} step={executeLayerStep}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
-            {areaRoots && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
+            {arrangementUnits > 1 && surroundingArea() ? <button type="button" className="button button-secondary" onClick={surroundSelection}>
+              <Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>
+              : areaRoots && !areaGestures.current && <button type="button" className="button button-secondary" aria-haspopup="dialog"
+                onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans une zone</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"

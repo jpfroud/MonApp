@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
+  areaAround, areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
 } from '../../src/frame-layout.ts';
 
 const area = (id, x, y, w, h, fields = {}) => ({ id, type: 'frame', x, y, w, h, ...fields });
@@ -159,6 +159,32 @@ test('a new area takes what it surrounds and joins the area around it', () => {
   const fresh = [note('fresh', 50, 50), note('edge', 1950, 50), link('tied', 'member', 'loose'), note('held', 60, 60, { frameParentId: 'other' }),
     note('pair', 60, 60, { groupId: 'g' }), note('mate', 1950, 60, { groupId: 'g' })];
   assert.deepEqual(joinAreas(areaScene([...objects, ...fresh]), fresh).map(object => object.frameParentId), ['host', undefined, undefined, 'other', undefined, undefined]);
+});
+
+test('a new area drawn around a selection takes it whole, even from another area, and leaves out what cannot enter one', () => {
+  const grid = area('grid', 1000, 100, 300, 200, { gridArea: { version: 1, noteIds: ['ranged'] } });
+  const objects = [area('host', 0, 0, 3000, 3000), area('left', 50, 50, 300, 300, { frameParentId: 'host' }), note('inside', 100, 100, { frameParentId: 'left' }),
+    note('pair', 500, 100, { groupId: 'g' }), note('mate', 700, 100, { groupId: 'g' }), link('tied', 'inside', 'pair'), note('between', 380, 120),
+    grid, note('ranged', 1020, 120, { frameParentId: 'grid' }), note('kept', 100, 2000, { locked: true }), note('root', 2000, 2000, { mindMapParentId: null })];
+  const scene = areaScene(objects, { carryGrids: true });
+  assert.deepEqual(areaAround(scene, ['inside', 'pair', 'mate', 'tied'], 32), { x: 68, y: 68, w: 764, h: 164 });
+  const around = (ids, margin = 32) => {
+    const { x, y, w, h } = areaAround(scene, ids, margin);
+    const created = createArea(scene, area('new', x, y, w, h), ids);
+    return [created.parentId, parents(created), created.crowded];
+  };
+  // Le post-it laissé entre les deux est recouvert : il entre aussi.
+  assert.deepEqual(around(['inside', 'pair', 'mate', 'tied']), ['host', { between: 'new', inside: 'new', mate: 'new', pair: 'new' }, false]);
+  assert.deepEqual(around(['inside']), ['left', { inside: 'new' }, false], 'la zone neuve tient dans celle de l’objet');
+  // Une zone choisie entre avec son contenu, qui lui reste attaché ; une grille se pose dedans sans lui être rattachée.
+  assert.deepEqual(around(['left', 'inside', 'between']), ['host', { between: 'new', left: 'new' }, false]);
+  assert.deepEqual(around(['grid', 'ranged', 'mate', 'pair'])[1], { mate: 'new', pair: 'new' });
+  assert.deepEqual(areaAround(scene, ['grid'], 0), { x: 1000, y: 100, w: 300, h: 200 });
+  for (const ids of [[], ['tied'], ['ranged'], ['kept'], ['kept', 'between'], ['root'], ['absent']]) assert.equal(areaAround(scene, ids, 32), undefined, ids.join());
+  assert.equal(areaAround(areaScene(objects), ['grid'], 32), undefined, 'un serveur qui ne déplace pas les grilles avec leur zone');
+  // Au bord d’un canevas limité, la marge cède, jamais le contenu.
+  assert.deepEqual(areaAround(scene, ['inside'], 32, { x: 90, y: 0, w: 120, h: 210 }), { x: 90, y: 68, w: 120, h: 142 });
+  assert.deepEqual(areaAround(scene, ['inside'], 32, { x: 120, y: 120, w: 40, h: 40 }), { x: 100, y: 100, w: 100, h: 100 });
 });
 
 test('an area stops at 600 objects and says so', () => {

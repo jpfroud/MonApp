@@ -27,6 +27,12 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
       tableTextFormats: tables.map(({ object, format }) => ({ objectId: object.id, format })), gridAreas } } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
+  // La vue que la page annonce aux autres : elle ne change que si la caméra bouge.
+  let camera;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.type === 'view') camera = message.view;
+  }));
   await openAtStartView(page, board.id, view);
 
   const archive = async (id = board.id) => {
@@ -67,7 +73,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     await page.mouse.click(...await point(place), { button: 'right' });
     return page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   };
-  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu,
+  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, camera: () => camera,
     expectContents: expected => expect.poll(() => contents()).toEqual(byName(expected)) };
 }
 

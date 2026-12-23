@@ -698,18 +698,64 @@ export function resizeArea(scene: AreaScene, frame: BoardObject, geometry: Place
   return drop;
 }
 
-/** Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. */
-export function createArea(scene: AreaScene, frame: BoardObject): AreaDrop & { parentId: string | null } {
+/**
+ * Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. Ceux de `picked`, que la
+ * personne a choisis, y entrent même s’ils sont à une autre zone.
+ */
+export function createArea(scene: AreaScene, frame: BoardObject, picked: readonly string[] = []): AreaDrop & { parentId: string | null } {
   const drop: AreaDrop = { parents: new Map(), targetIds: new Set(), takenIds: new Set(), crowded: false };
   const unit: AreaUnit = { objects: [frame], members: [frame], frames: [frame], box: frame, parentId: null, locked: false, eligible: true };
   const layout = areaLayout(scene, frame);
   const parent = scene.frames.find(area => holdsUnit(area, unit, frame) && layout.accepts(unit, area));
   if (parent) layout.attach(unit, parent.id);
-  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), () => true, scene.limit - 1);
+  let budget = scene.limit - 1;
+  let left = false;
+  const chosen = new Set(surroundedUnits(scene, picked)?.filter(({ eligible }) => eligible));
+  for (const unit of chosen) {
+    if (budget < unit.members.length || !layout.accepts(unit, frame)) { left = true; continue; }
+    budget -= unit.members.length;
+    layout.attach(unit, frame.id);
+    for (const member of unit.members) drop.takenIds.add(member.id);
+  }
+  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), unit => !chosen.has(unit), budget);
   for (const id of taken.keys()) drop.takenIds.add(id);
   collectParents(scene, layout, drop.parents);
   drop.parents.delete(frame.id);
-  return { ...drop, crowded: full || layout.isCrowded(), parentId: parent?.id ?? null };
+  return { ...drop, crowded: left || full || layout.isCrowded(), parentId: parent?.id ?? null };
+}
+
+/**
+ * Ce qu’une zone neuve prendrait autour d’une sélection, ou rien si un des objets choisis ne peut pas entrer dans une zone. Le contenu
+ * d’une zone choisie la suit, une ligne tenue aux deux bouts suit ses objets, une grille se pose dedans sans lui être rattachée.
+ */
+function surroundedUnits(scene: AreaScene, ids: readonly string[]): AreaUnit[] | undefined {
+  const picked = new Set(ids);
+  const units = new Set<AreaUnit>();
+  for (const id of ids) {
+    const unit = scene.unitOf.get(id);
+    if (!unit) return undefined;
+    let parent = scene.objects.get(id)?.frameParentId;
+    for (let depth = 0; parent && !picked.has(parent) && depth < depthLimit; depth += 1) parent = scene.objects.get(parent)?.frameParentId;
+    if (parent && picked.has(parent) || !unit.members.length) continue;
+    if (!unit.eligible && !scene.grids.includes(unit.objects[0])) return undefined;
+    units.add(unit);
+  }
+  return units.size ? [...units] : undefined;
+}
+
+/**
+ * Place d’une zone neuve autour de la sélection, avec une marge que le bord d’un canevas limité peut réduire, jamais le contenu.
+ * Rien si une zone ne peut pas tenir la sélection.
+ */
+export function areaAround(scene: AreaScene, ids: readonly string[], margin: number,
+  canvas: Placement = { x: -coordinateLimit, y: -coordinateLimit, w: 2 * coordinateLimit, h: 2 * coordinateLimit }): Placement | undefined {
+  const box = united((surroundedUnits(scene, ids) ?? []).map(unit => unit.box ?? unit.objects[0]));
+  if (!box) return undefined;
+  const x = Math.min(box.x, Math.max(canvas.x, box.x - margin));
+  const y = Math.min(box.y, Math.max(canvas.y, box.y - margin));
+  const right = Math.max(box.x + box.w, Math.min(canvas.x + canvas.w, box.x + box.w + margin));
+  const bottom = Math.max(box.y + box.h, Math.min(canvas.y + canvas.h, box.y + box.h + margin));
+  return { x, y, w: right - x, h: bottom - y };
 }
 
 /** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. */

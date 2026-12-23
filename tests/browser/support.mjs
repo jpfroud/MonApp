@@ -150,7 +150,7 @@ const contextFolders = {
     'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
   'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
   'Télécharger': ['Image PNG', 'Image SVG', 'Post-it en CSV'],
-  'Ajouter à': ['Nouvelle zone', 'Plan de présentation', 'Bibliothèque de contenu'],
+  'Ajouter à': ['Zone', 'Plan de présentation', 'Bibliothèque de contenu'],
   'Verrouiller': ['Seuls les animateurs peuvent déverrouiller', 'Tout membre peut déverrouiller'],
 };
 const contextFolder = name => Object.keys(contextFolders).find(folder => contextFolders[folder].includes(name));

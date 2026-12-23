@@ -7,7 +7,7 @@ const create = 'Créer une zone autour de la sélection';
 const title = 'Décisions du groupe';
 const instruction = 'Recueillir les avis avant le vote.';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const zone = 'Nouvelle zone';
+const zone = 'Zone';
 const toOutline = 'Plan de présentation';
 const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const item = (page, name) => contextCommand(actions(page), name);
