@@ -107,10 +107,10 @@ test('Tab where a guest list cannot be indented further leaves the note open and
     await guest.keyboard.type(' et suite');
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('Alpha et suite');
-    await button(guest, 'Terminer').click();
+    await field.press('Control+Enter');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     expect((await scene()).objects).toEqual([{ ...before.objects[0], text: 'Alpha et suite' }]);
-    expect(writes).toMatchObject([{ kind: 'rich-text', objectId: source.id, textFormat: { label: { list } } }]);
+    await expect.poll(() => writes).toMatchObject([{ kind: 'edit', operations: [{ kind: 'text', objectId: source.id, format: { label: { list } } }] }]);
   }, { text: 'Alpha', list });
 });
 
