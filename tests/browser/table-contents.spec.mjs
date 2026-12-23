@@ -214,6 +214,44 @@ test('un objet lâché dans une cellule l’éclaire et l’agrandit ; une seule
   expect(await sizeOf(board)).toEqual([600, 416]);
 });
 
+test('un post-it plus ancien que le tableau passe devant lui, seul ou à plusieurs ; une seule annulation le rend', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [item('sticky', 'Un', 300, -250, 80, 80), item('sticky', 'Deux', 300, -100, 80, 80), item('sticky', 'Trois', 400, -100, 80, 80),
+    tableOf(-500, -250, grid(3, 3))] }, view);
+  const layers = async () => Object.fromEntries((await board.archive()).objects.filter(({ type }) => type === 'sticky').map(({ text, layer }) => [text, layer ?? 0]));
+  // Le jaune du papier au centre du post-it, ou le blanc du tableau qui le cache.
+  const paper = async point => { const [x, y] = await board.point(point); return page.evaluate(({ x, y }) => {
+    const canvas = document.querySelector('canvas[data-testid="board-surface"], canvas'), box = canvas.getBoundingClientRect(), ratio = canvas.width / box.width;
+    return [...canvas.getContext('2d').getImageData((x - box.x) * ratio, (y - box.y) * ratio, 1, 1).data].slice(0, 3);
+  }, { x, y }); };
+  const start = await places(board);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(...await board.point({ x: 340, y: -210 }));
+  await page.mouse.down();
+  await page.mouse.move(...await board.point({ x: 0, y: -200 }), { steps: 5 });
+  await page.mouse.move(...await board.point({ x: -400, y: -190 }), { steps: 5 });
+  await shot(page, 'ancien-pendant');
+  await expect.poll(async () => (await paper({ x: -430, y: -220 }))[2]).toBeLessThan(200);
+  await page.mouse.up();
+  await expect.poll(layers).toEqual({ Un: 1, Deux: 0, Trois: 0 });
+  await shot(page, 'ancien-lache');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await paper({ x: -430, y: -220 }))[2]).toBeLessThan(200);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+  // Deux post-it choisis ensemble.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await board.point({ x: 340, y: -60 }));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...await board.point({ x: 440, y: -60 }));
+  await page.keyboard.up('Shift');
+  await drag(page, board, { x: 340, y: -60 }, { x: -240, y: -60 });
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 1, Trois: 1 });
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+});
+
 test('un post-it s’ajoute dans la cellule choisie, par la barre, le clic droit ou Alt+double-clic', async ({ page }) => {
   const board = await areaBoard(page, { objects: [tableOf(-500, -250, grid(3, 3))] }, view);
   await page.keyboard.press('Escape');

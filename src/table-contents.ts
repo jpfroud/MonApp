@@ -32,6 +32,32 @@ export function tableUnder(scene: AreaScene, members: readonly BoardObject[], ce
   return tables.find(table => members.every(member => member !== table && above(place, member, table) > 0) && inside(table, tablePoint(table, center)));
 }
 
+/**
+ * Tableaux où arrivent les objets déplacés à ces places, et le niveau de ceux qui passeraient derrière. Un groupe ou un croquis monte d’un
+ * bloc et garde son ordre. Restent à leur niveau : une zone, un tableau, un objet que son propre tableau emporte.
+ */
+export function landingOnTables(scene: AreaScene, places: ReadonlyMap<string, Partial<Point>>) {
+  const landings: { table: BoardObject; center: Point }[] = [], layers = new Map<string, number>();
+  const { place, tables } = tablesOf(scene);
+  if (!tables.length) return { landings, layers };
+  const units = new Set([...places.keys()].flatMap(id => scene.unitOf.get(id) ?? []));
+  for (const unit of units) {
+    if (!unit.box || unit.frames.length || !unit.eligible || unit.members.some(member => member.type === 'table')) continue;
+    const moved = unit.members.find(member => places.has(member.id));
+    if (!moved) continue;
+    const to = places.get(moved.id)!, center = centerOf(unit.box);
+    center.x += (to.x ?? moved.x) - moved.x;
+    center.y += (to.y ?? moved.y) - moved.y;
+    const table = tableUnder(scene, [], center);
+    if (!table || places.has(table.id)) continue;
+    landings.push({ table, center });
+    if (unit.members.every(member => above(place, member, table) > 0)) continue;
+    const rise = (table.layer ?? 0) + 1 - Math.min(...unit.members.map(member => member.layer ?? 0));
+    for (const member of unit.members) layers.set(member.id, (member.layer ?? 0) + rise);
+  }
+  return { landings, layers };
+}
+
 const known = new WeakMap<AreaScene, Map<string, AreaUnit[]>>();
 
 /**

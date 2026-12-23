@@ -123,7 +123,7 @@ import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dy
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
-import { carriedPlaces, tableContents, tablePoint, tableUnder } from './table-contents';
+import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
@@ -3142,7 +3142,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     } else {
       let branchesDrawn = !mindMapBranches.current.length;
-      for (const original of orderedObjects.current) {
+      // Un objet glissé sur un tableau se montre devant lui, comme il y sera posé.
+      const landing = action?.kind === 'move' ? tableLandings(action, camera.zoom) : undefined, lifted = landing?.layers;
+      const receiving = new Set(landing?.landings.flatMap(({ table }) => showsLanes(table) ? [table.id] : []));
+      const ordered = lifted?.size ? [...orderedObjects.current.filter(({ id }) => !lifted.has(id)), ...orderedObjects.current.filter(({ id }) => lifted.has(id))] : orderedObjects.current;
+      for (const original of ordered) {
         if (!branchesDrawn && original.type !== 'frame') {
           context.save();
           context.globalAlpha = searchMatchIds ? searchUnmatchedOpacity : 1;
@@ -3163,7 +3167,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (reactionNote) reactionCandidates.push(placed.id);
         const emphasized = !searchMatchIds || searchMatchIds.has(placed.id) || selected.has(placed.id) || editingId === placed.id;
         const alpha = emphasized ? 1 : searchUnmatchedOpacity;
-        paintObject(context, placed, object, camera.zoom, alpha);
+        // Un post-it glissé se voit à travers la vue Colonnes, sur un fond nu : les cases du tableau n’y paraissent pas.
+        if (receiving.has(placed.id)) {
+          context.fillStyle = '#f6f7fb';
+          context.fillRect(placed.x, placed.y, placed.w, placed.h);
+        } else paintObject(context, placed, object, camera.zoom, alpha);
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
@@ -3517,6 +3525,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const written = tableLayer.current && current.current.tableCells?.selection;
     const toolsId = tableToolsLayer.current?.dataset.table;
+    aimLanes(action, camera.zoom);
     const dynamicViews = [...dynamicLayer.current?.children ?? []].map(view => [view as HTMLElement, (view as HTMLElement).dataset.table] as const);
     for (const [layer, id] of [[tableLayer.current, written?.id], [tableToolsLayer.current, toolsId], ...dynamicViews] as const) {
       const table = layer && id ? objects.get(id) : undefined;
@@ -3856,6 +3865,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
     else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+  }
+
+  /** Colonne de la vue « Colonnes » de ce tableau où tombe ce point du canevas, même sous sa dernière carte. */
+  function laneAt(id: string, point: Vector) {
+    const origin = surface.current?.getBoundingClientRect();
+    if (!origin) return;
+    const x = origin.left + toScreen(point, viewport.current).x;
+    return [...dynamicLayer.current?.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(id)}"] [data-lane]`) ?? []].find(lane => {
+      const box = lane.getBoundingClientRect();
+      return x >= box.left && x <= box.right;
+    });
   }
 
   /** Tableau montré en colonnes sous ce point de l’écran. */
@@ -6461,20 +6481,36 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
-  /** Cellules qui recevront les objets glissés s’ils sont lâchés ici. */
-  function drawCellTargets(context: CanvasRenderingContext2D, action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
+  function tableLandings(action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
     const dx = action.end.x - action.start.x, dy = action.end.y - action.start.y;
     if (!current.current.tableContents || Math.hypot(dx, dy) * zoom <= 3) return;
     const scene = currentAreas();
-    const moving = new Set(action.ids);
-    const units = new Set(action.ids.flatMap(id => scene.unitOf.get(id) ?? []));
-    if (units.size > 20) return;
+    return landingOnTables(scene, new Map(action.ids.flatMap(id => {
+      const object = scene.objects.get(id);
+      return object ? [[id, { x: object.x + dx, y: object.y + dy }] as const] : [];
+    })));
+  }
+
+  /** La vue Colonnes laisse voir l’objet glissé et montre la colonne où il ira. */
+  function aimLanes(action: Interaction | null, zoom: number) {
+    const landings = action?.kind === 'move' ? tableLandings(action, zoom)?.landings.filter(({ table }) => showsLanes(table)) ?? [] : [];
+    const tables = new Set(landings.map(({ table }) => table.id));
+    const lanes = new Set(landings.slice(0, 20).map(({ table, center }) => laneAt(table.id, center)));
+    for (const view of dynamicLayer.current?.children ?? []) {
+      const receives = tables.has((view as HTMLElement).dataset.table!);
+      if (!receives && !view.hasAttribute('data-receiving')) continue;
+      view.toggleAttribute('data-receiving', receives);
+      for (const lane of view.querySelectorAll<HTMLElement>('[data-lane]')) lane.toggleAttribute('data-aimed', lanes.has(lane));
+    }
+  }
+
+  /** Cellules qui recevront les objets glissés s’ils sont lâchés ici. */
+  function drawCellTargets(context: CanvasRenderingContext2D, action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
+    const landings = tableLandings(action, zoom)?.landings;
+    if (!landings || landings.length > 20) return;
     const seen = new Set<string>();
-    for (const unit of units) {
-      if (!unit.box || unit.frames.length || !unit.eligible) continue;
-      const center = { x: unit.box.x + unit.box.w / 2 + dx, y: unit.box.y + unit.box.h / 2 + dy };
-      const table = tableUnder(scene, unit.members, center);
-      if (!table || moving.has(table.id)) continue;
+    for (const { table, center } of landings) {
+      if (showsLanes(table)) continue;
       const local = tablePoint(table, center);
       const cell = layoutTable(table, bounds(table)).cells.find(entry => contains(entry, local));
       if (!cell || seen.has(`${table.id}:${cell.row}:${cell.column}`)) continue;
@@ -10483,7 +10519,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
