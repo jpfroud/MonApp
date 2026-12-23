@@ -306,3 +306,25 @@ test('locked objects follow their area and join the one that grows over them, an
   await apply([resize(now.get('zone'), 640), change(now.get('sealed'), { frameParentId: null })]);
   assert.equal((await scene()).get('sealed').frameParentId ?? null, null);
 });
+
+test('a new area takes the locked objects it surrounds, gives them back, and never the ones animation holds', async t => {
+  const [fixed, free, away] = [note('fixed', { locked: true }), note('free', { x: 300 }), note('away', { x: 2000, locked: true })];
+  const { writer, viewer, apply, refuse, scene } = await workshop(t, [fixed, free, away]);
+  assert.equal(writer.snapshot.areaLockedPicks, true);
+  const before = await scene();
+  const zone = area('zone');
+  const around = [create(zone), change(fixed, { frameParentId: 'zone' }), change(free, { frameParentId: 'zone' })];
+  const now = await apply(around);
+  assert.deepEqual([now.get('fixed').frameParentId, now.get('fixed').locked, now.get('fixed').x], ['zone', true, 100]);
+
+  // Hors de la zone neuve, avec un déplacement, ou vers une zone verrouillée : le verrou tient.
+  const next = area('next', { x: 1000 });
+  await refuse([create(next), change(away, { frameParentId: 'next' })], 'object_locked');
+  await refuse([create(area('far', { x: 1900 })), change(away, { x: 1950, y: 100, frameParentId: 'far' })], 'object_locked');
+  await refuse([create(area('shut', { x: 1900, locked: true })), change(away, { frameParentId: 'shut' })], 'object_locked');
+  await refuse([create(area('far', { x: 1900 })), change(away, { frameParentId: 'far' })], 'write_scope_changed', viewer);
+
+  const undone = await apply([change(now.get('fixed'), { frameParentId: null }), change(now.get('free'), { frameParentId: null }), remove(zone)]);
+  assert.deepEqual([...undone.values()].map(({ id, x, locked, frameParentId }) => [id, x, Boolean(locked), frameParentId ?? null]),
+    [...before.values()].map(({ id, x, locked }) => [id, x, Boolean(locked), null]));
+});

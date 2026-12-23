@@ -548,3 +548,45 @@ test('root text and ellipse locks use native updates and prevent archival until 
   assert.equal((await f.call(f.owner, f.lock, 'PUT', f.change(await f.objectState(), 'facilitator'))).status, 200);
   assert.equal((await f.call(f.owner, '/archive', 'POST')).status, 200);
 });
+
+test('a held note refuses every action of a member, a reader and an outsider, alone or with others', async t => {
+  const f = await fixture(t);
+  const held = await f.objectState();
+  assert.equal((await f.call(f.owner, f.lock, 'PUT', f.change(held, 'facilitator'))).status, 200);
+  const scene = async () => (await f.call(f.owner)).data.objects;
+  const before = await scene();
+  const place = { x: f.note.x, y: f.note.y, parentId: null };
+  const zone = { id: randomUUID(), type: 'frame', x: -100, y: -100, w: 380, h: 400, text: 'Zone' };
+  const single = [
+    { kind: 'delete', objectId: f.note.id }, { kind: 'update', objectId: f.note.id, patch: { x: 50 } },
+    { kind: 'update', objectId: f.note.id, patch: { fontWeight: 'bold' } }, { kind: 'update', objectId: f.note.id, patch: { text: 'Autre' } },
+    { kind: 'update', objectId: f.note.id, patch: { locked: false } }, { kind: 'update', objectId: f.note.id, patch: { locked: true } },
+  ];
+  for (const operation of single) {
+    const reply = await f.write(f.editorLive, { id: randomUUID(), ...operation });
+    assert.equal(reply.code, 'object_locked', JSON.stringify(operation));
+  }
+  const batch = async (live, type, operations) => {
+    const id = randomUUID();
+    live.send({ type, id, draftScope: live.scope, operations: operations.map(operation => ({ id: randomUUID(), ...operation })) });
+    return live.next(frame => frame.type === 'batch-error' && frame.id === id);
+  };
+  const surround = [{ kind: 'create', object: zone }, { kind: 'update', objectId: f.note.id, patch: { frameParentId: zone.id }, expectedFrameLayout: place }];
+  // Même une personne qui anime lève d’abord le verrou : il ne peut pas exister dans une zone.
+  for (const live of [f.editorLive, f.ownerLive]) {
+    const refused = await batch(live, 'op-batch-area', surround);
+    assert.equal(refused.code, 'object_locked');
+    assert.match(refused.message, /ne se range pas dans une zone/u);
+  }
+  assert.equal((await batch(f.editorLive, 'op-batch', [
+    { kind: 'update', objectId: f.sibling.id, patch: { x: 310 } }, { kind: 'update', objectId: f.note.id, patch: { x: 20 } }])).code, 'object_locked');
+  const reader = await f.connect(f.reader);
+  for (const operation of single) {
+    const id = randomUUID();
+    reader.send({ type: 'op', draftScope: f.editorLive.scope, op: { id, ...operation } });
+    assert.match((await reader.next(frame => frame.opId === id)).code, /forbidden|write/u);
+  }
+  assert.equal((await f.call(f.outsider)).status, 404);
+  assert.deepEqual(await scene(), before);
+  assert.equal((await f.objectState()).mode, 'facilitator');
+});

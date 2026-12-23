@@ -373,6 +373,8 @@ export type AreaSceneOptions = {
   lockedContent?: boolean;
   /** Un tableau emporte aussi les objets verrouillés posés dessus ; dépend du serveur. */
   tableContent?: boolean;
+  /** Une zone neuve prend aussi les objets verrouillés que la personne a choisis ; dépend du serveur. */
+  lockedPicks?: boolean;
   limit?: number;
 };
 
@@ -394,7 +396,7 @@ export type AreaUnit = {
 export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[];
   gridHolders: Map<string, BoardObject>;
   /** Grilles où lâcher autre chose qu’un post-it, de la plus petite à la plus grande. */
-  gridTargets: BoardObject[]; lockedContent: boolean; tableContent: boolean; limit: number };
+  gridTargets: BoardObject[]; lockedContent: boolean; tableContent: boolean; lockedPicks: boolean; limit: number };
 export type AreaDrag = {
   scene: AreaScene;
   /** Tout ce qui se déplace, dans l’ordre du tableau. */
@@ -430,7 +432,7 @@ function united(boxes: readonly Placement[]): Placement | undefined {
 const surfaceOf = (box: Placement) => box.w * box.h;
 
 /** Relevé du tableau au début d’un geste de zone. */
-export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeBounds, fixed = () => false, carryGrids = false, gridOthers = false, lockedContent = false, tableContent = false, limit = areaMemberLimit }: AreaSceneOptions = {}): AreaScene {
+export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeBounds, fixed = () => false, carryGrids = false, gridOthers = false, lockedContent = false, tableContent = false, lockedPicks = false, limit = areaMemberLimit }: AreaSceneOptions = {}): AreaScene {
   const index = frameIndex(objects);
   const groups = new Map<string, BoardObject[]>();
   const sources: BoardObject[][] = [];
@@ -465,7 +467,7 @@ export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeB
   const settled = (object: BoardObject) => !object.locked && !fixed(object);
   const grids = carryGrids ? objects.filter(object => object.gridArea && settled(object) && (index.children.get(object.id) ?? []).every(settled)) : [];
   const gridTargets = gridOthers ? objects.filter(object => object.gridArea && !fixed(object)).sort((a, b) => surfaceOf(a) - surfaceOf(b)) : [];
-  return { ...index, units, unitOf, frames, grids, gridHolders: gridHolders(objects, grids, frames), gridTargets, lockedContent, tableContent, limit };
+  return { ...index, units, unitOf, frames, grids, gridHolders: gridHolders(objects, grids, frames), gridTargets, lockedContent, tableContent, lockedPicks, limit };
 }
 
 /** Rattachements en cours d’essai, par-dessus ceux du tableau. */
@@ -812,7 +814,7 @@ export function createArea(scene: AreaScene, frame: BoardObject, picked: readonl
   let budget = scene.limit - 1;
   let left = false;
   const surrounded = surroundedUnits(scene, picked) ?? [];
-  const chosen = new Set(surrounded.filter(({ eligible }) => eligible));
+  const chosen = new Set(surrounded.filter(({ eligible, covered }) => eligible || scene.lockedPicks && covered));
   for (const unit of chosen) {
     if (budget < unit.members.length || !layout.accepts(unit, frame)) { left = true; continue; }
     budget -= unit.members.length;
@@ -841,7 +843,7 @@ function surroundedUnits(scene: AreaScene, ids: readonly string[]): AreaUnit[] |
     let parent = scene.objects.get(id)?.frameParentId;
     for (let depth = 0; parent && !picked.has(parent) && depth < depthLimit; depth += 1) parent = scene.objects.get(parent)?.frameParentId;
     if (parent && picked.has(parent) || !unit.members.length) continue;
-    if (!unit.eligible && !scene.grids.includes(unit.objects[0])) return undefined;
+    if (!unit.eligible && !(scene.lockedPicks && unit.covered) && !scene.grids.includes(unit.objects[0])) return undefined;
     units.add(unit);
   }
   return units.size ? [...units] : undefined;
