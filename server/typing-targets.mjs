@@ -23,9 +23,9 @@ export function createCurtainReader(db, curtain) {
 }
 
 /**
- * Objets dont le texte en cours de frappe peut se montrer. Relu dans la base à chaque envoi, ou dès que le tableau change pour l’objet lui-même : une manche privée, une étape masquée,
- * un verrou ou une suppression s’y lisent dès leur enregistrement, avant même que la salle l’apprenne. Un visiteur ne montre que les
- * textes qu’il pourrait enregistrer.
+ * Objets dont le texte en cours de frappe peut se montrer. Relu dans la base à chaque envoi, et l’objet lui-même dès que le tableau
+ * change : une manche privée, une étape masquée, un verrou ou une suppression s’y lisent dès leur enregistrement, avant même que la
+ * salle l’apprenne. Un visiteur ne montre que les textes qu’il pourrait enregistrer.
  */
 export function createTypingTargets(db, { privateRoundActive, linkedCopy, curtain, visitorWrites }) {
   const target = db.prepare(`SELECT created_revision AS generation, json_extract(payload, '$.type') AS type,
