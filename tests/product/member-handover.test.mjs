@@ -159,3 +159,23 @@ test('a board created after the preview, or two removals at once, are never hand
   const answers = await Promise.all([removeWith(editor, owner, token), removeWith(editor, owner, token)]);
   assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409]);
 });
+
+test('someone who keeps changing their boards cannot stop their own removal', { timeout: 30_000 }, async t => {
+  const { owner, editor, reader, design, call, create, status, sql, path, preview, removeWith } = await fixture(t);
+  const boards = [await create(editor, 'Premier', design.id)];
+  const whole = (user, heir, token, extra) => call(owner, path(user, null), 'DELETE', { heirId: heir.id, token, whole: true, ...extra });
+  const first = await preview(editor);
+  boards.push(await create(editor, 'Deuxième', design.id));
+  assert.equal((await removeWith(editor, owner, first.token)).data.code, 'departure_changed');
+  const second = await preview(editor);
+  boards.push(await create(editor, 'Troisième', design.id));
+  // Chaque reçu a son usage, et ne vaut que pour la personne et le destinataire annoncés.
+  assert.equal((await removeWith(editor, owner, second.wholeToken)).data.code, 'departure_changed');
+  assert.equal((await whole(editor, owner, second.token)).data.code, 'departure_changed');
+  assert.equal((await whole(editor, reader, second.wholeToken)).data.code, 'departure_changed');
+  assert.equal((await whole(reader, owner, second.wholeToken)).data.code, 'departure_changed');
+  assert.equal((await whole(editor, owner, second.wholeToken, { whole: 'oui' })).status, 400);
+  assert.deepEqual(sql(roles, editor.id), [{ role: 'member' }]);
+  assert.equal((await whole(editor, owner, second.wholeToken)).status, 200);
+  for (const board of boards) assert.deepEqual([await status(owner, board), await status(editor, board)], [200, 404]);
+});

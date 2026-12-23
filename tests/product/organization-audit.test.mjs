@@ -13,7 +13,7 @@ async function fixture(t) {
   const [admin, editor, reader, outsider] = await Promise.all([
     account(app.url, 'Nour'), account(app.url, 'Camille'), account(app.url, 'Luc'), account(app.url, 'Robin'),
   ]);
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(admin, '/api/organizations', 'POST', { name: 'Organisation privée' })).data.organization;
   const path = `/api/organizations/${org.id}`;
   const space = (await call(admin, `${path}/spaces`, 'POST', { name: 'Espace privé' })).data.space;
@@ -99,7 +99,9 @@ test('organization audit is owner-only, metadata-only and paginates a stable key
 
   await call(editor, `/api/boards/${duplicate.id}`, 'DELETE');
   await call(editor, `/api/boards/${restored.id}`, 'DELETE');
-  await call(admin, `${path}/members/${editor.id}`, 'DELETE');
+  const pin = { 'X-MonApp-Account': admin.id };
+  const { token: handover } = (await call(admin, `${path}/members/${editor.id}?heir=${admin.id}`, 'GET', undefined, pin)).data;
+  assert.equal((await call(admin, `${path}/members/${editor.id}`, 'DELETE', { heirId: admin.id, token: handover }, pin)).status, 200);
   await restart();
   const removed = (await audit(admin, '?limit=1')).data.events[0];
   assert.equal(removed.type, 'organization.member.removed');

@@ -36,7 +36,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} organization={organization} choose={chooseOrganization} create={createOrganization}
-        invite={invite} leave={leave} manage={item => go('organization', { organizationId: item.id })}/>
+        invite={invite} leave={leave} showAll={() => go('spaces')} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
         {entry('rooms', 'Salons', DoorOpen, rooms?.length)}
