@@ -4990,7 +4990,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     hasLinkedCopies: boardId => boardSyncedCopies.has(boardId),
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
-    recordEvent: recordBoardEvent,
+    recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId),
   });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,

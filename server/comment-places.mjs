@@ -143,6 +143,10 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
       if (displaced.has(key) || curtainFields.every(field => object[field] === next[field]) || !stepsOf(boardId).has(object.id)) return;
       displaced.set(key, { boardId, before: object });
     },
+    /** Masquée ou révélée, une étape repart de ce qui est sous elle à cet instant. */
+    restart(boardId, stepId) {
+      for (const passage of passedOver) if (passage.startsWith(`${boardId}/${stepId}/`)) passedOver.delete(passage);
+    },
     /** Fin de la transaction. Une étape masquée déplacée emporte les fils posés sous elle ; réduite, elle les garde dans ses bords. */
     settle() {
       for (const boardId of new Set([...displaced.values()].map(entry => entry.boardId))) {

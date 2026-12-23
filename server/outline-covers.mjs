@@ -23,7 +23,7 @@ export function outlineCoverInput(value) {
  * Une étape masquée est un rideau commun à toutes les personnes du tableau, pas un droit d’accès : son contenu leur est toujours transmis.
  * `mayReveal` dit si une personne peut l’ouvrir. Pour les autres, aucun geste ne change ce qu’il cache.
  */
-export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere }) {
+export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged }) {
   const hasCurtain = db.prepare(`SELECT 1 FROM board_presentation_outlines WHERE board_id = ? AND instr(steps, '"hidden":true')`);
   const facesCurtain = (boardId, userId) => Boolean(hasCurtain.get(boardId)) && !mayReveal(boardId, userId);
   // Sans le filtre des étapes présentables : grouper ou convertir l’objet ne doit pas ôter son cache.
@@ -160,6 +160,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
           if (hidden) requireRoom(boardId, 'Révélez-en une avant de masquer celle-ci.');
           saveOutline(boardId, steps.map(step => step === target ? { ...step, hidden } : step));
           recordEvent(boardId, hidden ? 'board.outline_step.hidden' : 'board.outline_step.revealed', userId, { subjectId: objectId });
+          coverChanged(boardId, objectId);
         }
         // Ce qui a été ouvert avant continue de montrer l’étape : la personne qui masque doit le savoir.
         return { changed, covers: list(boardId), ...(hidden && readableElsewhere(boardId) && { readableElsewhere: true }) };

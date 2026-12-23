@@ -19,11 +19,14 @@ async function hidden(t, objects, steps) {
     const { status, data } = await f.call(f.owner, path, 'PATCH', body, negotiated);
     assert.equal(status, 200, data.message);
   };
-  for (const { id, type } of steps) {
+  const generations = new Map();
+  const cover = async (action, { id }) => change(`${outline}/covers`,
+    { action, objectId: id, generation: generations.get(id), draftScope: (await get(f.path)).draftScope });
+  for (const step of steps) {
     const [{ outline: { version } }, { revision, draftScope }] = [await get(outline), await get(f.path)];
-    await change(outline, { action: 'add', objectId: id, kind: type, observedRevision: revision, expectedVersion: version, draftScope });
-    const { generation } = (await get(outline)).outline.steps.find(step => step.id === id);
-    await change(`${outline}/covers`, { action: 'hide', objectId: id, generation, draftScope });
+    await change(outline, { action: 'add', objectId: step.id, kind: step.type, observedRevision: revision, expectedVersion: version, draftScope });
+    generations.set(step.id, (await get(outline)).outline.steps.find(({ id }) => id === step.id).generation);
+    await cover('hide', step);
   }
   const layout = ({ x, y, frameParentId = null }) => ({ expectedFrameLayout: { x, y, parentId: frameParentId } });
   const shift = (dx, dy, moved = objects) => f.batch(moved.map(object => {
@@ -37,7 +40,7 @@ async function hidden(t, objects, steps) {
     assert.equal((await f.operation({ kind: 'update', objectId: step.id, patch: { frameParentId }, ...layout(step) })).type, 'op');
     step.frameParentId = frameParentId;
   }
-  return { ...f, shift, attach };
+  return { ...f, shift, attach, cover };
 }
 
 test('une étape masquée emporte ses fils quand sa zone bouge, et rien d’autre', { timeout: 20_000 }, async t => {
@@ -69,6 +72,13 @@ test('une étape masquée emporte ses fils quand sa zone bouge, et rien d’autr
   assert.equal((await f.shift(-210, -60)).type, 'op');
   assert.deepEqual(await places(), [at(300, 200), at(300, 200), at(700, 500), at(600, 300), { objectId: inside.id }]);
   assert.ok(!isHidden([step], crossed));
+
+  // Révélée puis masquée de nouveau, l’étape cache tout ce qui est alors sous elle.
+  assert.equal((await f.shift(200, 50)).type, 'op');
+  await f.cover('reveal', step);
+  await f.cover('hide', step);
+  assert.equal((await f.shift(-200, -50)).type, 'op');
+  assert.deepEqual((await places())[3], at(400, 250));
 });
 
 test('sous plusieurs étapes masquées, un fil tient à la plus petite', { timeout: 20_000 }, async t => {
