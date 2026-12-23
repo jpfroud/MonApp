@@ -23,9 +23,13 @@ test('un menu ouvert avant la réponse du serveur copie le texte affiché, copie
   await canvas.press('Shift+F10');
   const copy = await contextCommand(menu(page), 'Copier le texte');
   await expect(copy).toBeVisible();
-  // La réponse arrive pendant que le menu est ouvert : il garde sa commande.
+  const entries = () => menu(page).getByRole('menuitem').allTextContents();
+  const shown = await entries();
+  // La réponse arrive pendant que le menu est ouvert : il garde ses commandes, et aucune ne se déplace sous le pointeur.
   receipts.resume();
   await everythingConfirmed(page);
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  expect(await entries()).toEqual(shown);
   await copy.click();
   await expect(page.getByText('Texte copié.', { exact: true })).toBeVisible();
   const [text] = await page.evaluate(() => window.written);

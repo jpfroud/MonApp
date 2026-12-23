@@ -16258,7 +16258,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const link = normalizeObjectLink(single?.linkUrl);
     if (link) content.push(menuItem('Contenu', 'Ouvrir le lien associé', 'link', () => { window.open(link, '_blank', 'noopener,noreferrer'); }));
-    if (selectedTagNotes && !selectionTagsPending || sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
+    if (selectedTagNotes || sticky && canEditQuickNoteTags && !sticky.locked && sticky.opacity !== 0 && !linkedCopyIds.has(sticky.id)) {
       content.push(menuItem('Contenu', 'Étiquettes', 'tag', () => openBarPanel('tags')));
     }
 
