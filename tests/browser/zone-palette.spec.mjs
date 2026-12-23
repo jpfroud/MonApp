@@ -92,7 +92,7 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   await expect(palette(page)).toHaveCount(0);
   await canvas(page).click({ position: { x: 170, y: 155 } });
   await expect.poll(async () => (await scene(page, boardId)).objects).toHaveLength(2);
-  expect((await scene(page, boardId)).objects.find(object => !object.gridArea)).toMatchObject({ type: 'frame', w: 560, h: 340 });
+  expect((await scene(page, boardId)).objects.find(object => !object.gridArea)).toMatchObject({ type: 'frame', w: 720, h: 608 });
 });
 
 test('les deux zones suivent le pointeur et publient la géométrie de l’aperçu au dépôt', async ({ page }) => {
@@ -111,7 +111,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
   });
   const view = await open(page, boardId);
   for (const [index, item] of [
-    { label: 'Zone libre', w: 560, h: 340, title: 0 }, { label: 'Zone en grille', w: 420, h: 80, title: 64 },
+    { label: 'Zone libre', w: 720, h: 608, title: 0 }, { label: 'Zone en grille', w: 420, h: 80, title: 64 },
   ].entries()) {
     await trigger(page).click();
     const bounds = await canvas(page).boundingBox();
@@ -145,7 +145,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await expect(undo).toBeEnabled();
   await undo.click();
-  await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ w: 560, h: 340 }]);
+  await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ w: 720, h: 608 }]);
 });
 
 test('la sortie du canevas, la perte du droit et Échap annulent un glisser déjà commencé', async ({ page, browser, baseURL }) => {
@@ -208,7 +208,7 @@ test('la palette Zones reste entièrement accessible au toucher à 390 pixels', 
     expect(popover.x).toBeGreaterThanOrEqual(0);
     expect(popover.x + popover.width).toBeLessThanOrEqual(390);
     await choice(editor, 'Zone libre').tap();
-    await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ x: -171.5, y: -104, w: 343, h: 208 }]);
+    await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ x: -171.5, y: -144.5, w: 343, h: 289 }]);
     await expect(palette(editor)).toHaveCount(0);
   } finally { await context.close(); }
 });

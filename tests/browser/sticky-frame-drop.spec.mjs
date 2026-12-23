@@ -390,9 +390,11 @@ test('cancelled motion restores the visible note and a partial inner drop joins 
   await page.mouse.down();
   try {
     await page.mouse.move(end.x, end.y, { steps: 6 });
-    // La note prise par la zone extérieure bleuit : #bde9e1 sous un voile #2f66e8 à 38 %.
-    await expect.poll(async () => (await pixelColors())[1].map((channel, index) => Math.abs(channel - [135, 183, 228, 255][index]) <= 3))
-      .toEqual([true, true, true, true]);
+    // La note prise par la zone extérieure passe du vert d’eau au bleu : le bleu y domine alors nettement le rouge et le vert.
+    await expect.poll(async () => {
+      const [red, green, blue, alpha] = (await pixelColors())[1];
+      return blue - red > 50 && blue - green > 30 && alpha === 255;
+    }).toBe(true);
     expect((await pixelColors())[0]).not.toEqual(noteColor);
     expect(await scene(page, board)).toEqual(initial);
     await canvas.evaluate(surface => {

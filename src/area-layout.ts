@@ -13,7 +13,7 @@ type AreaLayout = {
 export type AreaLayoutPlan = { observedRevision: number; areaId: string; expected: AreaLayout; next: AreaLayout };
 
 /** Ordre de lecture : de haut en bas, puis de gauche à droite pour les post-it d’une même rangée. */
-function readingOrder(notes: readonly BoardObject[]) {
+export function readingOrder(notes: readonly BoardObject[]) {
   const rows: { bottom: number; notes: BoardObject[] }[] = [];
   for (const note of [...notes].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const row = rows.at(-1);

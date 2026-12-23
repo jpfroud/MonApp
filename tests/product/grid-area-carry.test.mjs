@@ -142,3 +142,16 @@ test('a refused gesture waits for the change that refused it', async () => {
   assert.equal(next.observedRevision, 6);
   assert.equal(await nextGridPlan(plan, () => ({ objects: new Map(), revision: 7 })), undefined);
 });
+
+test('a moved grid leaves out a note that someone else moved in the meantime', () => {
+  const before = scene([...'ab']);
+  const loose = id => ({ id, type: 'sticky', text: id, x: 900, y: 10, w: 160, h: 160 });
+  for (const id of 'xy') before.set(id, loose(id));
+  const plan = gridAreaPlan(before, 5, { kind: 'geometry', source: before.get('g'), geometry: { x: 800, y: 0, w: 600 }, noteIds: [...'axby'] });
+  const now = new Map(before).set('x', { ...before.get('x'), x: 2000 });
+  const carried = carriedGridPlan(plan, now, 9);
+  assert.deepEqual(carried.areas[0].next, { x: 800, y: 0, w: 600, text: 'Idées', noteIds: [...'aby'] });
+  assert.deepEqual(carried.notes.map(({ id }) => id).sort(), [...'aby']);
+  now.delete('y');
+  assert.equal(ids(carriedGridPlan(plan, now, 9)), 'ab', 'or deleted');
+});

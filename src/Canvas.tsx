@@ -38,8 +38,10 @@ import { hiddenMembersOfSelectedGroups } from './arrange';
 import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
 import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
+import { coveredByGrid } from './grid-cover';
+import { fitToView } from './view-fit';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
-import { carriedOthers, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
+import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { othersOf } from './grid-others';
 import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
@@ -1677,7 +1679,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const box = dragBox(start, end);
   const dimensions: Record<DrawableObjectType, [number, number]> = {
     sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 36], pen: [1, 1],
-    line: [162, 0], arrow: [162, 0], frame: [560, 340], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
+    line: [162, 0], arrow: [162, 0], frame: [720, 608], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
@@ -1792,6 +1794,8 @@ type FrameSelectionObservation = { sources: BoardObject[]; revision: number };
 type GridDrag = {
   source: BoardObject;
   candidates: string[];
+  /** Tableau au début du geste d’une grille, pour les post-it qu’elle recouvre. */
+  areas?: AreaScene;
   preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box };
 };
 type StickySketchGesture = { pointerId: number; before: StickySketch; camera: Viewport }
@@ -6063,17 +6067,42 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: area.id, patch: geometry }, intent);
   }
 
+  /** Un objet que le plan masque n’est pas dans les objets affichés. */
+  const isShown = (id: string) => objectsById.current.has(id);
+
+  const coverDrop = (grid: GridAreaObject, areas: AreaScene): AreaDrop => {
+    const { takenIds, crowded } = coveredByGrid(areas, grid, isShown);
+    return { parents: new Map([...takenIds].map(id => [id, grid.id])), targetIds: new Set(takenIds.size ? [grid.id] : []), takenIds, crowded };
+  };
+
+  /** Place ou agrandit une grille, qui prend du même coup les post-it qu’elle recouvre. */
+  function placeGrid(source: GridAreaObject, geometry: Pick<FrameBounds, 'x' | 'y' | 'w'>, takes: boolean) {
+    const { gridAreaControls, onInteractionError } = current.current;
+    const cover = takes ? coveredByGrid(currentAreas(), { ...source, ...geometry }, isShown) : undefined;
+    if (cover?.crowded) onInteractionError?.(`Cette grille est pleine : elle range déjà ${gridAreaLimit} post-it.`);
+    gridAreaControls?.edit({ kind: 'geometry', source, geometry, ...(cover?.takenIds.size && { noteIds: cover.noteIds }) });
+  }
+
   /** Zones qui recevront des objets si le geste s’arrête ici, et objets concernés. */
   function areaPreview(action: Interaction | null): AreaDrop | undefined {
-    if (action?.kind === 'move' && action.area) {
+    if (action?.kind === 'move' && (action.area || isGridArea(action.gridDrag?.source))) {
       const x = action.end.x - action.start.x;
       const y = action.end.y - action.start.y;
       if (Math.hypot(x, y) * viewport.current.zoom <= 3) return undefined;
       const keepParent = Boolean(action.keepParent);
       if (action.drop?.x !== x || action.drop.y !== y || action.drop.keepParent !== keepParent) {
-        action.drop = { x, y, keepParent, result: resolveAreaDrag(action.area.drag, x, y, keepParent) };
+        const { area, gridDrag } = action;
+        const grid = gridDrag?.source;
+        const result = isGridArea(grid) ? keepParent ? undefined : coverDrop({ ...grid, x: grid.x + x, y: grid.y + y }, gridDrag!.areas ??= currentAreas())
+          : resolveAreaDrag(area!.drag, x, y, keepParent);
+        if (!result) return undefined;
+        action.drop = { x, y, keepParent, result };
       }
       return action.drop.result;
+    }
+    if (action?.kind === 'resize' && isGridArea(action.object) && action.end !== action.grip) {
+      const { w, h } = gridResizeLayout(action.object, action.end.x);
+      return coverDrop({ ...action.object, w, h }, action.areas ??= currentAreas());
     }
     if (action?.kind === 'resize' && action.areas && action.end !== action.grip) {
       const { x, y, w, h } = { ...action.object, ...resizedGeometry(action) };
@@ -6091,7 +6120,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.save();
     context.globalAlpha = 1;
     context.setLineDash([]);
-    context.fillStyle = '#2f66e861';
+    context.fillStyle = SELECTED;
+    // La teinte remplace la couleur de l’objet et garde son texte lisible : posée par-dessus, elle grisait le jaune.
+    const tint = (fill: () => void) => {
+      // Sur un fond transparent, « color » peindrait un bleu opaque : du blanc passe d’abord dessous.
+      context.globalCompositeOperation = 'destination-over';
+      context.fillStyle = '#ffffff';
+      fill();
+      context.fillStyle = SELECTED;
+      context.globalCompositeOperation = 'color';
+      fill();
+      context.globalCompositeOperation = 'source-over';
+      context.globalAlpha = .25;
+      fill();
+    };
     for (const id of drop.takenIds) {
       const object = objects.get(id);
       if (!object || object.type === 'frame' || !objectIsVisible(object, view, objects, zoom)) continue;
@@ -6103,10 +6145,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const angle = shapeRotationDegrees(object);
       if (angle) rotateContext(context, object.x + object.w / 2, object.y + object.h / 2, angle);
       if (object.type === 'text' || object.type === 'sticky' && object.shape !== 'ellipse') {
-        context.fillRect(object.x, object.y, object.w, object.h);
+        tint(() => context.fillRect(object.x, object.y, object.w, object.h));
       } else {
         shapePath(context, object, bounds(object));
-        context.fill();
+        tint(() => context.fill());
       }
       context.restore();
     }
@@ -6161,7 +6203,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const x = drag.source.x + dx;
     const y = drag.source.y + dy;
     if (isGridArea(source)) {
-      gridAreaControls.edit({ kind: 'geometry', source, geometry: { x, y, w: source.w } });
+      placeGrid(source, { x, y, w: source.w }, !keepParent);
     } else if (preview) {
       gridAreaControls.edit({ kind: 'note', source, destination: { areaId: preview.areaId, index: preview.index,
         expectedArea: preview.expectedArea } });
@@ -9215,6 +9257,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  /** Post-it que prendrait la grille ainsi déplacée, d’après les places reçues : une course a pu en amener ou en retirer. */
+  function coveredAt(gridId: string, dx: number, dy: number) {
+    return withReceived(() => {
+      const grid = objectsById.current.get(gridId);
+      return isGridArea(grid) ? [...coverDrop({ ...grid, x: grid.x + dx, y: grid.y + dy }, currentAreas()).takenIds] : [];
+    });
+  }
+
   /** Objets existants que modifie un geste terminé ; rien pour un clic, ni pour une création sans contenu. */
   function gestureWrites(action: WritingGesture): Omit<CanvasGesture, 'run'> | undefined {
     if (action.kind === 'erase') return action.hits.size ? { ids: [...action.hits.keys()], confirmed: action.hits.size > 1 || Boolean(action.cuts) } : undefined;
@@ -9225,8 +9275,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const ids = new Set([...action.ids, ...areaPreview(action)?.parents.keys() ?? [], ...grids.flatMap(area => [area.id, ...area.gridArea.noteIds])]);
       const { area, start, end, keepParent, branch } = action;
       if (branch?.target) return { ids: [...ids, branch.target], confirmed: true };
+      const takes = isGridArea(source) && !keepParent;
       return { ids: [...ids], grid: grids.length > 0, confirmed: ids.size > 1,
-        covers: area && (() => withReceived(() => touchedByAreas(area.ids, end.x - start.x, end.y - start.y, Boolean(keepParent), area.drag.moving))) };
+        covers: takes ? () => coveredAt(source.id, end.x - start.x, end.y - start.y) : area && (() => withReceived(() => touchedByAreas(area.ids, end.x - start.x, end.y - start.y, Boolean(keepParent), area.drag.moving))) };
     }
     if (action.kind === 'spacing') {
       const { axis, gap, ids } = action;
@@ -9337,7 +9388,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const { gridAreaControls } = current.current;
         if (!gridAreaControls || gridAreaControls.busy) return false;
         const { w } = gridResizeLayout(object, action.end.x);
-        gridAreaControls.edit({ kind: 'geometry', source: latestOwn(action.object, released.since), geometry: { x: action.object.x, y: action.object.y, w } });
+        const source = latestOwn(action.object, released.since);
+        if (isGridArea(source)) placeGrid(source, { x: action.object.x, y: action.object.y, w }, true);
         return;
       }
       if (gridAreaParent(object)) return false;
@@ -9414,6 +9466,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       } else {
         object = makeObject(action.type, action.id, action.start, action.end, action.path, click, shape, action.strokeStyle);
         if (action.type === 'connector') Object.assign(object, current.current.connectorStyle);
+        else if (action.type === 'frame' && click) Object.assign(object, fitToView(object, undefined, current.current.navigationFrame ?? current.current.canvasBounds));
         else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
       }
       if (action.type === 'connector' && !click) {
@@ -9898,7 +9951,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const selected = ids.length === 1 ? objectsById.current.get(ids[0]) : undefined;
       const { gridAreaControls } = current.current;
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
-        gridAreaControls.edit({ kind: 'geometry', source: selected, geometry: { x: selected.x + nudge.dx, y: selected.y + nudge.dy, w: selected.w } });
+        placeGrid(selected, { x: selected.x + nudge.dx, y: selected.y + nudge.dy, w: selected.w }, true);
       } else {
         latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy, undefined, undefined, undefined, false, known);
         current.current.onMoveFinished?.();
@@ -9910,7 +9963,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const target = ids.length === 1 ? objectsById.current.get(ids[0]) : undefined;
     // Une flèche tenue s’ajoute au pas qui attend déjà ; un nouvel appui reste une étape à part.
     nudge.held = whenWritable({ ids, grid: isGridArea(target), confirmed: () => withReceived(() => movesTogether(ids, nudge.dx, nudge.dy)),
-      covers: () => withReceived(() => touchedByAreas(ids, nudge.dx, nudge.dy, false, known)), joins: last => {
+      covers: () => isGridArea(target) ? coveredAt(target.id, nudge.dx, nudge.dy)
+        : withReceived(() => touchedByAreas(ids, nudge.dx, nudge.dy, false, known)), joins: last => {
       if (!repeated || !previous?.held || last.run !== previous.held.run || previous.key !== nudge.key) return false;
       previous.dx += dx;
       previous.dy += dy;

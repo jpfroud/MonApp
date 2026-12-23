@@ -4,7 +4,7 @@ import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
 import { emojiImage } from '../board-shell/emojis';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
 import PhotoMenu, { photoAnchor } from '../board-shell/PhotoMenu';
-import { fitToView, type PhoneView } from '../view-fit';
+import { canvasSize, fitToView, type PhoneView } from '../view-fit';
 import ImagesPanel, { type ImagePanelChoice } from '../board-shell/ImagesPanel';
 import ActionsPanel, { type PanelAction } from '../board-shell/PanelActions';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from '../board-shell/quick-place';
@@ -122,7 +122,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   };
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (commit) remember({ tables: kind });
-    const size = fitToView(module.panelObjectSize(kind === 'table' ? 'table' : 'frame'), view());
+    const size = fitToView(module.panelObjectSize(kind === 'table' ? 'table' : 'frame'), view(),
+      kind === 'table' ? undefined : canvasSize(editing.canvasBounds));
     if (kind === 'table') return placement.current?.place({ ...size, refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => finish({ ...module.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
     return placement.current?.place({ ...size, contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
