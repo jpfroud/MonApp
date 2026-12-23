@@ -13,6 +13,14 @@ export function tableWriteOf(operations) {
   return operations.find(operation => operation.kind === 'update' && operation.expectedFrameLayout === undefined);
 }
 
+/** Un post-it retiré parce que son texte entre dans le tableau dit quel texte il portait : une correction arrivée entre-temps refuse le lot. */
+function areaOperation(item, writesTable) {
+  if (!writesTable || item?.kind !== 'delete' || !Object.hasOwn(item, 'expectedText')) return operationInput(item);
+  const { expectedText, ...rest } = item;
+  if (expectedText !== null && (typeof expectedText !== 'string' || expectedText.length > 8192)) throw invalid('Le texte attendu doit accompagner le retrait d’un post-it.');
+  return { ...operationInput(rest), expectedText };
+}
+
 // Un seul geste peut créer, supprimer, déplacer ou redimensionner une zone et rattacher les objets concernés.
 // Un lot qui ne fait que supprimer, ou que créer, porte aussi le contenu : la zone part et revient entière,
 // et les post-it d’une grille partent et reviennent ensemble à leur place.
@@ -30,7 +38,7 @@ export function areaBatchOperations(input) {
   const ids = new Set();
   const objects = new Set();
   return Array.from(input, item => {
-    const operation = operationInput(item);
+    const operation = areaOperation(item, Boolean(table));
     const objectId = operation.kind === 'create' ? operation.object.id : operation.objectId;
     if (ids.has(operation.id) || objects.has(objectId)) throw invalid('Une action de zone exige des opérations et des objets distincts.');
     ids.add(operation.id);

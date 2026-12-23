@@ -346,7 +346,7 @@ test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
     const link = await owner.request.post(`/api/boards/${board.id}/visitor-link`, { data: { durationHours: 1 }, headers });
     expect(link.status()).toBe(201);
     await guest.goto(`/visiteur#visiteur=${(await link.json()).token}`);
-    await button(guest, 'Ouvrir en lecture seule').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
     await shows(guest, tagged, blue);
     await hoverTags(guest, tagged, 30);

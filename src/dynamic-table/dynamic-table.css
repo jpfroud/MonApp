@@ -9,6 +9,7 @@
 .dynamic-table__bar { position: absolute; left: var(--bar-x, 0px); bottom: calc(100% + 26 * var(--px)); transform: var(--flat); transform-origin: 0 100%; display: flex; align-items: center; gap: 2px; padding: 2px; width: max-content; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; white-space: nowrap; pointer-events: auto; }
 .dynamic-table__name { max-width: 220px; min-height: 28px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 650 !important; border-radius: 6px; }
 input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f66e8); background: #fff; }
+.dynamic-table__tabs > [role="tablist"] { display: flex; gap: 2px; }
 .dynamic-table__tabs { display: flex; gap: 2px; padding: 0 4px; border-inline: 1px solid #e4e6ee; }
 .dynamic-table__tabs button { display: flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 8px; border-radius: 6px; }
 .dynamic-table__tabs [aria-selected="true"] { background: #e9effd; color: #1f4fc4; }
@@ -38,7 +39,7 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .dynamic-table__starts span { font-size: 13px; color: #5d6075; }
 .dynamic-table .dynamic-table__skip { min-height: 32px; padding: 0 12px; color: #1f4fc4; border-radius: 6px; }
 
-.table-lanes { position: absolute; inset: 0; display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; }
+.table-lanes { position: absolute; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
 .table-lanes[data-dragging] { overflow: visible; }
 .table-lanes__lane { flex: 1 0 200px; display: flex; flex-direction: column; gap: 8px; min-height: min-content; height: max-content; padding: 10px; background: #e9ebf3; border-radius: 8px; box-sizing: border-box; }
 .table-lanes__lane[data-over] { outline: 2px solid var(--selection, #2f66e8); }

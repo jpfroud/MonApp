@@ -59,7 +59,7 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 
 - Un administrateur lit ce réglage sans pouvoir le changer. Chaque changement est inscrit au journal, retire les liens déjà donnés et ferme les visites en cours.
 - L’accord vaut pour la connexion obligatoire telle qu’elle est ce jour-là. La régler de nouveau, ou la rendre obligatoire après coup, referme tout : le propriétaire accorde de nouveau.
-- L’accord suit la personne qui l’a donné. Après une cession de l’espace, il tombe et la nouvelle personne propriétaire l’accorde à son tour. Si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent : fermer le réglage pour les retirer.
+- L’accord suit la personne qui l’a donné. Après une cession de l’espace, il tombe et la nouvelle personne propriétaire l’accorde à son tour. Si cette personne est suspendue par l’annuaire, les liens donnés sous son accord sont retirés : à son retour, il faut en créer de nouveaux.
 - Durée maximale d’un lien, comptée depuis sa création même s’il est prolongé : sept jours tant que personne ne l’a changée ; de 1 jour à 1 an ensuite. Une visite, elle, se referme après sept jours au plus : le visiteur rouvre le lien.
 - Le lien d’un tableau personnel dure un an au plus.
 - Un tableau archivé, une classification restrictive ou retirée de la liste, un propriétaire d’organisation suspendu : le lien se ferme toujours.

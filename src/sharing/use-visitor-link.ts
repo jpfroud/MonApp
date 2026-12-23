@@ -21,16 +21,23 @@ type Replacement = { access: VisitorAccess; from: 'access' | 'settings' };
 const defaultSettings: VisitorLinkSettings = { end: { choice: '720', day: '' }, capacity: 50, noteComments: false, protect: false };
 /** Ce que permet un serveur qui n’annonce pas de maximum. */
 const standardMaximum = 168;
+export const linkDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const longestTimer = 2 ** 31 - 1;
 const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const controls = /[\p{Cc}\p{Bidi_Control}]/u;
 const segments = new Intl.Segmenter('fr', { granularity: 'grapheme' });
 
 /** L’adresse à diffuser. Elle nomme le tableau, pour qu’une personne qui y a déjà accès entre avec son compte plutôt qu’en visiteur. */
-function visitorAddress(token: string, access: VisitorAccess, boardId: string) {
+function visitorAddress(token: string, boardId: string) {
   const destination = new URL('/visiteur', window.location.origin);
-  destination.hash = new URLSearchParams({ visiteur: token, ...(access === 'contribute' && { contribution: '1' }), tableau: boardId }).toString();
+  destination.hash = new URLSearchParams({ visiteur: token, tableau: boardId }).toString();
   return destination.href;
+}
+
+function refusalOf(error: unknown) {
+  if (typeof error !== 'object' || error === null) return {};
+  const details = 'details' in error ? error.details : undefined;
+  return { status: 'status' in error ? Number(error.status) : undefined, code: typeof details === 'object' && details !== null && 'code' in details ? details.code : undefined };
 }
 
 export function linkAccess(link: VisitorLink | null | undefined): VisitorAccess {
@@ -47,7 +54,7 @@ export function acceptsPassphrase(value: string) {
     && [...segments.segment(value)].filter(({ segment }) => visible.test(segment)).length >= 12;
 }
 
-/** Lien « toute autre personne » : un seul par tableau, créé avec ses réglages. Les changer en crée un nouveau. */
+/** Lien « toute autre personne » : un seul par tableau. Droit, durée et phrase se changent sans changer d’adresse. */
 export function useVisitorLink({ boardId, accountId, request, enabled, canContribute, showSettings }: {
   boardId: string; accountId: string; request: ApiRequest; enabled: boolean; canContribute: boolean;
   /** Montre les réglages avant d’y placer le curseur. */
@@ -100,7 +107,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
           return { ...next, end: allowedEnd(next.end, maximum) };
         });
         // Le serveur recalcule l’adresse à chaque ouverture ; elle manque si le lien date d’avant, ou si la clé a changé.
-        setAddress(result.link && result.token ? visitorAddress(result.token, linkAccess(result.link), boardId) : '');
+        setAddress(result.link && result.token ? visitorAddress(result.token, boardId) : '');
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
         setMaxHours(maximum);
@@ -174,7 +181,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         report(() => { setLink(result.link); setFailure('Le lien obtenu ne correspond pas aux réglages choisis. Repassez sur « Aucun accès », puis recommencez.'); });
         return;
       }
-      report(() => { setLink(result.link); setAddress(visitorAddress(result.token, granted, boardId)); setNotice('Lien visiteur créé.'); });
+      report(() => { setLink(result.link); setAddress(visitorAddress(result.token, boardId)); setNotice('Lien visiteur créé.'); });
     } catch (error) {
       report(() => {
         setFailure(closed + errorText(error, 'Le lien visiteur est momentanément indisponible.'));
@@ -187,8 +194,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     }
   }
 
-  /** Durée ou phrase d’un lien en service : son adresse ne change pas. Rend vrai si le changement est enregistré. */
-  async function adjust(change: { end: LinkEnd } | { passphrase: string }) {
+  /** Droit, durée ou phrase d’un lien en service : son adresse ne change pas. Rend vrai si le changement est enregistré. */
+  async function adjust(change: { end: LinkEnd } | { passphrase: string } | { role: 'read' | 'contribute' }) {
     const current = lifecycle.current;
     if (!current || running.current || loading || !link) return false;
     setNotice('');
@@ -196,7 +203,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       setFailure('La phrase secrète doit compter au moins 12 caractères visibles.');
       return false;
     }
-    const body = 'end' in change ? endRequest(change.end, maxHours) : change;
+    const comments = 'role' in change && change.role === 'contribute' && commentsAvailable && settings.noteComments;
+    const body = 'end' in change ? endRequest(change.end, maxHours) : { ...change, ...(comments && { noteComments: true }) };
     if (!body) {
       setFailure('Choisissez une date de fin valable.');
       return false;
@@ -204,6 +212,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     running.current = true;
     setBusy(true);
     setFailure('');
+    setReplacement(null);
     let saved = false;
     try {
       const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
@@ -211,10 +220,22 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       expiryChecked.current = null;
       setLink(result.link);
       setSettings(value => ({ ...value, protect: result.link.protected === true }));
-      setNotice('passphrase' in change ? 'Phrase secrète enregistrée. Les visiteurs présents doivent la saisir.' : 'Durée enregistrée. Le lien reste le même.');
+      setNotice('role' in change ? 'Droit enregistré. Le lien reste le même.' : 'passphrase' in change ? 'Phrase secrète enregistrée. Les visiteurs présents doivent la saisir.' : `Durée enregistrée : jusqu’au ${linkDate.format(new Date(result.link.expiresAt))}. Le lien reste le même.`);
       saved = true;
     } catch (error) {
-      if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+      if (current.signal.aborted) return false;
+      const { status, code } = refusalOf(error);
+      // Un lien dont l’adresse n’est plus connue ne change pas de droit : il se remplace, après confirmation.
+      if ('role' in change && code === 'visitor_link_replacement_required') {
+        setReplacement({ access: change.role, from: 'access' });
+        return false;
+      }
+      setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+      // Sans réponse sûre, le droit a peut-être changé : montrer l’ancien laisserait croire à un lien réduit, ou l’inverse.
+      if (code === 'visitor_link_changed' || 'role' in change && (status === undefined || status >= 500)) {
+        setLink(undefined);
+        setAddress('');
+      }
     } finally {
       if (!current.signal.aborted) { running.current = false; setBusy(false); }
     }
@@ -230,12 +251,12 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       if (patch.protect === false) clearPassphrase();
       setSettings(current => ({ ...current, ...patch }));
     },
-    /** Sans lien en service, le choix s’applique aussitôt. Sinon, il coupe les visiteurs présents : une confirmation précède. */
+    /** Le choix s’applique aussitôt. Un lien en service garde son adresse et ses visiteurs, sauf « Aucun accès », qui le retire. */
     choose(next: VisitorAccess) {
       setNotice('');
       if (next === access) setReplacement(null);
       else if (next === 'none' || access === 'none') void apply(next);
-      else setReplacement({ access: next, from: 'access' });
+      else void adjust({ role: next });
     },
     renew: () => { setNotice(''); setReplacement({ access, from: 'settings' }); },
     confirm: () => { if (replacement) void apply(replacement.access); },

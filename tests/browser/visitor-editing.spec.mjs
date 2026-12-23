@@ -255,3 +255,62 @@ test('the selection menu opens from the keyboard without moving the view, and cl
     expect(writes).toEqual([]);
   });
 });
+
+test('a right reduced while a guest types gives the text back, keeps the board open in both tabs, and widens again without a reload', async ({ browser }) => {
+  await visit(browser, {}, async ({ board, guest, linkId, stage }) => {
+    const second = await guest.context().newPage();
+    await second.goto('/visiteur');
+    const pages = [guest, second];
+    for (const page of pages) await expect(visitorTool(page, 'sticky')).toBeVisible();
+    const loads = [];
+    for (const page of pages) page.on('framenavigated', frame => { if (frame === page.mainFrame()) loads.push(frame.url()); });
+    const change = async role => expect((await board.owner.request.patch(`${board.boardPath}/visitor-link/${linkId}`, { headers: board.headers, data: { role } })).status()).toBe(200);
+    const notes = async () => (await board.scene()).objects;
+
+    await stage.dblclick(-180, -90);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('Phrase en cours');
+    const before = (await notes()).length;
+    await change('read');
+    for (const page of pages) {
+      await expect(page.getByText('Lecture seule', { exact: true })).toBeVisible();
+      await expect(visitorTool(page, 'sticky')).toHaveCount(0);
+      await expect(page.getByTestId('board-canvas')).toBeVisible();
+    }
+    await expect(editor(guest)).toHaveCount(0);
+    await expect(guest.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).toHaveValue('Phrase en cours');
+    expect((await notes()).length).toBe(before);
+    expect(JSON.stringify(await notes())).not.toContain('Phrase en cours');
+
+    await change('contribute');
+    await expect(guest.getByText('Vous pouvez maintenant modifier ce tableau. Les personnes présentes voient votre nom, votre vue et votre curseur.', { exact: true })).toBeVisible();
+    for (const page of pages) await expect(visitorTool(page, 'sticky')).toBeVisible();
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    await stage.dblclick(180, 90);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('Phrase reprise');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => JSON.stringify(await notes())).toContain('Phrase reprise');
+    expect(loads).toEqual([]);
+  });
+});
+
+test('a gesture still on its way when the right is reduced is refused by the server, given back once, and never sent again', async ({ browser }) => {
+  await visit(browser, {}, async ({ board, guest, writes, linkId, stage }) => {
+    await stage.dblclick(-180, -90);
+    await expect(editor(guest)).toBeFocused();
+    const held = board.holdNextWrite();
+    await guest.keyboard.insertText('Geste en route');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(() => held.arrived).toBe(true);
+    const sent = writes.length;
+    expect((await board.owner.request.patch(`${board.boardPath}/visitor-link/${linkId}`, { headers: board.headers, data: { role: 'read' } })).status()).toBe(200);
+    held.release();
+    await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(guest.getByRole('textbox', { name: 'Texte non enregistré', exact: true })).toHaveValue('Geste en route');
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    expect(JSON.stringify((await board.scene()).objects)).not.toContain('Geste en route');
+    // Une répétition du même envoi serait la preuve d’une boucle.
+    expect(writes.length - sent).toBeLessThanOrEqual(1);
+  });
+});
