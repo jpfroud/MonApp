@@ -63,7 +63,7 @@ Passe 51223295954 sur `00f76c4e`, tous les lots de la nuit réunis : Chromium 1 
 
 ## 22 décembre 2026, 16 h 10 UTC · Lots 02 et 07 en clôture
 
-**Effort.** `max` pour toutes les sous-sessions, jusqu’à nouvel ordre du propriétaire.
+**Effort.** `medium` pour toutes les nouvelles sous-sessions depuis le 23 décembre 2026, 2 h 50 UTC (consigne du propriétaire).
 
 **Lot 07 (`d277985a`).** Mode privé écrit, relu une fois. Deuxième sous-session en cours : résultats d’un vote dès un votant, clics de vote perdus, suites et voisins à rejouer, contre-lecture.
 

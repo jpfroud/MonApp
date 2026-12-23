@@ -132,11 +132,11 @@ export function createScenePlacements({
     return { proof, object };
   }
 
-  /** Vrai si la même personne a déjà posé ici ce contenu exact, retiré depuis : cet objet en était le premier. */
-  function returns(boardId, userId, objectId, request) {
+  /** Révision où la même personne a posé ici ce contenu exact, retiré depuis ; cet objet en était le premier. */
+  function formerPlacement(boardId, userId, objectId, request) {
     const object = statement.objectById.get(boardId, objectId);
     const origin = object?.deleted ? statement.operationAtRevision.get(boardId, object.created_revision) : undefined;
-    return origin?.user_id === userId && JSON.parse(origin.payload).scenePlacement?.request === request;
+    return origin?.user_id === userId && JSON.parse(origin.payload).scenePlacement?.request === request ? object.created_revision : undefined;
   }
 
   const receipt = (id, action, revision) => ({ id, action, revision });
@@ -155,14 +155,14 @@ export function createScenePlacements({
     }
   }
 
-  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. `verifiedRecovery` : ces objets reviennent tels quels. */
-  function writeAll(board, userId, gridIds, items, verifiedRecovery = false) {
+  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. */
+  function writeAll(board, userId, gridIds, items) {
     const time = revisionTime();
     const areaMembers = new Map();
     const restoredFrameParents = new Set();
     // Retirer un contenu est un seul geste : le rideau d’une étape masquée se vérifie une fois, à la fin.
     const curtain = coverGuard(board.id, userId);
-    const write = () => items.map(({ op, proof, permit, before, after }, index) => {
+    const write = () => items.map(({ op, proof, permit, verifiedRecovery = false, before, after }, index) => {
       const revision = board.revision + index + 1;
       const apply = () => {
         before?.();
@@ -190,8 +190,8 @@ export function createScenePlacements({
       return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
     }
     // Rétablir une pose annulée remet le même contenu : comme après une suppression, aucun outil n’est demandé.
-    const returning = returns(board.id, userId, objects[0].id, requestDigest);
-    if (!returning) requireTool(board.id, userId);
+    const former = formerPlacement(board.id, userId, objects[0].id, requestDigest);
+    if (former === undefined) requireTool(board.id, userId);
     requireSpace(board.id, [...objects, ...formats.values(), ...layouts.values()]);
     const tagged = boardTags.adopt(board.id, stickyTags);
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
@@ -209,6 +209,8 @@ export function createScenePlacements({
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
         proof: { id, action: 'place', index, size: objects.length, sidecars: sidecars({ format, table, background }), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
+        // Ses cartes synchronisées peuvent revenir après elle si c’est bien cette carte, et non une autre arrivée depuis sous son identifiant.
+        verifiedRecovery: object.type === 'card' && previous?.created_revision === former + index,
         // Supprimé entre-temps par quelqu’un, un tableau garde ses cellules le temps d’un retour : celles de la pose les remplacent.
         ...(previous && object.type === 'table' && { before: () => tables.remove(board.id, object.id, previous.created_revision) }),
         after: revision => {
@@ -218,7 +220,7 @@ export function createScenePlacements({
           return { ...(format && { textFormat: format }), ...(background && { textBackground: background }), ...(tableFields && { tableFields }), ...(table?.format && { tableTextFormat: table.format }) };
         },
       };
-    }), returning);
+    }));
     return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
   }
 
