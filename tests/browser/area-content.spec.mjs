@@ -432,3 +432,25 @@ test.describe('fluidité', () => {
     await expect.poll(async () => (await layout(page, board)).N598).toEqual([-690 + 38 * 24 + 420, -350 + 14 * 45 + 100, 'Zone']);
   });
 });
+
+test('redimensionner deux fois de suite marche même quand l’image suivante tarde', async ({ page }) => {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    let held;
+    window.requestAnimationFrame = callback => held ? held.push(callback) : request(callback);
+    window.holdFrames = () => { held = []; };
+    window.releaseFrames = () => { const waiting = held; held = undefined; waiting.forEach(callback => request(callback)); };
+  });
+  const { board, canvas } = await start(page, [area('Zone', -300, -300, 600, 500), item('rect', 'Forme', 150, -100, 120, 100, { shape: 'rectangle' })]);
+  const mouse = await pointer(page, canvas);
+  await mouse.click({ x: 220, y: -40 });
+  await page.evaluate(() => window.holdFrames());
+  await mouse.drag({ x: 276, y: 6 }, { x: 256, y: -14 });
+  await expectLayout(page, board, { Forme: [150, -100, 'Zone'] });
+  // Ce clic ouvre la saisie : posée à l’ancienne taille, elle couvrirait la poignée et avalerait le second geste.
+  await mouse.click({ x: 200, y: -60 });
+  await expect(page.getByTestId('canvas-text-editor')).toBeAttached();
+  await mouse.drag({ x: 256, y: -14 }, { x: 426, y: 66 });
+  await page.evaluate(() => window.releaseFrames());
+  await expectLayout(page, board, { Forme: [150, -100, null] });
+});

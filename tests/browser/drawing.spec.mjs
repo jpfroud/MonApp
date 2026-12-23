@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { grantByApi, makeBoard, register } from './support.mjs';
 
-const drawingButton = view => view.getByRole('button', { name: 'Dessiner (P)', exact: true });
+const drawingButton = view => view.getByRole('button', { name: 'Dessiner (D)', exact: true });
 const drawBar = view => view.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
 const brush = (view, name) => drawBar(view).getByRole('button', { name, exact: true });
 

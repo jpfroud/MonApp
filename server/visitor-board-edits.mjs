@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
+import { fitsOnCanvas } from './canvas-area.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
@@ -258,11 +259,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
 
   function fits(boardId, object) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (!bounds) return true;
     const { left, top, right, bottom } = footprint(object);
     // Une rotation laisse d’infimes restes de calcul au bord du canevas.
-    const [width, height] = [bounds.width / 2 + 1e-6, bounds.height / 2 + 1e-6];
-    return left >= -width && top >= -height && right <= width && bottom <= height;
+    return fitsOnCanvas(bounds, { x: left, y: top, w: right - left, h: bottom - top }, 1e-6);
   }
   const outside = () => new RequestError(409, 'visitor_edit_bounds', 'Déposez l’objet entièrement dans le canevas.');
 

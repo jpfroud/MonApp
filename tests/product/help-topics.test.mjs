@@ -139,7 +139,7 @@ test('a letter is a key, never a word', () => {
   assert.equal(found('d')[0], 'dessin');
   for (const [query, first, excerpt] of [
     ['alt+c', 'style', `${mod} + [${alt}] + [C] copie le style d’un objet, ${mod} + [${alt}] + V l’applique à la sélection.`],
-    ['alt d', 'accessibilite', `[${alt}] + → ou ← sélectionne l’objet suivant ou précédent. [${alt}] + [D] dit alors lequel c’est.`],
+    ['alt d', 'accessibilite', `[${alt}] + I résume le tableau. [${alt}] + [D] décrit l’objet sélectionné, [${alt}] + C lit son texte en entier.`],
   ]) {
     const [answer] = findTopics(helpTopics, query);
     assert.deepEqual([answer.topic.id, shown(answer.excerpt, answer.words)], [first, excerpt], query);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi } from './support.mjs';
+import { announced } from './announcement-support.mjs';
 
 test('a reader hears the kind counts and selected text within the active canvas frame', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -35,18 +36,18 @@ test('a reader hears the kind counts and selected text within the active canvas 
     const announcement = reader.getByTestId('canvas-object-announcement');
     await expect(announcement).toHaveAttribute('aria-live', 'polite');
     await canvas.press('Alt+KeyI');
-    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Note (1), Texte (1) et Zone (1).');
+    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Post-it (1), Textes (1) et Zones (1).');
     await canvas.press('Alt+KeyC');
     await expect(announcement).toHaveText('Aucun objet accessible sélectionné.');
     await canvas.press('Alt+Home');
     await canvas.press('Alt+KeyH');
     await expect(announcement).toHaveText('Dans la zone « Atelier Azur ».');
     await canvas.press('Alt+KeyI');
-    await expect(announcement).toHaveText('1 objet accessible dans cette vue. Note (1).');
+    await expect(announcement).toHaveText('1 objet accessible dans cette vue. Post-it (1).');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Note · ' + label.slice(0, 120));
+    await expect(announcement).toHaveText(/^Post-it(?:, couleur [^.]+)?\. Conserver les détails.+… Position -396, -140\.$/u);
     await canvas.press('Alt+KeyC');
-    await expect(announcement).toHaveText('Note · ' + label);
+    await expect(announcement).toHaveText('Post-it. ' + label);
     await expect(canvas).toBeFocused();
     expect(await revision()).toBe(initial);
     expect(writes).toEqual([]);
