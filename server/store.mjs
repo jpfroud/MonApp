@@ -1138,7 +1138,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     objectThreads?.begin();
     const result = runTransaction(db, () => {
       checkRollingVersion?.();
-      return work();
+      const done = work();
+      objectThreads?.settle();
+      return done;
     }, mode);
     objectThreads?.commit();
     return result;
@@ -2053,6 +2055,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
           curtain?.watch(object, next);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          objectThreads.displace(boardId, object, next);
           if (coverGuard === undefined) curtain?.check();
           if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
@@ -2960,6 +2963,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = statement.objectById.get(boardId, id);
       return row && !row.deleted ? JSON.parse(row.payload) : undefined;
     },
+    hiddenSteps: boardId => presentationOutline.covers(boardId).map(({ id }) => id),
     move(boardId, id, place) {
       const { comment_version, edited_at, deleted_at } = statement.commentById.get(id, boardId);
       statement.setCommentPlace.run(place, id, boardId);

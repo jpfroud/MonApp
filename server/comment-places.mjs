@@ -1,3 +1,4 @@
+import { drawCurtains } from './outline-covered-view.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
 
@@ -38,17 +39,32 @@ export function departurePoint(object, linkedObject) {
   return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
 }
 
+/** Points entiers que le rideau d’une étape cache ; la page juge un point sur le milieu de son pixel. */
+function curtainOf(step) {
+  const { x, y, w, h } = rotatedShapeBounds(step);
+  const side = (start, size) => ({ from: Math.ceil(Math.min(start, start + size) - .5), to: Math.floor(Math.max(start, start + size) - .5) });
+  return { across: side(x, w), down: side(y, h) };
+}
+
+const held = (value, { from, to }) => Math.max(from, Math.min(to, value));
+const holds = ({ across, down }, { x, y }) => held(x, across) === x && held(y, down) === y;
+const surface = ({ across, down }) => (across.to - across.from) * (down.to - down.from);
+
 /**
  * Fils d’un objet supprimé. Ils gardent sa place, suivie de son identifiant : si la suppression est annulée,
- * ils retrouvent l’objet. `objectById` lit un objet présent, `move` écrit la nouvelle place d’un commentaire,
+ * ils retrouvent l’objet. Un fil caché par une étape masquée le reste : il la suit quand elle bouge.
+ * `objectById` lit un objet présent, `hiddenSteps` les étapes masquées, `move` écrit la nouvelle place d’un commentaire,
  * `publish` part après la transaction.
  */
-export function createObjectThreads(db, { objectById, move, publish }) {
+export function createObjectThreads(db, { objectById, hiddenSteps, move, publish }) {
   const commentPlaces = db.prepare('SELECT id, object_id AS place FROM comments WHERE board_id = ? AND object_id IS NOT NULL');
   const boards = new Map();
   const moved = [];
   /** Objets supprimés par la transaction en cours : une ligne qui part avec eux se dessinait encore entre leurs places. */
   const gone = new Map();
+  /** Étapes masquées de chaque tableau, et ce qu’étaient avant la transaction celles qu’elle a changées de place. */
+  const curtains = new Map();
+  const displaced = new Map();
   const inside = value => Math.max(-pointLimit, Math.min(pointLimit, value));
 
   /** Une lecture par tableau et par transaction, quel que soit le nombre d’objets supprimés ou rétablis. */
@@ -78,33 +94,74 @@ export function createObjectThreads(db, { objectById, move, publish }) {
     }
   }
 
+  function stepsOf(boardId) {
+    if (!curtains.has(boardId)) curtains.set(boardId, new Set(hiddenSteps(boardId)));
+    return curtains.get(boardId);
+  }
+
+  /** Un objet caché qui dépasse de son étape, ou une liaison qui en sort, laisse ses fils sous le rideau. */
+  function covered(boardId, object, point, read) {
+    const steps = [...stepsOf(boardId)].flatMap(id => objectById(boardId, id) ?? []);
+    if (!steps.length || !drawCurtains(steps, read).hides(object)) return point;
+    const spots = steps.map(curtainOf).map(({ across, down }) => ({ x: held(point.x, across), y: held(point.y, down) }));
+    const distance = ({ x, y }) => Math.hypot(x - point.x, y - point.y);
+    return spots.reduce((nearest, spot) => distance(spot) < distance(nearest) ? spot : nearest);
+  }
+
   return {
     begin() {
-      boards.clear();
-      gone.clear();
+      for (const known of [boards, gone, curtains, displaced]) known.clear();
       moved.length = 0;
     },
     /** `mark` et `rewind` suivent un point de retour de la base : un lot refusé n’a déplacé aucun fil. */
-    mark: () => moved.length,
-    rewind(count) {
-      boards.clear();
-      gone.clear();
-      moved.length = count;
+    mark: () => ({ threads: moved.length, steps: displaced.size }),
+    rewind({ threads, steps }) {
+      for (const known of [boards, gone, curtains]) known.clear();
+      for (const key of [...displaced.keys()].slice(steps)) displaced.delete(key);
+      moved.length = threads;
     },
     leave(boardId, object) {
       const { attached, left } = threadsOf(boardId);
       gone.set(`${boardId}/${object.id}`, object);
       if (!attached.has(object.id)) return;
-      const { x, y } = departurePoint(object, id => objectById(boardId, id) ?? gone.get(`${boardId}/${id}`));
+      const read = id => objectById(boardId, id) ?? gone.get(`${boardId}/${id}`);
+      const { x, y } = covered(boardId, object, departurePoint(object, read), read);
       transfer(boardId, object.id, attached, left, `${encodeCommentPoint({ x: inside(x), y: inside(y) })}:${object.id}`);
     },
     rejoin(boardId, objectId) {
       const { attached, left } = threadsOf(boardId);
       transfer(boardId, objectId, left, attached, objectId);
     },
+    /** Avant chaque objet écrit : seule la place d’une étape masquée compte. */
+    displace(boardId, object, next) {
+      const key = `${boardId}/${object.id}`;
+      if (displaced.has(key) || ['x', 'y', 'w', 'h', 'rotation'].every(field => object[field] === next[field]) || !stepsOf(boardId).has(object.id)) return;
+      displaced.set(key, { boardId, before: object });
+    },
+    /** Fin de la transaction. Une étape masquée déplacée emporte les fils posés sous elle ; réduite, elle les garde dans ses bords. */
+    settle() {
+      for (const [boardId, steps] of Map.groupBy(displaced.values(), entry => entry.boardId)) {
+        const changes = steps.flatMap(({ before }) => {
+          const after = objectById(boardId, before.id);
+          if (!after) return [];
+          const travels = before.w === after.w && before.h === after.h;
+          return [{ from: curtainOf(before), to: curtainOf(after), dx: travels ? after.x - before.x : 0, dy: travels ? after.y - before.y : 0 }];
+        }).sort((a, b) => surface(a.from) - surface(b.from));
+        for (const { id, place } of changes.length ? commentPlaces.all(boardId) : []) {
+          const point = decodeCommentPoint(place);
+          const step = point && changes.find(({ from }) => holds(from, point));
+          if (!step) continue;
+          const [, , , objectId] = pointPattern.exec(place);
+          const next = encodeCommentPoint({ x: inside(held(point.x + step.dx, step.to.across)), y: inside(held(point.y + step.dy, step.to.down)) })
+            + (objectId === undefined ? '' : `:${objectId}`);
+          if (next === place) continue;
+          move(boardId, id, next);
+          moved.push([boardId, id]);
+        }
+      }
+    },
     commit() {
-      boards.clear();
-      gone.clear();
+      for (const known of [boards, gone, curtains, displaced]) known.clear();
       const changes = Map.groupBy(moved.splice(0), ([boardId]) => boardId);
       for (const [boardId, entries] of changes) publish(boardId, [...new Set(entries.map(([, id]) => id))]);
     },
