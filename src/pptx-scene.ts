@@ -148,21 +148,26 @@ function parseSlide(part: string, archive: Archive, edition: Edition, width: num
   let title = scene?.getAttribute('name')?.trim() || '';
   let omitted = 0;
   let fallbackCount = 0;
-  let layoutShapes: Element[] | undefined;
+  let layoutShapes: Map<string, Element> | undefined;
+  const layoutPlaces = new Map<Element, ReturnType<typeof transform>>();
   function inherited(ph: NonNullable<ReturnType<typeof placeholder>>) {
     if (!layoutShapes) {
       const layout = Array.from(archive.relationsFor(part).values()).find(({ kind }) => kind === 'slideLayout');
       if (layout && archive.contentType(layout.target) !== layoutType) invalid();
-      layoutShapes = layout ? Array.from(child(child(archive.read(layout.target), p, 'cSld'), p, 'spTree')?.children ?? [])
-        .filter(shape => shape.namespaceURI === p && shape.localName === 'sp') : [];
+      // Une seule lecture de la mise en page ; la première forme d’un numéro ou d’un type l’emporte.
+      layoutShapes = new Map();
+      for (const shape of layout ? child(child(archive.read(layout.target), p, 'cSld'), p, 'spTree')?.children ?? [] : []) {
+        const candidate = shape.namespaceURI === p && shape.localName === 'sp' && placeholder(shape, p);
+        if (!candidate) continue;
+        for (const key of [`type:${candidate.type}`, ...(candidate.index === null ? [] : [`index:${candidate.index}`])]) {
+          if (!layoutShapes.has(key)) layoutShapes.set(key, shape);
+        }
+      }
     }
-    const match = layoutShapes.find(shape => {
-      const candidate = placeholder(shape, p);
-      if (!candidate) return false;
-      return ph.index !== null ? candidate.index === ph.index : candidate.type === ph.type;
-    });
+    const match = layoutShapes.get(ph.index !== null ? `index:${ph.index}` : `type:${ph.type}`);
     if (match) {
-      const geometry = transform(match, edition);
+      if (!layoutPlaces.has(match)) layoutPlaces.set(match, transform(match, edition));
+      const geometry = layoutPlaces.get(match);
       if (geometry) return geometry;
     }
     const isTitle = ph.type === 'title' || ph.type === 'ctrTitle';

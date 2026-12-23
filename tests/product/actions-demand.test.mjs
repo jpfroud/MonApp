@@ -9,7 +9,7 @@ const some = { locked: 1, free: 2 };
 const plain = (group, labels) => labels.map(label => ({ icon: 'more', group, label, action: nothing }));
 const items = [
   ...createManyActions(['sticky', 'heading', 'text', 'frame', 'shape', 'connector'], nothing), commentAction(nothing),
-  ...plain('Créer', ['Post-it', 'Texte', 'Commentaire', 'Rectangle', 'Connecteur', 'Zone libre', 'Ligne', 'Flèche', 'Carte', 'Tableau', 'Gomme', 'Ajouter des notes en série',
+  ...plain('Créer', ['Post-it', 'Texte', 'Commentaire', 'Rectangle', 'Connecteur', 'Zone', 'Ligne', 'Flèche', 'Carte', 'Tableau', 'Gomme', 'Ajouter des notes en série',
     'Créer une carte mentale', 'Importer un CSV', 'Importer une image', 'Icônes']),
   ...plain('Ranger', ['Ranger en rangée', 'Ranger en colonne', 'Ranger en grille', 'Ranger par type', 'Aligner à gauche', 'Aligner au centre', 'Aligner à droite', 'Aligner en haut',
     'Aligner au milieu', 'Aligner en bas', 'Espacer horizontalement', 'Espacer verticalement', 'Dupliquer la sélection']),

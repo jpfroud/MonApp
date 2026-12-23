@@ -15,18 +15,19 @@ const view = { x: 0, y: 0, zoom: 1 };
 test.describe('sur un écran large', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('une grille lâchée loin du centre s’ouvre sous la souris, sans que la vue bouge', async ({ page }) => {
+  test('une zone lâchée loin du centre s’ouvre sous la souris, sans que la vue bouge', async ({ page }) => {
     const board = await areaBoard(page, { objects: [item('sticky', 'Libre', -500, -250, 160, 160)] }, view);
     await button(page, 'Tableaux et zones').click();
-    const tile = await button(page.locator('#tables-panel'), 'Zone en grille').boundingBox();
+    const tile = await button(page.locator('#tables-panel'), 'Zone').boundingBox();
     await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2);
     await page.mouse.down();
     await page.mouse.move(1050, 720, { steps: 8 });
     await page.mouse.up();
     await expect(field(page)).toBeFocused();
     expect(board.camera()).toMatchObject(view);
-    // La grille telle qu’on la voit, sa bande de titre comprise.
-    const grid = frameBox(await frameNamed(board, 'Zone en grille'));
+    await expect.poll(() => frameNamed(board, 'Zone')).toBeDefined();
+    // La zone telle qu’on la voit, sa bande de titre comprise.
+    const grid = frameBox(await frameNamed(board, 'Zone'));
     const [x, y] = await board.point(grid);
     expect(Math.abs(x + grid.w / 2 - 1050)).toBeLessThan(2);
     expect(Math.abs(y + grid.h / 2 - 720)).toBeLessThan(2);
@@ -36,7 +37,7 @@ test.describe('sur un écran large', () => {
     await field(page).press('Escape');
     // La zone posée est choisie : Suppr la retire.
     await page.keyboard.press('Delete');
-    await expect.poll(() => frameNamed(board, 'Zone en grille')).toBeUndefined();
+    await expect.poll(() => frameNamed(board, 'Zone')).toBeUndefined();
     expect(board.camera()).toMatchObject(view);
   });
 

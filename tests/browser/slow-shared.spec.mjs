@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button, everythingConfirmed, openBoard, undoOf } from './slow-support.mjs';
-import { registerByApi, writeAs } from './support.mjs';
+import { choosePaletteCommand, registerByApi, writeAs } from './support.mjs';
 
 const byOthers = page => page.getByText('Commande non appliquée : une autre personne a modifié cet objet entre-temps.', { exact: true });
 const bar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -178,8 +178,7 @@ test('« Déplacer la note » place la note même quand un rangement en grille s
   const free = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: -330, w: 100, h: 100 });
   const note = free('Un', -300);
   const { at, drag, noted, read, receipts, settle } = await openBoard(page, undefined, [note]);
-  await button(page, 'Tableaux et zones').click();
-  await button(page.locator('#tables-panel'), 'Zone en grille').click();
+  await choosePaletteCommand(page, 'Zone en grille');
   const grid = async () => (await read()).find(object => object.gridArea);
   await expect.poll(async () => (await grid())?.gridArea.noteIds).toEqual([]);
   // La page montre la grille : sa création s’annule.

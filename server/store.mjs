@@ -4334,6 +4334,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const expireOwnerInvites = db.prepare(`DELETE FROM board_invites WHERE board_id IN (SELECT id FROM boards WHERE owner_id = ?) AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
     transaction, installed: () => administrationInstalled, suspended, organizations, audit: organizationAudit, requireCurrentSession, receipts: spaceMoveReceipts, projectMember, now: archiveNow,
     organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
@@ -5589,7 +5590,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const visitorLinks = createVisitorLinks(db, {
     transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -5629,6 +5630,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
     revokeOwnedVisitorLinks(userId) {
+      organizations.closeInvitesOf(userId);
+      expireOwnerInvites.run(userId);
       visitorLinks.revokeOwner(userId);
       organizationVisitorOptions.retireGivenBy(userId);
       activityAudience.revokeOwner(userId);

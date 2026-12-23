@@ -1,3 +1,5 @@
+import { requiresCsvFormulaEscape } from '../table.ts';
+
 export type BoardPerson = {
   userId: string; name: string; email: string; role: 'owner' | 'editor' | 'commenter' | 'viewer'; facilitator?: true;
   directRole?: BoardPerson['role'] | null; inheritedRole?: Exclude<BoardPerson['role'], 'owner'> | null; groupRole?: Exclude<BoardPerson['role'], 'owner'>;
@@ -13,7 +15,7 @@ export const mayDownload = ({ type }: Pick<BoardPerson, 'type'>) => type === 'gu
 export const ownerOnly = ({ role }: Pick<BoardPerson, 'role'>) => role === 'owner' ? 'Oui' : 'Non';
 
 /** Un tableur lit =, +, - ou @ en tête comme une formule : une apostrophe en fait un texte. */
-const cell = (value: string) => `"${(/^\s*[=+\-@\t\r]/u.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+const cell = (value: string) => `"${(requiresCsvFormulaEscape(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
 
 export function peopleCsv(people: readonly BoardPerson[]) {
   const rows = [['Nom', 'Adresse', 'Type', 'État', 'Dernière modification', 'Droit', 'Télécharger', 'Dupliquer', 'Inviter'],

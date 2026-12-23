@@ -4,7 +4,7 @@ import { normalizeObjectLink } from '../../server/object-link.mjs';
 import { Dialog } from '../ui';
 import { canevifCardTitle, canevifLink, linkCardFormat, secretLink, linkCardText, linkCardTitleLimit, readLinkCard } from './link-card.ts';
 import { OpenLinkContext, rememberSite, type LinkWarning } from './open-link';
-import { siteOf, splitWebAddresses } from './web-address.ts';
+import { mayImitateSite, siteOf, splitWebAddresses } from './web-address.ts';
 import { ObjectDestinationLink } from '../ObjectDestination';
 import './object-links.css';
 
@@ -28,7 +28,7 @@ export function LinkWarningDialog({ warning: { href, site, canevif }, userId, re
     <p>{canevif ? 'Ce lien mène à une invitation ou à une autre page de Canevif. Ouvrir une invitation l’utilise.'
       : 'Ce lien quitte Canevif et s’ouvre dans une nouvelle fenêtre.'}</p>
     <p className="link-warning__site">{site}</p>
-    {site.includes('xn--') && <p className="field-hint">Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.</p>}
+    {mayImitateSite(href) && <p className="field-hint">Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.</p>}
     {!canevif && href.startsWith('http:') && <p className="field-hint">La connexion à ce site n’est pas chiffrée.</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
@@ -77,11 +77,12 @@ export function LinkedText({ text }: { text: string }) {
   return splitWebAddresses(text).map(({ text: part, href }, index) => {
     if (!href) return part;
     const secret = secretLink(href);
-    // L’adresse entière est sous les yeux : seul un lien Canevif, qu’ouvrir peut consommer, avertit.
-    const follow = secret && open && { onClick: (event: MouseEvent<HTMLElement>) => open(href, event),
+    // L’adresse entière est sous les yeux : seuls avertissent un lien Canevif, qu’ouvrir peut consommer, et un nom qui peut en imiter un autre.
+    const imitates = mayImitateSite(href);
+    const follow = (secret || imitates) && open && { onClick: (event: MouseEvent<HTMLElement>) => open(href, event),
       onAuxClick: (event: MouseEvent<HTMLElement>) => { if (event.button === 1) open(href, event); } };
     return <a key={index} href={href} title={siteOf(href)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" {...follow}>
-      {secret ? canevifCardTitle : part}</a>;
+      {secret ? canevifCardTitle : imitates && !open ? href : part}</a>;
   });
 }
 

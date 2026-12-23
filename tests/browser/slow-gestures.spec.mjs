@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button, openBoard, undoOf } from './slow-support.mjs';
-import { registerByApi, writeAs } from './support.mjs';
+import { choosePaletteCommand, registerByApi, writeAs } from './support.mjs';
 
 const cell = page => page.getByTestId('table-cell-editor');
 
@@ -110,8 +110,7 @@ test('un post-it rangé à l’instant se reprend dans sa case, avant la confirm
   const free = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: -330, w: 100, h: 100 });
   const [first, second] = [free('Un', -300), free('Deux', -170)];
   const { drag, noted, read, receipts, settle } = await openBoard(page, undefined, [first, second]);
-  await button(page, 'Tableaux et zones').click();
-  await button(page.locator('#tables-panel'), 'Zone en grille').click();
+  await choosePaletteCommand(page, 'Zone en grille');
   const grid = async () => (await read()).find(object => object.gridArea);
   const order = async () => (await grid())?.gridArea.noteIds;
   await expect.poll(order).toEqual([]);
