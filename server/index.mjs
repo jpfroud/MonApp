@@ -65,7 +65,8 @@ import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
 import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
-import { createLive, presenceColor, publicOperation } from './live.mjs';
+import { createLive, publicOperation } from './live.mjs';
+import { freePresenceColor } from './presence-colors.mjs';
 import { commentMentions, notificationChoiceInput, notificationQuery } from './notifications.mjs';
 import { answerApplicationAdministration } from './application-administration-http.mjs';
 import { spaceEntryInput, spaceOpeningInput, spaceRequestInput } from './space-openings.mjs';
@@ -469,7 +470,7 @@ export function createMonAppServer({
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
   const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
-  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
+  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,

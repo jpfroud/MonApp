@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, grantByApi, presentTogether, registerByApi, sharingView } from './support.mjs';
+import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates } from './visitor-board.mjs';
+
+// Défauts trouvés en jouant la recette à trois (lot 61) : ce que chacun voit au même moment, et ce qui reste après un accident.
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const live = page => page.locator('#connection-status').filter({ hasText: 'En direct' });
+
+async function pair(browser, baseURL, run) {
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  try {
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await registerByApi(owner, 'Camille Martin');
+    await run(owner, guest, await registerByApi(guest, 'Lou Bernard'));
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+}
+
+test('an invitation that has just been used leaves the open sharing window', async ({ browser, baseURL }) => {
+  await pair(browser, baseURL, async (owner, guest) => {
+    const board = await createBoardByApi(owner, 'Invitation employée');
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const { token } = await (await owner.request.post(`/api/boards/${board}/invite`, { headers: { 'X-MonApp-Account': user.id }, data: { role: 'editor' } })).json();
+    await owner.goto(`/?board=${board}`);
+    await expect(live(owner)).toBeAttached();
+    await button(owner, 'Partager').click();
+    const dialog = owner.getByRole('dialog');
+    await sharingView(dialog, 'people');
+    await expect(dialog.getByRole('group', { name: 'Invitations en attente', exact: true })).toBeVisible();
+    await guest.goto(`/#invite=${token}`);
+    await expect(live(guest)).toBeAttached();
+    await expect(dialog.getByText('Lou Bernard')).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Invitations en attente', exact: true })).toHaveCount(0);
+  });
+});
+
+test('a finished vote no longer covers the shared presentation', async ({ browser, baseURL }) => {
+  await pair(browser, baseURL, async (owner, guest, email) => {
+    const objects = [{ id: randomUUID(), type: 'frame', x: 0, y: 0, w: 600, h: 400, text: 'Priorités' },
+      { id: randomUUID(), type: 'sticky', x: 60, y: 120, w: 160, h: 160, color: '#fff1a5', text: 'Idée' }];
+    const { board } = await (await owner.request.post('/api/boards/import', { data: { name: 'Après le vote', objects } })).json();
+    await grantByApi(owner, board.id, email, 'editor');
+    await Promise.all([owner, guest].map(page => page.goto(`/?board=${board.id}`)));
+    await Promise.all([owner, guest].map(page => expect(live(page)).toBeAttached()));
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const act = data => owner.request.post(`/api/boards/${board.id}/voting`, { headers: { 'X-MonApp-Account': user.id }, data });
+    const id = randomUUID();
+    expect((await act({ action: 'start', id, name: 'Choix', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
+    await button(guest, 'Commencer à voter').click();
+    expect((await act({ action: 'close', id })).status()).toBe(200);
+    const ended = guest.getByRole('region', { name: 'Vote terminé', exact: true });
+    await expect(ended).toBeVisible();
+    await presentTogether(owner);
+    await expect(button(guest, 'Rejoindre la présentation')).toBeVisible();
+    await button(guest, 'Rejoindre la présentation').click();
+    await expect(button(guest, 'Quitter la présentation')).toBeVisible();
+    await expect(ended).toHaveCount(0);
+    await button(guest, 'Quitter la présentation').click();
+    await expect(ended).toBeVisible();
+  });
+});
+
+test('a session ended elsewhere says so before asking to sign in again', async ({ browser, baseURL }) => {
+  await pair(browser, baseURL, async owner => {
+    const board = await createBoardByApi(owner, 'Session finie');
+    await owner.goto(`/?board=${board}`);
+    await expect(live(owner)).toBeAttached();
+    expect((await owner.request.post('/api/auth/logout')).ok()).toBe(true);
+    const notice = owner.getByText('Votre session est terminée. Reconnectez-vous pour continuer.', { exact: true });
+    await expect(notice).toBeVisible();
+    await expect(button(owner, 'Se connecter')).toBeVisible();
+    await owner.reload();
+    await expect(button(owner, 'Se connecter')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+});
+
+test('after an outage a visitor puts an unsaved text back in its note, unless someone changed it', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const [first, second, marked] = [-300, 100, 300].map(x => ({ id: newId(), type: 'sticky', text: 'Avant', x, y: -80, w: 160, h: 160, color: '#fff1a5' }));
+  const board = await visitorBoard(browser, { objects: [first, second, marked],
+    textFormats: [{ objectId: marked.id, format: { version: 1, label: { basis: 'Avant', runs: [{ start: 0, end: 2, highlight: '#fff1a5' }] } } }] });
+  try {
+    const { address } = await board.link();
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    const connected = guest.getByText('En direct', { exact: true });
+    await expect(connected).toBeAttached();
+    const [stage, member] = [await canvasStage(guest), await board.member()];
+    const text = async id => (await board.scene()).objects.find(object => object.id === id).text;
+    const restore = button(guest, 'Remettre dans l’objet');
+    async function interrupted(x, draft) {
+      await stage.dblclick(x, 0);
+      await expect(guest.getByTestId('canvas-text-editor')).toBeFocused();
+      await guest.keyboard.press('Control+a');
+      await guest.keyboard.insertText(draft);
+      await guest.context().setOffline(true);
+      board.liveSockets.at(-1).destroy();
+      await expect(connected).toHaveCount(0);
+      await guest.keyboard.press('Escape');
+      await expect(guest.getByLabel('Texte non enregistré')).toHaveValue(draft);
+      await expect(restore).toHaveCount(0);
+    }
+    await interrupted(-220, 'Écrit avant la coupure');
+    await guest.context().setOffline(false);
+    await expect(connected).toBeAttached({ timeout: 20_000 });
+    await restore.click();
+    await expect(guest.getByLabel('Texte non enregistré')).toHaveCount(0);
+    await expect.poll(() => text(first.id)).toBe('Écrit avant la coupure');
+
+    await interrupted(180, 'Arrivé trop tard');
+    await member.write(second.id, { text: 'Version de Lou' });
+    await guest.context().setOffline(false);
+    await expect(connected).toBeAttached({ timeout: 20_000 });
+    await expect(button(guest, 'Post-it (N)')).toBeEnabled();
+    await expect(guest.getByLabel('Texte non enregistré')).toHaveValue('Arrivé trop tard');
+    await expect(restore).toHaveCount(0);
+    expect(await text(second.id)).toBe('Version de Lou');
+
+    // Un passage surligné par un membre se perdrait : le texte se copie, l’objet reste entier.
+    await button(guest, 'Fermer le brouillon').click();
+    await interrupted(380, 'Sur un passage surligné');
+    await guest.context().setOffline(false);
+    await expect(connected).toBeAttached({ timeout: 20_000 });
+    await expect(button(guest, 'Post-it (N)')).toBeEnabled();
+    await expect(restore).toHaveCount(0);
+    expect(await text(marked.id)).toBe('Avant');
+  } finally { await board.close(); }
+});
+
+test('losing the network shows at once and the work resumes as soon as it returns', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const board = await visitorBoard(browser);
+  try {
+    const { address } = await board.link();
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    const { owner } = board;
+    await owner.goto(`${board.origin}/?board=${board.boardId}`);
+    for (const page of [owner, guest]) await expect(live(page)).toBeAttached();
+    // La liaison reste ouverte, comme sur un réseau perdu : seul le navigateur sait qu’il n’y en a plus.
+    await Promise.all([owner, guest].map(page => page.context().setOffline(true)));
+    await Promise.all([owner, guest].map(page => expect(live(page)).toHaveCount(0, { timeout: 3_000 })));
+    await Promise.all([owner, guest].map(page => expect(page.locator('#connection-status')).toHaveText(/Hors ligne|Connexion…|Reconnexion…/u)));
+    await owner.getByTestId('board-canvas').dblclick({ position: { x: 500, y: 300 } });
+    await owner.keyboard.type('Écrit sans réseau');
+    await owner.keyboard.press('Escape');
+    await Promise.all([owner, guest].map(page => page.context().setOffline(false)));
+    await Promise.all([owner, guest].map(page => expect(live(page)).toBeAttached({ timeout: 15_000 })));
+    await expect.poll(async () => (await board.scene()).objects.map(({ text }) => text)).toEqual(['Écrit sans réseau']);
+  } finally { await board.close(); }
+});

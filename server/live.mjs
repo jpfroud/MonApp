@@ -40,6 +40,7 @@ import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMes
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
   richCellOperationInput, richTextOperationInput, stickyStyleBatchInput, textBackgroundOperationInput } from './validation.mjs';
+import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 
@@ -79,12 +80,7 @@ const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
-const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
-
-export function presenceColor(id) {
-  return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
-}
 
 function rejectUpgrade(socket, status, reason) {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -505,6 +501,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of rooms.get(boardId)?.clients ?? []) {
       if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
     }
+  }
+
+  /** Un second onglet garde la couleur du premier ; deux personnes présentes n’ont pas la même tant qu’il en reste. */
+  function arrivalColor(room, userId) {
+    for (const { presence } of room.clientsByUser.get(userId) ?? []) return presence.color;
+    return freePresenceColor(userId, new Set([...[...room.clients].map(({ presence }) => presence.color), ...visitorPresence?.colors(room.boardId) ?? []]));
   }
 
   function detach(client, editingDeparture = true) {
@@ -2157,7 +2159,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
         messages: 0, messageWindow: Date.now(), atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
-        presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
+        presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
       };
       room.clients.add(client);
       if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);

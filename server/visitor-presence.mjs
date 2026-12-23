@@ -138,7 +138,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       // Le nom se garde par onglet : en ouvrir un second, encore sans nom, ne rebaptise pas la personne.
       if (presence.guest || identity.name || !guest.identity.name) guest.next = identity;
     } else {
-      guest = { id, identity, look: board.look, color: colorOf(id.slice(guestPrefix.length)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
+      guest = { id, identity, look: board.look, color: colorOf(id.slice(guestPrefix.length), new Set([...board.people.values(), ...board.guests.values()].map(({ color }) => color))), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
       board.guests.set(id, guest);
       board.roster = true;
       members.changed(boardId);
@@ -449,6 +449,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         return { userId: id, name, color, x: active ? guest.cursor.x : 0, y: active ? guest.cursor.y : 0, active, animal };
       });
     },
+    /** Couleurs des visiteurs présents : un membre qui arrive en prend une autre. */
+    colors: boardId => [...boards.get(boardId)?.guests.values() ?? []].map(({ color }) => color),
     /** Membres présents, curseurs déjà cachés quand la salle les cache. */
     members(boardId, present) {
       const board = boards.get(boardId);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { dropLive } from './live-drop';
 import type { VisitorPresenceMessage } from './visitor/presence-messages';
 import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
 
@@ -78,6 +79,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
     let stopWatchdog: (() => void) | undefined;
 
     function connect() {
+      retry = undefined;
       const url = new URL('/api/visitors/live', window.location.href);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const peer = new WebSocket(url);
@@ -234,7 +236,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         else if (changed) refresh();
       };
       peer.onclose = () => {
-        if (!current()) return;
+        if (!current() || retry !== undefined) return;
         const interrupted = previous !== null;
         stopTimer();
         previous = null;
@@ -250,8 +252,20 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       };
     }
 
+    const networkLost = () => { if (socket) dropLive(socket); };
+    /** Le réseau revient : ne pas attendre la fin du délai entre deux essais. */
+    const networkBack = () => {
+      if (retry === undefined) return;
+      window.clearTimeout(retry);
+      delay = 300;
+      connect();
+    };
+    window.addEventListener('offline', networkLost);
+    window.addEventListener('online', networkBack);
     connect();
     return () => {
+      window.removeEventListener('offline', networkLost);
+      window.removeEventListener('online', networkBack);
       active = false;
       readyEpoch.current = undefined;
       reads.current = null;
