@@ -535,6 +535,9 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-38.6 | Masquer une ligne garnie est refusé avec un message | Rendre ses objets transparents, qui perdrait leur opacité et les laisserait dans les exports |
 | A-38.7 | Un tableau supprimé seul revient sous ses objets à l’annulation, par un niveau plus bas. Si un fond le cachait alors, ce sont ses objets qui montent d’un niveau | — |
 | A-38.8 | « Ligne et son contenu » se redemande si un objet y est arrivé depuis la question | — |
+| A-38.9 | Aucun contrat facultatif pour les grands tableaux : le schéma les accepte | La commande d’exploitation, inutile ici |
+| A-38.10 | Une cellule trop petite pour être lue, un visiteur et la vue Colonnes relient le tableau entier. Pas de liaison d’une cellule à une autre du même tableau | — |
+| A-38.11 | La ligne visée est supprimée : la liaison revient au tableau entier | La supprimer aussi |
 
 ### [Lot 39 · Tableau dynamique et planificateur sur le canevas](../../specs/018-experience-mural/lots/39-tableau-dynamique-planificateur.md)
 
@@ -744,7 +747,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-53.1 | Types choix, case, date et personne gardés dans `points` | Étendre les types de la fenêtre de données, que la version précédente refuserait de relire |
 | A-53.2 | Trier range les lignes pour tout le monde et s’annule | Un tri propre à chacun, qui séparerait les numéros de ligne et les objets posés |
 | A-53.3 | Un post-it déjà sur le tableau et glissé sur un tableau dynamique devient une ligne et disparaît, comme un post-it neuf. Celui d’une bibliothèque ou d’une copie garde son original. Un lot dont le milieu tombe sur le tableau entre en entier | — |
-| A-53.4 | Un post-it vide, verrouillé, relié, dessiné, mis en forme, avec une étiquette ou un lien reste posé : une cellule perdrait ce qu’il porte. Un message le dit | — |
+| A-53.4 | Un post-it vide, verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé : une cellule perdrait ce qu’il porte. Un message le dit | — |
 | A-53.5 | Une personne est un nom écrit, pas un compte : personne n’est prévenu. Un visiteur ne reçoit pas la liste des membres | — |
 | A-53.6 | La vue Colonnes n’est pas montrée dans la vidéo : elle suit la documentation publique | — |
 

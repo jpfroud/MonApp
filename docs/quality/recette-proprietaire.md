@@ -84,7 +84,7 @@ Restez sur ce tableau personnel : dans un espace d’équipe, le lien visiteur d
 
 ## À décider par vous
 
-Rien n’a été accepté ni activé à votre place. Les 555 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
+Rien n’a été accepté ni activé à votre place. Les 562 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
 
 ### Options livrées éteintes
 
@@ -169,4 +169,4 @@ Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une mach
 - votre **connexion d’entreprise** et votre annuaire ;
 - un collage venu du vrai Word, d’Excel ou de Google Docs.
 
-Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Les pas 1.4 et 7.2, avec l’entrée de Lou dans l’espace, ne l’ont pas été ainsi ; des essais automatiques séparés les couvrent.
+Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Le dépôt de fichiers (1.4), l’entrée de Lou dans l’espace (7.2) et la fin de l’archivage (7.4) ne l’ont pas été ainsi ; des essais automatiques séparés les couvrent.

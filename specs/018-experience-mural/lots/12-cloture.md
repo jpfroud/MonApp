@@ -107,7 +107,7 @@ Faite le 23 décembre 2026 par trois agents en lecture seule, qualité et sécur
 | Post-it écartés alors que la grille allait refuser le dépôt, aperçu à la mauvaise taille ou périmé | Même calcul que le dépôt, relu quand la grille change |
 | Un dépôt sous la dernière rangée se rangeait au milieu | Rangé à la fin |
 
-Preuves : cinq essais produit et cinq essais navigateur échouent sur `70040ccd` et passent ici ; deux autres passaient déjà.
+Preuves : cinq essais produit et cinq essais navigateur échouent sur `70040ccd` et passent ici ; deux autres passaient déjà. Après la dernière fusion : `pnpm check` et `pnpm build` passent ; suite produit, 3 309 essais, 3 242 réussis, 67 ignorés, aucun échec ; cinq fichiers navigateur touchés, 34 réussis par moteur. Le parcours de recette a été joué dans Chromium à 1440 px, hors dépôt d’image, entrée de Lou dans l’espace et confirmation d’archivage. À 390 px, seule l’ouverture d’un tableau a été regardée.
 
 **Décisions prises en autonomie.**
 
