@@ -236,6 +236,8 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 
 **Une commande surprend**
 
+- **Mode privé, image gardée pour la fin** : un double-clic sur **Poser mon image** la pose deux fois. Si le tableau la refuse, par exemple parce que l’animateur a retiré cet outil, elle peut être perdue. *En attendant* : cliquer une seule fois, et garder le fichier d’origine.
+- **Mode privé, tableau de cellules** : une page en retard, ou modifiée exprès, peut encore montrer à tous un tableau vide, ou la copie d’un tableau déjà commun. Aucun texte nouveau ne se voit ainsi : un tableau neuf rempli est refusé. Une page à jour n’envoie aucun tableau pendant la manche.
 - **Mode privé lancé pendant qu’une personne écrit dans un objet déjà commun** : la suite de son texte passe dans un objet privé, à côté. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
 - **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
 - **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.

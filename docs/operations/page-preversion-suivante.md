@@ -26,6 +26,7 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 ## Défauts connus
 
 - **Page rechargée pendant une saisie** : le navigateur demande de confirmer ; si l’on confirme, le texte en cours de frappe est perdu.
+- **Mode privé** : une image gardée pour la fin se pose deux fois sur un double-clic, et peut se perdre si le tableau la refuse. Une page en retard, ou modifiée exprès, peut encore montrer un tableau vide ou la copie d’un tableau déjà commun, mais aucun texte nouveau. Corrections prévues dans la préversion suivante.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
