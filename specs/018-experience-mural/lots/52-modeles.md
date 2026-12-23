@@ -29,4 +29,8 @@
 
 **Limites.** Un nom ou une information confidentielle écrits dans un texte ou une image sont repris : la fenêtre le dit. Le plan, les notes, les vidéos et les copies liées ne suivent pas. Le contenu d’un modèle ne se met pas à jour : on publie de nouveau. À accepter par le responsable de la sécurité (TM-077) : un modèle personnel survit au retrait d’accès, et le niveau de classification d’un tableau non réservé ne le suit pas.
 
-@@PREUVES@@
+**Preuves, le 23 décembre 2026.** Contrôle des types et construction. Suite produit entière : 3 209 essais passés, 67 ignorés, aucun échec. Dans le navigateur, sous Chromium, Firefox et WebKit : parcours des modèles et neuf fichiers voisins, 82 essais sur 82 par moteur. Les écrans ont été regardés à 1440 et 390 px. Retour à `e45dd7c` essayé sur une base jetable : liste des tableaux inchangée, modèle introuvable comme tableau, lignes gardées, modèles et favoris retrouvés ensuite.
+
+**Relecture de sécurité indépendante.** Un point bloquant et trois importants, corrigés avec leurs essais de refus : identifiant de demande qui rendait un modèle impossible à retirer, coût de lecture d’un grand tableau, classification contournée en passant par une copie personnelle, gestes d’administrateur absents du journal. Les corrections n’ont pas eu de seconde relecture.
+
+**Connu, hors de ce lot.** `touch-tools.spec.mjs:41` (« une zone et un tableau neufs tiennent dans l’écran ») échoue aussi sans ce lot : le tableau posé mesure 720 px pour un écran de 390 px. Dans `board-outline-focus.spec.mjs`, un clic dans le vide a été déplacé, car la barre, plus haute d’un outil, couvrait ce point.
