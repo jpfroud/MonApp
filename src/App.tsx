@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
@@ -93,8 +93,11 @@ import { connectorStepAnchor, connectorStepReason } from '../server/connector-st
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
   type PortableTableFieldArchive, type TableFieldState } from '../server/table-field-data.mjs';
 import ImageAltEditor from './ImageAltEditor';
-import type { AttachmentPageAttempts } from './AttachmentPdfPages';
-import type { BoardPdfDrop } from './BoardAttachments';
+import type { PlacePdfPages } from './AttachmentPdfPages';
+import type { BoardPdfPages } from './BoardAttachments';
+import { attachmentAccept } from '../server/attachment-kinds.mjs';
+import { fileFormat, isFileTile, reattachTiles, tileSize } from './files/file-tiles';
+import { filesAtOnce, useBoardFiles } from './files/use-board-files';
 import type { EditablePowerPointTextFormat } from './board-pptx-editable-scene';
 import type { BoardSpaceMoveOptions, BoardSpaceMovePreview, BoardSpaceMoveResult } from './BoardSpaceMove';
 import { timelineMilestoneLimit, type TimelineMilestone, type TimelineMilestoneAccess, type TimelineMilestoneState } from './timeline-milestone';
@@ -177,7 +180,7 @@ import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
 import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice } from './board-files';
-import { localImageAccept, vectorFromText } from './image-formats';
+import { localImageAccept, localImageType, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
@@ -297,7 +300,9 @@ import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard, type ConnectorDrop } from '../server/connected-shape.mjs';
-import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
+import { createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, mindMapNodeSize, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
+import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch, resizeMindMapNode, type MindMapDirection, type MindMapMoves, type MindMapSide } from './mind-map-tools/branch-layout';
+import { readFoldedBranches, rememberFoldedBranches } from './mind-map-tools/folded-branches';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import ActivityLog from './activity-log/ActivityLog';
@@ -405,6 +410,7 @@ const loadCommentPreferences = () => import('./CommentNotificationPreferences');
 const loadBoardCall = () => import('./BoardCallPanel');
 const loadBoardRecording = () => import('./BoardRecordingPanel');
 const loadBoardAttachments = () => import('./BoardAttachments');
+const FileViewer = lazy(() => import('./files/FileViewer'));
 const loadPrototypePlayer = () => import('./PrototypePlayer');
 const loadPresentationSequenceEditor = () => import('./PresentationSequenceEditor');
 const loadMermaidImport = () => import('./MermaidImport');
@@ -466,7 +472,7 @@ function formatDate(value: string) {
 }
 
 type IdentityOutcome = 'linked' | 'error' | null;
-type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true };
+type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
 const identityError = 'La connexion avec votre organisation n’a pas pu être confirmée.';
 
@@ -485,7 +491,7 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed }: {
+function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed, registration }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
   invitationPending: boolean;
@@ -495,8 +501,11 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
   boardPending?: string;
   identityEnabled: boolean;
   identityFailed: boolean;
+  /** Fermée par l’installation : seuls les comptes qui existent entrent par mot de passe. */
+  registration: boolean;
 }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [chosenMode, setMode] = useState<'login' | 'register'>('login');
+  const mode = registration ? chosenMode : 'login';
   const [working, setWorking] = useState<'form' | 'demo' | null>(null);
   const [workingIdentity, setWorkingIdentity] = useState(false);
   const [error, setError] = useState('');
@@ -547,6 +556,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
     </form>
+    {mode === 'login' && <p className="auth-hint">Mot de passe oublié&#8239;? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.</p>}
     {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
     {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={participationId ? () => {
@@ -560,11 +570,11 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
         forgetReplayIntent();
         return rememberBoardIntent(boardPending);
       } : undefined}/>}
-    <div className="auth-switch">
+    {registration && <div className="auth-switch">
       {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
       <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
-    </div>
-    {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
+    </div>}
+    {registration && !invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
   </AuthShell>;
 }
 
@@ -1124,7 +1134,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -2050,7 +2060,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     </Dialog>}
     {profileTrigger && <AccountProfile user={user} request={request} restoreFocus={profileTrigger} onUser={inbox.onUser} close={() => setProfileTrigger(null)}/>}
     {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
-      <AccountSessions request={request}/>
+      <AccountSessions request={request} accountId={user.id}/>
     </Dialog>}
     {archiveTrigger && <Dialog title="Tableaux archivés" icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
       <ArchiveLibrary request={request} openBoard={(id, outcome) => {
@@ -2551,6 +2561,7 @@ interface SyncState {
   imageSizeBatches: boolean;
   pictogramColors: boolean;
   iconLibrary: boolean;
+  fileTiles: boolean;
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
   stickyClearBatches: boolean;
@@ -2791,7 +2802,7 @@ function objectLabel(object: BoardObject) {
   if (isMindMapNode(object)) return 'Nœud de carte mentale';
   if (isCardDependency(object)) return 'Dépendance de carte';
   if (isCardMirror(object)) return 'Carte synchronisée';
-  return isShape(object) ? shapeOptions[shapeOf(object)] : objectLabels[object.type];
+  return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? `Fichier ${fileFormat(object).label}` : objectLabels[object.type];
 }
 
 /** Contenu de colonnes typées et aspect du tableau dans une seule écriture. */
@@ -3472,6 +3483,7 @@ const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, 
   const type = unavailableCopy ? '' : objectLabel(object);
   const label = outlineObjectLabel(object);
   const canPlay = object.type === 'video' && !!object.attachmentId;
+  const file = isFileTile(object);
   return <li className={`outline-row${canPlay ? ' outline-video' : ''}`}>
     <button type="button" className={selected ? 'is-selected' : ''} onClick={() => select(object.id)}>
       <span className="outline-icon" style={object.fill && object.type === 'sticky' ? { backgroundColor: object.fill } : undefined}><Icon name={objectIcons[object.type]} size={16}/></span>
@@ -3481,7 +3493,7 @@ const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, 
     </button>
     <button type="button" className="outline-reveal" aria-label={`Afficher ${label} sur le canevas`} title="Afficher sur le canevas"
       onClick={() => reveal(object.id)}><Icon name="expand" size={14}/> Voir</button>
-    {canPlay && <button type="button" className="outline-play" aria-label={`Lire la vidéo ${label}`} title={`Lire ${label}`} onClick={event => play(object, event.currentTarget)}><Icon name="play" size={16}/></button>}
+    {canPlay && <button type="button" className="outline-play" aria-label={file ? `Ouvrir ${label}` : `Lire la vidéo ${label}`} title={`${file ? 'Ouvrir' : 'Lire'} ${label}`} onClick={event => play(object, event.currentTarget)}><Icon name={file ? 'document' : 'play'} size={16}/></button>}
   </li>;
 });
 
@@ -3857,6 +3869,8 @@ function remainingDeletions(bodies: readonly OperationBody[], state: SyncState) 
 }
 
 /** Ce changement peut modifier le nombre de lignes d’un texte sans avoir fixé sa hauteur. */
+const lockedMindMapBranchNotice = 'Déverrouillez les nœuds de la branche avant de la supprimer.';
+
 function reflowsText(operation: BoardOperation) {
   if (operation.kind === 'create') return operation.object.type === 'text' && Boolean(operation.object.text);
   if (operation.kind !== 'update' || operation.patch.h !== undefined) return false;
@@ -3956,7 +3970,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
-  const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => readFoldedBranches(user.id, board.id));
+  const foldsCleared = useRef(false);
   const unfoldedView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
   const [outlineCovers, setOutlineCovers] = useState<OutlineCover[] | undefined>(initialSnapshot.outlineCovers);
   const [pendingCount, setPendingCount] = useState(0);
@@ -4181,11 +4196,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [attachmentsModule, attachmentsLoadError] = useBoardModule(dialog === 'attachments', loadBoardAttachments);
   const BoardAttachments = attachmentsModule?.default;
   const [attachmentsRevision, setAttachmentsRevision] = useState(0);
-  const [publishingPdfPages, setPublishingPdfPages] = useState(false);
-  const pdfPageAttempts = useRef<AttachmentPageAttempts>(new Map());
-  const [placedPdfFrame, setPlacedPdfFrame] = useState<{ id: string; revision: number }>();
+  const [openedFile, setOpenedFile] = useState<BoardObject>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const filesOnTheirWay = useRef(false);
+  const addLocalFiles = useRef<(files: readonly File[], point: Point) => void>(() => {});
   const [attachmentTarget, setAttachmentTarget] = useState<string>();
-  const [attachmentPdfDrop, setAttachmentPdfDrop] = useState<BoardPdfDrop>();
+  const [attachmentPages, setAttachmentPages] = useState<BoardPdfPages>();
   const attachmentOrigin = useRef<HTMLElement | null>(null);
   const [timelineModule, timelineLoadError] = useBoardModule(dialog === 'timeline', loadTimeline);
   const [accessibilityModule, accessibilityLoadError] = useBoardModule(dialog === 'accessibility' && !accessLost && !loggingOut, loadBoardAccessibility);
@@ -4638,7 +4654,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
-    pictogramColors: false, iconLibrary: false, pictogramSeries: new Map(),
+    pictogramColors: false, iconLibrary: false, fileTiles: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -4725,13 +4741,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canReplicateContent = !accessLost && !loggingOut && !renewingSession && canReadBoardFiles && (!organizationBoard || status === 'live');
   const background = board.background ?? defaultBoardBackground;
   const currentEditScope = sync.draftScope;
-  useLayoutEffect(() => {
-    const attempts = pdfPageAttempts.current;
-    if (accessLost || loggingOut || !editorRole || !canReadBoardFiles) attempts.clear();
-    else if (currentEditScope) for (const [key, attempt] of attempts) {
-      if (attempt.scope !== currentEditScope) attempts.delete(key);
-    }
-  }, [accessLost, canReadBoardFiles, currentEditScope, editorRole, loggingOut]);
   const replication = useRef({ role: board.role, facilitator: false, restricted: Boolean(board.classification?.restrictReplication),
     connected: false, revoked: false, renewingSession: false, allowed: canReplicateContent, epoch: 0 });
   const tableViewAccess = useRef<AbortController | null>(null);
@@ -5137,7 +5146,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
   const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
-  const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
+  const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 || filesOnTheirWay.current ||
     noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   /** File des commandes, pour ce qui la précède dans ce composant. */
@@ -6514,6 +6523,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.imageSizeBatches = data.imageSizeBatches === true;
             state.pictogramColors = data.pictogramColors === true;
             state.iconLibrary = data.iconLibrary === true;
+            state.fileTiles = data.fileTiles === true;
             state.pictogramSeries.clear();
             if (!state.pictogramColors || !state.iconLibrary) {
               // Un serveur plus ancien ne recolore que les 81 premières icônes, ou aucune.
@@ -7351,7 +7361,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
-    if (textFits.current.has(id) || getProjectedObject(sync, id)?.type !== 'text') return;
+    const object = getProjectedObject(sync, id);
+    if (textFits.current.has(id) || object?.type !== 'text' && !isMindMapNode(object)) return;
     textFits.current.add(id);
     void Promise.resolve().then(() => objectSettled(sync, id)).then(ready => {
       textFits.current.delete(id);
@@ -7413,7 +7424,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Objets qu’une commande de sélection peut toucher, groupes et contenus compris. */
   const wholeObjects = (ids: readonly string[]) => {
     const objects = projectObjects(sync);
-    return frameContentSelection(objects, selectionWithGroups(objects, [...ids]).map(({ id }) => id));
+    return frameContentSelection(objects, selectionWithGroups(objects, [...mindMapBranchIds(objects, ids)]).map(({ id }) => id));
   };
   /** Une création en route va changer la sélection. */
   const selectionSettling = () => requestInFlight()
@@ -7850,7 +7861,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else dispatchPending();
     refresh();
     if (kind !== 'create' || operations.length === 1) {
-      for (const operation of operations) if (selectionRichFont || reflowsText(operation)) keepTextFitted(operationObjectId(operation));
+      for (const operation of operations) {
+        const id = operationObjectId(operation);
+        // Un nœud suit son texte, pas un changement de style : une mise en forme commune garde les tailles qu’elle a lues.
+        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && operation.patch.text !== undefined : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
+      }
     }
     if (covering) setNotice(sentUnderCoverNotice);
     return true;
@@ -7927,8 +7942,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     completion?.reject?.();
     return false;
   };
+  /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
+  const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
+  const mindMapNodeFixed = useCallback((node: MindMapNode) => Boolean(node.locked || node.groupId || linkedCopyIds.has(node.id) || awaitsBatch(sync, node.id)), [linkedCopyIds, sync]);
+  const moveMindMapNodes = useCallback((places: ReadonlyMap<string, Point & { w?: number; h?: number }>) =>
+    [...places].map(([objectId, patch]) => newOperation({ kind: 'update', objectId, patch })), []);
+  const fitMindMapNode = useCallback((id: string) => {
+    const node = getProjectedObject(sync, id);
+    if (!isMindMapNode(node) || node.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive || awaitsBatch(sync, id)) return;
+    const fitted = mindMapFits.current.get(id) ?? mindMapNodeSize;
+    const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id),
+      node.w === fitted.w && node.h === fitted.h ? mindMapNodeSize : node);
+    if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
+    const next = resizeMindMapNode(projectObjects(sync), id, size, mindMapNodeFixed);
+    if (next && enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...next.moves])), false)) mindMapFits.current.set(id, size);
+  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync]);
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
+    if (isMindMapNode(object)) { fitMindMapNode(id); return; }
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const height = canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
@@ -8009,12 +8040,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const getViewCenter = useCallback(() => ({ x: viewCenter.current.x, y: viewCenter.current.y }), []);
 
   const openVideo = useCallback((object: BoardObject, trigger: HTMLElement | null) => {
-    if (!object.attachmentId) { setNotice('Cette tuile ne contient plus de fichier vidéo.'); return; }
-    if (status !== 'live') { setNotice('Reconnectez le tableau pour lire cette vidéo.'); return; }
+    const file = isFileTile(object);
+    if (!object.attachmentId) { setNotice(file ? 'Cette tuile ne contient plus son fichier.' : 'Cette tuile ne contient plus de fichier vidéo.'); return; }
+    if (status !== 'live') { setNotice(file ? 'Reconnectez le tableau pour ouvrir ce fichier.' : 'Reconnectez le tableau pour lire cette vidéo.'); return; }
     attachmentOrigin.current = trigger;
+    if (file) {
+      if (!canReadBoardFiles) setNotice('La classification réserve la lecture des fichiers au propriétaire du tableau.');
+      else setOpenedFile(object);
+      return;
+    }
     setAttachmentTarget(object.attachmentId);
+    setAttachmentPages(undefined);
     setDialog('attachments');
-  }, [status]);
+  }, [canReadBoardFiles, status]);
 
   const [mindMapBranchRequest, setMindMapBranchRequest] = useState<{ id: string; sequence: number }>();
   const mindMapBranchRequestSequence = useRef(0);
@@ -8062,12 +8100,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setMindMapBranchRequest({ id: childId, sequence: ++mindMapBranchRequestSequence.current });
   }, [onSelection]);
 
-  useEffect(() => {
-    if (!placedPdfFrame || revision < placedPdfFrame.revision) return;
-    setPlacedPdfFrame(undefined);
-    if (getProjectedObject(sync, placedPdfFrame.id)) onSelection([placedPdfFrame.id]);
-  }, [onSelection, placedPdfFrame, revision, sync]);
-
   const revealMindMapObject = useCallback((object: BoardObject) => {
     const ancestors = mindMapAncestors(object, id => getProjectedObject(sync, id));
     if (!ancestors.size) return;
@@ -8079,32 +8111,41 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }, [sync]);
 
-  const addMindMapNode = useCallback((node: MindMapNode) => {
-    if (!enqueue(newOperation({ kind: 'create', object: node }))) return false;
+  const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
+    if (!enqueueOperations([newOperation({ kind: 'create', object: node }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
     return true;
-  }, [enqueue, onSelection, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, moveMindMapNodes, onSelection, publishScene, revealMindMapObject]);
 
-  const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation) => {
+  const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
     if (!canEdit || !isMindMapNode(selected) || selected.locked) return false;
-    const node = createMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation);
-    if (node) return addMindMapNode(node);
+    // Le texte qui vient d’être écrit donne d’abord sa taille au nœud : la place du suivant en dépend.
+    fitMindMapNode(nodeId);
+    const placed = placeMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation, { side, fixed: mindMapNodeFixed });
+    if (placed) return addMindMapNode(placed.node, placed.moves);
     setNotice('Ce nœud ne peut pas être ajouté à cet emplacement.');
     return false;
-  }, [addMindMapNode, canEdit, sync]);
+  }, [addMindMapNode, canEdit, fitMindMapNode, mindMapNodeFixed, sync]);
 
   useEffect(() => {
     if (accessLost || loggingOut || renewingSession) {
+      foldsCleared.current = true;
       setCollapsedMindMapBranches(current => current.size ? new Set() : current);
+    } else if (!contentReady) {
+      // Avant l’arrivée du contenu, aucune branche n’existe encore : le repli gardé attend.
+      return;
+    } else if (foldsCleared.current) {
+      foldsCleared.current = false;
+      setCollapsedMindMapBranches(readFoldedBranches(user.id, board.id));
     } else if (mindMapView.collapsed !== collapsedMindMapBranches) {
       setCollapsedMindMapBranches(current => current === collapsedMindMapBranches ? mindMapView.collapsed : current);
-    }
-  }, [accessLost, collapsedMindMapBranches, loggingOut, mindMapView.collapsed, renewingSession]);
+    } else rememberFoldedBranches(user.id, board.id, collapsedMindMapBranches);
+  }, [accessLost, board.id, collapsedMindMapBranches, contentReady, loggingOut, mindMapView.collapsed, renewingSession, user.id]);
 
   useEffect(() => {
     if (!selectedIds.length) return;
@@ -11568,6 +11609,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return queued;
   }, [commands, createObjectsNow]);
 
+  /** Une étape présentée, un sous-groupe ou une réflexion privée ne reçoivent pas de fichier. */
+  const fileScope = () => privateRoundActive || liveBreakoutSession.current || activeDiagram.current || !canReadBoardFiles || !sync.fileTiles ? null : scenePlacementScope();
+  const boardFiles = useBoardFiles({ boardId: initialBoard.id, accountId: user.id, objects: scene.objects, revision: attachmentsRevision,
+    connected: status === 'live', canRead: canReadBoardFiles && !accessLost && !loggingOut, scope: fileScope,
+    create: tile => {
+      const bounds = declaredCanvasBoundsRef.current;
+      const kept = bounds ? { ...tile, x: Math.max(bounds.x, Math.min(bounds.x + bounds.w - tile.w, tile.x)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.h - tile.h, tile.y)) } : tile;
+      return createObjects([kept]);
+    } });
+
   function createTableFromNotes() {
     const access = selectionReplicationAccess();
     const notes = access && confirmedSummaryNotes(sync, selectedIds);
@@ -12522,10 +12573,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return send(1);
   }, [commands, enqueueOperations, sync]);
 
+  /** Un nœud de carte mentale part avec tous ses descendants, repliés compris ; chaque parent vient avant ses enfants. */
+  const withMindMapBranches = useCallback((selection: BoardObject[]) => {
+    if (!selection.some(isMindMapNode)) return selection;
+    const whole = new Map(projectObjects(sync).map(object => [object.id, object]));
+    return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
+  }, [sync]);
+
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;
     const { origin } = commands;
-    let removed = getSelection().filter(object => !object.locked);
+    let removed = withMindMapBranches(getSelection().filter(object => !object.locked));
+    if (removed.some(object => object.locked)) {
+      setNotice(lockedMindMapBranchNotice);
+      return;
+    }
     let withContent = false;
     // Un serveur plus ancien ne retire une grille que seule, en gardant ses post-it.
     if (!sync.gridAreaRemovals && removed.length === 1 && isGridArea(removed[0])) {
@@ -12559,15 +12621,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setDialog('area-removal');
         return;
       }
-      if (whole.some(object => object.locked)) {
+      // Une branche dont le reste dépasse de la zone part entière.
+      const all = withMindMapBranches(whole);
+      if (all.some(object => object.locked)) {
         setNotice('Déverrouillez les objets de la zone avant de les supprimer avec elle.');
         return;
       }
-      if (whole.length > areaMemberLimit) {
-        setNotice(`La sélection et son contenu réunissent ${whole.length} objets ; une suppression en accepte ${areaMemberLimit}. Supprimez d’abord une partie du contenu.`);
+      if (all.length > areaMemberLimit) {
+        setNotice(`La sélection et son contenu réunissent ${all.length} objets ; une suppression en accepte ${areaMemberLimit}. Supprimez d’abord une partie du contenu.`);
         return;
       }
-      removed = whole;
+      removed = all;
       withContent = true;
     }
     const cards = new Set(removed.filter(isPlanningCard).map(object => object.id));
@@ -12614,6 +12678,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (withContent) removed = orderGridCutObjects(removed, { allowExternalFrames: true }).reverse();
+    // L’annulation remet les objets dans l’ordre inverse : le parent d’un nœud doit revenir avant lui.
+    else if (removed.some(isMindMapNode)) removed = [...removed].reverse();
     // Les lignes partent d’abord : le commentaire de l’une d’elles reste au milieu des objets qu’elle reliait.
     const rank = (object: BoardObject) => isConnectionLine(object) ? 0 : isCardMirror(object) ? 1 : 2;
     removed.sort((left, right) => rank(left) - rank(right));
@@ -12628,7 +12694,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) replaceSelection([]);
-  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync]);
+  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
@@ -12821,11 +12887,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
   const cutConfirmed = useQueued(commands, useCallback(() => {
-    const selection = getSelection();
+    const selection = withMindMapBranches(getSelection());
     if (selection.some(isGridArea)) void cutGridSelection(selection);
     else void cutRichSelection(hasSelectedFrameContents(selection, sync) && areaGestures.current
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection);
-  }, [cutGridSelection, cutRichSelection, getSelection, sync]), () => selectionRule(true, 'couper'));
+  }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
     if (!sync.workshopShapePaste) {
@@ -12927,13 +12993,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const pasted = copyClipboardScene(selection, point, clipboardOptions);
         const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
           ? pasteIntoGrid(pasted.objects, projectObjects(sync), getSelection().map(({ id }) => id), point, stillCurrent && point) : undefined;
-        createObjects(ranged?.objects ?? pasted.objects, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, clipboardTags(data));
+        const { objects: tiles, lost } = reattachTiles(ranged?.objects ?? pasted.objects, id => pasted.sources.get(id));
+        if (lost) setNotice('Le fichier n’a pas suivi : la tuile collée n’en garde que le nom. Déposez le fichier sur ce tableau pour l’ouvrir ici.');
+        createObjects(tiles, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, clipboardTags(data));
         return true;
       }
       const html = data.getData('text/html');
       const spreadsheet = readSpreadsheetPaste(text, html);
       const drawing = vectorFromText(text);
       const images = drawing ? [drawing] : clipboardImages(data);
+      const copied = text.trim() ? [] : Array.from(data.files);
+      if (copied.some(file => !localImageType(file))) {
+        addLocalFiles.current(copied, point);
+        return true;
+      }
       if (images.length && !spreadsheet && (drawing || !text.trim() || !htmlHoldsText(html))) {
         pasteImages(images, point, stillCurrent);
         return true;
@@ -13069,13 +13142,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (outsideClipboardContext(event)) return;
       workshopClipboard.current = undefined;
       if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
-      const selection = getSelection();
+      const cut = event.type === 'cut';
+      const selection = cut ? withMindMapBranches(getSelection()) : getSelection();
       if (!selection.length) return;
       if (!authorizeTextClipboardCopy()) {
         event.preventDefault();
         return;
       }
-      const cut = event.type === 'cut';
       if (cut && (!canEdit || selection.some(object => object.locked))) {
         if (canEdit) setNotice('Déverrouillez les objets pour couper la sélection.');
         return;
@@ -13140,7 +13213,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       window.removeEventListener('auxclick', keepSelectedText, true);
     };
   }, [authorizeTextClipboardCopy, canEdit, copiedContent, coverPicking, cutConfirmed, desktopOutlineOpen, dialog, getSelection, nextPastePoint, pasteBoardContent,
-    presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);
+    presenting, removeSelected, sync, withMindMapBranches, workshopToolAllowed, writeBoardSelection]);
 
   const phoneView = useCallback(() => {
     const { clientWidth: width = 0, clientHeight: height = 0 } = canvasArea.current ?? {};
@@ -14201,7 +14274,33 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   });
 
-  function dropLocalPdf(file: File, point: Point) {
+  useLayoutEffect(() => {
+    filesOnTheirWay.current = boardFiles.uploads.some(({ state }) => state === 'waiting' || state === 'sending');
+    addLocalFiles.current = (files, point) => {
+      const images = files.filter(file => localImageType(file));
+      const others = files.filter(file => !images.includes(file));
+      const imageRefusal = !images.length ? undefined
+        : !workshopToolAllowed('images') ? workshopToolUnavailable
+        : cursorChatPrivate.current ? 'Terminez la réflexion privée avant d’ajouter une image.'
+        : fileJobs.current ? 'Attendez la fin de l’ajout en cours, puis recommencez.'
+        : !sync.ready || socket.current?.readyState !== WebSocket.OPEN ? 'Reconnectez-vous au tableau pour ajouter une image.' : undefined;
+      if (imageRefusal) setNotice(imageRefusal);
+      else if (images.length > 1) addImageBatch.current(images, point);
+      else if (images.length) void dropLocalImages(images, point);
+      if (!others.length) return;
+      const refusal = !workshopToolAllowed('import') ? workshopToolUnavailable
+        : cursorChatPrivate.current ? 'Terminez la réflexion privée avant d’ajouter des fichiers.'
+        : liveBreakoutSession.current ? 'Dans un sous-groupe, ajoutez les fichiers depuis le tableau commun.'
+        : !sync.ready || socket.current?.readyState !== WebSocket.OPEN ? 'Reconnectez-vous au tableau pour ajouter des fichiers.'
+        : !sync.fileTiles || !fileScope() ? 'Ce tableau ne peut pas recevoir de fichier pour l’instant.' : undefined;
+      if (refusal) { setNotice(refusal); return; }
+      const left = boardFiles.add(others, images.length ? { x: point.x, y: point.y + 480 } : point);
+      if (left) setNotice(`${filesAtOnce} fichiers au plus à la fois : ${left} n’ont pas été ajoutés.`);
+    };
+  });
+
+  function extractPages(tile: BoardObject) {
+    if (!tile.attachmentId) return;
     const connection = socket.current;
     const scope = sync.draftScope;
     const role = replication.current.role;
@@ -14218,10 +14317,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         && !presentation.local && !presentation.shared && !presentation.offerId
         && workshopToolAllowed('import') && checkOrganizationProof.current();
     };
-    if (!scope || !contextWriteSession.current || hasRichTextWork() || !authorize()) return;
+    if (!scope || !contextWriteSession.current || hasRichTextWork() || !authorize()) {
+      setNotice('Les pages ne peuvent pas être posées pour l’instant.');
+      return;
+    }
+    setOpenedFile(undefined);
     attachmentOrigin.current = canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null;
     setAttachmentTarget(undefined);
-    setAttachmentPdfDrop({ file, point, authorize });
+    setAttachmentPages({ id: tile.attachmentId, point: { x: tile.x + tile.w + 60, y: tile.y }, authorize });
     setMenu(false);
     setDialog('attachments');
   }
@@ -14291,6 +14394,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return next;
     });
   }
+  const arrangeMindMapFrom = useQueued(commands, (rootId: string, direction: MindMapDirection) => {
+    const moves = arrangeMindMap(projectObjects(sync), rootId, direction);
+    if (!canEdit || !moves.size) return;
+    const nodes = [...moves.keys()].flatMap(id => getProjectedObject(sync, id) ?? []);
+    if (nodes.some(node => node.locked || node.groupId || linkedCopyIds.has(node.id))) {
+      setNotice('Déverrouillez et dégroupez les nœuds de la carte avant de changer sa disposition.');
+      return;
+    }
+    enqueueSeparately(moveMindMapNodes(moves));
+  }, () => selectionRule());
+  const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
+  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch,
+    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, linkedCopyIds, mindMapWritable, objects]);
   const mindMapFold = mindMapBranchId && mindMapBranchSize > 0 && !presenting && contentReady
     && !accessLost && !loggingOut && !renewingSession
     ? <button type="button" className="button button-secondary" aria-expanded={!mindMapBranchCollapsed}
@@ -15367,16 +15483,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useLayoutEffect(() => {
     if (boardComments.card) setTool(current => current === 'comment' ? 'select' : current);
   }, [boardComments.card]);
-  const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && offered('import') && !declaredCanvasBounds
+  const canPlacePdfPages = canEdit && status === 'live' && canReadBoardFiles && offered('import') && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
   useLayoutEffect(() => {
-    if (!attachmentPdfDrop) return;
-    if (dialog !== 'attachments') setAttachmentPdfDrop(undefined);
-    else if (!canDropPdf || !attachmentPdfDrop.authorize()) {
-      setAttachmentPdfDrop(undefined);
+    if (!attachmentPages) return;
+    if (dialog !== 'attachments') setAttachmentPages(undefined);
+    else if (!canPlacePdfPages || !attachmentPages.authorize()) {
+      setAttachmentPages(undefined);
       setDialog(null);
     }
-  }, [attachmentPdfDrop, canDropPdf, dialog, sync.draftScope]);
+  }, [attachmentPages, canPlacePdfPages, dialog, sync.draftScope]);
   const stickyReactionConnection = stickyReactionsAvailable && contentReady && !accessLost && !loggingOut && !renewingSession
     && status === 'live' && sync.ready && !privateRoundActive && !presenting && !sharedCanvas && !navigationFrame
     && !prototypeLink && socket.current?.readyState === WebSocket.OPEN ? socket.current : null;
@@ -16341,6 +16457,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
 
   const stickyChoice = () => lastChoices.sticky ?? { color: defaultStickyColor, ...(getStickySizeForDoubleClick() ?? defaultStickyDimensions) };
+  /** Les pages d’un PDF se posent d’un geste, de gauche à droite, chacune dans sa zone. */
+  const placePdfPages: PlacePdfPages = (pages, corner) => {
+    let { x, y } = corner;
+    let row = 0;
+    const placed = pages.flatMap(({ number, w, h, url }, index): BoardObject[] => {
+      if (index && index % 5 === 0) { x = corner.x; y += row + 100; row = 0; }
+      const area = { x: Math.round(x), y: Math.round(y), w, h };
+      const id = crypto.randomUUID();
+      x += w + 40;
+      row = Math.max(row, h);
+      return [{ id, type: 'frame', ...area, fill: '#ffffff', text: `Page ${number}` },
+        { id: crypto.randomUUID(), type: 'image', ...area, frameParentId: id, layer: 1, url }];
+    });
+    if (placed.some(object => underCover(coverPanels.current, object))) { setNotice(underCoverNotice); return false; }
+    if (!canPlacePdfPages || !placeScene(async () => ({ objects: placed, textFormats: [] }))) return false;
+    setDialog(null);
+    return true;
+  };
+
   /** Glisser un outil de la barre pose le dernier objet choisi avec lui, ou son premier choix. */
   const toolDrags: Partial<Record<string, () => ToolDrag>> = {
     sticky: () => toolDrag('sticky', stickyChoice(), (...target) => canvasPlacement.current?.placeSticky(...target)),
@@ -16475,15 +16610,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function copyBoardContext(cut?: OpenAction) {
     const { origin } = commands;
     workshopClipboard.current = undefined;
-    const selection = getSelection();
+    const chosen = getSelection();
+    const selection = cut ? withMindMapBranches(chosen) : chosen;
     if (!selection.length || !replication.current.allowed) return;
     if (cut && selection.some(isGridArea)) { cutConfirmed(); return; }
     const activeSession = contextWriteSession.current;
-    const forCut = selection[0];
+    const forCut = chosen[0];
     const formatted = sync.richTextFormats.has(forCut.id);
-    if (cut && (!activeSession || selection.length !== 1 || forCut.locked || forCut.groupId
+    if (cut && (!activeSession || chosen.length !== 1 || forCut.locked || forCut.groupId
       || (forCut.type !== 'sticky' && !(richTextLabel(forCut) && formatted)))) return;
-    if (cut && (formatted || containsStickySketch(selection))) { cutConfirmed(); return; }
+    if (cut && (formatted || selection.length > 1 || containsStickySketch(selection))) { cutConfirmed(); return; }
     try {
       const data = new DataTransfer();
       const confirmWrite = writeBoardSelection(data, selection, Boolean(cut));
@@ -17164,6 +17300,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       content.push(menuItem('Contenu', 'Étiquettes', 'tag', () => openBarPanel('tags')));
     }
 
+    if (single?.type === 'video' && single.attachmentId) {
+      const { kind } = fileFormat(single);
+      content.push(menuItem('Contenu', kind === 'video' ? 'Lire la vidéo' : 'Ouvrir le fichier', 'expand', () => openVideo(single, null)));
+      if (kind === 'pdf' && canPlacePdfPages) content.push(menuItem('Contenu', 'Extraire les pages', 'document', () => extractPages(single)));
+    }
     if (canViewImage(single)) content.push(menuItem('Contenu', 'Voir en grand', 'expand', () => openImage(single)));
     if (single?.type === 'image' && canEdit && !single.locked && !linkedCopyIds.has(single.id)) {
       content.push(menuItem('Contenu', hasImageCaption(single) ? 'Modifier la légende' : 'Ajouter une légende', 'text', () => openBarPanel('caption')));
@@ -17732,6 +17873,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function branchControls(node: MindMapNode) {
     const busy = sync.pendingByObject.has(node.id);
+    const direction = node.mindMapParentId === null && mindMapBranchSize > 0 ? mindMapDirection(objects, node.id) : undefined;
     return <BarGroup>
       {offered('mindMaps') && <BarAction label="Ajouter un nœud enfant" icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText busy={busy}
         run={() => { addMindMapBranch(node.id, 'child'); }}/>}
@@ -17740,6 +17882,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {mindMapBranchSize > 0 && <BarAction label={mindMapBranchCollapsed ? `Afficher les nœuds enfants (${mindMapBranchSize})` : 'Masquer les nœuds enfants'}
         icon={mindMapBranchCollapsed ? <ListTree size={17} aria-hidden="true"/> : <ListCollapse size={17} aria-hidden="true"/>} endsText aside
         run={() => toggleMindMapBranch(node.id)}/>}
+      {offered('mindMaps') && node.mindMapParentId === null && mindMapBranchSize > 0 && <>
+        <BarAction label="Disposition horizontale" icon={<Network size={17} className="mind-map-horizontal" aria-hidden="true"/>} pressed={direction === 'horizontal'}
+          endsText busy={busy} run={() => arrangeMindMapFrom(node.id, 'horizontal')}/>
+        <BarAction label="Disposition verticale" icon={<Network size={17} aria-hidden="true"/>} pressed={direction === 'vertical'}
+          endsText busy={busy} run={() => arrangeMindMapFrom(node.id, 'vertical')}/>
+      </>}
     </BarGroup>;
   }
 
@@ -17794,6 +17942,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <ColorControl id="stroke" label="Couleur du trait" kind="stroke" value={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
         choose={color => updateObject(swatchPatch(object.type, color))}/>
       <WidthControl label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} change={strokeWidth => updateObject({ strokeWidth })}/>
+    </BarGroup>;
+  }
+
+  function fileControls(tile: BoardObject) {
+    const { kind } = fileFormat(tile);
+    const open = () => openVideo(tile, canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null);
+    return <BarGroup>
+      <BarAction label={kind === 'video' ? 'Lire la vidéo' : 'Ouvrir le fichier'} icon={kind === 'video' ? <Icon name="play" size={17}/> : <Eye size={17} aria-hidden="true"/>} expanded={openedFile?.id === tile.id} run={open}/>
+      {kind === 'pdf' && canPlacePdfPages && <BarAction label="Extraire les pages" icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
     </BarGroup>;
   }
 
@@ -18006,6 +18163,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
               : selected?.type === 'table' && canEdit && !selected.locked && !selectedSyncedCopy ? tableControls(selected)
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)
+              : selected?.type === 'video' && selected.attachmentId ? fileControls(selected)
                 : selected?.type === 'pen' && lockTarget && !selected.locked ? drawingControls(selected)
                   : toolbarReactionNote ? <BarGroup>{reactionControl()}</BarGroup> : null;
     if (!lead && !content) return;
@@ -18586,7 +18744,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return [
       ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
         run: leaving(() => chooseLocalImage()) }] : []),
-      { id: 'files', label: 'PDF, vidéo et fichiers', hint: 'Joignez un fichier ou posez ses pages', icon: <Paperclip size={18}/>, opensDialog: true,
+      ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', icon: <Upload size={18}/>,
+        run: leaving(() => fileInput.current?.click()) }] : []),
+      { id: 'files', label: 'Fichiers du tableau', hint: 'Liste complète, téléchargement et pages d’un PDF', icon: <Paperclip size={18}/>, opensDialog: true,
         run: leaving(() => openAttachments(origin)) },
       ...(offered('tables') ? [
         { id: 'excel', label: 'Classeur Excel', hint: 'Une feuille devient un tableau', icon: <Table2 size={18}/>, opensDialog: true,
@@ -18795,7 +18955,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
@@ -18808,7 +18968,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             && !breakoutSession ? dropLocalImages : undefined}
           objectLinks={objectLinks} onOpenObjectLink={openObjectLink} onEditLinkCard={editLinkCard}
           onDropAddress={contextMenuEnabled && canEdit ? dropAddress : undefined}
-          onDropLocalPdf={contextMenuEnabled && canDropPdf ? dropLocalPdf : undefined}
+          onDropLocalFiles={contextMenuEnabled && canEdit ? (files, point) => point ? addLocalFiles.current(files, point)
+            : setNotice('Rien n’est ajouté. Déposez à l’intérieur du canevas, une fois l’action en cours terminée.') : undefined}
+          fileUploads={boardFiles.uploads} onRetryUpload={boardFiles.retry} onDismissUpload={boardFiles.dismiss} filesVersion={boardFiles.version}
           frameDropRevision={sync.frameObjectDrops && status === 'live' && !privateRoundActive && !navigationFrame
             && !presenting && !presentationOffer ? scene.observedRevision : undefined}
           frameDropBatches={sync.frameObjectDropBatches}
@@ -19300,6 +19462,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <p role={recordingLoadError ? 'alert' : 'status'}>{recordingLoadError ? 'La capture n’a pas pu être chargée.' : 'Chargement de la capture…'}</p>
         <button type="button" className="button button-secondary" onClick={closeRecording}>Fermer</button>
       </section>)}
+    <input type="file" ref={fileInput} accept={attachmentAccept} multiple hidden aria-hidden="true" onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []);
+      event.currentTarget.value = '';
+      if (files.length) addLocalFiles.current(files, getViewCenter());
+    }}/>
     <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
       const replacement = replaceImage.current;
@@ -19396,21 +19563,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setBoard(current => ({ ...next, favorite: current.favorite }));
     }} notify={setNotice}/>}
     {dialog === 'attachments' && !loggingOut && <Dialog title="Fichiers du tableau" icon="document" wide restoreFocus={attachmentOrigin.current}
-      dismissible={!publishingPdfPages} onClose={() => setDialog(null)}>
+      onClose={() => setDialog(null)}>
       {BoardAttachments ? <BoardAttachments boardId={board.id} accountId={user.id} revision={attachmentsRevision}
-        initialVideoId={attachmentTarget} initialPdfDrop={attachmentPdfDrop} canEdit={canEdit && status === 'live'}
+        initialVideoId={attachmentTarget} initialPdf={attachmentPages} placedIds={new Set(objects.flatMap(object => object.type === 'video' && object.attachmentId ? [object.attachmentId] : []))} canEdit={canEdit && status === 'live'}
         canRetrieveFiles={!renewingSession && canReadBoardFiles}
         connected={status === 'live'} draftScope={canEdit && status === 'live' ? sync.draftScope : undefined}
-        getViewCenter={getViewCenter} pdfPageAttempts={pdfPageAttempts.current} onPublishingPdfPages={setPublishingPdfPages} onPlacedPdfPages={receipt => {
-          setPublishingPdfPages(false);
-          setDialog(null);
-          setPlacedPdfFrame({ id: receipt.objectIds[0], revision: receipt.lastRevision });
-          const count = receipt.objectIds.length / 2;
-          setNotice(count === 1 ? 'Page placée sur le tableau.' : `${count} pages placées sur le tableau.`);
-        }}
-        onPlaceVideo={(attachmentId, name) => {
+        getViewCenter={getViewCenter} onPlacePdfPages={placePdfPages}
+        onPlaceFile={(attachmentId, name) => {
           const center = getViewCenter();
-          const object: BoardObject = { id: crypto.randomUUID(), type: 'video', attachmentId, text: name, x: center.x - 144, y: center.y - 86, w: 288, h: 172 };
+          const { w, h } = tileSize(fileFormat({ attachmentId, text: name }).kind);
+          const object: BoardObject = { id: crypto.randomUUID(), type: 'video', attachmentId, text: name, x: center.x - w / 2, y: center.y - h / 2, w, h };
           if (enqueue(newOperation({ kind: 'create', object }))) {
             onSelection([object.id]);
             setDialog(null);
@@ -19418,6 +19580,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }}/>
         : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
     </Dialog>}
+    {openedFile && !loggingOut && canReadBoardFiles && <Suspense fallback={null}><FileViewer key={openedFile.id} tile={openedFile} read={boardFiles.read} restoreFocus={attachmentOrigin.current}
+      extract={canPlacePdfPages ? () => extractPages(openedFile) : undefined} close={() => setOpenedFile(undefined)}/></Suspense>}
     {dialog === 'prototype' && !loggingOut && <Dialog title="Prototype du tableau" icon="play" wide restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {contentReady && PrototypePlayer ? <PrototypePlayer key={`${prototypeStart ?? ''}:${prototypeOpening}:${prototypeScene.epoch}`}
         objects={objects} initialFrameId={prototypeStart} incarnations={prototypeScene.incarnations}
@@ -20265,8 +20429,8 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
     {object?.type === 'table' && canEdit && onChartGrid && <button type="button" className="button button-secondary" onClick={event => onChartGrid(object, event.currentTarget)}><Icon name="chart" size={15}/> Créer un graphique depuis la grille</button>}
     {object && format && <button type="button" className="button button-secondary" onClick={event => onOpenFormat(object, event.currentTarget)}><Icon name={format} size={15}/> {canChange ? `Modifier le ${formatLabel}` : `Lire le ${formatLabel}`}</button>}
     {object?.type === 'video' && (object.attachmentId
-      ? <button type="button" className="button button-secondary" onClick={event => onOpenVideo(object, event.currentTarget)}><Icon name="play" size={15}/> Lire la vidéo</button>
-      : <p className="panel-empty">Cette tuile ne contient plus de fichier vidéo.</p>)}
+      ? <button type="button" className="button button-secondary" onClick={event => onOpenVideo(object, event.currentTarget)}><Icon name={isFileTile(object) ? 'document' : 'play'} size={15}/> {isFileTile(object) ? 'Ouvrir le fichier' : 'Lire la vidéo'}</button>
+      : <p className="panel-empty">{isFileTile(object) ? 'Cette tuile ne contient plus son fichier.' : 'Cette tuile ne contient plus de fichier vidéo.'}</p>)}
     {compactMedia && imageActions}
     {!compactPlanning && cardDetails}
     {object && <form key={`fields:${object.id}`} className="property-form" onSubmit={event => event.preventDefault()}>

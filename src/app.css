@@ -105,7 +105,7 @@ a { color: inherit; }
 .auth-submit { min-height: 45px; margin-top: 2px; justify-content: space-between; padding-inline: 14px; }
 .field-hint { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
 .form-error { color: #a13643; font-size: 12px; font-weight: 600; line-height: 1.45; }
-.auth-switch { margin-top: 17px; color: var(--muted); font-size: 13px; }
+.auth-switch, .auth-hint { margin-top: 17px; color: var(--muted); font-size: 13px; }
 .button-demo { width: 100%; min-height: 43px; justify-content: flex-start; margin-top: 24px; background: #f1f5f8; border-color: #dce5ed; color: #364d5f; }
 .button-demo:not(:disabled):hover { background: #e1f7f3; border-color: #b2e4dc; }
 .auth-showcase { display: grid; position: relative; min-height: 650px; grid-template-rows: 1fr auto; align-items: center; justify-items: center; overflow: hidden; padding: clamp(24px, 5vw, 80px); color: #e2f3f8; background: radial-gradient(ellipse at 80% 12%, #2e5459, transparent 42%), radial-gradient(ellipse at 12% 80%, #314453, transparent 56%), #22313e; }

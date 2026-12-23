@@ -6,6 +6,7 @@ import { connectionEndpoints, isConnectionLine } from '../connection-line';
 import { areaMemberLimit, areaUpdates, createArea, frameContentSelection, joinAreas, releaseAreas } from '../frame-layout';
 import { isGridArea } from '../grid-area';
 import { lineEndPatch } from '../line-end';
+import { mindMapBranchIds } from '../mind-map-tools/branch-layout';
 import { applyBoardObjectPatch, type BoardObject, type Point } from '../model';
 import { growText } from '../text-resize';
 import { visitorEditLimit, visitorRefusal, type VisitorEdit, type VisitorPatch } from './edits';
@@ -52,6 +53,12 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
   const chosen = new Set(ids);
   let removed = objects.filter(object => chosen.has(object.id) && !object.locked);
   if (!removed.length) return { refusal: visitorRefusal('visitor_edit_protected') };
+  // Un nœud de carte mentale part avec tous ses descendants.
+  const branch = mindMapBranchIds(objects, removed.map(({ id }) => id));
+  if (branch.size > removed.length) {
+    removed = objects.filter(({ id }) => branch.has(id));
+    if (removed.some(object => object.locked)) return { refusal: 'Cette branche contient un nœud verrouillé ou protégé.' };
+  }
   const frames = new Set(removed.filter(({ type }) => type === 'frame').map(({ id }) => id));
   const released: VisitorEdit[] = [];
   if (objects.some(object => object.frameParentId && frames.has(object.frameParentId) && !removed.includes(object))) {

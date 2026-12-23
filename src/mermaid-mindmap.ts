@@ -1,6 +1,7 @@
 import { boardDiagramLimit, isMermaidLabelCodePoint, mermaidLabelLimit, mermaidSourceLimit } from './mermaid-flowchart.ts';
 import { mermaidNodeDimensions } from './mermaid-layout.ts';
 import { createMindMapNode } from './mind-map.ts';
+import { layoutTree } from './mind-map-tools/tree-layout.ts';
 import { mermaidMindmapDepthLimit as depthLimit, mermaidMindmapForms as forms } from './mermaid-mindmap-format.ts';
 
 const shapeStart = /^([\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]*)([\[(){].*)$/u;
@@ -98,42 +99,12 @@ export function parseMermaidMindmap(source: string): { nodes: MindmapNode[] } {
 }
 
 export function mermaidMindmapObjects({ nodes }: ReturnType<typeof parseMermaidMindmap>) {
-  const margin = 128;
-  const columnGap = 68;
-  const rowGap = 24;
-  const children: number[][] = nodes.map(() => []);
-  const columns: number[] = [];
   const dimensions = nodes.map(mermaidNodeDimensions);
-  for (const [index, node] of nodes.entries()) {
-    if (node.parent !== null) children[node.parent].push(index);
-    columns[node.depth] = Math.max(columns[node.depth] ?? 0, dimensions[index].w);
-  }
-  let column = margin;
-  const lefts = columns.map(width => {
-    const left = column;
-    column += width + columnGap;
-    return left;
-  });
-
-  const spans = dimensions.map(({ h }) => h);
-  const below = nodes.map(() => 0);
-  for (let index = nodes.length - 1; index >= 0; index--) {
-    const group = children[index];
-    if (!group.length) continue;
-    below[index] = group.reduce((height, child) => height + spans[child], (group.length - 1) * rowGap);
-    spans[index] = Math.max(spans[index], below[index]);
-  }
-  const tops = [margin];
+  const places = layoutTree(nodes.map(({ parent, depth }, index) => ({ ...dimensions[index], parent, depth })), { margin: 128 });
   const ids = nodes.map(() => crypto.randomUUID());
   return nodes.map((node, index) => {
-    const size = dimensions[index];
-    let childTop = tops[index] + (spans[index] - below[index]) / 2;
-    for (const child of children[index]) {
-      tops[child] = childTop;
-      childTop += spans[child] + rowGap;
-    }
     const parent = node.parent === null ? null : ids[node.parent];
-    const shape = createMindMapNode(ids[index], lefts[node.depth], tops[index] + (spans[index] - size.h) / 2, parent);
-    return { ...shape, ...size, shape: forms.find(form => form.shape === node.shape)!.boardShape, text: node.label, textAlign: 'center' as const };
+    const shape = createMindMapNode(ids[index], places[index].x, places[index].y, parent);
+    return { ...shape, ...dimensions[index], shape: forms.find(form => form.shape === node.shape)!.boardShape, text: node.label, textAlign: 'center' as const };
   });
 }

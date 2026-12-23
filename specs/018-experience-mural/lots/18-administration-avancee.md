@@ -163,3 +163,33 @@ Trop pour une seule session. Trois, dans cet ordre :
 - **Inscription par mot de passe** : elle reste ouverte à côté du SSO. Un réglage d’installation la ferme, sans changer le comportement par défaut ; le guide OpenShift le recommande avec le SSO. Le compte de secours local continue d’entrer.
 - **Suspendre un compte né avant l’import de l’annuaire** : l’annuaire refuse aujourd’hui de le reprendre. Prévoir un rattachement décidé par un administrateur, sur l’identité SSO vérifiée, jamais sur la seule adresse ; ou, à défaut, une suspension depuis l’administration.
 - **Journal** : un gros import fait sortir les anciennes suspensions des 10 000 événements gardés. Les événements de sécurité ne doivent pas être chassés par les créations.
+
+## Plan de la première session, 23 décembre 2026 : sans donnée nouvelle
+
+Déjà livré par d’autres lots : changer son mot de passe en fermant les autres sessions (26, point 8.1) ; quitter un espace, ses tableaux allant au propriétaire (36, point 2) ; annuaire sans plafond (43). Aucune table, colonne ni index de plus.
+
+### Matrice des droits, écrite avant le code
+
+« Oui » suppose une session valable, l’en-tête `X-MonApp-Account` du compte affiché et, si l’espace l’exige, une preuve d’identité récente (403 `organization_sso_required` sinon). « Extérieur » : compte qui n’est pas dans l’espace, ancien membre compris. Un visiteur ou une personne sans session reçoit 401 partout.
+
+| Commande | Propriétaire de l’espace | Membre | Extérieur | Exploitant, sur le serveur |
+|---|---|---|---|---|
+| Créer un compte par mot de passe, réglage fermé | 403 | 403 | 403 | commande du compte de secours |
+| Se connecter par mot de passe, réglage fermé | oui | oui | oui | sans objet |
+| Rattacher à l’annuaire un compte né avant lui | non | non | non | oui, sur l’identité SSO enregistrée |
+| Écrire un mot de passe provisoire | non | non | non | oui |
+| Aperçu du retrait, retrait avec transmission | oui, sauf lui-même | 403 | 404 | sans objet |
+| Recevoir les contenus | oui | oui, si actif et dans l’espace | 409 | sans objet |
+| Lister, révoquer une invitation | oui | 403 | 404 | sans objet |
+| Lire le journal, le CSV, les changements | oui | 403 | 404 | sans objet |
+| Nombres d’un espace dans « Mes espaces » | oui | aucun nombre | absent de la liste | sans objet |
+| Fermer ses autres sessions | son compte | son compte | son compte | sans objet |
+
+### Choix de réalisation
+
+- **Inscription** : `MONAPP_PASSWORD_REGISTRATION=0` ferme `POST /api/auth/register` avant toute lecture de l’adresse : la réponse ne dit donc plus si elle est prise. Toute valeur autre que `0` ou `1` bloque le démarrage. La connexion par mot de passe reste ouverte : c’est l’entrée du compte de secours.
+- **Compte antérieur à l’annuaire** : une commande d’exploitation, `server/manage-accounts.mjs directory`, liste les comptes déjà liés à l’émetteur OIDC de l’annuaire, puis les y rattache sur confirmation. Ce lien vient d’un jeton vérifié, jamais d’une adresse. Un compte qui garde un mot de passe local n’est jamais pris dans un rattachement général, pour ne pas fermer le compte de secours.
+- **Transmission** : deux temps, aperçu puis confirmation avec un reçu, comme un départ volontaire. Le reçu couvre la liste exacte des tableaux : un tableau créé entre-temps donne 409. Les préparations privées sont effacées, et la boîte le dit.
+- **Invitations** : identifiant dérivé de l’empreinte par un second hachage, au format UUID, écrit dans `subject_id` du journal.
+- **Journal** : trois réserves au lieu de deux. Un membre peut répéter à volonté les partages de ses propres tableaux ; rangés avec l’administration, ils chasseraient les retraits. Donc : administration de l’espace, partage des tableaux, contenus, 10 000 actions chacune. Le journal d’annuaire en a deux : suspensions et réactivations, puis créations et noms.
+- **Noms** : refus à l’écriture dans une règle commune aux noms ; un nom reçu du fournisseur d’identité est nettoyé au lieu d’être refusé, pour ne pas bloquer une connexion.
