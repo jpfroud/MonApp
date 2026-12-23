@@ -88,3 +88,42 @@ test('turned shapes join a group, keep their angle', async ({ page }) => {
   await expect.poll(async () => (await read(square.id)).groupId ?? null).toBeNull();
   expect(await read(square.id)).toMatchObject({ rotation: 30, turned: true });
 });
+
+test('a group turns in one message, by the mouse and by the finger grip', async ({ page }) => {
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.operations?.some(({ patch }) => patch?.points || patch?.turned)) sent.push([message.type, message.operations.length]);
+    if (message.type === 'op' && message.op?.kind === 'update') sent.push(['op', 1]);
+  }));
+  const groupId = randomUUID();
+  const strokes = [-60, 0, 60].map(y => ({ id: randomUUID(), type: 'pen', x: -150, y, w: 300, h: 0, points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], strokeWidth: 8, groupId }));
+  const { at, read } = await board(page, strokes);
+  await page.mouse.click(...at(0, 0));
+  await turn(page, at, { w: 308, h: 128 }, 90, true);
+  await expect.poll(async () => (await read(strokes[0].id)).h).toBeCloseTo(300, 0);
+  expect(sent).toEqual([['op-batch', 3]]);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await read(strokes[0].id)).h).toBeCloseTo(0, 0);
+  expect(sent).toEqual([['op-batch', 3], ['op-batch', 3]]);
+
+  await page.getByTestId('board-canvas').evaluate(surface => {
+    Object.defineProperty(surface, 'setPointerCapture', { configurable: true, value: () => {} });
+    window.finger = (name, x, y) => surface.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: 'touch',
+      pointerId: 41, isPrimary: true, button: name === 'pointermove' ? -1 : 0, buttons: name === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+  });
+  const finger = (name, x, y) => page.evaluate(values => { window.finger(...values); }, [name, ...at(x, y)]);
+  // La poignée au doigt est à 18 px du coin bas gauche ; un quart de tour l’amène au-dessus de lui.
+  const grip = { x: -154 - 18, y: 64 + 18 };
+  await finger('pointerdown', grip.x, grip.y);
+  for (const degrees of [20, 45, 70, 90]) {
+    const angle = degrees * Math.PI / 180;
+    await finger('pointermove', grip.x * Math.cos(angle) - grip.y * Math.sin(angle), grip.x * Math.sin(angle) + grip.y * Math.cos(angle));
+  }
+  await finger('pointerup', -grip.y, grip.x);
+  await expect.poll(async () => (await read(strokes[2].id)).h).toBeCloseTo(300, 0);
+  expect((await read(strokes[2].id)).x).toBeCloseTo(-60, 0);
+  expect(sent.at(-1)).toEqual(['op-batch', 3]);
+  expect(sent).toHaveLength(3);
+});

@@ -3,6 +3,7 @@ import { identifier, invalid, RequestError, requireRecord } from './validation.m
 import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
 import { createOutlineCovers } from './outline-covers.mjs';
+import { createOutlineSketches } from './outline-sketches.mjs';
 import { outlineObjectKinds } from './outline-step-kinds.mjs';
 
 const stepLimit = 10_000;
@@ -119,12 +120,16 @@ function publicOutline(boardId, live, options) {
 const objectType = `json_extract(item.payload, '$.type')`;
 const stepType = `COALESCE(json_extract(rank.value, '$.kind'), 'sticky')`;
 const stepColumns = `item.id, item.created_revision AS generation, NULLIF(${objectType}, 'sticky') AS kind`;
+const sketchGroup = `CASE WHEN ${objectType} = 'pen' THEN json_extract(item.payload, '$.groupId') END AS sketch`;
+// Le groupe d’un trait se vérifie ensuite, en une lecture pour tout le plan : `outline-sketches.mjs`.
 const eligiblePin = `
   item.deleted = 0 AND (${objectType} = 'sticky' OR (json_type(item.payload, '$.mindMapParentId') IS NULL AND (${objectType} = 'text'
     OR (${objectType} IN ('frame', ${[...outlineObjectKinds].map(kind => `'${kind}'`).join(', ')}) AND json_type(item.payload, '$.gridArea') IS NULL
-      AND json_extract(item.payload, '$.w') > 0 AND json_extract(item.payload, '$.h') > 0))))
+      AND (json_extract(item.payload, '$.w') > 0 AND json_extract(item.payload, '$.h') > 0
+        -- Un trait droit n’a pas de hauteur : dans un croquis, c’est le dessin entier qui se montre.
+        OR ${objectType} = 'pen' AND json_extract(item.payload, '$.groupId') IS NOT NULL)))))
   AND json_extract(item.payload, '$.opacity') IS NOT 0
-  AND json_extract(item.payload, '$.groupId') IS NULL
+  AND (json_extract(item.payload, '$.groupId') IS NULL OR ${objectType} = 'pen')
   AND json_extract(item.payload, '$.prototypeTargetId') IS NULL
   AND json_extract(item.payload, '$.prototypeBranch') IS NULL
   AND json_extract(item.payload, '$.prototypeControl') IS NULL
@@ -144,7 +149,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
       json_extract(item.payload, '$.frameParentId') AS parentId, json_extract(rank.value, '$.hidden') AS hidden,
-      NULLIF(${objectType}, 'sticky') AS currentKind, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
+      NULLIF(${objectType}, 'sticky') AS currentKind, ${sketchGroup}, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     -- Read each rank once, then look up its object by primary key instead of rescanning the order per object.
@@ -154,9 +159,10 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ORDER BY rank.key
   `);
   const oneStep = db.prepare(`
-    SELECT ${stepColumns} FROM board_objects item
+    SELECT ${stepColumns}, ${sketchGroup} FROM board_objects item
     WHERE item.board_id = ? AND item.id = ? AND ${eligibleRoot}
   `);
+  const sketches = createOutlineSketches(db);
   const pinnedObject = db.prepare(`
     SELECT item.payload FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
@@ -188,7 +194,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     ? steps.filter(({ id, generation }) => !linkedCopy(boardId, id, generation)) : steps;
 
   function liveSteps(boardId) {
-    return withoutLinkedCopies(boardId, currentSteps.all(boardId));
+    return sketches.settle(boardId, withoutLinkedCopies(boardId, currentSteps.all(boardId)));
   }
 
   const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere, coverChanged });
@@ -316,6 +322,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         const candidate = action !== 'add' && pinned ? pinned : oneStep.get(boardId, objectId);
         if (!candidate || candidate.generation > observedRevision || observedRevision > board.revision
           || !supportsKind(candidate.kind ?? 'sticky', options) || (kind && kind !== (candidate.kind ?? 'sticky'))
+          || candidate.sketch && !sketches.isSketch(boardId, candidate.sketch)
           || linkedCopy(boardId, objectId, candidate.generation)) {
           throw outlineObjectChanged();
         }
@@ -343,7 +350,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           let index = 0;
           return save(steps.map(item => ids.has(item.id) ? order[index++] : item));
         }
-        if (Boolean(pinned) === (action === 'add')) return result(false);
+        if (Boolean(pinned) === (action === 'add')
+          || action === 'add' && candidate.sketch && live.some(step => step.sketch === candidate.sketch && step.eligible)) return result(false);
         if (action === 'remove') {
           const removed = live.find(step => step.id === objectId);
           const saved = save(steps.filter(step => step !== removed));

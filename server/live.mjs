@@ -32,6 +32,7 @@ import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
 import { strokeCutBatchType, strokeCutInput } from './stroke-cut.mjs';
+import { updateBatchLimit } from './turn-batch.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
@@ -211,7 +212,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -251,7 +252,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
       ...(client.presentationOutlineParagraphs && { presentationOutlineParagraphs: true }),
-      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true, presentationOutlineObjects: true }),
+      ...(client.presentationOutlineFrames && { presentationOutlineFrames: true, presentationOutlineObjects: true, presentationOutlineSketches: true }),
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),
@@ -1240,7 +1241,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
       || stickyStyle && client.stickyStyleBatches
-      ? atomicLifecycleMessageLimit : atomicUpdateMessageLimit;
+      ? atomicLifecycleMessageLimit : input.type === 'op-batch' ? updateBatchLimit(input.operations) : atomicUpdateMessageLimit;
     if (byteLength > byteLimit) throw invalid('Cette action groupée est trop volumineuse.');
     if (stickyClear !== Object.hasOwn(input, 'stickyClear') || (stickyClear && !client.stickyClearBatches)) {
       throw invalid('Cette connexion ne prend pas en charge le vidage des post-it.');

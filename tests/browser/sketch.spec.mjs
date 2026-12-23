@@ -291,3 +291,23 @@ test('a locked area keeps its stroke whole while the same pass cuts the others',
   expect((await read()).find(({ id }) => id === inside.id).w).toBe(400);
   await expect(page.getByText('Une zone verrouillée ou pleine garde ses traits entiers. Choisissez « Trait entier » pour les effacer.', { exact: true })).toBeVisible();
 });
+
+test('during a private round the eraser is not offered, by its button or its key, and the board keeps its strokes', async ({ page }) => {
+  await register(page, 'Ariane Manche');
+  const [upper, lower] = [stroke(-60), stroke(60)];
+  const id = await imported(page, [upper, lower]);
+  const read = reader(page, id);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const started = await page.request.post(`/api/boards/${id}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
+    data: { action: 'start', anonymous: true, allowOthersToClose: false } });
+  expect(started.ok()).toBe(true);
+  await expect(page.getByText(/mode privé/iu).first()).toBeVisible();
+  const { drag } = await pencil(page);
+  await startDrawing(page);
+  await expect(tool(page, 'Crayon').or(tool(page, 'Stylo')).first()).toBeVisible();
+  await expect(tool(page, 'Gomme')).toHaveCount(0);
+  await finish(page);
+  await page.keyboard.press('e');
+  await drag([0, -90], [0, 90]);
+  expect(await read()).toEqual([upper, lower].map(object => expect.objectContaining(object)));
+});

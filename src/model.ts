@@ -478,7 +478,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -502,6 +502,7 @@ export interface Snapshot {
   presentationOutlineParagraphs?: boolean;
   presentationOutlineFrames?: boolean;
   presentationOutlineObjects?: boolean;
+  presentationOutlineSketches?: boolean;
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;

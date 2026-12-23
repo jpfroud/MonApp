@@ -9016,7 +9016,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         whenWritable({ ids: selection.objects.map(object => object.id), alone: true }, () => {
           const latest = turnTarget(selection.ids)?.selection;
           if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
-          scaleSeparately(turnedSelection(latest.objects, middle, angle));
+          scaleSeparately(turnedSelection(latest.objects, middle, angle), true);
         }, () => heldGesture(action));
       }
       return;
@@ -9408,17 +9408,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     })); });
   }
 
-  /** Objets de toutes sortes : chacun garde sa propre opération. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
-  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>) {
+  /** Objets de toutes sortes : chacun garde sa propre opération, acceptées ou refusées ensemble si `whole`. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
+  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>, whole = false) {
     const areas = areaGesturesActive() ? currentAreas() : undefined;
     const drop = areas && placedBoardMembers(areas, places);
     const parents = drop?.parents ?? new Map<string, string | null>();
-    sendSeparately([...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
+    const operations = [...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
       const patch = places.get(id) ?? {};
       const parentId = parents.get(id);
       return { id: crypto.randomUUID(), kind: 'update', objectId: id, ...(parentId === undefined ? { patch }
         : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(areas!.objects.get(id)!) }) };
-    }));
+    });
+    if (whole && operations.length > 1) current.current.onOperations?.(operations);
+    else sendSeparately(operations);
     if (drop?.crowded) current.current.onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     current.current.onMoveFinished?.();
   }

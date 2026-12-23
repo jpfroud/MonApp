@@ -305,7 +305,7 @@ import ExportAreaPicker from './board-export/ExportAreaPicker';
 import ExportDialog from './board-export/ExportDialog';
 import type { BoardImageLook } from './Canvas';
 import { imageSizes, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
-import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText, shownBox } from './export-coverage';
+import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
@@ -345,6 +345,7 @@ import PlaceRecovered from './versions/PlaceRecovered';
 import { datedVersionName } from './versions/version-name';
 import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
+import { selectedSketch, sketchStrokes, stepBox } from './outline/sketch-step';
 import { coveredView, curtainObjects, readableElsewhereNotice, sentUnderCoverNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
@@ -360,7 +361,8 @@ import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, type 
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
-import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
+import { atomicLifecycleMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
+import { updateBatchLimit } from '../server/turn-batch.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
@@ -2584,6 +2586,7 @@ interface SyncState {
   areaLockedContent: boolean;
   pasteChanges: boolean;
   strokeCuts: boolean;
+  turnBatches: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -2606,6 +2609,7 @@ interface SyncState {
   presentationOutlineParagraphs: boolean;
   presentationOutlineFrames: boolean;
   presentationOutlineObjects: boolean;
+  presentationOutlineSketches: boolean;
   presentationOutlineFocus: boolean;
   presentationOutlineParagraphFocus: boolean;
   presentationOutlineFrameFocus: boolean;
@@ -4772,7 +4776,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyRichFontBatches: false, objectRichFontBatches: false,
     connectionStyleBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
-    presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineObjects: false, presentationOutlineFocus: false,
+    presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineObjects: false, presentationOutlineSketches: false, presentationOutlineFocus: false,
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
@@ -4785,7 +4789,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, turnBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
@@ -6376,6 +6380,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaLockedContent = false;
         state.pasteChanges = false;
         state.strokeCuts = false;
+        state.turnBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -6765,6 +6770,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaLockedContent = data.areaLockedContent === true;
             state.pasteChanges = data.pasteChanges === true;
             state.strokeCuts = data.strokeCuts === true;
+            state.turnBatches = data.turnBatches === true;
             if (!state.pasteChanges) {
               setUndoHistory(entries => withoutLostForms(entries, 'undo'));
               setRedoHistory(entries => withoutLostForms(entries, 'redo'));
@@ -6805,6 +6811,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.presentationOutlineParagraphs = state.presentationOutline && data.presentationOutlineParagraphs === true;
             state.presentationOutlineFrames = state.presentationOutlineParagraphs && data.presentationOutlineFrames === true;
             state.presentationOutlineObjects = state.presentationOutlineFrames && data.presentationOutlineObjects === true;
+            state.presentationOutlineSketches = state.presentationOutlineObjects && data.presentationOutlineSketches === true;
             state.parentAreaOutline = state.parentAreas && state.presentationOutlineFrames && data.parentAreaOutline === true;
             state.presentationOutlineFocus = state.presentationOutline && data.presentationOutlineFocus === true;
             state.presentationOutlineParagraphFocus = state.presentationOutlineFocus && state.presentationOutlineParagraphs
@@ -7984,7 +7991,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(area ? `Une zone et son contenu réunissent jusqu’à ${areaMemberLimit} objets.` : 'Une action groupée accepte jusqu’à 200 opérations compatibles.');
         return false;
       }
-      const limit = kind === 'update' && !strokeCut && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy ? atomicUpdateMessageLimit : atomicLifecycleMessageLimit;
+      const limit = kind === 'update' && !strokeCut && !area && !frameDrop && !stickyTagBatch && !mindMapSelectionFormat && !selectionRichFont && !connectionSelectionFormat && !stickyStyleCopy ? updateBatchLimit(operations, sync.turnBatches) : atomicLifecycleMessageLimit;
       if (stickyClear ? !stickyClearFits(batchId, stickyClear, limit)
         : selectionRichFont ? !selectionRichFontFits(batchId, operations, selectionRichFont, limit)
         : new TextEncoder().encode(atomicBatchMessage(batchId, operations, sync.draftScope, connectedShape, richSelection, layerStep, undefined, undefined, atomic?.area, pasteChange, strokeCut)).byteLength > limit) {
@@ -8884,8 +8891,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const note = sync.objects.get(id);
     const eligible = note?.type === 'sticky'
       || (note !== undefined && note.mindMapParentId === undefined && ((outlineParagraphs && note.type === 'text')
-        || (note.w > 0 && note.h > 0 && ((outlineFrames && note.type === 'frame' && !note.gridArea) || (outlineSingleObjects && outlineObjectKinds.has(note.type))))));
-    if (!note || !eligible || note.opacity === 0 || note.groupId || (note.type === 'frame' ? (note.frameParentId ?? undefined) !== parentId : inGridArea(note)) || linkedCopyIds.has(id)
+        || ((note.w > 0 && note.h > 0 || note.type === 'pen' && note.groupId) && ((outlineFrames && note.type === 'frame' && !note.gridArea) || (outlineSingleObjects && outlineObjectKinds.has(note.type))))));
+    if (!note || !eligible || note.opacity === 0 || (note.groupId && !(sync.presentationOutlineSketches && sketchStrokes(note, sync.objects))) || (note.type === 'frame' ? (note.frameParentId ?? undefined) !== parentId : inGridArea(note)) || linkedCopyIds.has(id)
       || note.prototypeTargetId || note.prototypeBranch || note.prototypeControl) return;
     if (remoteOutline && (note.w <= 0 || note.h <= 0
       || (declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(note))))) return;
@@ -9193,18 +9200,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une étape masquée n’est pas sur le canevas : la vue se cale sur sa place, sans la sélectionner. */
   function showOutlineStep(id: string) {
     const step = coveredSteps.hidden.has(id) ? getProjectedObject(sync, id) : undefined;
-    onSelection(step ? [] : [id]);
+    // Un croquis se choisit en entier.
+    const ids = sketchStrokes(sync.objects.get(id), sync.objects)?.map(stroke => stroke.id) ?? [id];
+    onSelection(step ? [] : ids);
     setCoveredStepShown(step && id);
-    if (!step) return command('selection', [id]);
+    if (!step) return command('selection', ids);
     resumeNavigation();
-    setCameraCommand(current => ({ action: 'focus', hold: false, bounds: shownBox(step, sync.objects), token: (current?.token ?? 0) + 1 }));
+    setCameraCommand(current => ({ action: 'focus', hold: false, bounds: stepBox(step, sync.objects), token: (current?.token ?? 0) + 1 }));
   }
 
   /** Cadre l’étape avec ce qui se lit autour d’elle : le titre d’une zone est écrit au-dessus de son bord. */
   const focusPresentationFrame = useCallback((frame: BoardObject) => {
     window.cancelAnimationFrame(frameCamera.current);
     frameCamera.current = window.requestAnimationFrame(() => {
-      setCameraCommand(current => ({ action: 'focus', bounds: shownBox(frame, sync.objects), token: (current?.token ?? 0) + 1 }));
+      setCameraCommand(current => ({ action: 'focus', bounds: stepBox(frame, sync.objects), token: (current?.token ?? 0) + 1 }));
     });
   }, [sync]);
 
@@ -18062,7 +18071,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const destinations: BoardContextAction[] = [];
     if (wholeSelection && surroundingArea()) destinations.push(menuItem('Destination', 'Zone', 'frame', surroundSettled, { captureOnPress: true }));
     else if (areaRoots && wholeSelection && !areaGestures.current) destinations.push(menuItem('Destination', 'Zone', 'frame', () => openSettledCluster('area'), { captureOnPress: true }));
-    if (areaRoots && wholeSelection && outlineAreaAvailable) {
+    const sketch = canEditOutline && sync.presentationOutlineSketches ? selectedSketch(selection, sync.objects) : undefined;
+    if (sketch && presentationOutlineSource(sketch[0].id)) {
+      destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => addToOutline(sketch[0].id), { captureOnPress: true }));
+    } else if (areaRoots && wholeSelection && outlineAreaAvailable) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openSettledCluster('area', undefined, outlineAreaAvailable), { captureOnPress: true }));
     } else if (canEditOutline && single && presentationOutlineSource(single.id)) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => addToOutline(single.id), { captureOnPress: true }));
@@ -18964,10 +18976,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !dialog && !privateRoundActive ? pendingConversion : undefined;
   const confirmCopy = unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope
     && !dialog && canReplicateSelection && !privateRoundActive ? unconfirmedCopy : undefined;
+  // Une personne qui ne peut pas ouvrir un rideau ne voit pas non plus, en vignette, les traits qu’il cache.
+  const outlineDrawings = outlineRows && new Map(Array.from(outlineRows.values()).flatMap(({ id, note }) => note.type !== 'pen' ? []
+    : [[id, (sketchStrokes(note, sync.objects) ?? [note]).filter(stroke => canEditOutline || !coveredSteps.hidden.has(stroke.id))] as const]));
+  const shownSketch = outlineDrawings && selectedSketch(selectedIds.flatMap(id => sync.objects.get(id) ?? []), sync.objects);
+  const shownSketchStep = shownSketch?.find(stroke => outlineRows?.has(stroke.id))?.id;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
-    panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? presentedId : selected?.id ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
+    panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
+    drawings={outlineDrawings}
     rows={outlineRows ? Array.from(outlineRows.values()) : []} loading={!scopedOutline && !outlineError}
     busy={outlineBusy} canEdit={canEditOutline} present={remoteOutline || planPresentation}
     presentVeiled={remoteOutline && sync.presentationOutlineFrameVeil && sharedPresentation?.frameIds ? {

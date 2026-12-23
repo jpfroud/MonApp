@@ -568,3 +568,39 @@ test('malformed frame chains never promote a descendant or expose an invalid par
   assert.deepEqual(invalid, { ...await f.read(flat), nestingSupported: true });
   await status(f.instruction(f.pins.steps[2]), 409, 'presentation_outline_object_changed');
 });
+
+test('a sketch makes one step, held by its strokes, and never hides only one of them', async t => {
+  const f = await fixture(t);
+  const headers = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const stroke = (groupId, x) => object('pen', '', { x, groupId, points: [{ x: 0, y: 0 }, { x: 70, y: 50 }] });
+  const [sketch, mixed] = [randomUUID(), randomUUID()];
+  const [first, second, note, beside] = [{ ...stroke(sketch, 0), h: 0, points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] }, stroke(sketch, 90), object('sticky', 'Mêlée', { groupId: mixed }), stroke(mixed, 400)];
+  const id = await f.importBoard([first, second, note, beside]);
+  const list = async () => (await status(f.call(f.owner, outlinePath(id), 'GET', undefined, f.owner.id, headers), 200)).outline;
+  const change = async (source, action = 'add') => f.patch(id, f.owner, { ...command(await list(), await f.scene(id), source, action), ...(action === 'add' && { kind: source.type }) }, headers);
+  const steps = async () => (await list()).steps.map(step => step.id);
+
+  for (const refused of [note, beside]) await status(change(refused), 409, 'presentation_outline_object_changed');
+  const { outline } = await status(change(first), 200);
+  await status(change(second), 200);
+  assert.deepEqual(await steps(), [first.id], 'un croquis ne fait qu’une étape');
+  const cover = async action => f.call(f.owner, `${outlinePath(id)}/covers`, 'PATCH',
+    { action, objectId: first.id, generation: outline.steps[0].generation, draftScope: (await f.scene(id)).draftScope });
+  await status(cover('hide'), 409, 'presentation_outline_sketch_visible');
+
+  const client = await f.open(id);
+  await f.write(client, { kind: 'update', objectId: note.id, patch: { groupId: sketch } });
+  assert.deepEqual(await steps(), [], 'le groupe n’est plus un croquis');
+  await f.write(client, { kind: 'update', objectId: note.id, patch: { groupId: null } });
+  assert.deepEqual(await steps(), [first.id], 'l’étape a gardé sa place');
+
+  // Dégroupés, les deux traits font chacun une étape ; regroupés, une seule reste.
+  for (const source of [first, second]) await f.write(client, { kind: 'update', objectId: source.id, patch: { groupId: null } });
+  await status(change(second), 200);
+  await status(cover('hide'), 200);
+  for (const source of [first, second]) await f.write(client, { kind: 'update', objectId: source.id, patch: { groupId: sketch } });
+  assert.deepEqual(await steps(), [first.id]);
+  await status(cover('reveal'), 200);
+  await status(change(first, 'remove'), 200);
+  assert.deepEqual(await steps(), [second.id]);
+});
