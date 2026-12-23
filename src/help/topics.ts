@@ -211,7 +211,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Ajouter une image', lines: [
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
-          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé s’agrandit comme une image.',
+          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé reste net quand vous l’agrandissez. Dessins : Twemoji, licence CC BY 4.0.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
@@ -270,7 +270,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.',
         ] },
         { title: 'S’en servir', lines: [
-          'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',
+          'Chaque zone devient une page des exports et, sans plan, une étape de la présentation, sauf si elle est placée dans une autre.',
           'Elle peut aussi former une étape du plan : au clic droit, « Ajouter à », puis « Plan de présentation ».',
         ] },
       ],
@@ -693,8 +693,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir.',
         ] },
         { title: 'Présenter à tous', lines: [
-          '« Présenter » ne change que votre écran. « Lancer une présentation commune » propose à toutes les personnes présentes de vous suivre, de zone en zone.',
-          'La commande se trouve dans « Animer », ou dans les « Réglages du tableau », rubrique « Atelier ». Il faut au moins une zone.',
+          '« Présenter » ne change que votre écran. « Faire suivre », dans la barre de présentation, propose à toutes les personnes présentes de suivre les mêmes étapes, à partir de celle affichée.',
+          'Un second clic sur « Faire suivre » rend leur vue aux autres et vous laisse présenter. « Terminer » arrête la présentation pour tout le monde. Il faut au moins une étape dans le plan, ou une zone.',
         ] },
         { title: 'Préparer le plan', lines: [
           'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
@@ -703,11 +703,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
         ] },
         { title: 'Préparer les zones', lines: [
-          '« Ordre de présentation », dans les « Réglages du tableau », rubrique « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
+          '« Ordre de présentation », dans les « Réglages du tableau », rubrique « Vues et présentation », classe les zones pour la présentation sans plan et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
           '« Notes du présentateur », pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
         ] },
       ],
-      who: 'Tout le monde peut présenter sur son écran et lire le plan. Lancer une présentation commune demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',
+      who: 'Tout le monde peut présenter sur son écran et lire le plan. Faire suivre les autres demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',
       see: ['zones', 'laser', 'exporter'],
     },
     {

@@ -15,9 +15,9 @@ export function createVisitorAudience({ timer: timerOf, hides, report = () => {}
   function presentationFor(boardId) {
     const shown = presentationOf(boardId);
     if (!shown) return null;
-    const { id, step, index, count, frameId, veiled, outlineTarget } = shown;
+    const { id, step, index, count, frameId, veiled, outlineTarget, plan } = shown;
     const objectId = outlineTarget?.id ?? frameId;
-    return { id, step, index, count, ...(veiled && { veiled }), ...(hides(boardId, objectId) ? { covered: true } : { frameId: objectId }) };
+    return { id, step, index, count, ...(plan && { plan }), ...(veiled && { veiled }), ...(hides(boardId, objectId) ? { covered: true } : { frameId: objectId }) };
   }
   const reads = {
     timer: boardId => ({ type: 'visitor-timer', timer: timerOf(boardId) ?? null }),

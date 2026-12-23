@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { freeAreaCenter, grantByApi, openFacilitation, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { freeAreaCenter, grantByApi, outlineActionsTrigger, presentationOutlinePanel, presentTogether, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 // La barre du haut garde le sien, désactivé pendant une présentation commune.
@@ -122,7 +122,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     const { outline: pinned } = await added.json();
     await expect.poll(() => observing.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     const beforeInvitation = observing.view;
-    await openFacilitation(owner, 'Lancer une présentation commune');
+    await presentTogether(owner);
     await button(reader, 'Rejoindre la présentation').click();
     await button(owner, 'Ouvrir le canevas').click();
     await expect(button(reader, 'Quitter la présentation')).toBeVisible();
@@ -185,8 +185,8 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
       } else expect(observing.snapshot.presentationOutlineParagraphFocus).toBeUndefined();
       expect(observing.view).toEqual(beforeInvitation);
     }
-    await button(owner, 'Revenir aux zones').click();
-    await expect(reader.getByRole('combobox', { name: 'Zone présentée', exact: true })).toHaveValue(frame.id);
+    await button(owner, 'Revenir aux étapes').click();
+    await expect(reader.getByRole('combobox', { name: 'Étape présentée', exact: true })).toHaveValue(note.id);
     await expect.poll(() => reading.presentation?.outlineTarget).toBeUndefined();
     expect([hosting.writes, reading.writes, observing.writes]).toEqual([[], [], []]);
     expect(await scene()).toEqual(before);
@@ -263,7 +263,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
         await button(ordinaryPlan, 'Fermer le volet').click();
       }
 
-      await openFacilitation(owner, 'Lancer une présentation commune');
+      await presentTogether(owner);
       await button(reader, 'Rejoindre la présentation').click();
       await button(owner, 'Ouvrir le canevas').click();
       await outlineButton(owner).click();
@@ -312,7 +312,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
       const veil = button(owner, 'Voile de projection');
       await expect(veil).toHaveAttribute('aria-pressed', 'true');
       await veil.click();
-      await expect(reader.getByRole('combobox', { name: 'Zone présentée', exact: true })).toHaveValue(target.id);
+      await expect(reader.getByRole('combobox', { name: 'Étape présentée', exact: true })).toHaveValue(target.id);
       await expect.poll(() => reading.presentation?.veiled).toBeUndefined();
       await expect(reader.locator('.presentation__veil')).toHaveCount(0);
       expect([hosting.writes, reading.writes]).toEqual([[], []]);

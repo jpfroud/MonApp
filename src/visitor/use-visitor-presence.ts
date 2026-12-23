@@ -4,6 +4,9 @@ import { useFollowedView } from '../board-panels/use-followed-view';
 import type { BoardView, CursorOverlay, Point } from '../model';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
+import { createMotionSender } from '../motions/motion-sender';
+import { createMotionOverlay } from '../motions/object-motions';
+import type { MotionControl } from '../motions/use-object-motions';
 import { createTypingOverlay, type TypingControl } from '../typing/typing-previews';
 import type { VisitorIdentity } from './identity';
 import type { VisitorPerson, VisitorPresenceMessage } from './presence-messages';
@@ -30,14 +33,21 @@ function createPace(interval: number) {
   return { send, cancel: () => window.clearTimeout(timer) };
 }
 
+/** Un message plus long fermerait la liaison d’un visiteur. */
+const motionBytes = 1000;
+/** Le tableau d’un visiteur se relit après l’annonce de sa nouvelle révision : le geste reste montré jusque-là. */
+const sceneDelay = 1000;
+
 /** Qui est là, qui suit qui, et ce que cette page montre de soi : son nom, son curseur et sa vue. */
-export function useVisitorPresence({ connection, identity, silent, suspended, showView, say }: {
+export function useVisitorPresence({ connection, identity, silent, suspended, saving, showView, say }: {
   connection: VisitorLiveConnection | null;
   identity: VisitorIdentity;
   /** Pendant son vote, une personne ne montre ni son curseur ni sa vue. */
   silent: boolean;
   /** Un vote ou une manche privée arrête le suivi. */
   suspended: boolean;
+  /** Un geste de cette page attend encore son enregistrement. */
+  saving: () => boolean;
   showView: (view: BoardView) => void;
   say: (text: string) => void;
 }) {
@@ -57,6 +67,25 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     const control: TypingControl = { overlay: received.overlay, write: () => {}, finish: () => {} };
     return { ...received, control };
   });
+  const moves = useRef(false);
+  const latestSaving = useRef(saving);
+  latestSaving.current = saving;
+  const [motions] = useState(() => {
+    const sender = createMotionSender({
+      ready: () => moves.current && Boolean(live.current),
+      busy: () => false,
+      send: message => {
+        const motion = { type: 'visitor-motion' as const, ...message };
+        // Le serveur ferme la liaison d’un message plus long : un grand choix bouge à l’enregistrement.
+        if (JSON.stringify(motion).length <= motionBytes) live.current?.send(motion);
+      },
+      awaits: () => latestSaving.current(),
+    });
+    const received = createMotionOverlay(sender.isOwn, sceneDelay);
+    const control: MotionControl = { overlay: received.overlay, follow: sender.follow, finish: sender.finish };
+    return { ...received, control, restart: sender.restart, close: sender.close };
+  });
+  useEffect(() => () => { motions.close(); motions.clear(); }, [motions]);
   const [room, setRoom] = useState(alone);
   const [following, setFollowing] = useState<Followed | null>(null);
   const [offer, setOffer] = useState<Followed | null>(null);
@@ -134,6 +163,9 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       if (message.type === 'visitor-self') {
         self = message.id;
         if (message.typing) channel.send({ type: 'visitor-typing-watch' });
+        moves.current = Boolean(message.motions);
+        if (message.motions) channel.send({ type: 'visitor-motion-watch' });
+        motions.restart();
         sendsSize.current = message.viewSize === true;
         if (sendsSize.current && view.current) resend.current?.();
         setRoom(current => ({ ...current, ownColor: message.color }));
@@ -150,11 +182,14 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
         typing.receive({ updates: [{ ...preview, userId: person ?? '' }], removed: [] });
       } else if (message.type === 'visitor-typing-end') {
         typing.receive({ updates: [], removed: message.ids });
-      } else receive.current?.(message);
+      } else if (message.type === 'visitor-motions') motions.receive(message);
+      else receive.current?.(message);
     });
     return () => {
       stop();
       typing.clear();
+      motions.clear();
+      moves.current = false;
       live.current = undefined;
       // Le serveur ne le redit qu’à la liaison suivante, pas après un changement de nom.
       sendsSize.current = false;
@@ -165,7 +200,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       settle(null);
       setRoom(alone);
     };
-  }, [channel, cursorPace, observe, settle, typing, viewPace]);
+  }, [channel, cursorPace, motions, observe, settle, typing, viewPace]);
 
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;
@@ -214,7 +249,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
 
   /** La liste dit le nom, la couleur et l’animal du moment. */
   const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
-  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, typing: typing.control, following: following && { ...following, ...present(following), held },
+  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, typing: typing.control, motions: motions.control, following: following && { ...following, ...present(following), held },
     offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, leaveHeld, shareView, sharePointer,
     release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
 }

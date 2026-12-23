@@ -213,6 +213,15 @@
   cursor: default;
 }
 
+.presentation__button.presentation__follow {
+  width: auto;
+  padding: 0 11px;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.presentation__button.presentation__follow[aria-pressed='true'] { background: #1f6f74; color: #e9fffb; }
+
 .presentation__button.presentation__exit {
   width: auto;
   padding: 0 13px;

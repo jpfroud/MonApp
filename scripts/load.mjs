@@ -20,6 +20,8 @@ const { values } = parseArgs({ options: {
   'exercise-arrangement': { type: 'boolean', default: false },
   /** Personnes qui écrivent sans arrêt, quatre envois par seconde chacune. */
   typists: { type: 'string', default: '0' },
+  /** Personnes qui déplacent sans arrêt un objet, dix envois par seconde chacune ; la première en déplace 200. */
+  movers: { type: 'string', default: '0' },
   'exercise-search': { type: 'boolean', default: false },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
@@ -35,6 +37,9 @@ const objects = integer(values.objects, clients, 20_000, 'objects');
 const seconds = integer(values.seconds, 5, 3600, 'seconds');
 const rtt = integer(values['rtt-ms'], 0, 1000, 'rtt-ms');
 const typists = integer(values.typists, 0, clients, 'typists');
+const movers = integer(values.movers, 0, clients, 'movers');
+const movingPeriod = 100;
+const largeSelection = 200;
 const typingPeriod = 250;
 const typingWords = 'Une idée que cette personne écrit devant les autres, mot après mot, sans s’arrêter. '.repeat(3);
 const delay = rtt / 2;
@@ -136,11 +141,18 @@ try {
   let typingSent = 0;
   let typingFrames = 0;
   let typingBytes = 0;
+  const movingSlots = new Int32Array(clients).fill(-1);
+  const movingSentAt = new Map();
+  const movingTimes = [];
+  const movingAuthors = new Map();
+  let movingSent = 0;
+  let movingFrames = 0;
+  let movingBytes = 0;
   let finishing = false;
 
   for (const [index, actor] of actors.entries()) {
     const started = performance.now();
-    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live${typists ? '?typingPreviews=1' : ''}`, {
+    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live?${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
       headers: { Cookie: actor.cookie, Origin: service.url },
     });
     sockets.push(socket);
@@ -176,6 +188,16 @@ try {
           for (const { text } of message.updates) {
             const [author, slot] = text.split(' ', 1)[0].split('-').map(Number);
             if (index === (author + 1) % clients) typingTimes.push(performance.now() - typingSentAt.get(`${author}-${slot}`) + delay * 2);
+          }
+          return;
+        }
+        if (message.type === 'object-motions') {
+          movingFrames += 1;
+          movingBytes += raw.length;
+          for (const { id, key } of message.started) movingAuthors.set(id, key);
+          for (const [id, [slot]] of [...message.started.map(({ id, values }) => [id, values]), ...message.moved]) {
+            const author = movingAuthors.get(id);
+            if (index === (author + 1) % clients) movingTimes.push(performance.now() - movingSentAt.get(`${author}-${slot}`) + delay * 2);
           }
           return;
         }
@@ -275,6 +297,16 @@ try {
         text: `${index}-${slot} ${typingWords.slice(0, 20 + slot * 3 % 220)}` }));
       typingSent += 1;
     }
+    for (let index = 0; index < movers; index++) {
+      const slot = Math.floor((presenceElapsed - index * movingPeriod / movers) / movingPeriod);
+      if (presenceElapsed >= duration || slot <= movingSlots[index] || sockets[index].readyState !== WebSocket.OPEN) continue;
+      const first = movingSlots[index] === -1;
+      movingSlots[index] = slot;
+      movingSentAt.set(`${index}-${slot}`, performance.now());
+      const ids = index ? [initialIds[objects - largeSelection - index]] : initialIds.slice(objects - largeSelection);
+      sockets[index].send(JSON.stringify({ type: 'object-motion', key: index, ...(first && { ids, from: [0, 0, 150, 132, 0] }), kind: 'at', values: [slot, index] }));
+      movingSent += 1;
+    }
     if (elapsed - lastReport >= 15_000) {
       console.log(`${Math.floor(elapsed / 1000)} s | ${acknowledged}/${sent} acquittées | ${pending.size} en attente`);
       lastReport = elapsed;
@@ -355,6 +387,8 @@ try {
     },
     ...(typists && { typing: { typists, periodMs: typingPeriod, sent: typingSent, frames: typingFrames, receivedMiB: Math.round(typingBytes / 1024 ** 2 * 10) / 10,
       kibPerSecondPerReader: Math.round(typingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(typingTimes, 0.5), shownP95Ms: percentile(typingTimes, 0.95) } }),
+    ...(movers && { moving: { movers, periodMs: movingPeriod, largeSelection, sent: movingSent, frames: movingFrames, receivedMiB: Math.round(movingBytes / 1024 ** 2 * 10) / 10,
+      kibPerSecondPerReader: Math.round(movingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(movingTimes, 0.5), shownP95Ms: percentile(movingTimes, 0.95) } }),
     joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),
     remoteProtocolP95Ms: percentile(remoteTimes, 0.95), errors: Object.fromEntries(errors),
     disconnects, finalRevision: after.data.revision, converged, durableAfterRestart: true,

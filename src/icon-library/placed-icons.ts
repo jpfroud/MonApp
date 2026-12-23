@@ -1,4 +1,5 @@
 import { drawingOffset, pictogramColor, pictogramPrefix } from '../../server/icons/color.mjs';
+import { awaitedEmojis, keepEmojiImages, onPlacedEmojis, placedEmoji } from '../emoji/placed-emojis.ts';
 
 /** Le tracé d’une icône, sur une grille de 24. Il vient toujours de la liste fermée du serveur, jamais du tableau. */
 type Tracing = { d: string; path?: Path2D };
@@ -22,7 +23,7 @@ const listeners = new Set<() => void>();
 let queue: Drawing[] = [];
 /** Faux dans un tableau intégré à un autre site : sa politique de sécurité n’autorise que son propre contenu. */
 let reachable = true;
-export function keepIconImages() { reachable = false; }
+export function keepIconImages() { reachable = false; keepEmojiImages(); }
 
 let next: Promise<void> | undefined;
 
@@ -102,9 +103,9 @@ export function placedIcon(url: string | undefined): PlacedIcon | undefined {
   if (!drawing.refused && !drawing.asked && Date.now() >= drawing.retryAt) ask(drawing);
 }
 
-/** Attend les tracés des icônes d’un export. Au-delà du délai, l’export garde l’image. */
+/** Attend les tracés des icônes et des émojis d’un export. Au-delà du délai, l’export garde l’image. */
 export async function loadPlacedIcons(objects: readonly { type: string; url?: string }[], delay = 5_000) {
-  const waited = new Set<Promise<void>>();
+  const waited = awaitedEmojis(objects.flatMap(({ type, url }) => type === 'image' && url ? [url] : []));
   for (const { type, url } of objects) {
     const icon = type === 'image' && url ? iconOf(url) : null;
     if (!icon || icon.drawing.tracing || icon.drawing.refused) continue;
@@ -119,7 +120,8 @@ export async function loadPlacedIcons(objects: readonly { type: string; url?: st
 
 export function onPlacedIcons(listener: () => void) {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  const forgetEmojis = onPlacedEmojis(listener);
+  return () => { listeners.delete(listener); forgetEmojis(); };
 }
 
 /** Dessine l’icône dans un carré, à la finesse du canevas. */
@@ -140,9 +142,9 @@ export function strokePlacedIcon(context: CanvasRenderingContext2D, { color, tra
 export const placedIconMarkup = ({ color, tracing }: PlacedIcon) =>
   `<path d="${tracing.d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
 
-/** Source d’une balise `img` : l’icône en SVG si son tracé est connu, sinon l’image du tableau. */
+/** Source d’une balise `img` : l’icône ou l’émoji en SVG si son tracé est connu, sinon l’image du tableau. */
 export function sharpSource(url: string) {
   const icon = placedIcon(url);
   return icon ? 'data:image/svg+xml,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 24 24">${placedIconMarkup(icon)}</svg>`) : url;
+    `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 24 24">${placedIconMarkup(icon)}</svg>`) : placedEmoji(url)?.source ?? url;
 }

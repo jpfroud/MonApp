@@ -4,11 +4,13 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { pictogramColor } from '../../server/icons/color.mjs';
 import type EmojiBrowserType from '../emoji/EmojiBrowser';
 import { readEmojiPreferences, saveEmojiPreferences, withRecentEmoji, type EmojiPreferences } from '../emoji/emoji-preferences';
+import { emojiIdOf } from '../emoji/placed-emojis';
 import type { BoardObject } from '../model';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
 import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
+import { emojiPreview } from './quick-place';
 import ToolPanel from './ToolPanel';
 
 /** `plain` : l’émoji sans sa teinte, tel que les récents le gardent. */
@@ -24,7 +26,7 @@ function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
   const images = new Map<string, ImagePanelChoice>();
   for (let index = objects.length - 1; index >= 0 && images.size < reusedLimit; index--) {
     const { type, url, w, h, imageAlt } = objects[index];
-    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || heavyPicture(url)) continue;
+    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || emojiIdOf(url) || heavyPicture(url)) continue;
     const scale = Math.min(1, 280 / Math.max(w, h));
     images.set(url, { kind: 'image', url, label: imageAlt || `Image ${images.size + 1}`, w: w * scale, h: h * scale });
   }
@@ -113,7 +115,7 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
     </div>}
     <PlacementPreview surface={surface} box={preview} className={`placement-preview--${preview?.choice.kind ?? 'image'}`}>
       {preview?.choice.kind === 'image' ? <img alt="" src={preview.choice.url}/>
-        : preview?.choice.kind === 'emoji' && <span style={{ fontSize: preview.height * 0.8 }}>{preview.choice.emoji}</span>}
+        : preview?.choice.kind === 'emoji' && emojiPreview(preview.choice.emoji, preview.height)}
     </PlacementPreview>
   </ToolPanel>;
 }

@@ -2,6 +2,9 @@ import { Smile } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { newTexts } from '../canvas-object-style';
 import type { BoardObject, LastPaletteChoices } from '../model';
+import { emojiDrawing, emojiSource } from '../emoji/emoji-drawings';
+import { emojiId } from '../emoji/emoji-id';
+import { prepareEmoji } from '../emoji/emoji-image';
 import { sharpSource } from '../icon-library/placed-icons';
 import type { PlaceChoice, PlacementBox, PlacementPointer } from '../use-placement-drag';
 import { defaultPictogramColor, type PictogramChoice } from './IconsPanel';
@@ -23,6 +26,13 @@ export type ToolDrag = {
   silhouette: (box: PlacementBox) => Silhouette;
 };
 
+/** L’aperçu d’un émoji, dont le dessin se prépare pendant le geste. */
+export function emojiPreview(emoji: string, height: number) {
+  void prepareEmoji(emoji);
+  const drawing = emojiDrawing(emojiId(emoji));
+  return drawing ? <img alt="" className="emoji-sign" data-emoji={emoji} src={emojiSource(drawing)}/> : <span style={{ fontSize: height * .8 }}>{emoji}</span>;
+}
+
 const silhouettes: { [Tool in keyof Choices]: (choice: Choices[Tool], box: PlacementBox) => Silhouette } = {
   sticky: ({ color, shape }) => ({ className: 'sticky-palette-preview',
     style: { backgroundColor: color, borderRadius: shape === 'ellipse' ? '50%' : 7 } }),
@@ -32,7 +42,7 @@ const silhouettes: { [Tool in keyof Choices]: (choice: Choices[Tool], box: Place
     : { className: 'placement-preview--shape', children: <ShapeIcon shape={choice.shape} w={choice.w} h={choice.h}/> },
   icons: ({ url }) => ({ className: 'placement-preview--icon', children: <img alt="" src={sharpSource(url)}/> }),
   images: (choice, { height }) => choice.kind === 'image' ? { className: 'placement-preview--image', children: <img alt="" src={choice.url}/> }
-    : { className: 'placement-preview--emoji', children: <span style={{ fontSize: height * .8 }}>{choice.emoji}</span> },
+    : { className: 'placement-preview--emoji', children: emojiPreview(choice.emoji, height) },
   tables: () => ({ className: 'placement-preview--area' }),
   'mind-map': () => ({ className: 'placement-preview--area' }),
 };

@@ -62,6 +62,7 @@ import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
+import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
@@ -728,6 +729,13 @@ export function createMonAppServer({
       const answer = method === 'GET' && iconPathsAnswer(url);
       if (!answer) return failNotFound();
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(answer.body), 'Cache-Control': answer.cache });
+      return response.end(answer.body);
+    }
+
+    if (path === '/api/emojis') {
+      const answer = method === 'GET' && await emojiDrawingsAnswer(url, /\bgzip\b/u.test(String(request.headers['accept-encoding'])));
+      if (!answer) return failNotFound();
+      response.writeHead(200, { ...answer.headers, 'Content-Length': answer.body.length });
       return response.end(answer.body);
     }
 

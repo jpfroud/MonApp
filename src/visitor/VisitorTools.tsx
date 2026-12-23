@@ -104,7 +104,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     }
     const { shape, w, h } = choice;
     return placement.current?.place({ w, h, refusal: 'Déposez la forme à l’intérieur du canevas.',
-      create: origin => finish({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...shapeCreation(shape), ...memberShapeStyle }) }, position, commit);
+      create: origin => finish({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...memberShapeStyle, ...shapeCreation(shape) }) }, position, commit);
   };
   function placePicture({ url, label, w, h }: { url: string; label: string; w: number; h: number }, bare: boolean, refusal: string,
     position: PlacementPointer | undefined, commit: boolean) {

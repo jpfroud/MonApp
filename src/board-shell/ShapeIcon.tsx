@@ -1,5 +1,5 @@
 import { bpmnGeometry, isBpmnShape } from '../bpmn-shape';
-import { figureDetails, isFigure } from '../figure-shapes';
+import { bareFigure, figureDetails, isFigure } from '../figure-shapes';
 import type { DrawnShape } from '../model';
 import { shapeVertices } from '../shape-geometry';
 
@@ -14,7 +14,7 @@ export default function ShapeIcon({ shape, w = 1, h = 1 }: { shape: DrawnShape; 
   return <svg className="shape-icon" viewBox={`0 0 ${size} ${size}`} width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor"
     strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
     {isBpmnShape(shape) ? <BpmnSymbol shape={shape} box={box}/>
-      : polygon ? <><polygon points={toPoints(polygon, box)}/>{isFigure(shape) && figureDetails[shape]?.map(({ points }, index) =>
+      : polygon ? <>{!bareFigure(shape) && <polygon points={toPoints(polygon, box)}/>}{isFigure(shape) && figureDetails[shape]?.map(({ points }, index) =>
         <polyline key={index} points={toPoints(points, box)}/>)}</>
         : shape === 'ellipse' ? <ellipse cx={box.x + box.w / 2} cy={box.y + box.h / 2} rx={box.w / 2} ry={box.h / 2}/>
           : <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={shape === 'rounded-rectangle' ? 5 : 1}/>}
