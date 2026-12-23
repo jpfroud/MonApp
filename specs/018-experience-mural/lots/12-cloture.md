@@ -64,6 +64,8 @@ Faite le 23 décembre 2026. Trois relectures en lecture seule (appels, sous-grou
 
 Preuves : chaque défaut d’import, l’adresse, la déconnexion et les invitations échouent sur `14b6432a` et passent ici. Sur l’ancien code, le collage et Mermaid prenaient 77 s, contre 0,15 s ; les dates Excel 71 s sous Firefox, contre moins de 5 s. Sous Chromium et WebKit, les dates Excel ne figeaient pas.
 
+Suites, lancées ensemble sur la même machine : produit, 3 239 essais, 3 167 réussis, 67 ignorés, 5 non aboutis (4 sur délai ou durée, 1 entraîné par le précédent) ; les trois fichiers concernés passent rejoués à part. Navigateur, 21 fichiers touchés sur trois moteurs : 291 réussis, 2 ignorés, 1 échec WebKit dans `presentation-bar`, réussi trois fois sur trois à part. Suite navigateur complète non rejouée.
+
 `667b3391`, `ecb57a9c`, `30d154d1` et `0e6d61f1` : côté serveur, aucun défaut trouvé. La partie navigateur du tableau dynamique et des panneaux n’a pas été lue en profondeur.
 
 **Décisions prises en autonomie.**
