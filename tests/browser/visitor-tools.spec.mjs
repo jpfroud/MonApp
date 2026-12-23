@@ -220,9 +220,13 @@ test('mind map, table and area: branches, cells and content stay together', asyn
     await stage.canvas.press('ArrowLeft');
     await stage.canvas.press('Delete');
     await expect.poll(async () => (await objects('rect')).length).toBe(0);
+    const rootEdge = () => stage.painted(root.x + root.w / 2, root.y);
+    const empty = await rootEdge();
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await objects('rect')).length).toBe(2);
     await expect(guest.getByRole('button', { name: /^Rétablir/u })).toBeEnabled();
+    // Le serveur a rendu les objets un peu avant que l’invité les revoie : `Ctrl+A` ne prend que ce qui est affiché.
+    await expect.poll(rootEdge).not.toBe(empty);
     await guest.keyboard.press('Escape');
     await stage.canvas.press('Control+a');
     await stage.canvas.press('Delete');
