@@ -355,6 +355,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       publish(board, 'cursors', () => JSON.stringify(cursorsMessage(board)));
       publish(board, 'timer', () => timerMessage(boardId));
       publish(board, 'presentation', () => JSON.stringify(presentationMessage(boardId, board)));
+      publish(board, 'voting', () => '{"type":"visitor-voting"}');
       publishReactions(board);
     }
   }
@@ -504,6 +505,11 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     timerChanged(boardId) {
       const board = boards.get(boardId);
       if (board) board.timer = true;
+    },
+    /** Un vote commence, finit ou s’efface : chaque visiteur relit ce que son lien lui montre. */
+    votingChanged(boardId) {
+      const board = boards.get(boardId);
+      if (board) board.voting = true;
     },
     presentationChanged(boardId) {
       const board = boards.get(boardId);

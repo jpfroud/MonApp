@@ -3270,6 +3270,10 @@ export function createMonAppServer({
           return store.voting.change(boardId, user.id, input, principal);
         });
         if (input.action === 'start') live.votingStarted(boardId);
+        if (input.action !== 'vote') {
+          live.votingChanged(boardId);
+          visitorPresence?.votingChanged(boardId);
+        }
         return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }
       case 'activities': {
