@@ -479,8 +479,9 @@ test('annuler attend la fin d’un changement de niveau', async ({ page }) => {
   await expect(undo(page)).toBeDisabled();
   await canvas.press('Control+z');
   release.resolve();
-  await expect(undo(page)).toBeEnabled();
-  await board.check(3, ['facilitator', 'facilitator']);
+  // L’annulation demandée pendant le changement part ensuite : chaque objet retrouve son niveau d’avant.
+  await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
+  await board.check(6, ['open', 'ordinary']);
 });
 
 test('réserver puis libérer un seul objet n’empêche pas d’annuler le verrou du lot précédent', async ({ page }) => {
@@ -517,8 +518,7 @@ test('après deux rétablissements, annuler reprend d’abord le dernier changem
   };
   await canvas.press('Control+Shift+l');
   await expectModes('ordinary');
-  // La page doit avoir traité la réponse : avant, elle refuse le niveau suivant et le dit.
-  await expect(undo(page)).toBeEnabled();
+  // Le serveur a répondu, la page pas encore : le niveau suivant attend son tour.
   await canvas.press('Control+Shift+s');
   await expectModes('facilitator');
   await click(undo(page), 'ordinary');

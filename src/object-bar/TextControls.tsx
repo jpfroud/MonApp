@@ -63,11 +63,13 @@ function MoreInks({ value, disabled, choose }: { value: string | boolean; disabl
   </div>;
 }
 
-function FormatPanel({ target, inks, description }: { target: TextTarget; inks: boolean; description?: string }) {
+/** `whole` : règle l’objet entier, que d’autres personnes peuvent modifier en même temps. */
+function FormatPanel({ target, whole, inks, description }: { target: TextTarget; whole: boolean; inks: boolean; description?: string }) {
   const press = usePressAction();
   const { disabled, busy } = target;
   const apply = useWhenReady(target.apply, { busy, disabled });
-  const toggle = useWhenReady((key: (typeof decorations)[number]['key']) => target.apply({ [key]: target.value(key) !== true }), { busy, disabled });
+  const toggle = useWhenReady((key: (typeof decorations)[number]['key']) => target.apply({ [key]: target.value(key) !== true }), { busy, disabled, toggles: whole });
+  const toggleList = useWhenReady((kind: (typeof listKinds)[number]['kind']) => target.lists?.toggle(kind), { busy, disabled, toggles: whole });
   const family = target.value('family');
   const marks = decorations.filter(({ key }) => target.supports(key));
   const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans';
@@ -91,7 +93,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
     {target.lists && <div className="text-format__marks" role="group" aria-label="Listes">
       {listKinds.map(({ kind, label, Icon }) => <button key={kind} type="button" className="object-bar__button" aria-label={label} title={label}
         aria-pressed={target.lists?.state(kind)} aria-disabled={disabled || undefined}
-        {...press(() => target.lists?.toggle(kind), disabled)}><Icon size={17} aria-hidden="true"/></button>)}
+        {...press(() => toggleList(kind), disabled)}><Icon size={17} aria-hidden="true"/></button>)}
     </div>}
     {inks && target.ink && target.supports('color') && <InkRow ink={target.ink} value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
     {inks && target.supports('color') && <MoreInks value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
@@ -173,9 +175,9 @@ export function TextControls({ objectId, whole, size, ink, align, description }:
     {size && <BarGroup>{size}</BarGroup>}
     <BarGroup>
       {target && (['family', 'underline', 'italic', 'strikethrough'] as const).some(target.supports)
-        && <FormatPanel target={target} inks={ink === undefined} description={description}/>}
+        && <FormatPanel target={target} whole={target === whole} inks={ink === undefined} description={description}/>}
       {target && bold !== undefined && <BarAction label="Gras" shortcut="Control+B Meta+B" icon={<Bold size={17} strokeWidth={2.6} aria-hidden="true"/>}
-        pressed={bold === 'mixed' ? 'mixed' : bold === true} busy={target.busy} disabled={target.disabled} description={description}
+        pressed={bold === 'mixed' ? 'mixed' : bold === true} toggles={target === whole} busy={target.busy} disabled={target.disabled} description={description}
         run={() => target.apply({ bold: bold !== true })}/>}
       {target?.link && <BarPanel id="text-link" label="Lien du texte" hint={target.link.address ? 'Modifier le lien' : 'Créer un lien'}
         icon={<Link2 size={17} aria-hidden="true"/>} className={target.link.address ? 'object-bar__button--set' : ''} disabled={target.link.disabled}

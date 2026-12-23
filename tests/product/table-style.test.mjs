@@ -16,8 +16,11 @@ const hook = registerHooks({
   },
 });
 const style = await import('../../src/table-style.ts');
-const { settleTable, tableSizes, heldBox } = await import('../../src/table-size.ts');
+const { settleTable, squeezedTable, tableSizes, heldBox } = await import('../../src/table-size.ts');
 const { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } = await import('../../src/table-structure.ts');
+const { formatChosenCells, formatWholeTable } = await import('../../src/table-cells/table-text-format.ts');
+const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { tableCopyShift } = await import('../../server/table-copy-place.mjs');
 hook.deregister();
 
 const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, followCell, insertIndex, keepMergedContent, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
@@ -100,6 +103,18 @@ test('a cell being written is followed when someone inserts a line, and lost whe
   assert.equal(followCell(before, [['a']], { row: 1, column: 1 }), undefined);
 });
 
+test('a cell being written is followed when someone moves its line, and lost when another line takes its place', () => {
+  const before = [['Titre', ''], ['a', ''], ['b', ''], ['', ''], ['', '']];
+  const second = { row: 2, column: 1 };
+  assert.deepEqual(followCell(before, [['Titre', ''], ['b', ''], ['a', ''], ['', ''], ['', '']], second), { row: 1, column: 1 }, 'deux lignes échangées');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['b', ''], ['', ''], ['', ''], ['', '']], second), { row: 1, column: 1 }, 'une ligne retirée et une autre ajoutée');
+  assert.equal(followCell(before, [['Titre', ''], ['b', ''], ['', ''], ['', ''], ['', '']], { row: 1, column: 1 }), undefined, 'la ligne retirée');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['autre', ''], ['', ''], ['', '']], second), second, 'une cellule voisine réécrite');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['a', ''], ['', ''], ['', '']], second), second, 'une ligne en double ne prouve rien');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['b', ''], ['', 'x'], ['', '']], { row: 4, column: 0 }), { row: 4, column: 0 }, 'des lignes vides se ressemblent');
+  assert.deepEqual(followCell([['a', 'b'], ['', '']], [['b', 'a'], ['', '']], { row: 1, column: 1 }), { row: 1, column: 0 }, 'deux colonnes échangées');
+});
+
 test('the server stores cell style beside the text and hands it back after a restart', async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path, { secureCookies: false });
@@ -178,4 +193,100 @@ test('a duplicated line brings its text, its fills and its own merge, without me
   assert.equal(change.style.fills.get('2:2'), '#ff0000');
   assert.deepEqual(change.style.merges, [range(1, 0, 1, 2), range(2, 0, 1, 2)]);
   assert.equal(moveTableLine(object, 'row', 1, 2), undefined, 'lâchée à sa place, une ligne ne bouge pas');
+});
+
+const chosen = (anchor, focus = anchor, extra = []) => ({ anchor, focus, ...(extra.length && { extra }) });
+const every = { bold: true, italic: true, underline: true, strikethrough: true, family: 'serif', size: 22.5, color: '#12345680', align: 'right' };
+
+test('the format of chosen cells survives storage, and an older version ignores it', () => {
+  const object = table([['A', 'B'], ['x', 'y']], fillCells(emptyTableStyle, range(1, 1), '#ff0000'));
+  const { style } = formatChosenCells(object, chosen({ row: 1, column: 1 }), every);
+  const formatted = { ...object, points: writeTableStyle(style) };
+  assert.deepEqual(boardObjectInput(formatted).points, formatted.points);
+  assert.deepEqual([...readTableStyle(formatted.points).formats], [['1:1', every]]);
+  assert.equal(readTableStyle(formatted.points).fills.get('1:1'), '#ff0000');
+  const added = formatted.points.filter(point => !object.points.some(({ x, y }) => x === point.x && y === point.y));
+  assert.ok(added.length && added.every(({ x }) => Math.floor(x / 256 / 100) >= 24), 'une version plus ancienne lit une adresse hors de la grille');
+  const looks = layoutTable(formatted, box).cells.map(({ look }) => [look.size, look.italic, look.color, look.align]);
+  assert.deepEqual(looks, [[15, false, undefined, 'left'], [15, false, undefined, 'left'], [15, false, undefined, 'left'], [22.5, true, '#12345680', 'right']]);
+  const back = formatChosenCells(formatted, chosen({ row: 1, column: 1 }), { bold: false, italic: false, underline: false, strikethrough: false, family: 'sans', size: 15, color: null, align: 'left' });
+  assert.deepEqual(writeTableStyle(back.style), object.points, 'revenir aux réglages du tableau ne laisse rien');
+});
+
+test('a cell can be lighter than its table, and the heading keeps its own weight', () => {
+  const object = { ...table([['A'], ['x']]), fontWeight: 'bold' };
+  const { style } = formatChosenCells(object, chosen({ row: 0, column: 0 }, { row: 1, column: 0 }), { bold: false });
+  assert.deepEqual(layoutTable({ ...object, points: writeTableStyle(style) }, box).cells.map(({ look }) => look.weight), [500, 500]);
+  assert.deepEqual(layoutTable(table([['A'], ['x']]), box).cells.map(({ look }) => look.weight), [675, 500]);
+});
+
+test('a setting for the whole table replaces the one cells carried, and leaves the others', () => {
+  const object = table([['A', 'B'], ['x', 'y']]);
+  const formatted = { ...object, points: writeTableStyle(formatChosenCells(object, chosen({ row: 1, column: 0 }), { size: 30, underline: true }).style) };
+  const change = formatWholeTable(formatted, { size: 12 }, { fontSize: 12 });
+  assert.deepEqual([...change.style.formats], [['1:0', { underline: true }]]);
+  assert.equal(formatWholeTable(formatted, { color: '#ff0000' }, { textColor: '#ff0000' }), undefined, 'rien à effacer');
+});
+
+test('cell formats follow inserted, moved, duplicated, removed and merged lines', () => {
+  const object = table([['A', 'B', 'C'], ['x', 'y', 'z'], ['1', '2', '3']]);
+  const formatted = { ...object, points: writeTableStyle(formatChosenCells(object, chosen({ row: 1, column: 1 }), { italic: true }).style) };
+  const after = change => [...readTableStyle(applied(formatted, settleTable(formatted, change, measure)).points).formats?.keys() ?? []];
+  assert.deepEqual(after(insertTableLine(formatted, 'row', 1)), ['2:1']);
+  assert.deepEqual(after(insertTableLine(formatted, 'column', 0)), ['1:2']);
+  assert.deepEqual(after(moveTableLine(formatted, 'row', 1, 3)), ['2:1']);
+  assert.deepEqual(after(duplicateTableLine(formatted, 'column', 1)).sort(), ['1:1', '1:2']);
+  assert.deepEqual(after(removeTableLines(formatted, 'row', 1)), []);
+  assert.deepEqual([...mergeCells(readTableStyle(formatted.points), range(1, 0, 1, 2)).formats?.keys() ?? []], [], 'une fusion garde la mise en forme de sa première cellule');
+  assert.deepEqual([...mergeCells(readTableStyle(formatted.points), range(1, 1, 1, 2)).formats.keys()], ['1:1', '1:2'], 'comme les fonds, pour que défusionner ne perde rien');
+});
+
+test('a larger cell grows only its own line', () => {
+  const object = { ...table([['a', 'b'], ['c', 'd']]), h: 160 };
+  const grown = applied(object, settleTable(object, formatChosenCells(object, chosen({ row: 1, column: 1 }), { size: 60 }), measure));
+  assert.deepEqual(tableSizes(grown).rows[0], 80);
+  assert.ok(tableSizes(grown).rows[1] >= 60 * 1.35);
+  const fonts = [];
+  settleTable(grown, { rows: [['a', 'b'], ['c', 'dd']] }, (font, value) => { fonts.push(font); return measure(font, value); });
+  assert.ok(fonts.some(font => font.includes('60px')), 'la cellule se mesure à sa propre taille');
+});
+
+test('a pulled corner stops at the text, keeps the opposite side and leaves a fixed table alone', () => {
+  const object = { ...table([['a', 'b'], ['c', 'anticonstitutionnellement']]), w: 600, h: 160 };
+  assert.equal(squeezedTable(object, { w: 700, h: 200 }, undefined, measure), undefined, 'tout tient : le cadre demandé convient');
+  const change = squeezedTable(object, { w: 200, h: 30 }, { right: true, bottom: true }, measure);
+  const stopped = applied(object, settleTable(object, change, measure));
+  assert.ok(tableSizes(stopped).columns[1] >= 250 + 16, 'le mot le plus long tient encore');
+  assert.ok(tableSizes(stopped).rows.every(size => size >= 36));
+  assert.deepEqual([Math.round(stopped.x + stopped.w), Math.round(stopped.y + stopped.h)], [600, 160]);
+  const turned = { ...object, rotation: 90, rotationActive: true };
+  const held = applied(turned, settleTable(turned, squeezedTable(turned, { w: 200, h: 30 }, undefined, measure), measure));
+  assert.deepEqual([held.w, held.h], [stopped.w, stopped.h], 'tourné, il s’arrête aux mêmes tailles');
+  const fixed = { ...object, points: writeTableStyle({ ...emptyTableStyle, fixed: true }) };
+  assert.equal(squeezedTable(fixed, { w: 200, h: 30 }, undefined, measure), undefined);
+});
+
+test('the SVG draws each cell with its own look and each line at its own size', async () => {
+  const object = table([['A', 'B'], ['x', 'y']]);
+  const sized = applied(object, settleTable(object, { sizes: { columns: [200, 100], rows: [60, 140] } }, measure));
+  const formatted = { ...sized, points: writeTableStyle(formatChosenCells(sized, chosen({ row: 1, column: 1 }),
+    { color: '#c01048', italic: true, underline: true, size: 24, align: 'right' }).style) };
+  for (const shown of [formatted, { ...formatted, rotation: 30, rotationActive: true }]) {
+    const svg = await renderBoardSvg([shown]).text();
+    assert.equal(svg.match(/#c01048/gu)?.length >= 2, true, 'l’encre du texte et de son trait');
+    assert.match(svg, /font-size="24"/u);
+    assert.match(svg, /font-style="italic"/u);
+    assert.equal(/rotate\(30/u.test(svg), shown.rotation === 30);
+  }
+});
+
+test('a copy sits on the right, below when the board ends, and never leaves it', () => {
+  const object = { ...table([['a']]), x: 0, y: 0, w: 300, h: 200 };
+  assert.deepEqual(tableCopyShift([object]), { x: 328, y: 0 });
+  assert.deepEqual(tableCopyShift([object, { ...object, x: 400 }]), { x: 728, y: 0 });
+  assert.deepEqual(tableCopyShift([object], { width: 1000, height: 2000 }), { x: 0, y: 228 });
+  assert.deepEqual(tableCopyShift([object], { width: 1000, height: 600 }), { x: 28, y: 28 });
+  assert.deepEqual(tableCopyShift([{ ...object, x: 190, y: 90 }], { width: 1000, height: 600 }), { x: -28, y: -28 }, 'dans le coin, elle repart vers l’intérieur');
+  const turned = tableCopyShift([{ ...object, rotation: 90, rotationActive: true }]);
+  assert.deepEqual([Math.round(turned.x), turned.y], [228, 0], 'tourné, il compte pour la place qu’il prend');
 });

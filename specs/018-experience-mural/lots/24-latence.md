@@ -43,7 +43,7 @@ Hors du lot, parce qu’un message le dit déjà et que la fenêtre reste ouvert
 - **I2 Une seule fois.** Une commande retenue n’est lancée que lorsque l’état la permet ; elle est calculée à ce moment, et jamais essayée deux fois.
 - **I3 Cible.** Une commande vise la sélection vue au moment de la demande. Si la personne en choisit une autre avant qu’elle ne parte, elle est abandonnée. Seule exception : la sélection posée par la commande précédente elle-même (dupliquer deux fois de suite).
 - **I4 Annuler ce qu’on a fait.** Chaque `Ctrl+Z` vise une action précise, connue dès l’appui. Si le serveur la refuse, rien n’est annulé à sa place. Une action faite après l’appui n’est jamais visée.
-- **I5 Personne d’autre.** Les gardes du serveur et du navigateur restent toutes en place. Un geste retenu n’est pas envoyé si une autre personne a touché l’objet entre-temps.
+- **I5 Personne d’autre.** Les gardes du serveur et du navigateur restent toutes en place. Un geste retenu, une annulation ou un rétablissement ne part pas si une autre personne a touché l’objet entre-temps.
 - **I6 Fin.** Au plus 8 secondes sans progrès, puis abandon annoncé, comme les réglages de la barre.
 - **I7 Rien ne ralentit.** Sans attente, une commande part tout de suite, comme aujourd’hui.
 
@@ -80,7 +80,7 @@ Une requête HTTP en vol (verrou, conversion, copie, recadrage…), ou une créa
 
 **P8 · Fin d’attente.** Abandon annoncé si l’accès, le mode privé, la présentation ou l’atelier ont changé depuis la demande ; `Suppr` aussi si une fenêtre s’est ouverte, car elle peut en ouvrir une. Hors ligne, rien n’est essayé. Le délai de 8 secondes repart à chaque départ et s’arrête quand l’onglet est masqué. Une commande retenue compte dans l’avertissement de fermeture.
 
-**P9 · Lot 04.** Son raccourci refusé quand l’écran est en retard passe par la file ; pas de second mécanisme.
+**P9 · Lot 04.** Son raccourci refusé quand l’écran est en retard passe par la file, qui reprend aussi son rattrapage d’affichage ; pas de second mécanisme.
 
 ## Relecture du plan
 
@@ -133,11 +133,36 @@ Suite Chromium entière à 250 ms, sans correction, à `7b23d29d` : 1 213 réuss
 
 ## Résultat
 
-**Provisoire.** Le code n'est pas livré : il est dans `docs/plans/pause/lot-24.patch`. Voir « Reprise » pour les contrôles passés et les échecs à trier.
+Livré le 23 décembre 2026.
+
+**Ce que la personne voit de nouveau**
+
+- `Ctrl+Z` et `Ctrl+Y` pressés pendant un enregistrement s'appliquent dans l'ordre, dès la réponse du serveur. Trois appuis rapides annulent trois étapes.
+- Supprimer, dupliquer, coller un style, verrouiller, grouper, aligner et déplacer attendent leur tour au lieu d'être ignorés.
+- Une commande devenue impossible est abandonnée avec un message. Un texte qui ne peut pas être enregistré est rendu à son auteur.
+- Annuler et Rétablir ne clignotent plus. Les lignes d'un menu ouvert ne bougent plus quand le serveur répond.
+
+### Contrôles
+
+| Contrôle, sur le code livré | Résultat |
+|---|---|
+| Types, construction | Réussis |
+| Suite produit complète | 2 662 réussis, 0 échec, 63 sans objet ici |
+| Chromium sans retard, 15 fichiers : le lot, tableaux, images, copie avec Alt | 137 réussis, 0 échec |
+| Chromium à 250 ms, 8 fichiers : le lot, tableaux, recadrage | 80 réussis, 0 échec |
+
+Aux deux fusions précédentes, toujours sous Chromium : 748 réussis sur 749 sans retard, 219 sur 220 à 250 ms. Les deux échecs existent aussi sans ce lot :
+
+- `shortcuts-panel:189`, sans retard : `Ctrl+C` sur un bloc de code copie « Sélection Canevif : 1 objet » au lieu du code (`src/clipboard-exchange.ts`) ;
+- `grid-area-others:120`, à 250 ms.
+
+Avant les quatre dernières fusions, Firefox et WebKit à 250 ms sur les quatre `slow-*` et `commands-after-move` : 97 réussis sur 98. L'échec venait du parcours `slow-shared`, corrigé puis rejoué cinq fois dans les trois moteurs, sans échec.
+
+**Pas rejoué sur le code livré :** Firefox, WebKit et la suite navigateur entière, que la CI joue ; 800 ms ; les 72 scénarios d'origine un par un. **Pas relu par un tiers :** les conflits des cinq dernières fusions (`src/App.tsx`, `src/Canvas.tsx`, `src/frame-layout.ts`, `src/table-cells/TableCellLayer.tsx`).
 
 ### Scénarios existants modifiés
 
-Tous vérifiaient l'ancien refus : `canvas-context-menu:493`, `canvas-selection-formatting:169`, `facilitator-lock-batches:468`, `text-resize:225`, `canvas-selection-drag:325`. `facilitator-lock-batches` « après deux rétablissements » est devenu plus strict. Le lot 02 comptait sept échecs dans `facilitator-lock-batches`, ma mesure de départ six (376, 396, 415, 507, 533, 573) : je ne sais pas lequel est le septième.
+Tous vérifiaient l'ancien refus : `canvas-context-menu:493`, `canvas-selection-formatting:169`, `facilitator-lock-batches:468`, `text-resize:225`, `canvas-selection-drag:325`, `content-library:1151`. Ce dernier vérifie maintenant que le second `Ctrl+Z` attend, puis s'applique, et que deux rétablissements ramènent tout. `facilitator-lock-batches` « après deux rétablissements » est devenu plus strict. Le lot 02 comptait sept échecs dans `facilitator-lock-batches`, ma mesure de départ six (376, 396, 415, 507, 533, 573) : je ne sais pas lequel est le septième.
 
 ### Limites connues
 
@@ -167,71 +192,58 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | « Déplacer la note » démarre tout de suite, seule l’écriture attend | Retenir l’ouverture du mode | La personne choisit la place pendant l’attente | `startNotePlacement` |
 | Les lignes de menu et les boutons de la barre restent en place pendant un enregistrement | Les retirer, comme avant | Rien ne bouge sous le pointeur, et la commande est tenue | `selectionRule` |
 | La cellule de tableau ouverte suit sa ligne quand le tableau change de forme | La fermer | Le texte saisi restait sinon sur une autre ligne | `TableCellLayer.tsx` |
-| Quatre scénarios modifiés. Aucun n’échouait à 250 ms : ils vérifiaient l’ancien refus | Les garder | Les points 1 et 2 de la demande changent ce comportement | Section Résultat |
+| Les cellules ajoutées par Ctrl+clic suivent aussi leurs lignes ; une copie de ligne ou un collage garde la cellule choisie d’avance | Garder les adresses d’avant | `Suppr` viderait ou retirerait autre chose | `awaited` dans `TableCellLayer.tsx` |
+| Une zone agrandie, renvoyée sans les objets que l’animation retient, garde son rang | Lui donner un nouveau numéro | Un `Ctrl+Z` pressé entre-temps n’annulerait rien | `enqueueAtomic` |
+| Six scénarios modifiés. Ils vérifiaient l’ancien refus | Les garder | Les points 1 et 2 de la demande changent ce comportement | Section Résultat |
 | « Monter », « Descendre » et « Retirer de la zone », dans une grille, restent indisponibles pendant leur écriture | Les retenir aussi | Un parcours existant vérifie cette attente, visible sur le bouton | `moveGridNote` |
 | Un texte saisi qui ne peut pas être enregistré revient dans la fenêtre « Texte non ajouté » du lot 14 | Un message de quelques secondes | Le texte serait perdu | `returnTypedText` |
 | Un réglage de la barre qui inverse ce que l'écran montre (gras, titre, verrou) est abandonné si une autre personne vient de toucher l'objet | L'appliquer | Il ferait l'inverse de ce que la personne voulait | `toggles` dans `ObjectBar.tsx` |
 | L'écart et la taille de plusieurs objets partent sans attendre, sauf en un seul lot | Tout retenir | Même comportement que sans retard | `confirmed` dans `src/Canvas.tsx` |
 | Un objet posé là où était une zone dont le déplacement attend y reste ; posé là où elle s'affiche, il part avec elle | Adopter les deux | C'est ce que la personne voit | `known` dans `src/frame-layout.ts` |
 | Le résultat d'une création n'est sélectionné que si la personne n'a rien choisi depuis | Toujours le sélectionner | Une commande suivante viserait un autre objet | `still`, `follow` |
-| Une copie avec Alt demandée pendant un enregistrement se fait ensuite | La refuser, comme avant | Point 2 de la demande | `prepareObjectDragCopy` |
+| Une copie avec Alt demandée pendant un enregistrement se fait ensuite, sauf si une autre personne touche l’original. Sans rien en route, tout changement l’arrête, même depuis un autre onglet du même compte | La refuser pendant un enregistrement, comme le lot 29 | Point 2 de la demande | `prepareObjectDragCopy` |
 | Pas d'affichage anticipé pour les styles, duplications et vidages | Les afficher avant la réponse | Le serveur peut les refuser, et le lot serait bien plus large | `enqueueOperations` |
 | « Rien à annuler » n'est jamais remplacé par une autre annulation ; une commande sans effet le dit | Rester muet | Point 3 de la demande | `unable`, `refused` |
+| Un second `Ctrl+Z` pendant le retrait d'un contenu de la bibliothèque est retenu, puis défait l'étape d'avant | L'ignorer, comme le lot 19 | Point 1 de la demande | `content-library:1151` |
+| Le retrait d'un contenu n'attend pas dans la file ses propres changements : il les attend, le dit et propose de réessayer | L'attente muette de la file | Le message du lot 19 est plus clair | `historyReady` |
+| Échap ou un clic dans le vide compte comme un choix, même si rien n'était sélectionné | Sélectionner le résultat à son arrivée | La touche suivante viserait un objet que la personne ne regarde pas | `chooseNothing` |
+| Une étape « Zone seule » est rejouée même si une autre personne a déplacé son contenu | L'abandonner | Le lot 09 suit déjà les objets là où ils sont | `stepOvertaken` |
+| Les Étiquettes restent dans le menu pendant un enregistrement | Les retirer, comme avant | Le menu sautait d'une ligne sous le pointeur ; le volet attend déjà son tour | `contextActions` |
 | La file affiche aussitôt les changements de la personne elle-même, et attend de montrer ceux des autres | Garder le rattrapage du lot 04 à côté de la file | Un seul mécanisme, comme demandé | `catchUp` |
 
 ## Reprise
 
-Pause du 23 décembre 2026, 1 h 50 UTC. **Le code de ce lot n'est pas sur la branche.**
+Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms et les constats de relecture ci-dessous.
 
-### Où est le travail
+### Échecs restants à 250 ms
 
-- `docs/plans/pause/lot-24.patch` contient tout, fichiers nouveaux compris, sauf cette fiche. **Commit de base : `f8f30784`.** `git apply --check` y passe sur un arbre propre, et l'arbre obtenu est identique à mon commit local `95bbda75`.
-- Il ne s'applique pas à la tête `4e6183b9` : la branche a changé les mêmes endroits de `src/App.tsx`, `src/Canvas.tsx` et `src/model.ts`. Cette fusion demandait plus que le temps de la pause.
-
-### Fait
-
-- La file de commandes, les gestes retenus, la barre et les menus, le texte rendu, l'option `SLOW` et `SLOW_HTTP`.
-- Trois relectures indépendantes, leurs constats traités, sauf la flèche sur des objets verrouillés (voir « Limites connues »).
-- Les cinq défauts signalés par l'intégration : `facilitator-lock-batches:507`, étiquette supprimée puis `Ctrl+Z`, « Copier le texte », « Vider le contenu » sont corrigés, avec un scénario. `frame-appearance:151` reste à confirmer sur plusieurs passages.
-
-### Contrôles réellement passés
-
-- Code du correctif : contrôle des types, construction, 42 tests de la file ; Chromium à 250 ms, 98 scénarios sur 98 dans 11 fichiers (`canvas-shape-proportions`, `sticky-clear`, `canvas-text-background-exports`, `object-bar-creation`, `facilitator-lock`, `workshop-lock-families`, `canvas-sticky-double-click` et les quatre `slow-*`).
-- `3dad4675`, trois commits plus tôt : suite Chromium entière à 250 ms, 1 659 réussis, 29 échecs, 4 non applicables.
-- Avant la fusion (`0997d446` ou plus tôt) : scénarios du lot dans les trois moteurs à 0 et 250 ms ; suite produit, 1 978 réussis, 0 échec, 58 non applicables.
-- **Pas rejoué depuis la fusion :** Firefox et WebKit, 800 ms, suite produit entière, suite entière sans retard.
-
-### Les 29 échecs à 250 ms
+Mesure du 23 décembre dans 17 fichiers, avant les cinq dernières fusions : 128 réussis, 16 échecs. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
 
 | Scénarios | Ce que j'en sais |
 |---|---|
-| `canvas-shape-proportions:19`, `sticky-clear:132`, `canvas-text-background-exports:68` | Corrigés dans le correctif. Ma fusion avait retiré le rattrapage d'affichage du lot 04 ; ils échouaient même sans retard. |
-| `table-copies:97`, `external-board-paste:498` | Tracés. Le parcours lit le serveur, puis clique sur un objet que la page ne montre pas encore. Réussis avec `SLOW_HTTP=250`. |
-| `object-destination:145` | Tracé. Une autre page supprime l'objet avant d'avoir reçu le retrait du lien ; son annulation ramène le lien. Réussi avec `SLOW_HTTP=250`, mais la limite est réelle. |
-| `content-library:228`, `:282`, `:352`, `:415`, `:441`, `:646`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `replication-exports:43`, `tag-colors-network:147`, `:321` | Réussis avec `SLOW_HTTP=250`. Cause supposée : la même que ci-dessus. Pas tracés un par un. |
-| `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Même cause, analysée avant la fusion. Réussis avec `SLOW_HTTP=250`. Les deux premiers font partie des 72. |
-| `sticky-selection-text-size:227` | Réussi seul à 250 ms. Instable sous charge, à confirmer. |
-| `tag-colors-network:92` | **À analyser.** Échoue aussi avec `SLOW_HTTP=250` : sans connexion, le bouton « Client » manque. |
-| `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:454` | Pas rejoués depuis la fusion. Avant, ils passaient avec `SLOW_HTTP=250`. |
-| `visitor-tags-history:206` | Pas rejoué. Avant la fusion, il échouait même avec `SLOW_HTTP=250` : le double clic d'un visiteur juste après une annulation est ignoré (`src/VisitorBoard.tsx`, lot 11). |
+| `content-library:357`, `:590`, `:616`, `:821`, `external-board-paste:498`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Le parcours lit le serveur, puis agit dans une page qui n'a pas encore reçu l'information : aucune application ne peut passer. Vérifié pour `external-board-paste` et les cinq derniers, supposé pour les autres. |
+| `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:460` | Pas analysés. `auto-grid-next:248` et `canvas-rich-text-shape-copy:27` font partie des 72 du lot 02 ; ces trois-là sont à comparer à sa liste. |
+| `grid-area-others:120` | Arrivé avec le lot 33. Échoue aussi sans ce lot ; cause pas vérifiée. |
 
-En plus de ces 29, `content-library:937` échoue avec `SLOW_HTTP=250` seulement (réponses attendues 201, 200, 200). À analyser.
+### Constats de relecture laissés au relais
+
+La relecture indépendante de la fusion a donné dix constats. Les six premiers sont corrigés : écriture d'un tableau suivie par la file, texte en cours de frappe rendu au lancement des groupes, étiquette nouvelle qui retenait tout, zone dessinée à l'ancienne place d'une autre, retrait d'un contenu qui doublait l'écriture précédente, zone en grille qui prenait la sélection. Les deux premiers ont un essai navigateur, qui échoue sans la correction ; les cinquième et sixième n'en ont pas. Restent :
+
+1. Pose de bibliothèque, collage choisi dans sa fenêtre, dépôt de plusieurs images et vidéo passent devant la file : un `Suppr` retenu est alors abandonné, avec un message.
+2. Un post-it écrit dans une zone qu'une autre personne vient de supprimer est recréé, et « Texte non ajouté » s'ouvre quand même : risque de doublon.
+3. « Disposition en grille » refuse encore si un objet de la zone s'enregistre.
+4. La page d'un PDF et un regroupement se choisissent à leur arrivée, même si la personne a choisi autre chose entre-temps. `still(origin)` manque.
 
 ### Prochaine action exacte
 
-1. `git worktree add --detach ../fusion-lot24 f8f30784`, y appliquer le correctif, enregistrer, puis `git merge origin/codex/canevif-suite-v3`. Résoudre les trois fichiers en gardant les deux intentions. Lire d'abord `ab5fd5c5` (« Zones : annulations qui suivent les autres, et textes mis en forme qui reviennent ») : il touche l'historique.
-2. Types, tests unitaires, construction, puis `slow-commands slow-gestures slow-menus slow-shared` à 0 et 250 ms.
-3. Analyser `tag-colors-network:92` et `content-library:937`, rejouer les quatre scénarios non rejoués et `frame-appearance:151`. Pour `object-destination:145`, idée : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
-4. Faire relire les deux derniers commits, que personne d'autre n'a lus : zone retenue (`known`, `covers`), texte refusé rendu, affichage immédiat par la file (`catchUp`).
-5. Contrôles finaux : les 42 fichiers des 72 scénarios à 0, 250 et 800 ms et avec `SLOW_HTTP`, suite entière à 0 et 250 ms, scénarios du lot sous Firefox et WebKit, suite produit. Puis pousser, en supprimant le correctif dans le même commit.
+1. `SLOW=250 SLOW_HTTP=250 scripts/agent/browser-suite.sh` sur les fichiers du tableau : c'est la mesure la plus proche d'un serveur distant, où toutes les réponses tardent. Traiter ce qui échoue encore.
+2. Les quatre constats ci-dessus.
+3. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
+4. Les 42 fichiers des 72 scénarios à 800 ms.
+5. Relire les conflits des cinq dernières fusions, dans l'ordre des fichiers cités sous « Contrôles ».
 
 Suppression et historique sont touchés : une validation humaine reste requise avant la fusion de la PR.
 
-### Pour d'autres lots
+### Pour le lot 13
 
-- Lot 11 : `visitor-tags-history:206`, ci-dessus.
-- Lot 13 : les étiquettes rapides refusent encore pendant un enregistrement, avec « Attendez l'enregistrement en cours, puis réessayez. ».
-
-### À corriger dans cette fiche à la livraison
-
-I5 vaut aussi pour annuler et rétablir. P6 : `VisitorBoard` n'utilise pas la barre de l'objet. P9 : le rattrapage du lot 04 est repris par la file.
+Les étiquettes rapides refusent encore pendant un enregistrement, avec « Attendez l'enregistrement en cours, puis réessayez. ».

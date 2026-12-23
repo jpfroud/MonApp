@@ -22,6 +22,8 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
+import { tableCopyShift } from './table-copy-place.mjs';
+import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
 import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
@@ -1960,8 +1962,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
-          !Object.hasOwn(operation.patch, 'text')
-          || Object.keys(operation.patch).length !== (Object.hasOwn(operation.patch, 'tableRowLayout') ? 3 : 2))) {
+          !Object.hasOwn(operation.patch, 'text') || !Object.keys(operation.patch).every(isTableContentField))) {
           throw invalid('La modification des champs doit viser les cellules d’une grille.');
         }
         if (object.type === 'video' && Object.hasOwn(operation.patch, 'url')) throw invalid('Une vidéo utilise une pièce jointe du tableau.');
@@ -2065,7 +2066,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           .some(([field, expected]) => (object[field] ?? null) !== expected)) throw cardDetailsChanged();
         const assignment = operation.patch.cardAssigneeId;
         if (assignment !== undefined) cardAssignees.validate(boardId, assignment);
-        const storedPatch = updatesTableFields ? { text: operation.patch.text }
+        const storedPatch = updatesTableFields ? tableObjectPatch(operation.patch)
           : assignment === undefined ? operation.patch : stripCardAssignee(operation.patch);
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
@@ -4863,7 +4864,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
       const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
       requireTableCopyBounds(boardId, source);
-      const copy = { ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false };
+      const shift = group?.shift ?? tableCopyShift([source], boardCanvasBounds.read(boardId).bounds);
+      const copy = { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false };
       releaseOutsideAreas(boardId, [copy]);
       object = boardObjectInput(copy);
       state = tableCopyState(boardId, source, sourceGeneration);
@@ -4980,13 +4982,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || action === 'redo' && previous?.[0].proof.action !== 'undo') throw tableCopyConflict();
       const commits = [], receipts = [];
       let bytes = 0;
+      // Les copies gardent leur disposition : tout le groupe se décale ensemble.
+      const sources = command.items?.flatMap(({ sourceId }) => {
+        const row = statement.objectById.get(boardId, sourceId);
+        return row && !row.deleted ? [JSON.parse(row.payload)] : [];
+      });
+      const shift = sources?.length ? tableCopyShift(sources, boardCanvasBounds.read(boardId).bounds) : undefined;
       for (let index = 0; index < size; index++) {
         const itemId = tableCopyGroupMemberId(id, index);
         // A partial receipt can never be resumed as a new group.
         if (tableCopyReceipt(board, userId, itemId, id)) throw tableCopyConflict();
         const item = { id: itemId, action, draftScope, ...(action === 'copy' ? { ...command.items[index], observedRevision: command.observedRevision }
           : { previousId: tableCopyGroupMemberId(previousId, index) }) };
-        const result = applyIndependentTableCopy(board, userId, item, { id, previousId, index, size, digest });
+        const result = applyIndependentTableCopy(board, userId, item, { id, previousId, index, size, digest, shift });
         receipts.push(result.receipt);
         commits.push({ commit: result.commit, tableTextFormat: result.tableTextFormat });
         bytes += Buffer.byteLength(JSON.stringify({ type: 'op', ...result.commit, tableTextFormat: result.tableTextFormat }));
@@ -5179,7 +5187,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
-    readOutlineCovers: presentationOutline.covers,
+    readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,

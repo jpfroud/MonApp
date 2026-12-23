@@ -91,7 +91,8 @@ test.describe('sur un écran large', () => {
     // Le premier clic choisit le tableau, sans ouvrir de cellule.
     await page.mouse.click(...await board.point(cell));
     await page.keyboard.press('Control+d');
-    const twice = byName([...rows, ['Tableau', -532, -192, 'Suivi', complete]]);
+    // La copie se pose à droite, hors de la zone : elle n’en fait plus partie.
+    const twice = byName([...rows, ['Tableau', -92, -220, null, complete]]);
     await board.expectContents(twice);
     await board.undo();
     await board.expectContents(rows);
@@ -243,7 +244,7 @@ test.describe('sur un écran large', () => {
     await board.expectContents(rows);
     await page.keyboard.press('Escape');
     await chooseContextCommand(await board.openMenu({ x: -380, y: 0 }), 'Dupliquer');
-    await board.expectContents([...rows, ['Tableau', -372, -172, null, complete]]);
+    await board.expectContents([...rows, ['Tableau', 68, -200, null, complete]]);
   });
 });
 

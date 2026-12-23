@@ -215,9 +215,10 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile.',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule.',
+          'Double-cliquez-la pour la voir en grand.',
           '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
-          'Double-cliquez-la pour en choisir une autre : elle garde sa place et sa taille.',
+          'Au clic droit, « Ajouter du contenu » puis « Remplacer l’image » en choisit une autre : elle garde sa place et sa taille.',
         ] },
       ],
       see: ['icones', 'importer', 'accessibilite'],
@@ -618,6 +619,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Écrire en privé', lines: [
           'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
           'Ceux des autres apparaissent comme des papiers vides.',
+          'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
           '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [

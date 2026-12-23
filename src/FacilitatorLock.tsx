@@ -12,7 +12,8 @@ type Transition = {
 export type FacilitatorLockTransport = {
   releaseOnly?: boolean;
   read: (signal: AbortSignal) => Promise<unknown>;
-  write: (transition: Transition, signal: AbortSignal) => Promise<void>;
+  /** Rend la révision de l’écriture : le message du direct peut arriver après elle. */
+  write: (transition: Transition, signal: AbortSignal) => Promise<number>;
 };
 
 type Reading = { kind: 'verified'; state: LockState } | { kind: 'legacy' } | { kind: 'failure'; message: string };

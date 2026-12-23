@@ -84,6 +84,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
 async function startRound(page) {
   await openFacilitation(page, 'Mode privé');
   await expect(page.getByRole('switch', { name: 'Afficher les auteurs à la fin' })).not.toBeChecked();
+  await expect(page.getByText('Restent visibles de tous : les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons.')).toBeVisible();
   await button(page, 'Lancer le mode privé').click();
   await expect(bar(page)).toBeVisible();
 }

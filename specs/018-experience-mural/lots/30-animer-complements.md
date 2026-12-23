@@ -24,18 +24,18 @@
 - Pendant la manche, le serveur refuse tout texte neuf dans un objet commun (`text_private_workshop`) : texte, description de carte, lien, texte alternatif, champs et cellules de tableau, croquis d’un objet rétabli, suggestion de document. Effacer, ranger, colorer et copier un texte déjà lisible passent. Écarté : refuser le seul post-it.
 - Un texte commun ne s’ouvre plus et ne s’annule plus pendant la manche ; un message le dit. Écarté : laisser écrire, puis refuser.
 - La suite portée dans une note privée perd sa mise en forme. Une cellule de tableau refusée reste dans son champ, à enregistrer après la manche.
-- Une étiquette simple reste permise : règle déjà décidée et testée (`tests/product/board-tags.test.mjs`). Son nom se lit pourtant chez les autres. **À trancher par le responsable**, avec les autres textes laissés hors du refus : commentaires, titre du tableau, consignes de présentation, jalons, dates et estimations de carte.
+- Une étiquette simple reste permise : règle déjà décidée et testée (`tests/product/board-tags.test.mjs`). Son nom se lit pourtant chez les autres. **Décision à montrer au propriétaire** : la règle actuelle est gardée pour les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons, tous lus par les autres pendant la manche. La fenêtre de lancement et l’aide le disent.
 
 **Vérifier.** Animateur, éditeur, lecteur, visiteur, une arrivée en cours de route. Point 1 : frappe au moment exact du lancement, note neuve, note commune, cellule de tableau ; aucun texte tapé après ne part chez les autres, lu sur le réseau. Vote : 0, 1 et 200 objets, objet supprimé ou verrouillé pendant le vote. Cinquante personnes qui réagissent vite. Un refus testé côté serveur par commande d’animateur. 390 px, clavier. Relecture par `enterprise-reviewer`, et `enterprise-security-reviewer` pour les points 1, 2, 7 et 8.
 
-**Résultat du point 1 (23 décembre 2026).** Fait, gardé en local : la session parente a demandé de ne rien pousser dans `src/` ni `server/` avant le passage du lot 24. Points 2 à 8 non commencés ; T42 reste ouverte.
+**Résultat du point 1 (23 décembre 2026).** Fait, fusionné avec les lots 24 et 25 et poussé. Points 2 à 8 non commencés ; T42 reste ouverte.
 
 - **Note neuve** : elle quitte le tableau et devient privée avec son texte ; la frappe continue. Si quelqu’un d’autre y a écrit, elle reste commune.
 - **Note, forme ou carte commune** : elle garde le texte reçu avant le lancement ; la suite passe dans une note privée à côté.
 - **Page en retard** : le serveur refuse, la page rend le texte à son auteur, en note privée ou à copier.
 - **Reproduit** : l’essai serveur échoue sans la correction. L’ancien essai du navigateur exigeait lui-même la fuite (« Commun, sans coupure »).
-- **Contrôles** : suite produit, 2 603 réussis, 0 échec, 63 ignorés. `private-workshop` : 13 essais, verts sous Chromium et Firefox. Sous WebKit, deux échecs au premier passage à trois moteurs (564, 761), puis verts huit fois de suite ; cause non établie. Sept fichiers voisins, 73 essais, sous Chromium seulement. Vu à 1440 et 390 px.
+- **Contrôles** : après fusion, suite produit 2 665 réussis, 0 échec, 63 ignorés ; `private-workshop`, 13 essais verts sous trois moteurs. Avant la fusion, deux échecs WebKit (564, 761) au premier passage, puis verts huit fois ; cause non établie. La fusion du lot 24 perdait le texte refusé d’une forme ou d’une carte : corrigé (`typedTexts`). Sept fichiers voisins, 73 essais, sous Chromium seulement. Vu à 1440 et 390 px.
 - **Relecture de sécurité** : rien de bloquant. Trois points importants corrigés : suggestions de document, texte perdu d’une carte ou d’une forme, texte d’un collègue supprimé. La correction n’a pas été relue.
 - **Restes mineurs** : une réponse courte déjà présente sur le tableau (« Oui ») passe dans un objet neuf ; raccourcir un texte ou trier un tableau est refusé ; « Remplacer » perd le texte proposé s’il est refusé ; coût de la recherche des textes communs non mesuré ; le message couvre un instant le bandeau du mode privé ; à 390 px, la note voisine dépasse à droite.
 
-**Reprise.** Au feu vert : fusionner la branche, rejouer `pnpm check`, la suite produit et `private-workshop` sous trois moteurs, pousser. Puis points 2 à 8 dans l’ordre.
+**Reprise.** Points 2 à 8 dans l’ordre. Le lot 42 enverra le texte pendant la frappe : vérifier que le refus du serveur couvre ses messages, visiteurs compris.

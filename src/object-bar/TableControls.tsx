@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Columns3, Scaling, TableCellsMerge, TableCellsSplit } from 'lucide-react';
 import { canonicalFillColor } from '../canvas-object-style';
 import type { BoardObject } from '../model';
-import type { TableCellSelection } from '../table-cells/table-cells-model';
+import { selectedRanges, type TableCellSelection } from '../table-cells/table-cells-model';
 import { insertTableLine, removeTableLines, tableAxisFull, type TableAxis, type TableContentChange } from '../table-structure';
 import { commonFill, fillCells, layoutTable, mergeCells, mergedRows, rangesMeet, splitCells, tableRange, type TableRange } from '../table-style';
 import ColorControl from './ColorControl';
@@ -29,13 +29,16 @@ export default function TableControls({ table, selection, busy, update, change }
   const reach = (chosen: Scope): TableRange => !range || chosen === 'table' ? whole
     : chosen === 'row' ? { ...range, column: 0, columns: whole.columns } : chosen === 'column' ? { ...range, row: 0, rows: whole.rows } : range;
   const tableFill = canonicalFillColor(table.fill ?? '#ffffff');
-  const shared = commonFill(style, reach(scope));
+  // « Cellules » vise aussi celles qu’un Ctrl+clic a ajoutées.
+  const targets = (chosen: Scope) => selection && range && chosen === 'cells' ? selectedRanges(style, selection) : [reach(chosen)];
+  const fills = new Set(targets(scope).map(target => commonFill(style, target)));
+  const shared = fills.size === 1 ? [...fills][0] : null;
   const fill = shared === '' ? tableFill : shared;
   const merged = range && style.merges.some(merge => rangesMeet(merge, range));
   const single = range && cells.some(cell => cell.row === range.row && cell.column === range.column && cell.rows === range.rows && cell.columns === range.columns);
 
   function chooseFill(color: string, chosen = scope) {
-    const next = fillCells(style, reach(chosen), color === transparentColor ? null : color);
+    const next = targets(chosen).reduce((current, target) => fillCells(current, target, color === transparentColor ? null : color), style);
     if (chosen === 'table') {
       update({ fill: color });
       if (style.fills.size) change({ style: { ...style, fills: new Map() } });

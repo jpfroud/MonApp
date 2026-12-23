@@ -134,6 +134,8 @@ test('la poignée choisit une ligne, Ctrl+D la double, Suppr la retire, un gliss
   await page.keyboard.press('Control+d');
   await expect.poll(names).toEqual(['Nom', 'Accueil', 'Accueil', 'Paiement']);
   await expect.poll(async () => (await table.box()).h).toBe(320);
+  // Le serveur peut répondre avant que la page ait la ligne doublée ; Suppr y serait refusé, pour ne pas retirer la mauvaise.
+  await undoReady(page);
   await page.keyboard.press('Delete');
   await expect.poll(names).toEqual(['Nom', 'Accueil', 'Paiement']);
   await page.mouse.move(...await table.at(0, 0));
