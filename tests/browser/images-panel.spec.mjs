@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, openAtStartView, openExport, registerByApi } from './support.mjs';
 

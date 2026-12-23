@@ -1,10 +1,13 @@
 /** Côtés d’une image du tableau entier, du plus net au plus sûr. */
 export const boardImageSides = [8_192, 4_096, 2_048] as const;
 
-/** Côté des plus grandes images de Mural. Il demande près de 800 Mo : un téléphone ou un ordinateur modeste s’arrête à 8 192. */
+/**
+ * Côté des plus grandes images de Mural. Il demande près de 800 Mo : un téléphone, un ordinateur modeste
+ * ou un navigateur qui ne dit pas sa mémoire, comme Firefox et Safari, s’arrête à 8 192.
+ */
 const largestSide = 14_000;
 export function fullPictureSides(): readonly number[] {
-  const { deviceMemory = 8 } = navigator as Navigator & { deviceMemory?: number };
+  const { deviceMemory = 0 } = navigator as Navigator & { deviceMemory?: number };
   return deviceMemory < 8 || globalThis.matchMedia?.('(pointer: coarse)').matches ? boardImageSides : [largestSide, ...boardImageSides];
 }
 

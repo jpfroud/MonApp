@@ -1,6 +1,6 @@
 import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, LayoutTemplate, Plus, Settings, Star, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { administers, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
+import { administers, favoriteRoomsFirst, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
 import SpaceMenu from './SpaceMenu';
 
 /** « Nouveau tableau » et la flèche de ses autres créations. */
@@ -44,7 +44,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
         {entry('rooms', 'Salons', DoorOpen, rooms?.length)}
       </ul>
-      {!!rooms?.length && <ul className="home-side-rooms" aria-label="Accès rapide aux salons">{rooms.slice(0, 8).map(item => <li key={item.id}>
+      {!!rooms?.length && <ul className="home-side-rooms" aria-label="Accès rapide aux salons">{favoriteRoomsFirst(rooms).slice(0, 8).map(item => <li key={item.id}>
         <button type="button" className="home-entry" aria-current={room?.id === item.id ? 'true' : undefined} title={item.name} onClick={() => openRoom(item)}
           data-droppable={canDrop(item) || undefined} onDragOver={event => { if (canDrop(item)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
           onDrop={event => { if (canDrop(item)) { event.preventDefault(); drop(item); } }}>

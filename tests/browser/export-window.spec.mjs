@@ -233,12 +233,13 @@ test('a selection stays the content whatever the last format was, and one that g
   await expect(button(dialog, 'Exporter en SVG')).toBeEnabled();
 });
 
-test('a wide board exports a picture of 14,000 pixels a side', async ({ page }) => {
+test('a wide board exports a picture of 14,000 pixels a side when the browser reports enough memory', async ({ page }) => {
   await open(page, 'Grande image', [note(-80, -50), note(5_000, 1_500)]);
   const dialog = await openExport(page, 'Exporter en PNG');
   await radio(dialog, /^Haute/u).check();
   const size = await announced(dialog.locator('label', { has: radio(page, /^Haute/u) }));
-  expect(size[0]).toBe(14_000);
+  // Firefox et Safari ne disent pas la mémoire de l’ordinateur : ils gardent la taille sûre.
+  expect(size[0]).toBe(await page.evaluate(() => (navigator.deviceMemory ?? 0) >= 8) ? 14_000 : 8_192);
   const { bytes } = await download(page, button(dialog, 'Exporter en PNG'));
   // Lues dans l’en-tête : ouvrir une telle image demanderait encore des centaines de mégaoctets.
   expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual(size);

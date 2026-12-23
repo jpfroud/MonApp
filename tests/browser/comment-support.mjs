@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect } from '@playwright/test';
 import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
 

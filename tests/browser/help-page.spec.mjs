@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';

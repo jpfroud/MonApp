@@ -164,6 +164,7 @@ import { createOrganizationDiscoveryExecutor } from './organization-discovery-wo
 import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationSuspensions, createSuspensionRegister } from './organization-suspensions.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
+import { createRoomNotes } from './room-notes.mjs';
 import { createMuralBulkImport } from './mural/bulk-import.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -181,7 +182,7 @@ import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
-import { omitEmptyLooks } from './drawing-looks.mjs';
+import { lineLookFields, omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
 import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
@@ -4400,8 +4401,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       accessRequests.discardBoard(boardId);
     },
   });
+  const roomNotes = createRoomNotes(db, { transaction, requireCurrentSession, requireVisibleSpace: organizations.requireVisibleSpace });
   const organizationDepartures = createOrganizationDepartures(db, {
-    transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    transaction, organizations, roomNotes, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
     boardMoved(board, previousSpaceId, actorId, createdAt) {
       expireBoardInvites.run(board.id);
@@ -6968,7 +6970,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures, organizationInvites, muralBulkImport,
+    organizations, organizationDepartures, roomNotes, organizationInvites, muralBulkImport,
     presentationSequences,
     presentationOutline,
     /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
@@ -8016,7 +8018,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               }
             }
           }
-          const handRoutes = frameVersion === '10';
+          const lineLooks = frameVersion === '11' ? lineLookFields : frameVersion === '10' ? ['handRoute'] : [];
+          const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
           const visible = rows.map(row => {
@@ -8037,7 +8040,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = handRoutes ? 'linked-copy-projection/frames-v10' : frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
+          const variant = handRoutes ? `linked-copy-projection/frames-v${frameVersion}` : frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
             : frameVersion === '7' ? 'linked-copy-projection/frames-v7'
             : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
@@ -8067,7 +8070,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, handRoutes);
+            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
             return frame;
           }
