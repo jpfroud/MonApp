@@ -174,6 +174,7 @@ import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
+import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
@@ -4843,6 +4844,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const typing = useTyping(socket, () => ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current || Boolean(activeDiagram.current),
     id => !settledObjects([id], false));
   const typingSupported = useRef(false);
+  const motions = useObjectMotions(socket, ids => !settledObjects(ids, false));
   const lastViewSent = useRef<{ view: BoardView; time: number; connection: WebSocket } | null>(null);
   const viewTimer = useRef(0);
   const followingRef = useRef<BoardParticipant | null>(null);
@@ -6197,6 +6199,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         presentationOutlineOrder: '1',
         outlineCovers: '1',
         typingPreviews: '1',
+        objectMotions: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1', presentationPlan: '1',
@@ -6523,6 +6526,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         resetCursorChat();
         typing.applyPolicy(null);
         typing.clear();
+        motions.setSupported(false);
+        motions.clear();
         laserOverlay.current.trails = [];
         laserOverlay.current.repaint?.();
         setStatus('offline');
@@ -7145,6 +7150,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             typingSupported.current = data.typingPreviews === true;
             typing.setPrivate(cursorChatPrivate.current);
             typing.clear();
+            motions.setPrivate(cursorChatPrivate.current);
+            motions.setSupported(data.objectMotions === true);
+            motions.clear();
             setPrivateWorkshopRevision(value => value + 1);
             setAccessRequestRevision(value => value + 1);
             applyRole(data.board.role, data.draftScope);
@@ -7287,6 +7295,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             clearCursorChatMessages();
             typing.setPrivate(data.active);
             typing.clear();
+            motions.setPrivate(data.active);
+            motions.clear();
             setPrivateRoundActive(data.active);
             setPrivateWorkshopRevision(value => value + 1);
             break;
@@ -7299,6 +7309,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'cursor-chat-policy':
             applyCursorChatPolicy(data.epoch);
             typing.applyPolicy(typingSupported.current ? data.epoch : null);
+            return;
+          case 'object-motions':
+            if (!cursorChatPrivate.current && receivedSnapshot) motions.receive(data);
             return;
           case 'typing':
             if (!cursorChatPrivate.current && receivedSnapshot) typing.receive(data, user.id);
@@ -7706,7 +7719,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
-    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, dismissBoardCall, sendBoardCall, updateReplicationAccess,
+    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, motions, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
     publishComments, acceptComment, keepImages, keepRefusedStickies, returnRefusedText, returnTypedText]);
 
@@ -20326,7 +20339,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} motions={motions.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
           onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}

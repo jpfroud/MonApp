@@ -91,13 +91,18 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const object = read(objectId);
       return !object || drawCurtains(readSteps(boardId), read).hides(object);
     },
-    /** Comme `hides`, pour plusieurs objets : les étapes ne se lisent qu’une fois. Rien si aucune n’est masquée. */
+    /**
+     * Comme `hides`, pour plusieurs objets : les étapes ne se lisent qu’une fois. Rien si aucune n’est masquée. Qui connaît déjà les
+     * objets donne sa propre lecture, `from`.
+     */
     curtain(boardId) {
       if (!hasCurtain.get(boardId)) return null;
       const read = reader(boardId);
-      const curtains = drawCurtains(readSteps(boardId), read);
-      return objectId => {
-        const object = read(objectId);
+      let source = read;
+      const curtains = drawCurtains(readSteps(boardId), id => source(id));
+      return (objectId, from = read) => {
+        source = from;
+        const object = source(objectId);
         return !object || curtains.hides(object);
       };
     },

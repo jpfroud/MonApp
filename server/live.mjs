@@ -6,6 +6,7 @@ import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-s
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createTypingPreviews, typingInput } from './typing-previews.mjs';
+import { createObjectMotions, motionInput } from './object-motions.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
@@ -206,6 +207,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
     // La page efface ses aperçus à chaque état complet : elle les reçoit de nouveau ensuite.
     if (client.typingPreviews) client.room.typingPending.add(client);
+    if (client.objectMotions) client.room.motionPending.add(client);
     const richText = client.richTextSupported;
     if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
       return disconnect(client, 'Board access ended');
@@ -247,6 +249,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.followControls && { followControls: true }),
       ...(client.typingPreviews && { typingPreviews: true }),
+      ...(client.objectMotions && { objectMotions: true }),
       ...(client.reactionBursts && { reactionBursts: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
@@ -518,6 +521,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     room.cursorChat?.clear(client);
     room.typing?.clear(client);
     room.typingPending.delete(client);
+    room.motions?.clear(userId, client);
+    room.motionPending.delete(client);
     const tabs = room.clientsByUser.get(userId);
     tabs.delete(client);
     if (!tabs.size) {
@@ -535,6 +540,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       rooms.delete(client.boardId);
       visitorPresence?.members(client.boardId, []);
       visitorPresence?.typed(client.boardId, []);
+      visitorPresence?.motions(client.boardId, []);
     }
     const connections = sessions.get(client.session.hash);
     connections?.delete(client);
@@ -1061,6 +1067,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     left: (boardId, id, reason) => forGuests(boardId, room => endFollowing(room, id, reason)),
     reacted: (boardId, reaction) => forGuests(boardId, ({ reactions }) => { if (reactions.size < liveReactionLimits.waiting) reactions.set(reaction.userId, reaction); }),
     presentation: boardId => forGuests(boardId, presentations.audience),
+    moving: (boardId, owner, source, input) => forGuests(boardId, room => moveObjects(room, owner, source, input, 0, true)),
+    stilled: (boardId, owner, source) => forGuests(boardId, ({ motions }) => motions?.clear(owner, source)),
   });
 
   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
@@ -1125,6 +1133,52 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (typing.idle && !typingPending.size && reachedGuests) room.typing = undefined;
   }
 
+  function moveObjects(room, owner, source, input, byteLength, visitor) {
+    const update = !room.privateRoundActive && motionInput(input, byteLength);
+    if (!update) return;
+    room.motions ??= createObjectMotions();
+    room.motions.update(owner, source, { ...update, ...(visitor && { visitor }) }, performance.now());
+  }
+
+  /** Un geste refusé s’ignore sans réponse, comme un aperçu : son enregistrement dira ce qui ne va pas. */
+  function receiveMotion(client, input, byteLength) {
+    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength);
+  }
+
+  function readMotions(room) {
+    const [now, time] = [performance.now(), Date.now()];
+    try {
+      const shows = store.motionTargets(room.boardId);
+      return room.motions.flush(now, stream => (stream.visitor ? stream.source.moves()
+        : !stream.source.closed && stream.source.session.expiresAt > time && canEdit(stream.source.role)) && shows(stream, now));
+    } catch (error) {
+      // Sans contrôle possible, rien ne se montre.
+      console.error('MonApp object motions:', error.code ?? error.name);
+      room.motions.clearAll();
+      return room.motions.flush(now, () => false);
+    }
+  }
+
+  function flushMotions(room) {
+    const { motions, motionPending } = room;
+    if (!motions) return motionPending.clear();
+    flushCanvasWrites();
+    const frame = readMotions(room);
+    // La place enregistrée part avant que le geste s’efface, et avant le geste suivant sur le même objet.
+    if (frame?.ended.length || frame?.started.length) flushOperations(room);
+    const payload = frame && JSON.stringify(frame);
+    let full;
+    for (const client of room.clients) {
+      const late = motionPending.has(client);
+      if (!client.objectMotions || !late && !payload || !canReceiveContribution(client)) continue;
+      const message = late ? () => full ??= JSON.stringify(motions.current()) : payload;
+      if (send(client, message, true) === ephemeralBackpressure) motionPending.add(client);
+      else motionPending.delete(client);
+    }
+    const reachedGuests = visitorPresence?.motions(room.boardId, motions.shown()) ?? true;
+    if (motions.idle && !motionPending.size && reachedGuests) room.motions = undefined;
+  }
+
   function receiveCursorChat(client, input, byteLength) {
     requireEditor(client);
     const { room } = client;
@@ -1168,6 +1222,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       followControl.flush(room, Date.now());
       flushViews(room);
       flushTyping(room);
+      flushMotions(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
@@ -1654,6 +1709,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
       if (input.type === 'typing') return receiveTyping(client, input, raw.length);
+      if (input.type === 'object-motion') return receiveMotion(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
       if (visitorComments && isVisitorCommentWatch(input)) {
@@ -1862,7 +1918,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       let room = rooms.get(boardId);
       if (!room) {
         room = {
-          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), operations: [], operationBytes: 0,
+          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), motionPending: new Set(), operations: [], operationBytes: 0,
           privateRoundActive: snapshot.privateRoundActive,
           reactions: new Map(), reactionTimes: new Map(),
           followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
@@ -2014,6 +2070,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
         typingPreviews: url.searchParams.get('typingPreviews') === '1',
+        objectMotions: url.searchParams.get('objectMotions') === '1',
         outlineCovers: outlineSupported && outlineCovers.length === 1 && outlineCovers[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
         presentationOutlineFrames: outlineFrames,
@@ -2363,6 +2420,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (active) {
           room.cursorChat?.clearAll();
           room.typing?.clearAll();
+          room.motions?.clearAll();
           pauseFollowing(room);
           for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
           for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
@@ -2436,6 +2494,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (!isEditing) {
           room.cursorChat?.clear(client);
           room.typing?.clear(client);
+          room.motions?.clear(userId, client);
         }
         if (room.sharedPresentation) presentations.revalidate(client, isEditing);
         let members;

@@ -149,6 +149,7 @@ import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
 import type { CanvasGesture, DropReason } from './command-queue';
 import { gestureChanges, movedObjects, placeObjects, type HeldGesture } from './held-gestures';
+import { gestureMotion } from './motions/gesture-motion';
 import { useHeldGestures, type ShownGesture } from './use-held-gestures';
 import './canvas.css';
 import './board-rich-text-fonts.css';
@@ -230,6 +231,7 @@ const flatZoom = 0.2;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
 const strokeExtents = new WeakMap<BoardObject, Box>();
 const noPeers: readonly Presence[] = [];
+const noMotions: ReadonlySet<string> = new Set();
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -2862,6 +2864,41 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return positions;
   }
 
+  /** Les mêmes places, avec ce que d’autres personnes déplacent en ce moment. Un objet tenu ou écrit ici garde la sienne. */
+  function withMotions(objects: Map<string, BoardObject>) {
+    const overlay = current.current.motions?.overlay;
+    if (!overlay?.active) return { objects, moved: noMotions };
+    const placed = objectsById.current;
+    const mine = new Set(editing.current ? [editing.current.object.id] : []);
+    if (objects !== placed) for (const [id, object] of objects) if (placed.get(id) !== object) mine.add(id);
+    const positions = new Map(objects);
+    reuseConnectionLanes(objects, positions);
+    const moved = overlay.apply(positions, mine);
+    return moved.size ? { objects: positions, moved } : { objects, moved };
+  }
+
+  /** Montre aux autres le geste en cours ; sa place enregistrée reste celle du lâcher. */
+  function announceMotion() {
+    const { motions } = current.current;
+    const action = interaction.current;
+    if (!motions) return;
+    if (!action || !['move', 'resize', 'turn', 'rotate-shape', 'spacing'].includes(action.kind)) return motions.finish();
+    motions.follow(action, () => {
+      if (interaction.current !== action) return undefined;
+      const [before, after] = [objectsById.current, mappedObjects(action)];
+      if (before === after) return undefined;
+      if (action.kind === 'move') {
+        return distance(action.start, action.end) * viewport.current.zoom > 3 ? gestureMotion(before, after, { kind: 'move', ids: action.ids }) : undefined;
+      }
+      if (action.kind === 'resize' && action.selection) {
+        const { objects, handle, frame } = action.selection;
+        return gestureMotion(before, after, { kind: 'scale', ids: objects.map(({ id }) => id), handle, end: action.end, frame });
+      }
+      if (action.kind === 'turn') return gestureMotion(before, after, { kind: 'turn', ids: action.selection.ids, center: action.center, angle: action.angle });
+      return gestureMotion(before, after, { kind: 'places', main: action.kind === 'resize' || action.kind === 'rotate-shape' ? action.object.id : undefined });
+    });
+  }
+
   function labelledLine(id: string) {
     return objectsById.current.get(id) ?? mindMapBranches.current.find(branch => branch.id === id);
   }
@@ -2971,7 +3008,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
-    const objects = mappedObjects(action);
+    const { objects, moved: movedByOthers } = withMotions(mappedObjects(action));
     const areas = paintedAreas(objects.values());
     const sketchMode = current.current.stickySketchMode;
     const sketch = sketchMode && (sketchMode.saving || sketchMode.isCurrent()) ? stickySketchDraft.current : undefined;
@@ -2996,7 +3033,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
-    const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : []]);
+    const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : [], ...movedByOthers]);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300
       // Un texte ou un nœud grandit pendant sa saisie : il sortirait de sa tuile.
@@ -3048,9 +3085,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       settled = paintOverview(context, tiles, view, objects, orderedIndices.current, { zoom: camera.zoom, ratio }, {
-        paint: (target, placed, zoom) => paintObject(target, placed, presentedObject(placed, syncedCopies), zoom, 1),
+        // Un objet que d’autres déplacent sort de sa tuile : il se peint par-dessus.
+        paint: (target, placed, zoom) => { if (!movedByOthers.has(placed.id)) paintObject(target, placed, presentedObject(placed, syncedCopies), zoom, 1); },
         live,
       }, backing, damage?.world);
+      if (movedByOthers.size) for (const { id } of orderedObjects.current) {
+        const placed = movedByOthers.has(id) ? objects.get(id) : undefined;
+        if (placed && objectIsVisible(placed, view, objects, camera.zoom)) paintObject(context, placed, presentedObject(placed, syncedCopies), camera.zoom, 1);
+      }
       if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
         if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
       }
@@ -3064,7 +3106,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           context.restore();
           branchesDrawn = true;
         }
-        const placed = previewingPosition ? objects.get(original.id) ?? original : original;
+        const placed = previewingPosition || movedByOthers.size ? objects.get(original.id) ?? original : original;
         if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
         const draft = sketch?.note === placed ? sketch : undefined;
         const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
@@ -3664,8 +3706,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const context = surface.current?.getContext('2d');
       const requestedPaint = sceneDirty.current;
       sceneDirty.current = null;
+      const motions = current.current.motions?.overlay;
+      if (motions?.active && motions.step(now, (motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches)) requestDraw();
       if (context) {
-        const damage = !motion && requestedPaint && requestedPaint !== 'full' ? clipPreviousOverview(requestedPaint, camera) : undefined;
+        const damage = !motion && !motions?.active && requestedPaint && requestedPaint !== 'full' ? clipPreviousOverview(requestedPaint, camera) : undefined;
         const tiles = drawScene(context, camera, damage);
         const { gridStyle, background, selectedIds, canEdit } = current.current;
         lastOverviewPaint.current = tiles && stableOverview(camera) ? {
@@ -3679,6 +3723,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
       }
     }
+    announceMotion();
     positionVoteMarks(camera);
     positionObjectLinks(camera);
     positionMindMapTools(camera);
@@ -3780,7 +3825,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     movingImages.current ??= createMovingImages(movingLayer.current, movingControls.current, () => requestDraw());
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
-    const objects = mappedObjects(interaction.current);
+    const objects = withMotions(mappedObjects(interaction.current)).objects;
     // Pendant un geste, les objets bougent sans que la scène change.
     if (interaction.current || movingCovers.current?.scene !== ordered) movingCovers.current = interaction.current ? undefined : { scene: ordered, boxes: new Map() };
     const covered = movingCovers.current?.boxes ?? new Map<string, Box[]>();
@@ -4935,6 +4980,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (overlay.repaint === repaint) overlay.repaint = undefined;
     };
   }, [props.typing]);
+
+  useEffect(() => {
+    const overlay = props.motions?.overlay;
+    if (!overlay) return;
+    const repaint = () => requestDraw();
+    overlay.repaint = repaint;
+    repaint();
+    return () => {
+      if (overlay.repaint === repaint) overlay.repaint = undefined;
+      props.motions?.finish();
+    };
+  }, [props.motions]);
 
   useEffect(() => {
     if (props.typing?.overlay.byObject.size) requestDraw();
