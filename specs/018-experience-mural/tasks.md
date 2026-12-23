@@ -7,7 +7,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
 | [01 Zones](lots/01-zones.md) | T25 | | – | livré, écarts dans la fiche |
-| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | livré, sauf T04 |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | livré |
 | [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, écarts dans la fiche |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | livré, préversion `f71e6d6` remise |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
@@ -23,7 +23,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | à faire |
-| [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | en cours |
+| [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | en cours, fiche écrite par le lot |
