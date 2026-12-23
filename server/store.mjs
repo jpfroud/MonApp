@@ -177,7 +177,7 @@ import { createFacilitation } from './facilitation.mjs';
 import { omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -3219,6 +3219,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw preparedPrivateWorkshop(); },
     publish: (board, userId, objects) => publishNotes(board, objects.map(object => ({ userId, object })), false, revisionTime()),
   });
   const cardAssignees = createCardAssignees(db);
@@ -5332,6 +5333,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireOpenRound: boardId => { if (privateWorkshop.isActive(boardId)) throw filePrivateWorkshop(); } });
   const attachmentTranscripts = createAttachmentTranscripts(db, {
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw textPrivateWorkshop(); },
   });
   const documentSuggestions = createDocumentSuggestions(db, {
     // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
@@ -7578,6 +7580,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (receipt.digest !== digest) throw conflict();
             return { table, revision: receipt.revision, ssoLease };
           }
+          // La manche est celle du tableau qui montre la copie : l’origine, elle, contrôle la sienne à l’écriture.
+          if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
 
           if (table.text !== expectedText) throw textChanged();
           if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();

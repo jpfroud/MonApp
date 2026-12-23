@@ -36,6 +36,9 @@ export function writtenByCreation(object, removed) {
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.');
 
+export const preparedPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
+  'Le mode privé est en cours : vos notes préparées restent privées. Révélez-les quand il sera terminé.');
+
 export const imagePrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Les images se posent après le mode privé. Celle-ci n’a pas été montrée aux autres.');
 
