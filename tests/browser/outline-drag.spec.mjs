@@ -5,7 +5,7 @@ import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrig
 test.use({ reducedMotion: 'reduce', viewport: { width: 1280, height: 1000 } });
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const list = plan => plan.getByRole('list', { name: 'Repères du plan de présentation' });
+const list = plan => plan.getByRole('list', { name: 'Étapes du plan de présentation' });
 const row = (plan, step) => list(plan).getByRole('listitem').filter({ has: button(plan.page(), 'Cadrer ' + step.text) });
 const handle = (plan, step) => button(row(plan, step), 'Déplacer ' + step.text);
 

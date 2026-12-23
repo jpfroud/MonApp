@@ -168,7 +168,7 @@ test('on a phone the plan closes when the presentation starts, and opens again f
   const board = await plannedBoard(page, areas, areas);
   const plan = await openPlan(page, board.id);
   // Masquer une étape ajoute un rappel sous la liste, qui ne bouge pas : le doigt reste sur la même étape.
-  const list = plan.getByRole('list', { name: 'Repères du plan de présentation', exact: true });
+  const list = plan.getByRole('list', { name: 'Étapes du plan de présentation', exact: true });
   const top = (await list.boundingBox()).y;
   await button(plan, 'Masquer Bilan').click();
   await expect(plan.getByText('Masquer cache une étape à l’écran seulement')).toBeVisible();

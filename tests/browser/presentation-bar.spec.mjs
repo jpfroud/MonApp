@@ -504,7 +504,7 @@ test('a text typed while the plan changes elsewhere is saved, and a step that cl
     await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
     await button(plan, 'Fermer la consigne').click();
     await chooseOutlineAction(plan, 'Bilan', 'Renommer');
-    const title = plan.getByRole('textbox', { name: 'Titre du repère', exact: true });
+    const title = plan.getByRole('textbox', { name: 'Titre de l’étape', exact: true });
     await title.fill('Conclusion');
     await board.pin(later[1]);
     await expect(entries).toHaveCount(4);

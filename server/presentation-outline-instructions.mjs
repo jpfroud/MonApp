@@ -39,7 +39,7 @@ export function outlineMetadataSchema(table, limit) {
 export const outlineInstructionSchema = outlineMetadataSchema('board_outline_instructions', textLimit);
 
 export function outlineInstructionTarget(objectId, generation) {
-  if (!Number.isSafeInteger(generation)) throw invalid('Version de repère invalide.');
+  if (!Number.isSafeInteger(generation)) throw invalid('Version de l’étape invalide.');
   return { objectId: identifier(objectId), generation };
 }
 
