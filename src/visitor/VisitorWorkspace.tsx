@@ -538,7 +538,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
           onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
           onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
-          objectDragCopies={canEdit} prepareObjectDragCopy={canEdit ? sources => ({ current: () => true, place: translation => gestures.placeCopy(sources, translation) }) : undefined}
+          prepareObjectDragCopy={canEdit ? gestures.prepareCopy : undefined}
           notePlacement={placed} onNotePlacementDone={source => { setPlacing(undefined); return placed === source; }}
           selectionToolbar={placed || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}
             noteSize={(note, format) => Math.round(module.stickyLabelFontSize(note, format))} focusCanvas={focusCanvas} select={setSelectedIds}

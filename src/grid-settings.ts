@@ -8,7 +8,7 @@ export interface GridPreferences {
   align: boolean;
 }
 
-export const defaultGridPreferences: Readonly<GridPreferences> = Object.freeze({ style: 'dots', snap: false, align: false });
+export const defaultGridPreferences: Readonly<GridPreferences> = Object.freeze({ style: 'dots', snap: false, align: true });
 
 const baseSpacing = 24;
 const minimumScreenSpacing = 19;
@@ -16,20 +16,26 @@ const minimumScreenSpacing = 19;
 function normalizePreferences(value: unknown): GridPreferences {
   if (value && typeof value === 'object') {
     const { style, snap, align } = value as { style?: unknown; snap?: unknown; align?: unknown };
-    if ((style === 'dots' || style === 'lines' || style === 'none') && typeof snap === 'boolean') return { style, snap, align: align === true };
+    if ((style === 'dots' || style === 'lines' || style === 'none') && typeof snap === 'boolean') return { style, snap, align: align !== false };
   }
   return { ...defaultGridPreferences };
 }
 
-function storageKey(userId: string) {
-  return `monapp.grid-preferences.v1:${userId}`;
+function storageKey(userId: string, version = 2) {
+  return `monapp.grid-preferences.v${version}:${userId}`;
+}
+
+/** La version 1 disait « sans repères » dès qu’un autre réglage de grille changeait : seul le reste de ce choix est repris. */
+function earlierPreferences(userId: string): GridPreferences {
+  const raw = window.localStorage.getItem(storageKey(userId, 1));
+  return { ...normalizePreferences(raw === null ? null : JSON.parse(raw)), align: true };
 }
 
 export function readGridPreferences(userId: string): GridPreferences {
   if (!userId) return { ...defaultGridPreferences };
   try {
     const raw = window.localStorage.getItem(storageKey(userId));
-    return normalizePreferences(raw === null ? null : JSON.parse(raw));
+    return raw === null ? earlierPreferences(userId) : normalizePreferences(JSON.parse(raw));
   } catch {
     return { ...defaultGridPreferences };
   }

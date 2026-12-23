@@ -421,7 +421,7 @@ test('an area dragged by its title with Alt and Shift leaves its content behind'
   expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   const canvas = await open(page, id);
   await openList(page);
-  await expect(await announcedKeys(page, 'Dupliquer une zone sans son contenu')).toHaveText(new RegExp(`^${alt} \\+ Maj \\+ glisser le titre$`, 'u'));
+  await expect(await announcedKeys(page, 'Dupliquer une zone sans son contenu')).toHaveText(new RegExp(`^${alt} \\+ Maj \\+ glisser la zone$`, 'u'));
   const title = { x: 720 + area.x + 20, y: 450 + area.y - 14 };
   await canvas.focus();
   await page.keyboard.down('Alt');

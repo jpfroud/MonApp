@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 const actionLabel = 'Regrouper dans une zone';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -208,6 +210,7 @@ test('a remote move invalidates the preview while preserving the entered title f
   const editorContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
     const editor = await editorContext.newPage();
+    await withoutGuides(editor);
     const [, editorEmail] = await Promise.all([registerByApi(owner, 'Noa Responsable'), registerByApi(editor, 'Léa Édition')]);
     const board = await seedBoard(owner, [[editorEmail, 'editor']]);
     const { user } = await (await owner.request.get('/api/auth/me')).json();

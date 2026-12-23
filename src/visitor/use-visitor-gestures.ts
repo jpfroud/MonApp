@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { arrange, type Arrangement } from '../arrange';
-import { clipboardSelectionCenter } from '../clipboard';
+import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
 import { imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from '../board-files';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
@@ -190,10 +190,29 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const { content, partial } = withContent();
     if (place(content, editing.formats) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
   }
-  function placeCopy(sources: BoardObject[], translation: Point) {
-    const { content: source } = withContent(sources);
-    const { x, y } = clipboardSelectionCenter(source);
-    place(source, editing.formats, { x: x + translation.x, y: y + translation.y });
+  function drop(sources: BoardObject[], translation: Point) {
+    const { content, partial } = withContent(sources);
+    if (!content.length) return;
+    const { x, y } = clipboardSelectionCenter(content);
+    if (place(content, editing.formats, { x: x + translation.x, y: y + translation.y }) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
+  }
+  // Au lâcher, la copie suit le tableau et le plan tels qu’ils sont devenus pendant le geste.
+  const latest = useRef({ objects, drop });
+  useLayoutEffect(() => { latest.current = { objects, drop }; });
+  /** Alt+glisser : les objets à peindre pendant le geste, puis leur copie là où il finit. */
+  function prepareCopy(ids: string[]) {
+    const sources = ids.flatMap(id => objects.find(object => object.id === id) ?? []);
+    if (!sources.length || sources.length !== ids.length) return;
+    // La page invitée peut relire un objet sans qu’il ait changé.
+    const same = (source: BoardObject) => {
+      const now = latest.current.objects.find(object => object.id === source.id);
+      return now === source || JSON.stringify(now) === JSON.stringify(source);
+    };
+    try {
+      return { objects: detachExternalLinks(withContent(sources).content, id => objects.find(object => object.id === id)),
+        current: () => sources.every(same),
+        place: (translation: Point) => latest.current.drop(sources, translation) };
+    } catch { return; }
   }
 
   async function importImages(files: readonly File[], point: Point, valid: () => boolean = () => true) {
@@ -329,7 +348,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: changeTable, duplicate };
-  return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
+  return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, prepareCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
     externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };

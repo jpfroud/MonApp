@@ -802,8 +802,8 @@ export interface CanvasProps {
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
   readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
-  objectDragCopies?: boolean;
-  prepareObjectDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
+  /** `objects` : tout ce que la copie emporte, à peindre pendant le geste. `at` : où le pointeur lâche. */
+  prepareObjectDragCopy?: (ids: string[]) => { objects: BoardObject[]; current: () => boolean; place: (translation: Point, at: Point) => void } | undefined;
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
