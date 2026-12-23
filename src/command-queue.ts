@@ -38,6 +38,8 @@ export type QueuedCommand = {
 /** Geste terminé sur le canevas, qui modifie des objets existants. */
 export type CanvasGesture = {
   ids: readonly string[];
+  /** Objets que des zones prendront en plus au départ, relus à chaque passage : une note créée pendant l’attente peut s’y ajouter. */
+  covers?: () => readonly string[];
   /** Part en un seul lot, ou se compare à l’état confirmé : plus aucune écriture ne doit être en route sur ces objets. */
   confirmed?: boolean | (() => boolean);
   /** Le geste ne touche que `ids`, sans leur groupe ni le contenu de leur zone. */

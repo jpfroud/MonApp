@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { button, openBoard, undoOf, writeFrom } from './slow-support.mjs';
-import { registerByApi } from './support.mjs';
+import { button, openBoard, undoOf } from './slow-support.mjs';
+import { registerByApi, writeAs } from './support.mjs';
 
 const cell = page => page.getByTestId('table-cell-editor');
 
@@ -99,7 +99,7 @@ test('le titre d’une zone saisi pendant l’attente survit à la couleur chois
     await page.keyboard.type('Décisions');
     await page.mouse.click(...at(420, 300));
     await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
-    await writeFrom(guest, id, { kind: 'update', objectId: area.id, patch: { fill: '#fff3bf' } });
+    await writeAs(guest, id, { kind: 'update', objectId: area.id, patch: { fill: '#fff3bf' } });
     await expect.poll(async () => (await zone()).fill).toBe('#fff3bf');
     expect((await zone()).text).toBe('Idées');
     await settle(async () => (await zone()).text, 'Décisions');

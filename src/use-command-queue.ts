@@ -11,6 +11,13 @@ export const dropNotices: Record<DropReason, string> = {
   unable: 'Commande non appliquée : l’état du tableau ne la permet plus.',
 };
 
+/** Un texte saisi qui n’a pas pu partir. */
+export const unsavedTextNotice = (reason: DropReason) => dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré');
+
+/** Un texte saisi, déjà parti, que le serveur refuse. */
+export const refusedTextNotice = (message: string, code: string) => code === 'text_changed' ? unsavedTextNotice('object')
+  : `Texte non enregistré : ${message.charAt(0).toLowerCase()}${message.slice(1)}`;
+
 /** Une file par tableau ouvert. Elle lit l’environnement du dernier rendu affiché, et avance après chacun. */
 export function useCommandQueue(environment: CommandEnvironment) {
   const [queue] = useState(() => new CommandQueue(environment));

@@ -5105,18 +5105,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */
-  function observeAreaDrag(ids: readonly string[]) {
+  function observeAreaDrag(ids: readonly string[], known?: ReadonlySet<string>) {
     if (!areaGesturesActive() || !ids.length || ids.some(id => {
       const object = objectsById.current.get(id);
       return !object || isGridArea(object) || gridAreaParent(object);
     })) return undefined;
-    return prepareAreaDrag(currentAreas(), ids);
+    return prepareAreaDrag(currentAreas(), ids, known);
+  }
+
+  /** Objets que ce déplacement de zones touche s’il part maintenant : ce qu’elles emportent, et ce qu’elles couvrent à l’arrivée. */
+  function touchedByAreas(ids: readonly string[], dx: number, dy: number, keepParent: boolean, known: ReadonlySet<string>) {
+    const area = observeAreaDrag(ids, known);
+    return area?.ok ? [...area.drag.moving, ...resolveAreaDrag(area.drag, dx, dy, keepParent).parents.keys()] : [];
   }
 
   function dropArea({ ids, drag }: { ids: string[]; drag: AreaDrag }, dx: number, dy: number, keepParent: boolean, since?: number) {
     const { onOperation, onOperations, onInteractionError } = current.current;
-    // Le contenu d’une zone a pu changer pendant le geste : ce qui s’y trouve maintenant part avec elle.
-    const latest = prepareAreaDrag(currentAreas(), ids);
+    // Le contenu d’une zone a pu changer pendant le geste : ce qui lui appartient maintenant part avec elle.
+    const latest = prepareAreaDrag(currentAreas(), ids, drag.moving);
     if (!latest.ok) return onInteractionError?.(latest.error.message);
     const { objects, scene } = latest.drag;
     if (ids.some(id => {
@@ -5410,7 +5416,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function moveSelection(ids: string[], dx: number, dy: number, prepared?: ReturnType<typeof frameMoveSelection>,
-    nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false) {
+    nesting?: { frame: BoardObject; parentId: string | null }, observations?: Map<string, CanvasNoteObservation>, keepParent = false,
+    known?: ReadonlySet<string>) {
     const { onOperation, onOperations, layoutObjects, notePermissions } = current.current;
     if (ids.some(id => {
       const object = objectsById.current.get(id);
@@ -5418,7 +5425,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     })) {
       return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
     }
-    const area = prepared ? undefined : observeAreaDrag(ids);
+    const area = prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.objects.some(object => object.type === 'frame') || resolveAreaDrag(area.drag, dx, dy, keepParent).parents.size)) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
@@ -7861,7 +7868,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { source, preview } = action.gridDrag ?? {};
       const grids = source ? [isGridArea(source) ? source : gridAreaParent(source), preview && objectsById.current.get(preview.areaId)].filter(isGridArea) : [];
       const ids = new Set([...action.ids, ...areaPreview(action)?.parents.keys() ?? [], ...grids.flatMap(area => [area.id, ...area.gridArea.noteIds])]);
-      return { ids: [...ids], grid: grids.length > 0, confirmed: ids.size > 1 };
+      const { area, start, end, keepParent } = action;
+      return { ids: [...ids], grid: grids.length > 0, confirmed: ids.size > 1,
+        covers: area && (() => withReceived(() => touchedByAreas(area.ids, end.x - start.x, end.y - start.y, Boolean(keepParent), area.drag.moving))) };
     }
     if (action.kind === 'spacing') {
       const { axis, gap, ids } = action;
@@ -7869,11 +7878,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (action.kind !== 'resize' && (action.kind !== 'create' || action.type !== 'frame')) return undefined;
     const contents = [...areaPreview(action)?.parents.keys() ?? []];
-    if (action.kind === 'create') return contents.length ? { ids: contents, confirmed: true } : undefined;
+    const covers = () => withReceived(() => [...areaPreview({ ...action, areas: currentAreas() })?.parents.keys() ?? []]);
+    if (action.kind === 'create') return contents.length ? { ids: contents, confirmed: true, covers } : undefined;
     // Des post-it libres s’agrandissent en un seul lot ; les autres objets gardent chacun leur opération.
     if (action.selection) return { ids: action.selection.objects.map(object => object.id), alone: true, confirmed: action.selection.stickyRevision !== undefined };
     const grid = isGridArea(action.object);
-    return { ids: [action.object.id, ...contents], alone: !grid, grid, confirmed: grid || contents.length > 0 || action.textRevision !== undefined };
+    return { ids: [action.object.id, ...contents], alone: !grid, grid, confirmed: grid || contents.length > 0 || action.textRevision !== undefined,
+      covers: action.areas && covers };
   }
 
   /** Repart de l’état affiché au moment où le geste s’applique. */
@@ -8475,6 +8486,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function moveWithKeyboard(ids: string[], dx: number, dy: number, repeated: boolean) {
     const nudge: NonNullable<typeof lastNudge.current> = { key: ids.join(), dx, dy };
+    const known = new Set(carriedIds(ids));
     const run = () => {
       if (!movable(ids)) return false;
       const selected = ids.length === 1 ? objectsById.current.get(ids[0]) : undefined;
@@ -8482,16 +8494,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (isGridArea(selected) && !selected.locked && gridAreaControls && !gridAreaControls.busy) {
         gridAreaControls.edit({ kind: 'geometry', source: selected, geometry: { x: selected.x + nudge.dx, y: selected.y + nudge.dy, w: selected.w } });
       } else {
-        latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy);
+        latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy, undefined, undefined, undefined, false, known);
         current.current.onMoveFinished?.();
       }
     };
-    const shown = () => heldGesture({ kind: 'move', start: { x: 0, y: 0 }, end: { x: dx, y: dy }, ids: carriedIds(ids) });
+    const shown = () => heldGesture({ kind: 'move', start: { x: 0, y: 0 }, end: { x: dx, y: dy }, ids: [...known] });
     const previous = lastNudge.current;
     lastNudge.current = nudge;
     const target = ids.length === 1 ? objectsById.current.get(ids[0]) : undefined;
     // Une flèche tenue s’ajoute au pas qui attend déjà ; un nouvel appui reste une étape à part.
-    nudge.held = whenWritable({ ids, grid: isGridArea(target), confirmed: () => withReceived(() => movesTogether(ids, nudge.dx, nudge.dy)), joins: last => {
+    nudge.held = whenWritable({ ids, grid: isGridArea(target), confirmed: () => withReceived(() => movesTogether(ids, nudge.dx, nudge.dy)),
+      covers: () => withReceived(() => touchedByAreas(ids, nudge.dx, nudge.dy, false, known)), joins: last => {
       if (!repeated || !previous?.held || last.run !== previous.held.run || previous.key !== nudge.key) return false;
       previous.dx += dx;
       previous.dy += dy;

@@ -271,7 +271,7 @@ import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorL
 import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
 import { ForeignChanges } from './foreign-changes';
-import { dropNotices, useCommandQueue, useQueued, useShownState } from './use-command-queue';
+import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { useSelectionName } from './use-selection-name';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
@@ -2423,6 +2423,8 @@ interface SyncState {
   recovered: Set<string>;
   /** Changements partis pour un post-it que le mode privé a refusé. */
   withoutObject: Set<string>;
+  /** Textes saisis sur le tableau, encore en route : refusés, ils reviennent à leur auteur. */
+  typedTexts: Set<string>;
   formulaDrafts: Set<string>;
   relationDrafts: Set<string>;
   outbox: BoardOutbox | null;
@@ -3051,6 +3053,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.awaitingCommit.delete(opId);
   state.draftStatus.delete(opId);
   state.recovered.delete(opId);
+  state.typedTexts.delete(opId);
   state.formulaDrafts.delete(opId);
   state.relationDrafts.delete(opId);
   if (operation.kind === 'update') markProjectionChanged(state, existing, getProjectedObject(state, id), positionOnly(operation));
@@ -3167,6 +3170,7 @@ function clearPending(state: SyncState) {
   state.draftStatus.clear();
   state.recovered.clear();
   state.withoutObject.clear();
+  state.typedTexts.clear();
   state.formulaDrafts.clear();
   state.relationDrafts.clear();
   noticeSettled(state);
@@ -4338,7 +4342,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false,
-    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -4535,6 +4539,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (texts.length) setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], ...texts] }));
     else setNotice(reason);
   }, [sync]);
+  /** Un texte saisi que le tableau ne prend pas revient à son auteur. */
+  const returnTypedText = useCallback((text: string, reason: string) => {
+    setNotice('');
+    setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
+  }, []);
   /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
@@ -6787,6 +6796,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             if (data.opId && state.withoutObject.delete(data.opId)) break;
+            // Une autre personne vient de supprimer, de verrouiller ou de réécrire l’objet, et la page ne le savait pas encore.
+            if (refused?.kind === 'update' && refused.patch.text?.trim() && state.typedTexts.has(refused.id)) {
+              const { text } = refused.patch;
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              returnTypedText(text, refusedTextNotice(data.message, data.code));
+              break;
+            }
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
             if (refused?.kind === 'create' && refused.object.frameParentId && !state.batchByOperation.has(refused.id)
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
@@ -6880,7 +6896,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
     applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
-    publishComments, acceptComment, keepRefusedStickies, returnRefusedText]);
+    publishComments, acceptComment, keepRefusedStickies, returnRefusedText, returnTypedText]);
 
   useEffect(() => {
     if (!notice) return;
@@ -6986,9 +7002,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     settling: () => commands.size > 0 || lockSettling(),
     revision: shownRevision,
     changedByOthers: (id, since) => sync.others.since([id], since),
-    apply: ({ ids, confirmed = false, grid = false, alone = false, typed = false, ...gesture }) => {
+    apply: ({ ids, covers, confirmed = false, grid = false, alone = false, typed = false, ...gesture }) => {
       // Relus à chaque passage : une zone peut gagner un objet pendant l’attente.
-      const touched = () => alone ? ids : wholeObjects(ids).map(({ id }) => id);
+      const touched = () => [...alone ? ids : wholeObjects(ids).map(({ id }) => id), ...covers?.() ?? []];
       const ready = () => {
         if (!canSendNow()) return true;
         if (lockSettling() || grid && !gridSettled.current) return false;
@@ -7002,10 +7018,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
     },
-    returnText: (text, reason) => {
-      setNotice('');
-      setRefusedText(current => ({ reason: dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré'), texts: [...current?.texts ?? [], text] }));
-    },
+    returnText: (text, reason) => returnTypedText(text, unsavedTextNotice(reason)),
   };
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
     stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; area?: true; pasteChange?: PasteChangeStep; waitForCommit?: boolean;
@@ -10995,11 +11008,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (operation.kind === 'update' && operation.patch.text !== undefined) {
       if (linkedCopyIds.has(operation.objectId)) return false;
       const mirror = cardLookup.get(operation.objectId);
+      let typed = operation;
       if (isCardMirror(mirror)) {
         const source = cardMirrorSource(mirror, cardLookup);
         if (!source || source.locked || mirror.locked || Object.keys(operation.patch).length !== 1) return false;
-        return enqueue({ ...operation, objectId: source.id });
+        typed = { ...operation, objectId: source.id };
       }
+      if (!enqueue(typed)) return false;
+      sync.typedTexts.add(operation.id);
+      return true;
     }
     if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) {
       const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object);

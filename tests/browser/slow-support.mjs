@@ -75,22 +75,3 @@ export async function openBoard(page, member, extra = [], textFormats = []) {
   };
   return { id, apart, at, canvas, count, drag, each, left, moved, noted, pick, read, receipts, right, settle, step, writes };
 }
-
-/** Écriture d’un autre membre, depuis son compte mais sans passer par son écran, qui peut être en retard. */
-export async function writeFrom(page, boardId, change) {
-  await page.evaluate(({ boardId, change }) => new Promise((resolve, reject) => {
-    const url = new URL(`/api/boards/${boardId}/live`, location.href);
-    url.protocol = url.protocol.replace('http', 'ws');
-    const socket = new WebSocket(url);
-    const op = { id: crypto.randomUUID(), ...change };
-    const timer = setTimeout(() => reject(new Error('Suppression sans réponse')), 5000);
-    socket.addEventListener('message', ({ data }) => {
-      const message = JSON.parse(data);
-      if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
-      if (message.op?.id !== op.id && !message.operations?.some(entry => entry.op.id === op.id)) return;
-      clearTimeout(timer);
-      socket.close();
-      resolve();
-    });
-  }), { boardId, change });
-}

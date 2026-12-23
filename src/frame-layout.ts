@@ -567,8 +567,11 @@ function takeCovered(scene: AreaScene, layout: AreaLayout, placed: ReadonlyMap<s
   return { taken, full };
 }
 
-/** Réunit ce que le geste emporte : la sélection, le contenu des zones, leurs groupes et les objets libres posés dessus. */
-export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): FrameLayoutResult<{ drag: AreaDrag }> {
+/**
+ * Réunit ce que le geste emporte : la sélection, le contenu des zones, leurs groupes et les objets libres posés dessus. `known` : ce que le
+ * même geste emportait au départ ; un objet libre posé depuis à l’ancienne place d’une zone y reste.
+ */
+export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?: ReadonlySet<string>): FrameLayoutResult<{ drag: AreaDrag }> {
   const moving = new Set<string>();
   const picked = new Map<string, string>();
   let locked: BoardObject | undefined;
@@ -597,7 +600,7 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
     if (frame.gridArea) continue;
     for (const unit of scene.units) {
       if (!unit.eligible || unit.parentId === undefined || unit.parentId === id || !holdsUnit(frame, unit, unit.box!)
-        || unit.members.some(member => member.id === id)) continue;
+        || unit.members.some(member => member.id === id || known && !known.has(member.id))) continue;
       const nearest = scene.frames.find(area => !unit.members.includes(area) && holdsUnit(area, unit, unit.box!));
       if (nearest !== frame || unit.parentId !== null && !layout.isWithin(id, unit.parentId)) continue;
       if (!unit.objects.every(object => moving.has(object.id)) && moving.size + unit.objects.length > scene.limit || !layout.accepts(unit, frame)) continue;
@@ -607,7 +610,7 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
       populated = true;
     }
     for (const grid of scene.grids) {
-      if (moving.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;
+      if (moving.has(grid.id) || known && !known.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;
       // La grille reste d’un seul tenant : ses post-it entrent avec elle, puis le parcours continue sur elle.
       for (const object of [grid, ...scene.children.get(grid.id) ?? []]) add(scene.unitOf.get(object.id)!);
       populated = true;

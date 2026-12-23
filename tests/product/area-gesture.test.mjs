@@ -29,6 +29,17 @@ test('an area carries its content, nested areas and the free objects already on 
   assert.deepEqual(parents(resolveAreaDrag(gesture, 5000, 0, true)), {}, 'Ctrl keeps every current area');
 });
 
+test('what is laid where a dragged area used to be stays there, what now belongs to the area goes with it', () => {
+  const before = [area('zone', 0, 0, 500, 400), note('loose', 20, 20)];
+  const { moving } = drag(before, ['zone']);
+  const grid = area('grid', 150, 150, 200, 200, { gridArea: { noteIds: [] } });
+  const now = [...before, note('late', 200, 20), note('given', 350, 20, { frameParentId: 'zone' }), grid];
+  const later = known => prepareAreaDrag(areaScene(now, { carryGrids: true }), ['zone'], known).drag;
+  assert.deepEqual(moved(later(moving)), ['given', 'loose', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(later(moving), 5000, 0)), { loose: 'zone' });
+  assert.deepEqual(moved(later()), ['given', 'grid', 'late', 'loose', 'zone']);
+});
+
 test('a grid area resting on a moved area follows it with its notes, and never gets a parent', () => {
   const grid = area('grid', 100, 100, 300, 300, { gridArea: { noteIds: ['n1'] } });
   const child = (fields = {}) => note('n1', 120, 120, { frameParentId: 'grid', ...fields });

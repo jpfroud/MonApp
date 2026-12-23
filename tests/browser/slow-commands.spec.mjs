@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { button, everythingConfirmed, openBoard, redoOf, undoOf, viewport, writeFrom } from './slow-support.mjs';
-import { droppedCommand, registerByApi } from './support.mjs';
+import { button, everythingConfirmed, openBoard, redoOf, undoOf, viewport } from './slow-support.mjs';
+import { droppedCommand, registerByApi, writeAs } from './support.mjs';
 
 test('trois annulations rapides pendant un enregistrement défont trois étapes, puis les boutons les rétablissent', async ({ page }) => {
   const { canvas, moved, receipts, settle, step, writes } = await openBoard(page);
@@ -166,7 +166,7 @@ test('une action refusée par le serveur n’en fait annuler aucune autre', asyn
     receipts.hold();
     // Bruno supprime une note du groupe ; la page d’Anne ne le sait pas encore.
     await guest.goto('/');
-    await writeFrom(guest, id, { kind: 'delete', objectId: right.id });
+    await writeAs(guest, id, { kind: 'delete', objectId: right.id });
     await expect.poll(() => noted('Droite')).toBeUndefined();
     await canvas.press('Shift+ArrowDown');
     await canvas.press('Control+z');
@@ -339,7 +339,7 @@ test('une annulation retenue ne défait pas ce qu’une autre personne vient de 
     await guest.goto('/');
     receipts.hold();
     await step('Shift+ArrowDown', [0, 10]);
-    await writeFrom(guest, id, { kind: 'update', objectId: left.id, patch: { x: left.x, y: 200 } });
+    await writeAs(guest, id, { kind: 'update', objectId: left.id, patch: { x: left.x, y: 200 } });
     await pick(apart);
     await canvas.press('Shift+ArrowRight');
     await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
