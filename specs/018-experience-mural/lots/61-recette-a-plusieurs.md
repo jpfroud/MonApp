@@ -48,3 +48,9 @@
 | Le visiteur remet son texte par un bouton | Le renvoyer seul au retour du réseau | L’objet a pu changer ; la personne choisit |
 | Un objet mis en forme ou surligné ne propose pas la remise | Écraser la mise en forme | Le serveur refuse, et le travail d’un membre se perdrait |
 | Se déconnecter dans un autre onglet efface la saisie en cours : gardé | La garder | Effacement voulu sur un poste partagé |
+
+## Contrôles
+
+- `together-accidents` : 8 essais, trois moteurs. Parcours voisins (session, visiteur, vote, commentaires, administration) sous Chromium. Suite de navigateur entière laissée à la CI.
+- Suite produit : 3 339 passés, 67 ignorés, **2 échecs déjà présents sur la branche sans ce lot** (`export-choice`, `oidc`) : essais restés sur l’ancienne taille du PNG et l’ancienne réponse des salons, changées au lot 62.
+- Trois relectures de sécurité ; leurs défauts sont corrigés. La toute dernière correction, un essai resté sans réponse hors ligne, est essayée mais pas relue.
