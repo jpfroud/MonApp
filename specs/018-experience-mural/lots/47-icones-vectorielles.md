@@ -29,7 +29,7 @@ Points 1, 2, 3 et 5 livrés le 23 décembre 2026. Point 4, émojis : constaté, 
 | 500 icônes déplacées ensemble, calcul médian d’une image, PNG puis tracé | Chromium 19 à 22 ms puis 7 ; WebKit 9 à 16 puis 8 à 10 ; Firefox 25 à 34 puis 27 à 38 |
 | PDF de 700 icônes et 1 200 connecteurs, Chromium | 3,2 s, contre 2,6 s sans tracés |
 | Tableau créé sous `e45dd7c`, ouvert ici, puis rouvert sous `e45dd7c` | objets identiques, icônes affichées par les deux |
-| Suite produit, avant les corrections de la relecture | 3 026 réussis, aucun échec, 66 laissés de côté |
+| Suite produit, corrections et fusion comprises | 3 047 réussis, aucun échec, 66 laissés de côté |
 | Parcours touchés, trois moteurs | icônes, image en grand, légendes, exports, présentation PowerPoint, bibliothèque, accueil : verts |
 | Écrans à 1440 et 390 px | regardés |
 
