@@ -3169,8 +3169,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const alpha = emphasized ? 1 : searchUnmatchedOpacity;
         // Un post-it glissé se voit à travers la vue Colonnes, sur un fond nu : les cases du tableau n’y paraissent pas.
         if (receiving.has(placed.id)) {
+          context.save();
           context.fillStyle = '#f6f7fb';
+          rotateContext(context, placed.x + placed.w / 2, placed.y + placed.h / 2, shapeRotationDegrees(placed));
           context.fillRect(placed.x, placed.y, placed.w, placed.h);
+          context.restore();
         } else paintObject(context, placed, object, camera.zoom, alpha);
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
@@ -3869,13 +3872,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Colonne de la vue « Colonnes » de ce tableau où tombe ce point du canevas, même sous sa dernière carte. */
   function laneAt(id: string, point: Vector) {
-    const origin = surface.current?.getBoundingClientRect();
-    if (!origin) return;
-    const x = origin.left + toScreen(point, viewport.current).x;
-    return [...dynamicLayer.current?.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(id)}"] [data-lane]`) ?? []].find(lane => {
-      const box = lane.getBoundingClientRect();
-      return x >= box.left && x <= box.right;
-    });
+    const table = objectsById.current.get(id), view = dynamicLayer.current?.querySelector<HTMLElement>(`[data-table="${CSS.escape(id)}"] .table-lanes`);
+    if (!table || !view) return;
+    // Dans le repère du tableau, que sa vue suit même tournée.
+    const x = tablePoint(table, point).x - table.x + view.scrollLeft;
+    return [...view.querySelectorAll<HTMLElement>('[data-lane]')].find(lane => x >= lane.offsetLeft && x <= lane.offsetLeft + lane.offsetWidth);
   }
 
   /** Tableau montré en colonnes sous ce point de l’écran. */
@@ -6481,14 +6482,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  const landings = useRef<{ action: Interaction; source: readonly BoardObject[]; dx: number; dy: number; scene: AreaScene; found: ReturnType<typeof landingOnTables> } | undefined>(undefined);
   function tableLandings(action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
     const dx = action.end.x - action.start.x, dy = action.end.y - action.start.y;
-    if (!current.current.tableContents || Math.hypot(dx, dy) * zoom <= 3) return;
-    const scene = currentAreas();
-    return landingOnTables(scene, new Map(action.ids.flatMap(id => {
+    if (!current.current.tableContents || !areaGesturesActive() || Math.hypot(dx, dy) * zoom <= 3) return;
+    // Une image demande trois fois la même réponse : elle ne change qu’avec le geste ou le plan.
+    const source = current.current.layoutObjects ?? previousObjects.current, last = landings.current;
+    if (last?.action === action && last.source === source && last.dx === dx && last.dy === dy) return last.found;
+    const scene = last?.source === source ? last.scene : currentAreas();
+    const found = landingOnTables(scene, new Map(action.ids.flatMap(id => {
       const object = scene.objects.get(id);
       return object ? [[id, { x: object.x + dx, y: object.y + dy }] as const] : [];
     })));
+    landings.current = { action, source, dx, dy, scene, found };
+    return found;
   }
 
   /** La vue Colonnes laisse voir l’objet glissé et montre la colonne où il ira. */

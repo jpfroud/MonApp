@@ -60,6 +60,16 @@ test('un objet lâché sur un tableau passe devant lui, d’un bloc avec son gro
   assert.deepEqual(land({ ancien: { x: 10, y: 10 }, t: { x: 0, y: 0 } }), [[], {}], 'emporté avec son tableau');
 });
 
+test('ce qu’une zone ou un tableau emporte garde son niveau ; une liaison entre deux objets posés monte avec eux', () => {
+  const objects = [area('zone', 900, 0, 200, 200), note('dedans', 950, 50, { frameParentId: 'zone' }), table('petit', 900, 1000, 2, 2), note('posé', 910, 1010),
+    note('a', 900, 600), note('b', 1000, 600), { ...note('lien', 900, 600), type: 'connector', fromId: 'a', toId: 'b' }, table('grand', 0, 0, 5, 5, { layer: 2 })];
+  const layers = places => Object.fromEntries(landingOnTables(areaScene(objects), new Map(Object.entries(places))).layers);
+  assert.deepEqual(layers({ zone: { x: 0, y: 0 }, dedans: { x: 50, y: 50 } }), {});
+  assert.deepEqual(layers({ petit: { x: 0, y: 0 }, posé: { x: 10, y: 10 } }), {});
+  assert.deepEqual(layers({ a: { x: 10, y: 10 }, b: { x: 110, y: 10 } }), { a: 3, b: 3, lien: 3 });
+  assert.deepEqual(layers({ a: { x: 10, y: 10 } }), { a: 3 });
+});
+
 test('le contenu entre avec le tableau dans la zone, et la zone déplacée emporte tout', () => {
   const objects = [area('zone', 1000, 0, 800, 600), table('t', 0, 0), note('n', 10, 10), note('f', 210, 10, { locked: true }), note('déborde', -30, 10)];
   const options = { lockedContent: true, tableContent: true };

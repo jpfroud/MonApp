@@ -96,6 +96,8 @@ test('un passage se surligne à la barre et au clavier, en plusieurs couleurs, p
   await redoReady(page);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(() => runs(object.id)).toEqual(all);
+  // Le serveur le sait avant la page : ouvert trop tôt, le texte montrerait encore l’état annulé, et l’envoi serait refusé avec un message.
+  await expect.poll(() => onBoard(page, green)).toBeGreaterThan(400);
 
   await choose(page, at, 3, 7);
   await page.keyboard.press('ControlOrMeta+Shift+h');
@@ -104,6 +106,7 @@ test('un passage se surligne à la barre et au clavier, en plusieurs couleurs, p
   await editor(page).press('Control+Enter');
   // Le raccourci retire la couleur d’un passage déjà surligné, puis pose la dernière choisie : le bleu.
   await expect.poll(() => runs(object.id)).toEqual([{ start: 0, end: 2, highlight: blue }]);
+  await expect.poll(() => onBoard(page, green)).toBe(0);
   await choose(page, at, 8, 13);
   await page.keyboard.press('ControlOrMeta+Shift+h');
   await editor(page).press('Control+Enter');

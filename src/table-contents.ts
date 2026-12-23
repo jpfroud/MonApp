@@ -34,26 +34,35 @@ export function tableUnder(scene: AreaScene, members: readonly BoardObject[], ce
 
 /**
  * Tableaux où arrivent les objets déplacés à ces places, et le niveau de ceux qui passeraient derrière. Un groupe ou un croquis monte d’un
- * bloc et garde son ordre. Restent à leur niveau : une zone, un tableau, un objet que son propre tableau emporte.
+ * bloc et garde son ordre, avec les liaisons qu’il tient aux deux bouts. Restent à leur niveau : une zone, un tableau, et ce qu’ils emportent.
  */
 export function landingOnTables(scene: AreaScene, places: ReadonlyMap<string, Partial<Point>>) {
   const landings: { table: BoardObject; center: Point }[] = [], layers = new Map<string, number>();
   const { place, tables } = tablesOf(scene);
   if (!tables.length) return { landings, layers };
   const units = new Set([...places.keys()].flatMap(id => scene.unitOf.get(id) ?? []));
+  const landed = new Map<string, BoardObject>();
   for (const unit of units) {
-    if (!unit.box || unit.frames.length || !unit.eligible || unit.members.some(member => member.type === 'table')) continue;
+    if (!unit.box || unit.frames.length || !unit.eligible || unit.parentId && places.has(unit.parentId) || unit.members.some(member => member.type === 'table')) continue;
     const moved = unit.members.find(member => places.has(member.id));
     if (!moved) continue;
-    const to = places.get(moved.id)!, center = centerOf(unit.box);
+    const center = centerOf(unit.box), carrier = tableUnder(scene, unit.members, center);
+    if (carrier && places.has(carrier.id)) continue;
+    const to = places.get(moved.id)!;
     center.x += (to.x ?? moved.x) - moved.x;
     center.y += (to.y ?? moved.y) - moved.y;
     const table = tableUnder(scene, [], center);
     if (!table || places.has(table.id)) continue;
     landings.push({ table, center });
+    for (const member of unit.members) landed.set(member.id, table);
     if (unit.members.every(member => above(place, member, table) > 0)) continue;
     const rise = (table.layer ?? 0) + 1 - Math.min(...unit.members.map(member => member.layer ?? 0));
     for (const member of unit.members) layers.set(member.id, (member.layer ?? 0) + rise);
+  }
+  if (landed.size > 1) for (const link of scene.objects.values()) {
+    if (link.type !== 'connector' && link.type !== 'line' || link.locked || !link.fromId || !link.toId || layers.has(link.id)) continue;
+    const table = landed.get(link.fromId);
+    if (table && landed.has(link.toId) && above(place, link, table) < 0) layers.set(link.id, (table.layer ?? 0) + 1);
   }
   return { landings, layers };
 }

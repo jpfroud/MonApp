@@ -282,7 +282,6 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 
 **Une commande surprend**
 
-- **Post-it glissé sur la vue Colonnes d’un tableau dynamique** : il passe derrière et ne se voit plus pendant le geste, puis il arrive dans **Sans choix**, même lâché sur une autre colonne. *En attendant* : le lâcher, puis glisser la carte dans sa colonne.
 - **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
 - **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
 - **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
@@ -341,10 +340,12 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `63cd
 | Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
 |---|---|---|
 | Tableau de plus de 24 lignes ou 10 colonnes | Contenu brut dans une seule cellule. Impossible d’y écrire. **Ne pas le supprimer** : rien ne le rendrait sur place | Tout se relit |
-| Tableau dynamique | Tableau ordinaire, sans types ni vue **Colonnes** | Nom, types et vues reviennent, sauf si un fond ou l’aspect du tableau y a été changé [à confirmer] |
+| Tableau dynamique | Tableau ordinaire, sans types ni vue **Colonnes** | Nom, types et vues reviennent, sauf si un fond ou l’aspect du tableau y a été changé : ils sont alors perdus |
 | Liaison vers une cellule | Reliée au bord du tableau. Y déplacer un bout perd la cellule | Elle vise de nouveau sa cellule, ou celle qui a pris sa place si des lignes ont changé |
 | Texte surligné | Sans surlignage | Il revient là où le texte n’a pas changé |
-| Lien visiteur de plus de sept jours, ou droit changé | [à confirmer] | [à confirmer] |
+| Modèle publié | Absent, sans rien bloquer | Il revient |
+| Lien visiteur de plus de sept jours | Il marche toujours | Rien ne change |
+| Droit d’un lien visiteur changé sans le recréer | [à confirmer] | [à confirmer] |
 
 **Vers `e45dd7c`, `21e63d8` ou `856a63a`**
 
