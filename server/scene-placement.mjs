@@ -155,8 +155,8 @@ export function createScenePlacements({
     }
   }
 
-  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. */
-  function writeAll(board, userId, gridIds, items) {
+  /** Écrit les opérations l’une après l’autre et rend ce que les participants doivent recevoir. `verifiedRecovery` : ces objets reviennent tels quels. */
+  function writeAll(board, userId, gridIds, items, verifiedRecovery = false) {
     const time = revisionTime();
     const areaMembers = new Map();
     const restoredFrameParents = new Set();
@@ -168,7 +168,7 @@ export function createScenePlacements({
         before?.();
         // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
         writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
-          { requireUnlocked: true, captureForRecovery: false, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain });
+          { requireUnlocked: true, captureForRecovery: false, verifiedRecovery, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain });
         if (op.object?.type === 'frame') restoredFrameParents.add(op.object.id);
         return after?.(revision);
       };
@@ -190,7 +190,8 @@ export function createScenePlacements({
       return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
     }
     // Rétablir une pose annulée remet le même contenu : comme après une suppression, aucun outil n’est demandé.
-    if (!returns(board.id, userId, objects[0].id, requestDigest)) requireTool(board.id, userId);
+    const returning = returns(board.id, userId, objects[0].id, requestDigest);
+    if (!returning) requireTool(board.id, userId);
     requireSpace(board.id, [...objects, ...formats.values(), ...layouts.values()]);
     const tagged = boardTags.adopt(board.id, stickyTags);
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
@@ -217,7 +218,7 @@ export function createScenePlacements({
           return { ...(format && { textFormat: format }), ...(background && { textBackground: background }), ...(tableFields && { tableFields }), ...(table?.format && { tableTextFormat: table.format }) };
         },
       };
-    }));
+    }), returning);
     return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
   }
 

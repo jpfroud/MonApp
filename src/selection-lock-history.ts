@@ -35,6 +35,18 @@ export class SelectionLockHistory {
     this.record(revision, objectId, 'confirmed');
   }
 
+  /** Objets que cette page vient de remettre entre ces deux révisions, chacun avec celle de sa création. Rien de ce qu’ils ont connu avant ne compte plus. */
+  confirmReturn(first: number, last: number): ReadonlyMap<string, number> {
+    const created = new Map<string, number>();
+    for (const [revision, change] of this.changes) {
+      if (revision < first || revision > last || !change.observed) continue;
+      change.confirmed = true;
+      created.set(change.objectId, revision);
+    }
+    for (const [revision, { objectId }] of this.changes) if (revision < first && created.has(objectId)) this.changes.delete(revision);
+    return created;
+  }
+
   confirm(receipt: StickyLockBatchReceipt, items: StickyLockTarget[]) {
     let revision = receipt.firstRevision;
     for (const { objectId, locked, expectedLocked } of items) {

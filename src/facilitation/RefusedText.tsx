@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Dialog } from '../ui';
 import './facilitation.css';
 
-/** Textes que le serveur a refusés : l’outil a été masqué avant leur enregistrement. La fenêtre s’ouvre pendant la frappe. */
+/** Textes restés sans enregistrement : l’outil a été masqué, ou le plan s’est fermé. La fenêtre s’ouvre pendant la frappe. */
 export default function RefusedText({ texts, reason, close }: { texts: readonly string[]; reason: string; close: () => void }) {
   const [copied, setCopied] = useState<boolean>();
   const field = useRef<HTMLTextAreaElement>(null);

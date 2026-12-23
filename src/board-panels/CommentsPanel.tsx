@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Member } from '../model';
 import { IconButton } from '../ui';
 import CommentForm from './CommentForm';
@@ -23,13 +23,15 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   composeRequest?: object;
   onComposeFocused: () => void;
 }) {
-  const { threads, active, activate, deactivate, canComment, follows, selectedId, places, privateRound } = comments;
+  const { threads, active, activate, deactivate, canComment, follows, selectedId, places, privateRound, keepDraft } = comments;
   /** `held` : fil lu en ce moment dans cet onglet ; une résolution venue d’ailleurs ne le retire pas de la liste. `sent` : fil qu’on vient d’y ajouter. */
   const [{ tab, held, sent }, setShown] = useState<{ tab: Tab; held?: string; sent?: string }>({ tab: 'open' });
   const list = useRef<HTMLDivElement>(null);
   const tabButtons = useRef<HTMLDivElement>(null);
   const linked = useRef<HTMLDivElement>(null);
   const shownLink = useRef<typeof link>(null);
+  /** Fil où se trouve le clavier, avec son rang dans l’onglet. */
+  const keyboard = useRef<{ id: string; rank: number } | null>(null);
   const filtered = Boolean(selectedId) && onlySelection;
   const candidates = useMemo(() => filtered ? threads.filter(({ root }) => root.objectId === selectedId) : threads, [filtered, selectedId, threads]);
   const listed = candidates.filter(thread => tabOf(thread) === tab || thread.root.id === held);
@@ -82,19 +84,44 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     if (next) activate(next, false);
   }
 
+  /** Donne le clavier à un fil ou, sans lui, à l’onglet. */
+  function focusThread(thread?: CommentThread) {
+    const target = thread ? articleOf(thread.root.id) : tabButtons.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    target?.focus({ preventScroll: true });
+  }
+
   /** Le fil quitte l’onglet : le clavier passe au suivant, s’il n’est pas déjà ailleurs. */
   function leave(thread: CommentThread) {
     const { id } = thread.root;
     const { activeElement } = document;
     if (activeElement === document.body || articleOf(id)?.contains(activeElement)) {
       const index = listed.indexOf(thread);
-      const next = listed[index + 1] ?? listed[index - 1];
-      const target = next ? articleOf(next.root.id) : tabButtons.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-      target?.focus({ preventScroll: true });
+      focusThread(listed[index + 1] ?? listed[index - 1]);
     }
     deactivate(id);
     setShown(current => current.held === id ? { tab: current.tab } : current);
   }
+
+  function followKeyboard({ target }: FocusEvent) {
+    const id = target.closest<HTMLElement>('[data-thread-id]')?.dataset.threadId;
+    const rank = listed.findIndex(({ root }) => root.id === id);
+    if (rank >= 0) keyboard.current = { id: listed[rank].root.id, rank };
+  }
+
+  function loseKeyboard({ currentTarget, relatedTarget }: FocusEvent) {
+    // Le menu d’un message s’ouvre hors de la liste, sans quitter le fil.
+    if (relatedTarget && !currentTarget.contains(relatedTarget) && !relatedTarget.closest('[role="menu"]')) keyboard.current = null;
+  }
+
+  // Une étape masquée ou une suppression retire le fil sous le clavier : la suite de la frappe irait à l’objet choisi sur le tableau.
+  useLayoutEffect(() => {
+    const last = keyboard.current;
+    if (!last || listed.some(({ root }) => root.id === last.id)) return;
+    keyboard.current = null;
+    if (document.activeElement !== document.body) return;
+    keepDraft(last.id);
+    focusThread(listed[last.rank] ?? listed[last.rank - 1]);
+  });
 
   function visit(event: MouseEvent, thread: CommentThread) {
     if (event.target instanceof Element && event.target.closest(interactive) || window.getSelection()?.isCollapsed === false) return;
@@ -110,7 +137,8 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
       <IconButton icon="chevron" className="comments-panel__previous" label="Fil précédent" disabled={!listed.length} onClick={() => step(-1)}/>
       <IconButton icon="chevron" className="comments-panel__next" label="Fil suivant" disabled={!listed.length} onClick={() => step(1)}/>
     </div>
-    <div className="panel-body comments-list" ref={list} id="comments-list" role="tabpanel" aria-labelledby={`comments-tab-${tab}`}>
+    <div className="panel-body comments-list" ref={list} id="comments-list" role="tabpanel" aria-labelledby={`comments-tab-${tab}`}
+      onFocus={followKeyboard} onBlur={loseKeyboard}>
       {follows.error && <p className="form-error" role="alert">{follows.error} <button type="button" className="text-button" onClick={follows.retry}>Réessayer</button></p>}
       {selectedId && <label className="checkbox-field selection-filter"><input type="checkbox" checked={onlySelection} onChange={event => setOnlySelection(event.target.checked)}/> Objet sélectionné uniquement</label>}
       {!listed.length && <p className="panel-empty">{tab === 'resolved' ? 'Aucun fil résolu.' : filtered ? 'Aucun commentaire sur cet objet.' : 'Aucun commentaire pour le moment.'}</p>}

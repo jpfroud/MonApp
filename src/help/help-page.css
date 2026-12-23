@@ -13,7 +13,7 @@ html:has(.help-page) { scroll-padding-top: 81px; }
 .help-brand strong { color: var(--ink); letter-spacing: -.035em; }
 .help-search { position: relative; display: flex; align-items: center; }
 .help-search > svg { position: absolute; left: 13px; color: var(--muted); pointer-events: none; }
-.help-search input { width: 100%; height: 42px; padding: 0 42px; border: 1px solid #c3cfda; border-radius: 10px; background: #f8fafc; color: var(--ink); font-size: 15px; }
+.help-search input { width: 100%; height: 42px; padding: 0 42px; border: 1px solid #8090a1; border-radius: 10px; background: #f8fafc; color: var(--ink); font-size: 15px; }
 .help-search input::placeholder { color: #5f6f80; }
 .help-search input::-webkit-search-cancel-button { display: none; }
 .help-search .icon-button { position: absolute; right: 4px; }

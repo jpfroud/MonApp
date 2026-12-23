@@ -4,6 +4,8 @@ import { identifier, invalid, RequestError, requireRecord } from './validation.m
 const actions = new Set(['hide', 'reveal']);
 /** Chaque écriture d’un participant et chaque lecture publique comparent le tableau à toutes les étapes masquées. */
 export const hiddenStepLimit = 200;
+/** Objets qu’une personne peut faire comparer chaque seconde en déplaçant des étapes masquées, gestes refusés compris. */
+const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
 const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
 const stepHidden = message => new RequestError(409, 'presentation_outline_step_hidden', message);
@@ -21,7 +23,7 @@ export function outlineCoverInput(value) {
  * Une étape masquée est un rideau commun à toutes les personnes du tableau, pas un droit d’accès : son contenu leur est toujours transmis.
  * `mayReveal` dit si une personne peut l’ouvrir. Pour les autres, aucun geste ne change ce qu’il cache.
  */
-export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, linkedCopy, saveOutline, mayReveal, recordEvent, readableElsewhere }) {
+export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, withoutLinkedCopies, saveOutline, mayReveal, recordEvent, readableElsewhere }) {
   const hasCurtain = db.prepare(`SELECT 1 FROM board_presentation_outlines WHERE board_id = ? AND instr(steps, '"hidden":true')`);
   const facesCurtain = (boardId, userId) => Boolean(hasCurtain.get(boardId)) && !mayReveal(boardId, userId);
   // Sans le filtre des étapes présentables : grouper ou convertir l’objet ne doit pas ôter son cache.
@@ -37,13 +39,26 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, li
   const allObjects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0');
   const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   const restored = new Set();
-  const live = boardId => liveCovers.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
+  const credits = new Map();
+  const live = boardId => withoutLinkedCopies(boardId, liveCovers.all(boardId));
   const list = boardId => live(boardId).map(({ id, generation }) => ({ id, generation }));
-  const curtains = (boardId, read) => drawCurtains(live(boardId).map(({ payload }) => JSON.parse(payload)), read);
+  const readSteps = boardId => live(boardId).map(({ payload }) => JSON.parse(payload));
   const reader = boardId => id => {
     const row = oneObject.get(boardId, id);
     return row && JSON.parse(row.payload);
   };
+
+  /** Tout le tableau. Sa lecture coûte selon sa taille : elle se paie sur un crédit que le temps rend. */
+  function readBoard(boardId, userId) {
+    const time = Date.now();
+    for (const [id, { at }] of credits) if (time - at > 60_000) credits.delete(id);
+    const { left, at } = credits.get(userId) ?? { left: comparedPerSecond, at: time };
+    const credit = Math.min(comparedPerSecond, left + (time - at) * comparedPerSecond / 1_000);
+    if (credit <= 0) throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+    const scene = new Map(allObjects.all(boardId).map(({ payload }) => { const object = JSON.parse(payload); return [object.id, object]; }));
+    credits.set(userId, { left: credit - scene.size, at: time });
+    return scene;
+  }
 
   function requireRoom(boardId, message) {
     if (live(boardId).length >= hiddenStepLimit) {
@@ -58,43 +73,40 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, li
     /**
      * Masquer et révéler reviennent à qui peut ouvrir un rideau. Le geste d’une autre personne laisse caché ce qui l’était et visible
      * le reste : elle ne découvre rien, n’efface rien sans le voir, et peut toujours revenir en arrière. Rend de quoi surveiller une
-     * écriture, ou rien si elle ne peut rien y changer. `watch` se demande avant chaque objet écrit, sans `next` s’il est supprimé ;
-     * `check` une fois à la fin, car une zone et son contenu bougent ensemble.
+     * écriture, ou rien si elle ne peut rien y changer. `watch` se demande avant chaque objet écrit, sans `object` s’il naît, sans `next`
+     * s’il est supprimé ; `check` une fois à la fin, car une zone et son contenu bougent ensemble.
      */
     guard(boardId, userId, patch) {
       if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
-      const before = curtains(boardId, read);
-      const wasHidden = new Map();
-      const remember = object => { if (!wasHidden.has(object.id)) wasHidden.set(object.id, before.hides(object, wasHidden)); };
-      const readBoard = () => allObjects.all(boardId).map(({ payload }) => JSON.parse(payload));
-      let wholeBoard = false;
+      const steps = readSteps(boardId);
+      // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
+      const former = new Map();
+      const formerly = readNow => drawCurtains(steps, id => former.has(id) ? former.get(id) : readNow(id));
+      const before = formerly(read);
       return {
         watch(object, next) {
-          const step = before.has(object.id);
-          if (!next) {
-            if (step) throw revealFirst('Cette étape est masquée.');
-            if (before.holds(object)) throw revealFirst('Cet objet est sous une étape masquée.');
-            return;
-          }
-          if (placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
-          remember(object);
-          // Une étape masquée qui bouge, ou une zone cachée que l’on détache, peut changer l’état de tout le tableau.
-          const detached = object.type === 'frame' && (object.frameParentId ?? null) !== (next.frameParentId ?? null);
-          if (wholeBoard || !step && !(detached && wasHidden.get(object.id))) return;
-          wholeBoard = true;
-          const scene = readBoard();
-          // Une liaison se juge sur ses bouts, retenus avant elle.
-          for (const other of scene.toSorted((a, b) => Number(Boolean(a.fromId || a.toId)) - Number(Boolean(b.fromId || b.toId)))) remember(other);
+          if (object && next && placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
+          const { id } = object ?? next;
+          if (!former.has(id)) former.set(id, object);
+          if (next) return;
+          if (before.has(id)) throw revealFirst('Cette étape est masquée.');
+          if (former.get(id) && before.hides(former.get(id))) throw revealFirst('Cet objet est sous une étape masquée.');
         },
         check() {
-          if (!wasHidden.size) return;
-          const scene = wholeBoard && new Map(readBoard().map(object => [object.id, object]));
-          const current = scene ? id => scene.get(id) : read;
-          const after = scene ? curtains(boardId, current) : before;
-          for (const [id, hidden] of wasHidden) {
-            const object = current(id);
-            if (!object || after.hides(object) === hidden) continue;
+          const touched = new Map([...former].filter(([, object]) => object));
+          // Une étape masquée qui a bougé, ou une zone cachée que l’on a détachée, peut changer l’état de tout le tableau.
+          const spreads = [...touched].some(([id, object]) => before.has(id) || object.type === 'frame'
+            && (object.frameParentId ?? null) !== (read(id)?.frameParentId ?? null) && before.hides(object));
+          const scene = spreads && readBoard(boardId, userId);
+          const readNow = scene ? id => scene.get(id) : read;
+          const [then, now] = scene ? [formerly(readNow), drawCurtains(steps.flatMap(step => scene.get(step.id) ?? []), readNow)] : [before, drawCurtains(steps, read)];
+          const compared = scene ? [...scene.values()].flatMap(object => former.has(object.id) ? touched.get(object.id) ?? [] : object) : touched.values();
+          for (const object of compared) {
+            const current = readNow(object.id);
+            if (!current) continue;
+            const hidden = then.hides(object);
+            if (now.hides(current) === hidden) continue;
             throw revealFirst(hidden ? 'Ce geste découvrirait un contenu que le plan masque.' : 'Ce geste cacherait un contenu sous une étape masquée.');
           }
         },
@@ -107,19 +119,21 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, li
     requireRecoverable(boardId, userId, saved, object, readFormer) {
       if (!facesCurtain(boardId, userId)) return;
       const lost = deletedCovers.all(boardId).flatMap(({ id }) => readFormer(id) ?? []);
-      // Une étape masquée revient avec son rideau.
-      if (lost.some(step => step.id === saved.id)) return;
-      const steps = live(boardId).map(({ payload }) => JSON.parse(payload));
+      const steps = readSteps(boardId);
       if (!drawCurtains([...steps, ...lost], readFormer).hides(saved) || drawCurtains(steps, reader(boardId)).hides(object)) return;
-      throw stepHidden('Cet objet était sous une étape masquée. Seules les personnes qui animent le tableau peuvent le récupérer.');
+      throw stepHidden('Cet objet était masqué. Seules les personnes qui animent le tableau peuvent le récupérer.');
     },
-    /** Annuler une suppression ne révèle rien : l’objet rétabli reprend son étape masquée. */
-    restore(boardId, objectId, formerGeneration, generation) {
+    /**
+     * Annuler une suppression ne révèle rien : l’objet rétabli reprend son étape masquée. Le rideau revient avec lui et peut cacher ce
+     * que d’autres ont posé depuis : seule une personne qui peut l’ouvrir le remet.
+     */
+    restore(boardId, userId, objectId, formerGeneration, generation) {
       const stored = storedSteps.get(boardId)?.steps;
       if (!stored?.includes('"hidden":true')) return;
       const steps = JSON.parse(stored);
       const former = steps.find(step => step.id === objectId && step.generation === formerGeneration && step.hidden);
       if (!former) return;
+      if (!mayReveal(boardId, userId)) throw stepHidden('Cette étape était masquée. Seules les personnes qui animent le tableau peuvent la rétablir.');
       requireRoom(boardId, 'Révélez-en une avant de rétablir celle-ci.');
       saveOutline(boardId, steps.map(step => step === former ? { ...step, generation } : step));
       restored.add(boardId);
@@ -141,7 +155,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, li
         if (changed) {
           if (hidden) requireRoom(boardId, 'Révélez-en une avant de masquer celle-ci.');
           saveOutline(boardId, steps.map(step => step === target ? { ...step, hidden } : step));
-          recordEvent(boardId, hidden ? 'board.outline_step.hidden' : 'board.outline_step.revealed', userId);
+          recordEvent(boardId, hidden ? 'board.outline_step.hidden' : 'board.outline_step.revealed', userId, { subjectId: objectId });
         }
         // Ce qui a été ouvert avant continue de montrer l’étape : la personne qui masque doit le savoir.
         return { changed, covers: list(boardId), ...(hidden && readableElsewhere(boardId) && { readableElsewhere: true }) };

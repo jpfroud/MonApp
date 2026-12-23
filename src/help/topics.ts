@@ -41,7 +41,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
-          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra une nouvelle invitation.',
+          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.',
+          'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
           '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
@@ -98,6 +99,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
           'La partie claire est ce que vous voyez : glissez-la, ou cliquez ailleurs sur la carte pour y aller.',
+          'Sur un téléphone, ouvrez-la par « Plus de commandes », « Aide », « Trouver une action », puis « Afficher la vue d’ensemble ».',
         ] },
       ],
       see: ['affichage', 'personnes'],
@@ -197,7 +199,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['formes', 'style'],
     },
     {
-      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe rogner recadrer emoji gif texte de remplacement',
+      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji gif texte de remplacement',
       summary: 'Illustrez le tableau, ou gardez-y les documents dont l’équipe a besoin.',
       parts: [
         { title: 'Ajouter une image', lines: [
@@ -239,12 +241,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
-          'Une zone posée ou tracée attend aussitôt son titre. Un double-clic dessus permet de le changer.',
+          'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
           '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement.',
-          'Quand vous supprimez une zone libre, vous choisissez de garder son contenu ou non. Une zone en grille se vide d’abord.',
+          'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
+          'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
         { title: 'S’en servir', lines: [
           'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',
@@ -279,8 +282,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
-          '`Tab` ajoute une idée qui en découle, `Entrée` une idée au même niveau.',
-          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une idée qui en découle, et « Ajouter un nœud voisin », pour une idée au même niveau.',
+          '`Tab` ajoute une sous-idée, `Entrée` une idée au même niveau.',
+          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
         ] },
         { title: 'La réorganiser', lines: [
           'Déplacez une idée où vous voulez : ses liens la suivent.',
@@ -370,7 +373,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Au clic droit, « Organiser » contient « Mettre au premier plan » et « Mettre à l’arrière-plan ».',
         ] },
         { title: 'Copier', lines: [
-          '`Mod` + `C` puis `Mod` + `V` copie, même d’un tableau à l’autre. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
           'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [

@@ -71,7 +71,8 @@ export function Avatar({ name, color, small = false, decorative = false }: { nam
     data-initials={decorative ? initials : undefined}>{!decorative && initials}</span>;
 }
 
-export function Dialog({ title, icon, onClose, dismissible = true, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
+/** `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. */
+export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -82,7 +83,7 @@ export function Dialog({ title, icon, onClose, dismissible = true, restoreFocus,
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, [initialFocus, restoreFocus]);
-  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && !guarded && event.target === event.currentTarget) onClose(); }}>
     <div className="dialog-content">
       <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id="active-dialog-title">{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
       {children}

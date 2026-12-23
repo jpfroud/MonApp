@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
+import { planBoard } from './planned-board.mjs';
 import { chooseContextCommand, expectBoardFocused, registerByApi, showObjectProperties } from './support.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
@@ -492,6 +493,18 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await older.click();
     await expect(afterReload.getByRole('listitem').locator('p')).toHaveText(chronological);
     await expect(older).toHaveCount(0);
+
+    // Masquer l’étape du post-it ferme ses commentaires, chez les membres comme chez l’invité.
+    const { cover } = await planBoard(owner, board.id, [note]);
+    await expect(ownerThread).toBeVisible();
+    await cover('hide', note);
+    for (const [page, open] of [[owner, ownerThread], [writer, afterReload]]) {
+      await expect(open).toHaveCount(0);
+      await expectBoardFocused(page);
+    }
+    await cover('reveal', note);
+    await openThread(owner, true, movedX);
+
     const current = await (await owner.request.get(`${path}/visitor-link`, { headers: account })).json();
     expect((await owner.request.delete(`${path}/visitor-link/${current.link.id}`, { headers: account })).status()).toBe(200);
     await expect(writer.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();

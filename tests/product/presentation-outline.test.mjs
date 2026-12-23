@@ -312,8 +312,8 @@ test('private workshops suppress the outline and classification reserves changes
 
   // Masquer puis révéler laisse deux traces dans l’audit de l’organisation ; masquer une étape déjà masquée n’en ajoute pas.
   const { events } = await status(f.call(f.owner, `${path}/audit`), 200);
-  assert.deepEqual(events.filter(({ type }) => type.startsWith('board.outline_step.')).map(({ type }) => type),
-    ['board.outline_step.revealed', 'board.outline_step.hidden']);
+  assert.deepEqual(events.filter(({ type }) => type.startsWith('board.outline_step.')).map(({ type, actorId, subjectId }) => [type, actorId, subjectId]),
+    ['revealed', 'hidden'].map(change => [`board.outline_step.${change}`, f.owner.id, note.id]));
 });
 
 const flat = { ...frames, 'X-MonApp-Outline-Titles': '1', 'X-MonApp-Outline-Instructions': '1' };

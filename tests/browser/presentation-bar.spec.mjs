@@ -308,12 +308,16 @@ test('the whole board stays in view when the screen changes size, until someone 
   await expect(bar(page)).toHaveCount(0);
   await expect.poll(async () => (await painted()).x[0]).toBeGreaterThan(40);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect.poll(async () => { const { screen, x } = await painted(); return screen === 1280 && x[0] > 40 && x[1] < 1270 && x[1] - x[0] > 900; }).toBe(true);
-  const whole = await painted();
+  /** Première image peinte qui convient : la suivante peut être vide, le temps d’un changement de taille. */
+  const paintedWhen = async suits => {
+    let seen;
+    await expect.poll(async () => { seen = await painted(); return seen.x[0] >= 0 && suits(seen); }).toBe(true);
+    return seen;
+  };
+  const whole = await paintedWhen(({ screen, x }) => screen === 1280 && x[0] > 40 && x[1] < 1270 && x[1] - x[0] > 900);
   await button(page, 'Tout afficher (0)').click();
   await canvas.press('ArrowRight');
-  await expect.poll(async () => (await painted()).x[0]).toBeLessThan(whole.x[0]);
-  const { y } = await painted();
+  const { y } = await paintedWhen(({ x }) => x[0] < whole.x[0]);
   expect(Math.abs(y[1] - y[0] - (whole.y[1] - whole.y[0]))).toBeLessThan(3);
   await page.setViewportSize({ width: 1100, height: 700 });
   await expect.poll(async () => { const moved = await painted(); return moved.screen === 1100 && Math.abs(moved.y[1] - moved.y[0] - (y[1] - y[0])) < 3; }).toBe(true);
@@ -476,6 +480,49 @@ test('a facilitator whose role ends keeps the plan open and the text they were t
   } finally { await context.close(); }
 });
 
+test('a text typed while the plan changes elsewhere is saved, and a step that closes gives it back', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Lou Organisation'), registerByApi(page, 'Jo Animation')]);
+    const steps = [zone('Ouverture', 0), zone('Bilan', 520)];
+    const later = [zone('Pause', 1_040), zone('Suite', 1_560)];
+    const board = await plannedBoard(owner, [...steps, ...later], steps);
+    await grantByApi(owner, board.id, email, 'editor');
+    await facilitateByApi(owner, board.id, page);
+    const plan = await openPlan(page, board.id);
+    const draft = plan.getByRole('textbox', { name: 'Texte de la consigne', exact: true });
+    const entries = plan.getByRole('listitem');
+
+    // Une étape ajoutée ailleurs change le plan, ni la consigne ni le titre : ils s’enregistrent du premier coup.
+    await chooseOutlineAction(plan, 'Ouverture', 'Ajouter la consigne');
+    await draft.fill('Posez vos questions');
+    await board.pin(later[0]);
+    await expect(entries).toHaveCount(3);
+    await button(plan, 'Enregistrer la consigne').click();
+    await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
+    await button(plan, 'Fermer la consigne').click();
+    await chooseOutlineAction(plan, 'Bilan', 'Renommer');
+    const title = plan.getByRole('textbox', { name: 'Titre du repère', exact: true });
+    await title.fill('Conclusion');
+    await board.pin(later[1]);
+    await expect(entries).toHaveCount(4);
+    await title.press('Enter');
+    await expect(entries.nth(1)).toContainText('Conclusion');
+
+    // Une étape masquée se tait avec le rôle : le texte non enregistré revient à la personne qui l’écrivait.
+    await board.cover('hide', steps[1]);
+    await chooseOutlineAction(plan, 'Conclusion', 'Ajouter la consigne');
+    await draft.fill('Ce que nous retenons');
+    await facilitateByApi(owner, board.id, page, false);
+    const kept = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(kept).toContainText('La consigne s’est fermée avant d’être enregistrée. Gardez votre texte avant de fermer.');
+    await expect(kept.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Ce que nous retenons');
+    await button(kept, 'Fermer').last().click();
+    await expect(draft).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
 test('an instruction is typed at once and never replaces another person’s in silence', async ({ page }) => {
   await registerByApi(page, 'Lou Animation');
   const steps = [zone('Ouverture', 0), zone('Bilan', 520)];
@@ -500,7 +547,11 @@ test('an instruction is typed at once and never replaces another person’s in s
   await expect(draft).toHaveValue('Posez vos questions');
   await button(plan, 'Enregistrer la consigne').click();
   await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
+  // Fermer la consigne de soi-même, sans l’enregistrer, y renonce : rien ne revient.
+  await draft.fill('Un texte dont je ne veux plus');
   await button(plan, 'Fermer la consigne').click();
+  await expect(draft).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true })).toHaveCount(0);
 
   // L’autre consigne arrive pendant la lecture : le plan l’annonce, la saisie reste, l’enregistrement est refusé.
   await write('Bilan', 'Mon texte', () => board.instruct(steps[1], 'Texte d’une autre personne'));

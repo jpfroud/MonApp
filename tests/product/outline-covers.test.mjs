@@ -277,7 +277,7 @@ test('only the people who facilitate take content out from under a curtain, what
   const before = await read();
 
   const exits = [framed(inside, { x: 0, frameParentId: null }), update(laid, { x: 0 }), update(laid, { w: 900 }), update(area, { w: 100 }),
-    update(link, { toId: null, w: 200 }), removal(inside), update(caption, { y: 280 }), update(picture, { x: 1500 })];
+    update(link, { toId: null, w: 200 }), removal(inside), removal(link), update(caption, { y: 280 }), update(picture, { x: 1500 })];
   for (const op of exits) await refuse(editor, { type: 'op', op });
   await refuse(editor, { type: 'op-batch', id: randomUUID(), operations: [update(free, { x: 20 }), update(laid, { x: 0 })] });
   const drop = [inside, free].map(source => ({ id: randomUUID(), objectId: source.id, patch: { x: source.x, y: source.y + 1_000, frameParentId: null },
@@ -325,10 +325,26 @@ test('a grid that rearranges itself leaves nothing out from under a curtain', as
   await g.expectOrder(ids(6));
   // Plus loin, la grille se range comme d’habitude.
   assert.equal((await member.operate({ kind: 'delete', objectId: 'n4' })).type, 'op');
-  await g.expectOrder(['n1', 'n2', 'n3', 'n5', 'n6']);
+  const held = ['n1', 'n2', 'n3', 'n5', 'n6'];
+  await g.expectOrder(held);
+
+  // Toute la grille ne part pas avec ce qu’elle a sous le rideau, mais elle peut s’en aller seule et revenir.
+  const { byId } = await g.read();
+  const removals = [...held, 'grille'].map(objectId => ({ kind: 'delete', objectId }));
+  assert.equal((await member.batch(removals)).code, 'presentation_outline_step_hidden');
+  await g.expectOrder(held);
+  const attach = (parentId, next) => held.map(id => ({ kind: 'update', objectId: id, patch: { frameParentId: next },
+    expectedFrameLayout: { x: byId.get(id).x, y: byId.get(id).y, parentId } }));
+  assert.equal((await member.batch([...attach('grille', null), { kind: 'delete', objectId: 'grille' }])).code, undefined);
+  const { gridArea, ...grid } = byId.get('grille');
+  assert.equal((await member.batch([{ kind: 'create', object: grid, gridOrder: gridArea.noteIds }, ...attach(null, 'grille')])).code, undefined);
+  await g.expectOrder(held);
+
   await designate(g.app.url, g.path.split('/').at(-1), g.owner, g.editor);
   assert.equal((await member.operate(added)).type, 'op');
-  await g.expectOrder(['n0', 'n1', 'n2', 'n3', 'n5', 'n6']);
+  await g.expectOrder(['n0', ...held]);
+  assert.equal((await member.batch([{ kind: 'delete', objectId: 'n0' }, ...removals])).code, undefined);
+  assert.deepEqual((await g.read()).objects.map(({ id }) => id), ['schema']);
 });
 
 test('a content covered since it was placed stays whole until the step is revealed', async t => {
@@ -375,6 +391,52 @@ test('a hidden area that is detached or wrapped in another one keeps what overfl
   await f.write(editor, framed(inner, { frameParentId: null }));
   await f.animate(f.editor, false);
   await refuse(editor, { type: 'op', op: update(inner, { frameParentId: area.id }, { expectedFrameLayout: { x: inner.x, y: inner.y, parentId: null } }) });
+});
+
+test('a gesture made of several changes is judged by where it ends, never by what happens on the way', async t => {
+  const area = object('frame', 'Corrigé', { x: 0, y: 0, w: 600, h: 400 });
+  const inner = object('frame', 'Barème', { x: 20, y: 20, w: 300, h: 200, frameParentId: area.id });
+  // Cachée par sa seule zone : elle dépasse du rideau.
+  const margin = object('frame', 'Marge', { x: 100, y: 100, w: 900, h: 80, frameParentId: inner.id });
+  const session = object('frame', 'Séance', { x: 1_100, y: 0, w: 400, h: 300 });
+  const question = object('sticky', 'Question', { x: 1_120, y: 20, w: 60, h: 60, frameParentId: session.id });
+  const f = await fixture(t, [area, inner, margin, session, question]);
+  await f.pin(area);
+  await status(f.cover(f.owner, 'hide', area), 200);
+  const editor = await f.open(f.editor);
+  const read = async () => (await status(f.call(f.owner, f.path), 200)).objects;
+  const before = await read();
+  const gesture = operations => refuse(editor, { type: 'op-batch-area', id: randomUUID(), operations });
+  // La zone visible passe un instant sous l’étape masquée, qui recouvre ensuite sa question.
+  await gesture([framed(session, { frameParentId: inner.id }), framed(inner, { frameParentId: null }), framed(area, { x: -10, w: 1_300 })]);
+  // Détachée d’abord, la zone cachée ne protégerait plus celle qu’elle contient.
+  await gesture([framed(inner, { frameParentId: null }), removal(margin)]);
+  assert.deepEqual(await read(), before);
+});
+
+test('moving a hidden step again and again reads a large board only so many times', async t => {
+  const area = object('frame', 'Corrigé', { x: 0, y: 0, w: 600, h: 400 });
+  const answer = object('sticky', 'Réponse', { x: 40, y: 40, w: 100, h: 100 });
+  const crowd = Array.from({ length: 4_998 }, (_, rank) => object('rect', '', { x: 1_000 + rank * 30, w: 20, h: 20 }));
+  const f = await fixture(t, [area, answer, ...crowd]);
+  await f.pin(area);
+  await status(f.cover(f.owner, 'hide', area), 200);
+  const [owner, editor] = [await f.open(), await f.open(f.editor)];
+  const attempt = async () => {
+    const op = update(area, { x: 300 });
+    const answered = editor.socket.next(reply => reply.opId === op.id || reply.op?.id === op.id);
+    editor.socket.send({ type: 'op', draftScope: editor.snapshot.draftScope, op });
+    return (await answered).code;
+  };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const codes = [];
+  for (let time = 0; time < 12; time += 1) codes.push(await attempt());
+  assert.deepEqual(codes, [...Array(8).fill('presentation_outline_step_hidden'), ...Array(4).fill('rate_limited')]);
+  // Le reste du tableau s’écrit toujours, par cette personne aussi ; et le temps rend le crédit.
+  await f.write(owner, update(crowd[0], { x: 900 }));
+  await f.write(editor, update(crowd[1], { x: 900 }));
+  t.mock.timers.tick(1_000);
+  assert.equal(await attempt(), 'presentation_outline_step_hidden');
 });
 
 test('a turned object that changes its outline neither leaves the curtain nor slips under it', async t => {
@@ -502,10 +564,18 @@ test('what was deleted under a curtain never comes back uncovered', async t => {
     return f.call(actor, `${f.path}/history/${deletions.get(source)}`, 'POST', { operationId: randomUUID(), draftScope });
   };
   for (const source of [link, inside, overhang]) await status(recover(f.editor, source), 409, 'presentation_outline_step_hidden');
+  // Ni l’étape : agrandie, elle cacherait le tableau ; réduite, elle laisserait revenir à découvert ce qu’elle cachait.
+  await status(recover(f.editor, area), 409, 'presentation_outline_step_hidden');
+  const editor = await f.open(f.editor);
+  const creation = source => ({ id: randomUUID(), kind: 'create', object: source });
+  for (const fields of [{}, { x: -5_000, y: -5_000, w: 10_000, h: 10_000 }, { w: 40, h: 40 }]) {
+    await refuse(editor, { type: 'op', op: creation({ ...area, ...fields }) });
+    await refuse(editor, { type: 'op-batch-area', id: randomUUID(), operations: [creation(object('sticky', 'À côté', { x: 2_000 })), creation({ ...area, ...fields })] });
+  }
   assert.deepEqual((await status(f.call(f.editor, f.path), 200)).objects, []);
 
-  // L’étape revient avec son rideau. Ce qui tient dessous peut alors revenir ; ce qui en dépasserait attend un animateur.
-  await status(recover(f.editor, area), 200);
+  // Une personne qui anime la remet, avec son rideau. Ce qui tient dessous peut alors revenir ; ce qui en dépasserait l’attend aussi.
+  await status(recover(f.owner, area), 200);
   assert.deepEqual(await f.covered(), [area.id]);
   // Une liaison attend l’objet caché qui la cachait : sans lui, son étiquette se lirait.
   await status(recover(f.editor, link), 409, 'presentation_outline_step_hidden');

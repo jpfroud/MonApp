@@ -80,6 +80,20 @@ test('un contenu enregistré se lit, se renomme et se retire, du plus récent au
   assert.deepEqual((await call(app, owner)).data.items.map(({ id }) => id), [second.id]);
 });
 
+test('la liste donne la place que prendra chaque contenu, formes tournées comprises', async t => {
+  const app = await launch(t);
+  const owner = await account(app.url, 'Camille');
+  const source = await board(app, owner);
+  const objects = [note('Debout', { w: 200, h: 100, rotation: 90, rotationActive: true }), note('À côté', { x: 300, w: 100, h: 50 })];
+  const { data: { item }, id } = await save(app, owner, source, objects);
+  assert.deepEqual([item.w, item.h].map(Math.round), [350, 200]);
+  assert.deepEqual((await call(app, owner)).data.items, [item]);
+  assert.deepEqual((await call(app, owner, 'GET', id)).data.item, item);
+  // Enregistré avant que cette place soit gardée, un contenu se pose quand même.
+  sql(app, db => db.prepare("UPDATE board_objects SET payload = json_remove(payload, '$.w', '$.h') WHERE id = 'about'").run());
+  assert.deepEqual((await call(app, owner)).data.items, [{ ...item, w: 240, h: 240 }]);
+});
+
 test('retirer un contenu ne laisse aucune ligne dans la base', async t => {
   const app = await launch(t);
   const owner = await account(app.url, 'Camille');

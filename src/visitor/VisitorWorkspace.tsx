@@ -29,7 +29,7 @@ import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
-import { coveredView, withoutCovered } from '../outline/covers';
+import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import { Mark } from '../ui';
@@ -158,6 +158,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
+  const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
   const selection = useMemo(() => {
@@ -238,8 +239,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
   useLayoutEffect(() => {
     if (commentTarget && connection && (connection.linkId !== commentTarget.linkId || connection.scope !== commentTarget.scope || !connection.writable
-      || readIsCurrent && !commentEpoch)) closeComments();
-  }, [closeComments, commentEpoch, commentTarget, connection, readIsCurrent]);
+      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) closeComments();
+  }, [closeComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
 
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;
@@ -442,7 +443,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           setTouch(event.pointerType === 'touch');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
-        <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
+        <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}

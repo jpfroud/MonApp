@@ -85,6 +85,8 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
   const restoringFocus = useRef(false);
   const previewName = useId();
   const previewed = previewId === card?.id ? undefined : pins.find(pin => pin.id === previewId);
+  // Une pastille partie puis revenue ne rouvre pas son aperçu d’elle-même.
+  useEffect(() => { if (!pins.some(pin => pin.id === previewId)) setPreviewId(undefined); }, [pins, previewId]);
 
   function preview(id: string | undefined, delay = previewDelay) {
     window.clearTimeout(previewTimer.current);

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { errorText } from './error-text';
 
 export type OutlineInstructionTarget = { id: string; generation: number };
 export type OutlineInstructionRecord = { instruction: { text: string | null; version: string | null }; outlineVersion: string };
@@ -7,11 +8,11 @@ export type OutlineInstructionAccess = {
   refresh: number;
   read: (id: string, generation: number, signal: AbortSignal) => Promise<OutlineInstructionRecord>;
   save?: (target: OutlineInstructionTarget, current: OutlineInstructionRecord, text: string, signal: AbortSignal) => Promise<OutlineInstructionRecord>;
+  /** Rend à son auteur un texte que le plan referme avant son enregistrement : droit perdu, connexion coupée, étape retirée. */
+  giveBack: (text: string) => void;
 };
 
-function message(error: unknown) {
-  return error instanceof Error ? error.message : 'La consigne est momentanément indisponible.';
-}
+const message = (error: unknown) => errorText(error, 'La consigne est momentanément indisponible.');
 
 export default function OutlineInstruction({ id, generation, label, written, access, onClose }: OutlineInstructionTarget & {
   /** `written` : le plan montre déjà une consigne pour cette étape. */
@@ -33,10 +34,15 @@ export default function OutlineInstruction({ id, generation, label, written, acc
   const { read, save } = access;
   const unsaved = draft !== (basis.current.text ?? '');
   const liveRefresh = save ? 0 : access.refresh;
+  const abandoned = useRef<() => void>(undefined);
 
+  useLayoutEffect(() => { abandoned.current = unsaved && draft.trim() ? () => access.giveBack(draft) : undefined; });
   useLayoutEffect(() => {
     (editor.current ?? heading.current)?.focus();
-    return () => write.current?.abort();
+    return () => {
+      write.current?.abort();
+      abandoned.current?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -57,6 +63,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
       setFailure('');
     }, error => {
       if (controller.signal.aborted) return;
+      replacing.current = false;
       setRecord(undefined);
       setFailure(message(error));
     });
@@ -86,7 +93,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
   }
 
   function reloadRecord() {
-    replacing.current = Boolean(record && save);
+    replacing.current = Boolean(record);
     setFailure('');
     setConfirmed('');
     setRecord(undefined);
@@ -96,7 +103,10 @@ export default function OutlineInstruction({ id, generation, label, written, acc
   return <section className="presentation-outline-instruction" aria-labelledby="outline-instruction-title">
     <div className="presentation-outline-instruction-heading">
       <h3 id="outline-instruction-title" tabIndex={-1} ref={heading}>{`Consigne · ${label}`}</h3>
-      <button type="button" className="button button-secondary" onClick={onClose}>Fermer la consigne</button>
+      <button type="button" className="button button-secondary" onClick={() => {
+        abandoned.current = undefined;
+        onClose();
+      }}>Fermer la consigne</button>
     </div>
     {save && <p className="field-hint">Les membres qui peuvent lire le Plan voient cette consigne.</p>}
     {(!save || existing) && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
@@ -112,7 +122,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
     {failure && <>
       <p className="form-error" role="alert">{failure}</p>
       <div><button type="button" className="button button-secondary" onClick={reloadRecord}>
-        {record && save ? 'Remplacer la saisie par la consigne actuelle' : 'Relire la consigne'}
+        {record ? 'Remplacer la saisie par la consigne actuelle' : 'Relire la consigne'}
       </button></div>
     </>}
     {confirmed && <p className="field-hint" role="status">{confirmed}</p>}

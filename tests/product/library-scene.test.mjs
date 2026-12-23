@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { attachNativeGridAreas } from '../../server/board-native-grid-areas.mjs';
 import { portableScene } from '../../server/portable-scene.mjs';
+import { sceneBounds } from '../../server/shape-rotation.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, restoredDefaults, sceneBounds, suggestedName } from '../../src/content-library/library-scene.ts';
+import { atomicUpdateOperations } from '../../server/validation.mjs';
+import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, restoredDefaults, suggestedName } from '../../src/content-library/library-scene.ts';
 import { followPlacement } from '../../src/content-library/placement-history.ts';
+import { restingStyle } from '../../src/resting-style.ts';
 import { fullContent, picture } from './portable-content.mjs';
 
 const make = (type, more) => ({ id: randomUUID(), type, x: 0, y: 0, w: 160, h: 160, ...more });
@@ -152,6 +155,9 @@ test('rétablir garde les identifiants, sauf si une carte liée l’interdit', (
   assert.deepEqual([...copies.values()].sort(), again.objects.map(({ id }) => id).sort());
 });
 
+/** Ce que la page sait d’un contenu revenu : la création de ses objets, et le repère de ses icônes. */
+const back = (created, series = []) => ({ created: new Map(created), series: new Map(series) });
+
 test('les gestes à rétablir après un contenu le visent sous ses nouveaux identifiants, depuis son retour', () => {
   const guarded = (objectId, observedRevision) => ({ kind: 'update', objectId, patch: { rotation: 30 }, expectedFrameLayout: { w: 1, shapeRotation: { observedRevision, w: 1 } } });
   const turned = { order: 2, undo: [guarded('note', 12)], redo: [guarded('note', 11)] };
@@ -159,18 +165,71 @@ test('les gestes à rétablir après un contenu le visent sous ses nouveaux iden
   const elsewhere = { order: 4, undo: [guarded('ailleurs', 12)], redo: [guarded('ailleurs', 11)] };
   const other = { order: 5, undo: [], redo: [], scenePlacement: { id: 'pose', scene: { objects: [{ id: 'dedans', frameParentId: 'note' }] } } };
 
-  const same = followPlacement([turned, written, elsewhere, other], [{ id: 'note' }], 20);
+  const same = followPlacement([turned, written, elsewhere, other], [{ id: 'note' }], back([['note', 18]]), 20);
   assert.deepEqual(same[0], { order: 2, undo: [guarded('note', 20)], redo: [guarded('note', 20)] });
   assert.deepEqual(same[1], { ...written, richText: { ...written.richText, observedRevision: 20 } });
   // Un geste sur autre chose garde la révision où il l’a vu ; une autre pose ne se recopie pas.
   assert.equal(same[2], elsewhere);
   assert.equal(same[3], other);
 
-  const copied = followPlacement([turned, written, elsewhere, other], [{ id: 'copie' }], 20, new Map([['note', 'copie']]));
+  const copied = followPlacement([turned, written, elsewhere, other], [{ id: 'copie' }], back([['copie', 18]]), 20, new Map([['note', 'copie']]));
   assert.deepEqual(copied[0].redo, [guarded('copie', 20)]);
   assert.deepEqual(copied[1].richText, { ...written.richText, objectId: 'copie', observedRevision: 20 });
   assert.equal(copied[2], elsewhere);
   assert.equal(copied[3].scenePlacement.scene.objects[0].frameParentId, 'copie');
+});
+
+test('chaque preuve d’un geste à rétablir suit le retour de l’objet qu’elle vise', () => {
+  const created = [['grille', 17], ['note', 18], ['zone', 19]];
+  const follow = step => followPlacement([step], created.map(([id]) => ({ id })), back(created), 20)[0];
+  const fields = generation => ({ generation, fields: [{ id: 'colonne', kind: 'date' }] });
+  const cell = generation => ({ kind: 'update', objectId: 'grille', patch: { text: 'A' }, expectedText: 'B', expectedTableFields: fields(generation) });
+  assert.deepEqual(follow({ undo: [cell(3)], redo: [cell(3)] }), { undo: [cell(17)], redo: [cell(17)] }, 'cellule d’une colonne typée');
+
+  const styled = (generation, afterRevision) => ({ afterRevision, undo: [], redo: [],
+    richCell: { op: { id: 'operation', objectId: 'grille', rowId: 'ligne', expectedTableFields: fields(generation) }, originalRevision: 9 } });
+  assert.deepEqual(follow(styled(3, 12)), styled(17, 20), 'cellule mise en forme');
+
+  const remove = expectedCreatedRevision => ({ undo: [], redo: [{ kind: 'delete', objectId: 'note', expectedCreatedRevision }, { kind: 'delete', objectId: 'ailleurs', expectedCreatedRevision: 5 }] });
+  assert.deepEqual(follow(remove(4)), remove(18), 'suppression ; celle d’un autre objet garde la sienne');
+
+  const step = originRevision => ({ undo: [], redo: [], layerStep: { guard: { objectId: 'ailleurs', neighborId: 'note', direction: 1, originRevision } } });
+  assert.deepEqual(follow(step(11)), step(20), 'niveau échangé avec un objet revenu');
+
+  // Une suppression qui emporte des mises en forme se fie à la révision de son étape ; une création annulée garde la sienne.
+  const rich = (kind, afterRevision) => ({ afterRevision, undo: [], redo: [{ kind: 'delete', objectId: 'note' }], richSelection: { kind } });
+  assert.deepEqual(follow(rich('delete', 12)), rich('delete', 20));
+  assert.deepEqual(follow(rich('create', 12)), rich('create', 12));
+
+  const paint = (objectId, pictogramSeries) => ({ undo: [], redo: [{ kind: 'update', objectId, patch: { url: 'data:,' } }], pictogramSeries });
+  const [before, others, series] = [11, 12, 20].map(revision => ({ draftScope: 'portée', revision }));
+  const [red, blue, away] = followPlacement([paint('note', before), paint('note', before), paint('ailleurs', others)], [{ id: 'note' }], back(created, [['note', series]]), 20);
+  // Toutes les couleurs d’une icône partagent le repère que la page tient à jour : chaque geste rétabli le fait avancer pour le suivant.
+  for (const step of [red, blue]) assert.equal(step.pictogramSeries, series);
+  assert.equal(away.pictogramSeries, others);
+
+  const linked = expectedPrototypeRevision => ({ undo: [], redo: [{ kind: 'update', objectId: 'note', patch: { prototypeTargetId: 'zone' }, expectedPrototypeRevision }] });
+  assert.deepEqual(follow(linked(11)), linked(20), 'liaison de prototype');
+
+  // Colorer ensemble un post-it revenu et un autre resté en place : le serveur n’admet qu’une révision par lot.
+  const fill = (objectId, observedRevision) => ({ kind: 'update', objectId, patch: { fill: '#bde9e1' },
+    expectedFrameLayout: { x: 0, y: 0, parentId: null, stickyFill: { observedRevision, fill: '#fff1a5', color: null } } });
+  const batch = operations => atomicUpdateOperations(operations.map(operation => ({ id: randomUUID(), ...operation })));
+  const { redo } = follow({ undo: [], redo: [fill('note', 11), fill('ailleurs', 11)] });
+  assert.deepEqual(redo, [fill('note', 20), fill('ailleurs', 20)]);
+  assert.equal(batch(redo).length, 2);
+  assert.throws(() => batch([fill('note', 20), fill('ailleurs', 11)]), { code: 'invalid_request' });
+  // Ranger un post-it resté en place dans une zone revenue.
+  const tidy = observedRevision => ({ undo: [], redo: [{ kind: 'update', objectId: 'ailleurs', patch: { frameParentId: 'zone' },
+    expectedFrameLayout: { parentId: null, drop: { observedRevision, frames: [{ id: 'zone', w: 400 }] } } }] });
+  assert.deepEqual(follow(tidy(11)), tidy(20));
+  const clear = observedRevision => ({ undo: [], redo: [], stickyClear: { draftScope: 'portée', guard: { observedRevision, items: [{ objectId: 'note', text: 'Un' }, { objectId: 'ailleurs', text: 'Deux' }] } } });
+  assert.deepEqual(follow(clear(11)), clear(20), 'preuve commune à plusieurs post-it');
+
+  const locks = { afterRevision: 12, undo: [], redo: [], stickyLockBatch: { items: [{ objectId: 'note', locked: true, expectedLocked: false }] } };
+  assert.deepEqual(follow(locks), locks, 'le suivi des verrous connaît déjà le retour');
+  // Une coupure a caché les créations : la preuve exacte reste ancienne, et le serveur refusera plutôt que de se tromper d’objet.
+  assert.deepEqual(followPlacement([remove(4)], [{ id: 'note' }], back([]), 20)[0], remove(4));
 });
 
 test('seules les valeurs laissées par un geste annulé sont déclarées au serveur', () => {
@@ -186,6 +245,11 @@ test('seules les valeurs laissées par un geste annulé sont déclarées au serv
   current.set(plain.id, { ...current.get(plain.id), textColor: '#ffffff' });
   assert.deepEqual(left(), [{ objectId: plain.id, fields: { layer: 0, opacity: 1, textColor: '#ffffff', tags: [] } }]);
   assert.deepEqual(restoredDefaults([plain], () => plain, () => [0]), []);
+  // Une carte sans couleur est blanche : la voir en menthe, c’est qu’une personne l’a choisie.
+  const card = make('card');
+  const colored = fill => restoredDefaults([card], () => ({ ...card, fill }), (object, field) => [restingStyle(object)[field]]);
+  assert.deepEqual(colored('#fff'), [{ objectId: card.id, fields: { fill: '#fff' } }]);
+  assert.deepEqual(colored('#bde9e1'), []);
 });
 
 test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendrait pas', async () => {

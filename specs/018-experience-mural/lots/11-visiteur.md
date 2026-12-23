@@ -30,6 +30,31 @@
 - Écrans regardés à 1440 et 390 px.
 - Relectures de code et de sécurité par des agents : plus rien de bloquant tant que la contribution des visiteurs reste fermée par défaut. Les dernières corrections, sur les étapes masquées, ont leurs tests mais n’ont pas été relues. Aucune validation humaine.
 
+## Reprise
+
+Pause du 23 décembre 2026, pour le quota. La première tranche est sur la branche (`38035b64`) : tout ce que décrit « Résultat ». La suite tient dans deux correctifs, faits sur `4e6183b9` et à appliquer dans cet ordre.
+
+| Correctif | Contenu | État |
+|---|---|---|
+| `docs/plans/pause/lot-11.patch` | Présence, pour les seuls liens « Peut modifier » : avatars, curseurs et suivi entre membres et visiteurs. Ses documents sont dedans : menace TM-061, preuves, exploitation, guide, carte du code, cette fiche | Types sans erreur et 32 tests serveur sur 32 après fusion avec `4e6183b9`. Avant cette fusion, sous Chromium : `people-follow` passe, `visitor-presence` passe sauf un essai instable. Ni Firefox, ni WebKit, ni suite serveur complète |
+| `docs/plans/pause/lot-11-seance.patch` | Séance, côté serveur seulement : minuteur, laser, réactions et étape présentée | 37 tests sur 38, avec ceux de la présence. « a reading guest watches the session without reacting » échoue : un lien en lecture n’a plus de présence |
+
+**Prochaine action.** Sur la branche à jour, `git apply --index docs/plans/pause/lot-11.patch`, puis supprimer ce fichier dans le même commit. Ensuite, pour la présence :
+
+1. Rejouer l’essai « a cut empties the room… » de `visitor-presence.spec.mjs`. Il a échoué une fois sur cinq : « En direct » restait affiché après la coupure. Cause non établie ; `interrupt` coupe la dernière liaison ouverte, qui n’est peut-être pas celle d’Ana.
+2. Lancer les types, la construction, la suite serveur, puis `visitor-presence`, `people-follow`, `canvas-remote-presence` et les parcours `visitor-*` sous les trois moteurs.
+3. Regarder les écrans à 1440 et 390 px : barre des personnes, volet, bandeaux de suivi, nom sur le curseur.
+4. Faire relire par `enterprise-security-reviewer` les corrections de ses sept constats, et avec elles celles des étapes masquées, déjà poussées sans relecture. Puis pousser.
+
+**Ensuite, la séance.** Appliquer le second correctif. Choix recommandé pour un lien en lecture : recevoir le minuteur et l’étape présentée, sans liste des personnes ni envoi ; adapter l’essai qui échoue. La page reste à écrire :
+
+- Un nouveau `src/visitor/use-visitor-stage.ts`. `observe`, dans `use-visitor-live.ts`, ne sert qu’un abonné : en accepter plusieurs.
+- Reprendre les composants des membres : `LiveTimer` avec `toggle` facultatif, traînées du laser, `BoardReactions`, `Presentation` avec `shared`.
+- Un bandeau invite à rejoindre la présentation. Pendant qu’on la suit : ni modification, ni curseur, ni suivi de vue.
+- Parcours sous les trois moteurs, écrans et les deux relectures.
+
+Puis « Reste à faire », dans l’ordre. L’option V13 et la contribution des visiteurs restent désactivées par défaut.
+
 ## Décisions prises en autonomie
 
 | Choix | Autres options | Raison | Revenir en arrière |

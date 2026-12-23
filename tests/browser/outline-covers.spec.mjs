@@ -96,6 +96,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
       await expect(editor.getByText(closed, { exact: true })).toBeVisible();
     }
     expect(sent).toEqual([]);
+    expect((await (await owner.request.get(board.path)).json()).objects.find(({ id }) => id === question.id)).toMatchObject({ x: question.x, y: question.y });
     await button(editorPlan, 'Révéler Décision').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(1);
     await button(ownerPlan, 'Révéler Réponse 42').click();
@@ -193,14 +194,44 @@ test('a refused curtain replaces the last message of the plan', async ({ browser
     await expect(plan.getByText(message, { exact: true })).toHaveCount(0);
 
     // Un accès remis plus tôt lit encore l’étape : la personne qui la masque l’apprend.
-    const elsewhere = plan.getByText(/^L’étape est masquée sur le tableau\. Un jeton de lecture/u);
+    const elsewhere = plan.getByText('Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.', { exact: true });
     await expect(elsewhere).toHaveCount(0);
     expect((await page.request.post(`${board.path}/read-grants`, { headers: board.headers, data: { label: 'Export du soir', lifetime: '1h' } })).status()).toBe(201);
+    const list = plan.getByRole('list', { name: 'Repères du plan de présentation', exact: true });
+    const top = (await list.boundingBox()).y;
     await button(plan, 'Masquer Question libre').click();
     await expect(elsewhere).toBeVisible();
+    // Le message tient dans sa ligne : la liste ne bouge pas sous le pointeur.
+    expect((await list.boundingBox()).y).toBe(top);
     await button(plan, 'Révéler Question libre').click();
     await expect(elsewhere).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+test('undoing a move can send an object back under a curtain, and says where it went', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Lou Animation');
+  const { area, question } = scene();
+  const note = { ...question, x: 40, y: 60 };
+  const board = await plannedBoard(page, [area, note], [area]);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const place = async () => (await (await page.request.get(board.path)).json()).objects.find(({ id }) => id === note.id);
+  const canvas = page.getByTestId('board-canvas');
+  await (await openBoardSearch(page)).getByRole('button', { name: /Question libre/u }).click();
+  await expect.poll(async () => {
+    for (let step = 0; step < 5; step += 1) await canvas.press('Shift+ArrowUp');
+    return (await place()).y;
+  }).toBeLessThan(-60);
+  await board.cover('hide', area);
+  await expect(curtains(page)).toHaveCount(1);
+  const returned = page.getByText('Un contenu est passé sous une étape masquée.', { exact: true });
+  await expect(returned).toHaveCount(0);
+  await expect.poll(async () => {
+    for (let step = 0; step < 5; step += 1) await canvas.press('ControlOrMeta+z');
+    return (await place()).y;
+  }).toBe(note.y);
+  await expect(returned).toBeVisible();
 });
 
 test('a visitor sees the curtain too, and a read-only link never receives what it hides', async ({ browser }) => {
@@ -270,8 +301,31 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
       // Le message s’efface seul, comme celui des membres : le suivant sera bien un nouveau refus.
       await expect(refusal).toHaveCount(0, { timeout: 10_000 });
     }
-    expect(await added()).toHaveLength(1);
+    // Sa propre note n’y glisse pas non plus : elle revient à sa place.
+    await armTool(visitor, 'v');
+    const [{ x, y, w, h }] = await added();
+    const zoom = covered.width / area.w;
+    await visitor.mouse.move(covered.x + (x + w / 2) * zoom, covered.y + (y + h / 2) * zoom);
+    await visitor.mouse.down();
+    await visitor.mouse.move(covered.x + covered.width / 2, covered.y + covered.height / 2, { steps: 8 });
+    await visitor.mouse.up();
+    await expect(refusal).toBeVisible();
+    expect((await added()).map(note => [note.x, note.y])).toEqual([[x, y]]);
 
+    // Posée sur la zone pendant qu’elle est ouverte, la note se masque avec elle : l’annulation ne l’en sort pas, et dit pourquoi.
+    await board.cover('reveal', area);
+    await expect(curtains(visitor)).toHaveCount(0);
+    await visitor.mouse.move(covered.x + (x + w / 2) * zoom, covered.y + (y + h / 2) * zoom);
+    await visitor.mouse.down();
+    await visitor.mouse.move(covered.x + covered.width * .7, covered.y + covered.height * .6, { steps: 8 });
+    await visitor.mouse.up();
+    await expect.poll(async () => (await added())[0].y).toBeGreaterThan(y);
+    const [laid] = await added();
+    await board.cover('hide', area);
+    await expect(curtains(visitor)).toHaveCount(1);
+    await visitor.getByTestId('board-canvas').press('ControlOrMeta+z');
+    await expect(visitor.getByText(/^Une étape est masquée ici\./u)).toBeVisible();
+    expect((await added())[0]).toMatchObject({ x: laid.x, y: laid.y });
     await board.cover('reveal', area);
     await expect(curtains(visitor)).toHaveCount(0);
   });

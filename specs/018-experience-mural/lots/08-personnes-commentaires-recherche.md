@@ -7,6 +7,19 @@
 - Recherche : résultats comptés, ‹ ›, remplacement, filtres par type, couleur, étiquette et dernier éditeur, autres objets estompés.
 - Les fonctions existent déjà en grande partie (`ParticipantsDialog`, `CommentsPanel`, `PresenceBar`) : garder les données et refaire la présentation dans les volets flottants.
 
+## Reprise
+
+État au 23 décembre 2026, 1 h 55 UTC, pause du quota. Tout est poussé : aucun correctif à appliquer.
+
+- **Fait** : les quatre tranches du tableau « Résultat », et les suites d’une première relecture. Pendant une présentation commune, rien ne se publie sous le rideau ; le volet garde le clavier quand le fil ouvert disparaît et ne le reprend pas à la révélation ; l’aperçu, la bulle et les fenêtres de commentaires d’invités partent avec l’étape ; un fil caché suit son étape masquée.
+- **Contrôles** : suite produit entière, 2 491 tests, 0 échec, 61 ignorés, avant la fusion du lot 33 ; ensuite types, construction et 73 tests produit des commentaires et des étapes masquées. Quatorze fichiers de parcours sous les trois moteurs avant la fusion du lot 11 ; ensuite, sous Chromium, les quatre fichiers que ces fusions touchent.
+- **Reste**
+  1. Relecture de ce complément par `enterprise-reviewer`, arrêtée par la pause sans avoir rien rendu : commits postérieurs à `6164124b`, d’abord `displace` et `settle` dans `server/comment-places.mjs`.
+  2. Un point à expliquer : juste après une révélation, un focus posé sur une pastille se perd une fois sur huit environ sous Chromium, et sous WebKit. Vu dans `comment-hidden-step`, dont l’essai passe maintenant par le survol.
+  3. Suite produit, puis Firefox et WebKit, sur la tête fusionnée.
+  4. Compte rendu final à la session parente, en quinze lignes.
+- **Prochaine action** : repartir de la branche à jour, lancer la relecture du point 1 et reproduire le point 2.
+
 ## Relevé des pages publiques, 22 décembre 2026
 
 - **Suivre** : un clic sur l’avatar d’une personne, en bas, la suit ; le survol ouvre un menu qui le propose aussi. Message en bas avec « arrêter ». Faire défiler le canevas arrête le suivi.
@@ -69,6 +82,7 @@
 | Un objet supprimé laisse ses fils à leur place, réponses et fils résolus compris ; annuler les lui rend, sauf ceux qu’une personne a déplacés entre-temps | Supprimer les fils avec l’objet ; les garder sans place, comme avant | Les pages publiques de Mural ne disent rien de ce cas ; une discussion ne disparaît pas avec un post-it | Retirer l’appel `objectThreads.leave` de `server/store.mjs` |
 | Pendant le mode privé, un commentaire écrit dans le volet part sans repère, sauf sur un objet sélectionné ; une phrase rappelle qu’il est signé et lu par tous | Fermer la saisie pendant la manche | Le centre de la vue dirait ce que regarde une personne qui réfléchit ; une question reste possible, comme dans la discussion | `viewPlace` et la phrase `comments-panel__scope` dans `src/board-panels/CommentsPanel.tsx` : à la place, ne pas montrer le champ si `privateRound` |
 | Une étape masquée du plan cache aussi ses commentaires, pour tout le monde, et rien ne s’y pose | Garder les fils dans le volet ; ne les cacher qu’aux personnes qui n’animent pas | Un commentaire dit souvent ce que l’étape contient ; le rideau du lot 09 vaut déjà pour qui anime. Comme lui, ce n’est pas un contrôle d’accès : les membres reçoivent toujours ces textes, et la recherche de l’accueil les trouve | `commentUnderCover` et `uncoveredComments` dans `src/App.tsx` |
+| Un fil caché par une étape masquée la suit quand elle bouge, et reste dans ses bords quand elle rétrécit | Le laisser à son point, comme un fil posé dans le vide d’une zone visible | Déplacer la zone montrait à tous des commentaires encore masqués | `displace` et `settle` dans `server/comment-places.mjs` |
 | Une modification commencée retient la carte que l’on demande de fermer ; une fermeture imposée la garde en brouillon | L’enregistrer d’office ; la perdre | Rien ne se perd et rien ne se publie sans un geste | `holdsRevision` dans `src/board-panels/comment-drafts.ts` |
 | Un envoi sans réponse rend son texte et attend un nouveau geste, à part si un autre texte s’écrit déjà | Le renvoyer tout seul ; joindre les deux textes | La personne sait ce qui est parti ; le renvoi n’écrit jamais deux commentaires (`requestId`), et deux textes ne se mêlent pas | `send` dans `src/board-panels/use-board-comments.ts`, `restore` dans `comment-drafts.ts` |
 | Les textes commencés restent dans l’onglet : quitter le tableau ne demande rien, y revenir les rend ; fermer la page ou se déconnecter prévient d’abord | Retenir la sortie du tableau, comme pour les textes d’objets ; garder ces textes sur l’appareil | Rien à confirmer pour aller et venir ; après une déconnexion, rien ne reste pour la personne suivante | `keptCommentDrafts` et `confirmCommentLoss` dans `comment-drafts.ts` |
@@ -93,7 +107,7 @@
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
 | Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
-| B. Commentaires (moitié de T18) | livrée, rejouée sous les trois moteurs | `canvas-comment-threads` (12 parcours), `comment-mode` (6), `comment-slow-answers` (10), `comment-situations` (4), `comment-unsaved-revision` (3), `comment-preview` (3), `comment-deleted-object` (3), `comment-hidden-step` (2), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (9 sur 9 avec le vrai code de l’image `856a63a` ; la CI, qui ne l’a pas, en ignore deux), `comment-object-threads.test.mjs`, `comment-threads.test.mjs`, `comment-writing.test.mjs` |
+| B. Commentaires (moitié de T18) | livrée, rejouée sous les trois moteurs | `canvas-comment-threads` (12 parcours), `comment-mode` (6), `comment-slow-answers` (10), `comment-situations` (4), `comment-unsaved-revision` (3), `comment-preview` (3), `comment-deleted-object` (3), `comment-hidden-step` (5), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (9 sur 9 avec le vrai code de l’image `856a63a` ; la CI, qui ne l’a pas, en ignore deux), `comment-object-threads.test.mjs`, `comment-hidden-steps.test.mjs`, `comment-threads.test.mjs`, `comment-writing.test.mjs` |
 | C. Recherche et remplacement (moitié de T18) | livrée | `search-panel` (8 parcours), `breakout-navigation-lock`, `board-outline-focus`, `find-replace`, `sticky-search-color`, `sticky-search-editor` et `object-search-editor` sous les trois moteurs, `tests/product/search-filters.test.mjs` |
 
 **Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
@@ -113,7 +127,6 @@
 **Reste**
 
 - Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
-- Supprimer sous une étape masquée une liaison, ou un objet qui dépasse de sa zone, laisse son fil là où était son milieu ou son bord, parfois hors du rideau.
 - Inviter une personne en la mentionnant dans un commentaire, nouveauté de Mural du 22 décembre 2026 : ici la mention ne propose que les membres du tableau. L’invitation passe par les droits de « Partager ».
 - Un brouillon de commentaire se perd si l’on recharge la page ; déplacer un fil ne s’annule pas avec Ctrl+Z.
 - Un objet créé ou importé, puis jamais modifié, n’a pas de dernier éditeur : la table existante n’attribue que les modifications.

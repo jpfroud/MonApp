@@ -76,6 +76,13 @@ function gridPlaceInput(input, object) {
   return { after: after === null ? null : identifier(after), index };
 }
 
+/** Une zone qui revient en grille annonce l’ordre de ses post-it ; le rangement ne garde que ceux qu’elle tient vraiment. */
+function gridOrderInput(input, object) {
+  if (object.type !== 'frame' || object.frameParentId || object.groupId || !Array.isArray(input) || input.length > gridAreaLimit
+    || new Set(input).size !== input.length) throw invalid('Ordre de la zone en grille invalide.');
+  return { ...object, gridArea: { version: 1, noteIds: input.map(identifier) } };
+}
+
 export function operationInput(input, allowStickyBatch = false) {
   if (Object.hasOwn(requireRecord(input), 'expectedConnectionStyle')) {
     if (!allowStickyBatch) throw invalid('Utilisez la commande groupée de style de connexion.');
@@ -84,8 +91,9 @@ export function operationInput(input, allowStickyBatch = false) {
   if (Object.hasOwn(requireRecord(input), 'expectedStickyStyle')) throw invalid('Utilisez la commande groupée de style de post-it.');
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
-    expectedTableFields, prototypeBranchVersion, gridPlace } = requireRecord(input);
+    expectedTableFields, prototypeBranchVersion, gridPlace, gridOrder } = requireRecord(input);
   if (Object.hasOwn(input, 'gridPlace') && kind !== 'create') throw invalid('La place dans la grille accompagne la création d’un post-it.');
+  if (Object.hasOwn(input, 'gridOrder') && kind !== 'create') throw invalid('L’ordre des post-it accompagne la création d’une zone.');
   if (Object.hasOwn(input, 'expectedDiagramMove')) throw invalid('Utilisez la commande de déplacement du diagramme.');
   if (Object.hasOwn(input, 'expectedDocumentRevision')) throw invalid('Utilisez la commande de fusion du document.');
   if (Object.hasOwn(input, 'expectedTextBackground')) throw invalid('Utilisez la commande de fond du texte.');
@@ -129,7 +137,8 @@ export function operationInput(input, allowStickyBatch = false) {
       if (declaresPrototypeBranchVersion && validated.prototypeBranch?.andCheckboxId === undefined) {
         throw invalid('La version de condition à la création exige une navigation composée.');
       }
-      return { id, kind, object: validated, ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
+      return { id, kind, object: gridOrder === undefined ? validated : gridOrderInput(gridOrder, validated),
+        ...(declaresPrototypeBranchVersion ? { prototypeBranchVersion } : {}),
         ...(gridPlace !== undefined && { gridPlace: gridPlaceInput(gridPlace, validated) }) };
     }
     case 'update': {

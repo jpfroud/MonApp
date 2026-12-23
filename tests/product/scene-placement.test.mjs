@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { growText } from '../../src/text-resize.ts';
 import { copiedContent, fullContent, picture } from './portable-content.mjs';
@@ -442,8 +443,12 @@ test('un compte envoie quatre contenus à la fois, et un envoi coupé rend sa pl
   denied(await f.ask(f.owner, item(), 'PUT', kept), 429, 'rate_limited');
   assert.equal((await placing(f, f.board, command('Ailleurs', other), other)).status, 201);
   open.shift().abandon();
-  let next;
-  do next = await placing(f, f.board, command('Suivant')); while (next.status === 429);
+  // Le serveur apprend la coupure un peu après elle.
+  let next = await placing(f, f.board, command('Suivant'));
+  for (let turn = 0; next.status === 429 && turn < 100; turn++) {
+    await delay(50);
+    next = await placing(f, f.board, command('Suivant'));
+  }
   assert.equal(next.status, 201, JSON.stringify(next.data));
   assert.deepEqual((await Promise.all(open.map(one => one.finish()))).map(({ status }) => status), [201, 201, 201]);
   assert.deepEqual(await texts(f), ['Ailleurs', 'Posé', 'Suivant']);
@@ -633,6 +638,24 @@ test('les outils retirés et la manche privée s’appliquent à la pose entièr
   assert.ok(round.status < 300, JSON.stringify(round.data));
   denied(await placing(f, f.board, body([note('Pendant la manche')]), editor), 409, 'scene_placement_private_round');
   assert.deepEqual(await texts(f), ['Photo', 'Seul']);
+});
+
+test('une carte synchronisée revient après le contenu de sa carte, jamais sur une autre carte du même identifiant', async t => {
+  const f = await launch(t);
+  const card = { id: randomUUID(), type: 'card', x: 0, y: 0, w: 228, h: 125, text: 'Carte', cardStatus: 'todo' };
+  const twin = { id: randomUUID(), type: 'card', cardMirrorOf: card.id, x: 300, y: 0, w: 228, h: 125 };
+  const own = await placed(f, [card]);
+  const again = object => placing(f, f.board, { action: 'place', id: randomUUID(), draftScope: own.draftScope, scene: { objects: [object] } });
+  let placement = own.id;
+  for (const object of [card, card, { ...card, text: 'Autre carte' }]) {
+    assert.equal((await own.change({ kind: 'create', object: twin })).type, 'op');
+    assert.equal((await own.change({ kind: 'delete', objectId: twin.id })).type, 'op');
+    assert.equal((await own.undo(placement)).status, 201);
+    const { status, data } = await again(object);
+    assert.equal(status, 201, JSON.stringify(data));
+    placement = data.receipt.id;
+  }
+  assert.equal((await own.change({ kind: 'create', object: twin })).code, 'card_mirror_source');
 });
 
 test('un contenu déposé dans une zone y entre ; sans elle, il reste où il est tombé', async t => {

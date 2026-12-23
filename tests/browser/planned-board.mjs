@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { presentationOutlinePanel } from './support.mjs';
 
-/** Tableau dont le plan suit `steps`, avec les commandes de masquage et de consigne par l’API. */
+/** Tableau dont le plan suit `steps`, avec les commandes d’ajout, de masquage et de consigne par l’API. */
 export async function plannedBoard(page, objects, steps) {
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Révélations', objects } });
   expect(imported.status()).toBe(201);
@@ -20,12 +20,13 @@ export async function planBoard(page, id, steps) {
     return response.json();
   };
   let { outline } = await (await page.request.get(`${path}/presentation-outline`, { headers })).json();
-  for (const step of steps) {
+  const pin = async step => {
     ({ outline } = await patch('/presentation-outline', { action: 'add', kind: step.type, objectId: step.id,
       observedRevision: revision, expectedVersion: outline.version, draftScope }));
-  }
+  };
+  for (const step of steps) await pin(step);
   const generation = step => outline.steps.find(item => item.id === step.id).generation;
-  return { id, path, headers, draftScope,
+  return { id, path, headers, draftScope, pin,
     cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id, generation: generation(step), draftScope }),
     instruct: (step, text) => patch('/presentation-outline/instructions', { objectId: step.id, generation: generation(step), text,
       expectedVersion: null, expectedOutlineVersion: outline.version, observedRevision: revision, draftScope }) };
