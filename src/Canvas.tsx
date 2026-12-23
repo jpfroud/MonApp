@@ -2361,6 +2361,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const editedRequest = useRef<string | null>(null);
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
+  /** Trait qui suit la souris sans appui, une fois le laser choisi. */
+  const hoverLaser = useRef<LaserStroke>(undefined);
   const laserKey = useRef<{ code: string; timer?: number; stroke?: LaserStroke; touchId?: number } | null>(null);
   const temporaryToolClick = useRef(false);
   const doubleClickStartedOnTemporaryTool = useRef(false);
@@ -2533,7 +2535,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (occupied.has(cell)) continue;
           occupied.add(cell);
         }
-        const name = occupied && markers >= 10 ? '' : markedName(peer, 17);
+        const name = occupied && markers >= 10 ? '' : `${current.current.animators?.has(peer.userId) ? '★ ' : ''}${markedName(peer, 17)}`;
         const sprites = name ? cursorSprites.current : cursorStamps.current;
         const spriteKey = name ? peer.userId : peer.color;
         let sprite = sprites.get(spriteKey);
@@ -3232,6 +3234,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!localLaser.current.length) laserKey.current.stroke = undefined;
       else if (current.current.canLaser) sendLaser(laserKey.current.stroke, now);
     }
+    if (hoverLaser.current && localLaser.current.length && current.current.canLaser) sendLaser(hoverLaser.current, now);
     const paintLasers = Boolean(laserOverlay?.trails.length || localLaser.current.length);
     if (!paintCursors && !paintLasers && !cursorInk.current) return;
     const overlay = cursorSurface.current?.getContext('2d');
@@ -3268,11 +3271,26 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const point = toWorld(screen, viewport.current);
     if (!voting || !pointInCanvas(point)) return;
     // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
-    const candidates = orderedObjects.current.filter(object => canvasObjectNavigable(object) && voting.accepts(object)).reverse();
+    const mark = voteMarkAt(screen);
+    if (mark) return voting.press(mark, true);
+    const navigable = orderedObjects.current.filter(object => canvasObjectNavigable(object));
+    const candidates = navigable.filter(object => voting.accepts(object)).reverse();
     const context = surface.current?.getContext('2d');
     const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
+    else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+  }
+
+  /** Pastille de ses propres votes sous ce point de l’écran. */
+  function voteMarkAt(screen: Vector) {
+    const origin = surface.current?.getBoundingClientRect();
+    if (!origin) return;
+    const x = origin.left + screen.x, y = origin.top + screen.y;
+    return [...voteMarkLayer.current?.children ?? []].flatMap(element => {
+      const box = element.getBoundingClientRect();
+      return element instanceof HTMLElement && box.width && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? [element.dataset.objectId] : [];
+    }).at(-1);
   }
 
   function placeWorld({ x, y, zoom }: Viewport) {
@@ -6754,6 +6772,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function clearLocalLaser() {
     usedLaser.current = false;
+    hoverLaser.current = undefined;
     localLaser.current = [];
     current.current.onLaser?.(null);
     requestDraw(false);
@@ -8198,6 +8217,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       refusedCopy.current = null;
     }
     let action = interaction.current;
+    if (!action && current.current.tool === 'laser' && current.current.canLaser && event.type === 'pointermove' && event.pointerType === 'mouse' && !event.buttons && !space.current) {
+      const traced = toWorld(screen, viewport.current);
+      if (pointInCanvas(traced)) hoverLaser.current = traceLaser(traced, hoverLaser.current);
+    } else hoverLaser.current = undefined;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
       return;
@@ -9173,8 +9196,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      if (!selectedIds.length && !interaction.current && !editing.current && current.current.onExitCanvasOnly) {
-        current.current.onExitCanvasOnly();
+      if (!selectedIds.length && !interaction.current && !editing.current && current.current.onIdleEscape) {
+        current.current.onIdleEscape();
         return;
       }
       reactionPress.current = null;
@@ -9474,6 +9497,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             laserKey.current.stroke = undefined;
             clearLocalLaser();
           }
+          hoverLaser.current = undefined;
           if (inspectKey.current !== null) hideObjectPreview();
           refreshResizeCursor(event.currentTarget);
           placeEraserCursor();

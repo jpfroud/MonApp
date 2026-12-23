@@ -37,7 +37,9 @@
 
 **Résultat.** Points 1 à 8 livrés le 23 décembre 2026 ; le point 9 reste à faire. Code dans `src/mind-map-tools/` : `branch-layout.ts` (place, taille, disposition, voisins), `tree-layout.ts` (arbre commun avec Mermaid), `MindMapTools.tsx` (boutons), `folded-branches.ts` (repli gardé). Aucune donnée nouvelle.
 
-Preuves : `tests/product/mind-map-layout.test.mjs`, `tests/browser/mind-map-building.spec.mjs` (40 nœuds au clavier, 37 par les boutons des quatre côtés, déplacement, suppression, coupe, annulation, verrou, saisie d’une autre personne, 621 nœuds, repli rechargé, lecteur, 390 px) et l’invité dans `tests/browser/visitor-tools.spec.mjs`. Le 23 décembre 2026 : Chromium, 13 fichiers, 138 réussis et 1 ignoré ; avec `SLOW=250`, 5 fichiers, 64 réussis ; suite produit, 2 744 réussis et 63 ignorés ; Firefox et WebKit : voir ci-dessous.
+Preuves : `tests/product/mind-map-layout.test.mjs`, `tests/browser/mind-map-building.spec.mjs` (40 nœuds au clavier, 37 par les boutons des quatre côtés, déplacement, suppression, coupe, annulation, verrou, saisie d’une autre personne, 621 nœuds, repli rechargé, lecteur, 390 px) et l’invité dans `tests/browser/visitor-tools.spec.mjs`. Le 23 décembre 2026 : Chromium, 13 fichiers, 138 réussis et 1 ignoré ; avec `SLOW=250`, 5 fichiers, 64 réussis ; suite produit, 2 744 réussis et 63 ignorés ; Firefox, 13 fichiers, 134 réussis et 5 ignorés ; WebKit, 133 réussis, 5 ignorés et 1 échec, corrigé ensuite.
+
+Cet échec (`object-bar-creation`, barre d’un texte qui se décale à la fermeture) venait du lot : le calque des boutons redessinait le canevas même sans carte mentale. Environ 4 échecs sur 85 avec le lot, 0 sur 80 avant lui, 0 sur 120 après correction, sous la même charge.
 
 Deux attentes de `mind-map.spec.mjs` ont changé avec la règle : un nœud emporte son descendant, et le repli survit au rechargement.
 

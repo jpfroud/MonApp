@@ -259,14 +259,14 @@ test('a designated person gathers the group, holds its view and hides its pointe
     await expect(own(hide)).toBeChecked();
     await own(gather).click();
     for (const view of [owner, guest]) await expect(status(view, 'Vous suivez Dominique Relais')).toBeVisible();
-    await button(guide, 'Prendre la main').click();
+    await button(guide, 'Garder les vues avec moi').click();
     for (const view of [owner, guest]) await expect(status(view, 'Dominique Relais guide votre vue')).toBeVisible();
 
     // Le rôle retiré rend aussitôt leur vue aux personnes suivies, et la personne redevient un éditeur comme les autres.
     await designate(false);
     for (const view of [owner, guest]) await expect(status(view, 'Dominique Relais guide votre vue')).toHaveCount(0);
-    await expect(button(guide, 'Rendre la main')).toHaveCount(0);
-    await expect(button(guide, 'Prendre la main')).toHaveCount(0);
+    await expect(button(guide, 'Les libérer')).toHaveCount(0);
+    await expect(button(guide, 'Garder les vues avec moi')).toHaveCount(0);
     await avatar.click();
     await expect(own('Demander à être suivi')).toBeVisible();
     for (const name of [gather, hide]) await expect(own(name)).toHaveCount(0);
@@ -401,6 +401,12 @@ test('on a phone the owner designates from sharing and the facilitator limits th
     await expect(commands.getByRole('menuitem', { name: 'Plan de présentation', exact: true })).toBeVisible();
     await expect(commands.getByRole('menuitem', { name: 'Animer', exact: true })).toHaveCount(0);
     await guest.keyboard.press('Escape');
+    await expect(async () => {
+      await button(guide, 'Plus de commandes').click();
+      const offered = await guide.getByRole('menuitem', { name: 'Animer', exact: true }).isVisible();
+      await guide.keyboard.press('Escape');
+      expect(offered, 'Le téléphone apprend le droit d’animer').toBe(true);
+    }).toPass();
     await openFacilitation(guide, 'Outils des participants');
     const limits = card(guide, 'Outils des participants');
     await limits.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();

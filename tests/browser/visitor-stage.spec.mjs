@@ -111,7 +111,7 @@ test('reactions and the laser reach a guest, who reacts too', async ({ browser }
     const stage = await canvasStage(guest);
     // Une réaction ne dure qu’un instant : Ana doit déjà s’être présentée.
     await expect.poll(() => host.frames.some(({ type, peers }) => type === 'presence' && peers.some(({ name }) => name.startsWith('Ana')))).toBe(true);
-    host.send({ type: 'reaction', kind: 'celebrate' });
+    host.send({ type: 'reaction', kind: 'confetti' });
     await expect(guest.getByTestId('celebration')).toBeAttached();
     const pointing = setInterval(() => host.send({ type: 'laser', points: [{ x: -20, y: 240 }, { x: 0, y: 240 }, { x: 20, y: 240 }] }), 120);
     try {

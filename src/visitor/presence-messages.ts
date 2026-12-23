@@ -1,5 +1,5 @@
 import type { TypingPreview } from '../typing/typing-previews';
-import type { BoardView, Point, ReactionKind, WorkshopTimerState } from '../model';
+import type { BoardView, Point, LiveReactionKind, WorkshopTimerState } from '../model';
 import type { VisitorAnimal } from './identity';
 
 /** Une personne présente, telle qu’un visiteur la voit : un nom affiché, une couleur, un animal si elle vient sans compte. */
@@ -20,7 +20,7 @@ export interface VisitorPresentation {
 }
 
 export type VisitorPresenceMessage =
-  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; typing?: 1 }
+  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1 }
   | ({ type: 'visitor-typing'; person: string | null } & Omit<TypingPreview, 'userId'>)
   | { type: 'visitor-typing-end'; ids: string[] }
   | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
@@ -32,6 +32,6 @@ export type VisitorPresenceMessage =
   | { type: 'visitor-focus-request'; id: string; name: string; mode: 'ask' | 'gather' }
   | { type: 'visitor-timer'; timer: WorkshopTimerState | null }
   | { type: 'visitor-presentation'; presentation: VisitorPresentation | null }
-  | { type: 'visitor-reactions'; reactions: { id: string; person: string | null; name: string; kind: ReactionKind }[] }
+  | { type: 'visitor-reactions'; reactions: { id: string; person: string | null; name: string; kind: LiveReactionKind; count?: number }[] }
   | { type: 'visitor-laser'; trails: { id: string; person: string | null; color: string; points: Point[] }[] }
   | { type: 'visitor-laser-clear'; ids: string[] };

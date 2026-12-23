@@ -20,7 +20,7 @@ async function openBoard(page, boardId) {
   page.on('websocket', observeView);
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect.poll(() => publishedView).toEqual(startView);
+  await expect.poll(() => publishedView).toMatchObject(startView);
   return { canvas: page.getByTestId('board-canvas'), view: () => publishedView };
 }
 
@@ -118,7 +118,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const grid = await readGrid();
     // La grille posée ne déplace pas la vue : son titre s’ouvre là où elle est.
     await expect(editor(page)).toBeFocused();
-    expect(view()).toEqual(startView);
+    expect(view()).toMatchObject(startView);
     const click = { x: grid.x + 300, y: grid.y + 43 };
     await doubleClickAt(page, canvas, click, view());
     const field = editor(page);

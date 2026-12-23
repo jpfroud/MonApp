@@ -119,6 +119,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
+  await redoReady(page);
 
   const clipboardBeforeDelete = await page.evaluate(() => navigator.clipboard.readText());
   await selectShape(canvas, shape);

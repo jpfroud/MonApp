@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
+import { organizationInviteId } from './organization-invites.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 
 export const organizationSchema = `
@@ -70,7 +72,7 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, ssoVisibilityFor, requireOrganizationSso = () => {} }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -87,6 +89,9 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     deleteMember: "DELETE FROM organization_members WHERE organization_id = ? AND user_id = ? AND role <> 'owner'",
     members: `SELECT u.id AS user_id, u.name, u.email, m.role FROM organization_members m JOIN users u ON u.id = m.user_id
       WHERE m.organization_id = ? ORDER BY m.role <> 'owner', u.name COLLATE NOCASE, u.id`,
+    recoverableArchive: `SELECT 1 FROM organization_boards l JOIN boards b ON b.id = l.board_id
+      JOIN board_archive_dates a ON a.board_id = b.id AND a.owner_id = b.owner_id
+      WHERE l.organization_id = ? AND b.owner_id = ? AND b.archived = 1 AND a.archived_at > ? LIMIT 1`,
     organizationBoards: `SELECT l.board_id, l.space_id, b.owner_id, m.role AS previous_role
       FROM organization_boards l JOIN boards b ON b.id = l.board_id
       LEFT JOIN board_members m ON m.board_id = l.board_id AND m.user_id = ?
@@ -347,6 +352,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         if (boards.some(({ owner_id }) => owner_id === userId)) {
           throw new RequestError(409, 'organization_board_owner', 'Ce membre possède encore un tableau actif dans cette organisation.');
         }
+        // Une page ouverte avant la transmission n’envoie pas de destinataire : ses archives n’auraient plus personne pour les restaurer.
+        if (statement.recoverableArchive.get(organizationId, userId, now() - archiveRecoveryWindow)) {
+          throw new RequestError(409, 'organization_board_owner', 'Ce membre possède encore un tableau archivé. Rechargez la page pour choisir qui le reçoit.');
+        }
         const change = removeMembership(organizationId, userId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: actor, subjectId: userId, previousRole: member.role });
         return { ...change, changed: true };
@@ -360,7 +369,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           throw limited('Cette organisation a déjà atteint sa limite d’invitations actives.');
         }
         statement.createInvite.run(tokenHash, organizationId, expiresAt);
-        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, role: 'member' });
+        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role: 'member' });
       });
     },
     redeemInvite(tokenHash, userId, principal) {

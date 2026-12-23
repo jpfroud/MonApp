@@ -1,6 +1,6 @@
 import type { BoardSummary } from '../model';
 
-export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'organization';
+export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'spaces' | 'organization';
 export type RoomRole = 'viewer' | 'commenter' | 'editor';
 export type Organization = { id: string; name: string; role: 'owner' | 'member' };
 export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null };

@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
+import { acknowledgePrivateMode, armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, privateModeRead, registerByApi, showObjectProperties } from './support.mjs';
 import { holdFor } from './touch-support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
@@ -21,7 +21,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 test.use({ trace: 'off', screenshot: 'off' });
 test.skip(!certificates, 'Certificats TLS jetables requis.');
 
-async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }, extraObjects = []) {
+async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }, extraObjects = [], readIntro = false) {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -42,6 +42,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   /** Tout ce que le navigateur reçoit : messages réseau et réponses du serveur, fichiers de l’application exceptés. */
   async function open(size) {
     const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', locale: 'fr-FR', serviceWorkers: 'block', ...size });
+    if (!readIntro) await acknowledgePrivateMode(context);
     contexts.push(context);
     const page = await context.newPage();
     const received = [];
@@ -117,9 +118,9 @@ async function revealAll(page) {
   await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
 }
 
-async function withWorkshop(browser, size, run, extraObjects) {
+async function withWorkshop(browser, size, run, extraObjects, readIntro) {
   const cleanup = [];
-  try { await run(await openWorkshop(browser, cleanup, size, extraObjects)); }
+  try { await run(await openWorkshop(browser, cleanup, size, extraObjects, readIntro)); }
   finally { for (const close of cleanup.reverse()) await close(); }
 }
 
@@ -228,6 +229,7 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
   await withWorkshop(browser, phone, async ({ owner, member, path, read }) => {
     await startRound(owner.page);
     await expect(bar(member.page)).toBeVisible();
+    await privateModeRead(member.page);
     const attempts = [];
     let committed;
     await member.page.route(`**${path}/private-workshop`, async route => {
@@ -279,6 +281,7 @@ test('a note still unsent when the round ends stays with its author instead of b
   await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
     await startRound(owner.page);
     await expect(bar(member.page)).toBeVisible();
+    await privateModeRead(member.page);
     await member.page.route(`**${path}/private-workshop`, route => route.request().method() === 'POST' && route.request().postDataJSON().text ? route.abort('failed') : route.continue());
     await member.page.keyboard.press('n');
     await member.page.mouse.click(700, 560);
@@ -823,6 +826,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     // Retirée pendant un envoi que le serveur refuse : le retrait part quand même.
     const { page } = member;
     await expect(bar(page)).toBeVisible();
+    await privateModeRead(page);
     let refuse;
     const refusal = new Promise(resolve => { refuse = resolve; });
     let held = 0;
@@ -865,6 +869,7 @@ test('during a round, typing on the outline of another person writes nothing and
   await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
     await startRound(owner.page);
     await expect(bar(member.page)).toBeVisible();
+    await privateModeRead(member.page);
     const common = await read(owner);
     await owner.page.keyboard.press('n');
     await owner.page.mouse.click(700, 560);

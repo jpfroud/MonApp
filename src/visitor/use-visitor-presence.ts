@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { followEndedNotice } from '../board-panels/follow-state';
+import { followEndedNotice, heldLeaveDelay } from '../board-panels/follow-state';
 import { useFollowedView } from '../board-panels/use-followed-view';
 import type { BoardView, CursorOverlay, Point } from '../model';
 import { holdsBoardFocus } from '../typing/typed-keys';
@@ -201,10 +201,21 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     follow(null);
   }, [follow]);
 
+  const askedToLeave = useRef(-Infinity);
+  /** Quitte une vue retenue à la seconde demande rapprochée ; rend faux à la première, qui prévient. */
+  const leaveHeld = useCallback(() => {
+    const now = performance.now();
+    if (now - askedToLeave.current > heldLeaveDelay) { askedToLeave.current = now; return false; }
+    askedToLeave.current = -Infinity;
+    navigatedAt.current = now;
+    follow(null);
+    return true;
+  }, [follow]);
+
   /** La liste dit le nom, la couleur et l’animal du moment. */
   const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
   return { available, connected: Boolean(channel), ...room, overlay: overlay.current, typing: typing.control, following: following && { ...following, ...present(following), held },
-    offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, shareView, sharePointer,
+    offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, leaveHeld, shareView, sharePointer,
     release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
 }
 export type VisitorPresence = ReturnType<typeof useVisitorPresence>;

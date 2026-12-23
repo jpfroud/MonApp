@@ -28,6 +28,7 @@ export function createOrganizationDepartures(db, {
     groupRole: `SELECT 1 FROM space_group_grants g JOIN scim_group_members m ON m.directory_id = g.directory_id AND m.group_id = g.group_id
       WHERE g.space_id = ? AND m.user_id = ? LIMIT 1`,
     owner: `SELECT u.id, u.name FROM organization_members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ? AND m.role = 'owner'`,
+    member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
     managed: `SELECT 1 FROM scim_directory_users u JOIN scim_directories d ON d.id = u.directory_id WHERE d.organization_id = ? AND u.user_id = ?`,
     // Une archive au délai dépassé ne se restaure plus : elle reste où elle est.
     owned: `SELECT b.id, b.name, b.archived FROM organization_boards l JOIN boards b ON b.id = l.board_id
@@ -92,6 +93,26 @@ export function createOrganizationDepartures(db, {
     const notes = privateNotes(userId, [...owned, ...shared].map(({ id }) => id));
     const basis = ['organization-exit', userId, principal?.sessionHash, organizationId, organization.role, heir.id, owned, shared, rooms, notes];
     return { organization, heir, owned, shared, rooms, notes, reason, basis };
+  }
+
+  /** Retrait décidé par le propriétaire de l’espace : des nombres pour lui, jamais un titre qu’il n’a pas le droit de lire. */
+  function inspectHandover(organizationId, actorId, memberId, heirId, principal) {
+    organizations.requireMembership(organizationId, actorId, principal, true);
+    if (memberId === actorId) throw new RequestError(403, 'forbidden', 'Vous ne pouvez pas vous retirer vous-même de cet espace.');
+    const member = statement.member.get(organizationId, memberId);
+    if (!member) throw new RequestError(404, 'organization_member_not_found', 'Cette personne n’est plus membre de l’espace.');
+    if (heirId === memberId || !statement.member.get(organizationId, heirId) || !accountActive(heirId)) {
+      throw refused('departure_heir_unavailable', 'La personne choisie ne peut pas recevoir ces tableaux. Choisissez un autre membre actif de l’espace.');
+    }
+    const owned = statement.owned.all(organizationId, memberId, now() - archiveRecoveryWindow);
+    const shared = statement.shared.all(memberId, organizationId);
+    const prepared = owned.filter(({ id }) => frameStages.hasPreparedBoard(id)).map(({ id }) => id);
+    const notes = privateNotes(memberId, [...owned, ...shared].map(({ id }) => id));
+    const basis = ['organization-handover', actorId, principal?.sessionHash, organizationId, memberId, member.role, heirId,
+      owned.map(({ id, archived }) => [id, archived]), prepared, notes];
+    // Second reçu, sans la liste des tableaux : sans lui, une personne qui modifie sans cesse les siens empêcherait son retrait.
+    const wholeBasis = ['organization-handover-whole', actorId, principal?.sessionHash, organizationId, memberId, heirId];
+    return { member, owned, prepared, notes, basis, wholeBasis };
   }
 
   return {
@@ -183,7 +204,44 @@ export function createOrganizationDepartures(db, {
           boardIds: [...new Set([...change.boardIds, ...active])], revokedBoardIds: [...new Set([...change.revokedBoardIds, ...active])] };
       });
     },
+    previewHandover(organizationId, actorId, memberId, heirId, principal) {
+      return transaction(() => {
+        const { owned, prepared, notes, basis, wholeBasis } = inspectHandover(organizationId, actorId, memberId, heirId, principal);
+        const archived = owned.filter(board => board.archived).length;
+        const time = Date.now();
+        return { active: owned.length - archived, archived, prepared: prepared.length, notes, ...receipts.issue(time, basis),
+          wholeToken: receipts.issue(time, wholeBasis).token };
+      }, 'DEFERRED');
+    },
+    /** Tous les tableaux, puis le retrait, ou rien. Le départ d’une personne ne laisse aucun tableau sans propriétaire présent. */
+    handOver(organizationId, actorId, memberId, sessionHash, { heirId, token, whole }, principal) {
+      return transaction(() => {
+        const time = Date.now();
+        requireCurrentSession(actorId, sessionHash, time);
+        let state;
+        try { state = inspectHandover(organizationId, actorId, memberId, heirId, principal); } catch (error) {
+          if (error instanceof RequestError && error.code === 'organization_member_not_found') throw changed();
+          throw error;
+        }
+        const { member, owned, prepared, basis, wholeBasis } = state;
+        confirm(time, token, whole ? wholeBasis : basis);
+        const createdAt = new Date(time).toISOString();
+        for (const id of prepared) frameStages.clearBoard(id);
+        for (const { id } of owned) transferBoard(id, memberId, heirId, createdAt, actorId);
+        const change = organizations.dropMember(organizationId, memberId);
+        audit.record(organizationId, { type: 'organization.member.removed', actorId, subjectId: memberId, previousRole: member.role, createdAt });
+        const active = owned.filter(board => !board.archived).map(({ id }) => id);
+        return { transferred: owned.length > 0, changed: true, notificationsChanged: change.notificationsChanged,
+          boardIds: [...new Set([...change.boardIds, ...active])], revokedBoardIds: [...new Set([...change.revokedBoardIds, ...active])] };
+      });
+    },
   };
+}
+
+export function handoverInput(input) {
+  const { heirId, token, whole, ...rest } = input;
+  if (Object.keys(rest).length || typeof heirId !== 'string' || typeof token !== 'string' || (whole !== undefined && whole !== true)) throw invalid('Retrait du membre invalide.');
+  return { heirId, token, whole };
 }
 
 export function spaceRemovalInput(input) {

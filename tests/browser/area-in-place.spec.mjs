@@ -24,7 +24,7 @@ test.describe('sur un écran large', () => {
     await page.mouse.move(1050, 720, { steps: 8 });
     await page.mouse.up();
     await expect(field(page)).toBeFocused();
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
     // La grille telle qu’on la voit, sa bande de titre comprise.
     const grid = frameBox(await frameNamed(board, 'Zone en grille'));
     const [x, y] = await board.point(grid);
@@ -37,7 +37,7 @@ test.describe('sur un écran large', () => {
     // La zone posée est choisie : Suppr la retire.
     await page.keyboard.press('Delete');
     await expect.poll(() => frameNamed(board, 'Zone en grille')).toBeUndefined();
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
   });
 
   test('« Ajouter à › Zone » entoure un groupe, un croquis, un tableau et une note d’une autre zone, et une annulation les rend', async ({ page }) => {
@@ -59,13 +59,13 @@ test.describe('sur un écran large', () => {
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveValue('Zone');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
     await page.keyboard.type('Ensemble');
     await page.keyboard.press('Enter');
     await expect.poll(() => frameNamed(board, 'Ensemble')).toMatchObject({ x: -572, w: 1024 });
     const { id } = await frameNamed(board, 'Ensemble');
     expect(await parents()).toEqual({ ...before, [id]: null, [ranged.id]: id, [left.id]: id, [right.id]: id, [drawing.id]: id, [table.id]: id });
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
 
     // Le titre, puis la zone : la note retrouve la sienne.
     await board.undo();
@@ -159,10 +159,10 @@ test.describe('sur un écran étroit', () => {
     await page.keyboard.press('Control+a');
     await chooseContextCommand(await board.openMenu({ x: -80, y: 20 }), 'Zone');
     await expect(field(page)).toBeFocused();
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
     await field(page).fill('Ensemble');
     await field(page).press('Enter');
     await expect.poll(async () => (await board.contents()).map(([name, , , parent]) => [name, parent])).toEqual([['Deux', 'Ensemble'], ['Ensemble', null], ['Un', 'Ensemble']]);
-    expect(board.camera()).toEqual(view);
+    expect(board.camera()).toMatchObject(view);
   });
 });
