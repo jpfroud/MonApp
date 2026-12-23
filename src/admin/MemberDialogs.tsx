@@ -124,7 +124,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
         <li>Les accès de cette personne à « {organization.name} » s’arrêtent tout de suite.</li>
         <li>Ce que cette personne a ajouté dans les tableaux partagés y reste.</li>
         <li>Ses tableaux personnels restent dans son compte.</li>
-        <li>Pour revenir, il lui faudra un lien d’invitation. Un lien déjà créé et encore valable suffit : l’onglet « Invitations » permet de le révoquer.</li>
+        <li>Pour revenir, il lui faudra un lien d’invitation. Ceux que cette personne avait créés s’arrêtent ; celui d’une autre personne suffit encore, l’onglet « Invitations » permet de le révoquer.</li>
       </ul>
     </>}
     <Feedback error={action.error || preview.error} refresh={preview.error ? preview.refresh : undefined}/>
