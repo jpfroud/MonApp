@@ -237,7 +237,7 @@ type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 
 type SyncedDisplayFields = Pick<BoardObject, 'text' | 'fill' | 'color' | 'stroke' | 'shape' | 'strokeWidth'
   | 'textColor' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textAlign' | 'opacity'>;
 export type SyncedFrameItem = SyncedDisplayFields & Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'points'
-  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'handRoute'> & {
+  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'handRoute' | 'startTip' | 'endTip' | 'dashGap' | 'bend'> & {
   type: SyncedPortableType | 'frame' | 'pen' | 'line' | 'arrow' | 'connector';
   fromIndex?: number;
   toIndex?: number;

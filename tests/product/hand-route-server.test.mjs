@@ -106,17 +106,24 @@ test('la copie liée d’une zone garde le tracé façonné ; une page plus anci
   const zone = { id: randomUUID(), type: 'frame', text: 'Zone', x: -50, y: -50, w: 700, h: 500 };
   const [first, second] = [note(0, 0, { frameParentId: zone.id }), note(400, 200, { frameParentId: zone.id })];
   const line = link(first, second, { frameParentId: zone.id, handRoute: route(.3) });
-  const f = await fixture(t, [zone, first, second, line]);
+  const looks = { startTip: 'circle', endTip: 'diamond', dashGap: 'wide', bend: { x: .2, y: -.4 } };
+  const curved = link(first, second, { frameParentId: zone.id, lineRoute: 'curve', lineStartArrow: 'arrow', lineEndArrow: 'arrow', linePattern: 'dashed', ...looks });
+  const f = await fixture(t, [zone, first, second, line, curved]);
   const target = (await f.call(f.owner, '/api/boards/import', 'POST', { name: 'Copie', objects: [] })).data.board;
   const { draftScope } = (await f.call(f.owner, `/api/boards/${target.id}`)).data;
   const copies = `/api/boards/${target.id}/synced-copies`;
   const made = await f.call(f.owner, copies, 'POST', { id: randomUUID(), sourceBoardId: f.path.split('/').at(-1), sourceObjectId: zone.id, draftScope, x: 0, y: 0 });
   assert.equal(made.status, 201, JSON.stringify(made.data));
-  const read = async version => {
+  const read = async (version, lineRoute = 'elbow') => {
     const { data } = await request(f.url, copies, { cookie: f.owner.cookie, headers: { 'X-MonApp-Account': f.owner.id,
       'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': version } });
-    return data.materials[0].content.framePreview.objects.find(({ type }) => type === 'connector');
+    return data.materials[0].content.framePreview.objects.find(object => object.type === 'connector' && object.lineRoute === lineRoute);
   };
+  // Courbure, bouts et tirets : la même règle, une version plus tard.
+  const { startTip, endTip, dashGap, bend, ...plain } = await read('11', 'curve');
+  assert.deepEqual({ startTip, endTip, dashGap, bend }, looks);
+  for (const version of ['2', '9', '10']) assert.deepEqual(await read(version, 'curve'), plain, `version ${version}`);
+  assert.deepEqual(await read('11'), await read('10'));
   assert.deepEqual((await read('10')).handRoute, route(.3));
   const { handRoute: _shaped, ...before } = await read('10');
   for (const version of ['2', '5', '9']) assert.deepEqual(await read(version), before, `version ${version}`);

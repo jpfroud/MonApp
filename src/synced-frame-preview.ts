@@ -4,10 +4,11 @@ import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
 import { parseTableText } from '../server/table-text.mjs';
 import type { BoardObject, LinkedCellLink, SyncedCopyContent, SyncedFrameCellTextFormat, SyncedFrameItem, SyncedFramePreview } from './model.ts';
 
-export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 export function previousSyncedFrameProjection(status: number, version: FrameProjectionVersion): FrameProjectionVersion | undefined {
   if (status !== 400) return;
+  if (version === 11) return 10;
   if (version === 10) return 9;
   if (version === 9) return 8;
   if (version === 8) return 7;

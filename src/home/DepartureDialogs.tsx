@@ -24,21 +24,27 @@ export function usePreview<T>(path: string, accountId: string) {
   return { data: current?.data, error: current?.error ?? '', refresh: () => setAttempt(value => value + 1) };
 }
 
+/** Nom et description ; seulement le nom quand le serveur ne garde pas de description. */
 export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed }: Common & { room: Room; renamed: (room: RoomRecord) => void }) {
   const name = useRef<HTMLInputElement>(null);
+  const description = useRef<HTMLTextAreaElement>(null);
+  const described = room.description !== undefined;
   const action = useAction();
-  return <Dialog title="Renommer le salon" icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+  return <Dialog title={described ? 'Nom et description du salon' : 'Renommer le salon'} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       const next = name.current?.value.trim();
-      if (!next || next === room.name) { if (next) close(); return; }
-      void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { name: next }),
+      const text = described ? description.current?.value.trim().replace(/\s+/gu, ' ') ?? '' : undefined;
+      if (!next || (next === room.name && text === room.description)) { if (next) close(); return; }
+      void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { name: next, ...(text !== undefined && text !== room.description && { description: text }) }),
         ({ space }) => { renamed(space); close(); });
     }}>
       <label>Nom du salon<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
+      {described && <label>Description (facultative)<textarea ref={description} rows={3} maxLength={300} defaultValue={room.description}
+        placeholder="À quoi sert ce salon ?"/></label>}
       <Feedback error={action.error}/>
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={action.busy}>{action.busy ? 'Enregistrement…' : 'Renommer'}</button></div>
+        <button className="button button-primary" disabled={action.busy}>{action.busy ? 'Enregistrement…' : described ? 'Enregistrer' : 'Renommer'}</button></div>
     </form>
   </Dialog>;
 }

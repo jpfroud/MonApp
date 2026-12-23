@@ -40,7 +40,7 @@ export const eventTypes = new Set([
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
-  'space.created', 'space.renamed', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
+  'space.created', 'space.renamed', 'space.described', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
   'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
@@ -75,14 +75,16 @@ const countedPerDayTogether = 2_000;
 const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
-const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
+/** Renommer et décrire un salon se refait en boucle : à part, ces gestes ne chassent ni une suppression ni un changement d’accès. */
+const roomTextEvents = ['space.renamed', 'space.described'];
+const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type) && !roomTextEvents.includes(type));
 const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 /** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
 const templateEvents = [['board.template_updated'], ['board.template_removed']];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, roomTextEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);

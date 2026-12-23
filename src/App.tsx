@@ -1370,7 +1370,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [openings] = useState(() => readOpenings(user.id));
   const listed = useRef(false);
   const loadFailed = useRef(false);
-  const { organizations, boardSpaces, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom } = useWorkspaces(user.id);
+  const { organizations, boardSpaces, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom, toggleRoomFavorite } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
   const suspendedSpaces = (organizations.answer?.suspended ?? []) as SuspendedSpace[];
   // Relu en quittant un salon : la liste ne bouge pas sous la souris.
@@ -1650,6 +1650,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     }
   }
 
+  async function toggleRoom(room: Room) {
+    setError('');
+    try { await toggleRoomFavorite(room); }
+    catch (error) { setError(errorText(error)); }
+  }
+
   async function toggleFavorite(board: BoardSummary) {
     setError('');
     try { await changeFavorite(board, !board.favorite); }
@@ -1899,7 +1905,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const roomOwned = administers(organizations.items?.find(item => item.id === selectedSpace?.organizationId));
   const roomAction = (kind: 'rename' | 'remove' | 'leave-room') => () => { if (selectedSpace && roomMenu) setDeparture({ kind, room: selectedSpace, trigger: roomMenu }); };
   const roomActions: BoardContextAction[] = place.view !== 'room' || !selectedSpace ? [] : [
-    ...(roomOwned ? [{ group: 'Salon', label: 'Renommer le salon', icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
+    ...(selectedSpace.favorite === undefined ? [] : [{ group: 'Salon', label: selectedSpace.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris',
+      icon: <Star size={16}/>, run: () => void toggleRoom(selectedSpace) }]),
+    ...(roomOwned ? [{ group: 'Salon', label: selectedSpace.description === undefined ? 'Renommer le salon' : 'Nom et description', icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
     ...(selectedSpace.role ? [{ group: 'Retrait', label: 'Quitter le salon', icon: <LogOut size={16}/>, danger: true, run: roomAction('leave-room') }] : []),
     ...(roomOwned ? [{ group: 'Retrait', label: 'Supprimer le salon', icon: <Trash2 size={16}/>, danger: true, run: roomAction('remove') }] : []),
   ];
@@ -1917,15 +1925,19 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const titles: Record<HomeView, string> = { application: applicationPage.label, home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces', account: accountPage.label,
     people: `Personnes${boards?.find(({ id }) => id === place.boardId) ? ` de «\u00a0${boards.find(({ id }) => id === place.boardId)?.name}\u00a0»` : ' du tableau'}`, person: 'Personne',
     room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
+  const roomNotes = Boolean(rooms?.some(room => room.favorite !== undefined));
+  const favoriteRooms = rooms?.filter(room => room.favorite) ?? [];
   const hints: Partial<Record<HomeView, string>> = {
     recent: 'Tableaux ouverts depuis ce navigateur.',
     boards: organization ? `Tableaux accessibles dans ${organization.name}.` : 'Tous vos tableaux et ceux partagés avec vous.',
-    favorites: 'Les tableaux marqués d’une étoile.',
+    favorites: roomNotes ? 'Les salons et les tableaux marqués d’une étoile.' : 'Les tableaux marqués d’une étoile.',
     spaces: 'Les espaces de travail dont vous êtes membre.',
-    room: selectedSpace && `${selectedSpace.organizationName} · ${countBoards(inSpace.length)}`,
+    room: selectedSpace && [selectedSpace.organizationName, countBoards(inSpace.length), selectedSpace.description].filter(Boolean).join(' · '),
     application: applicationPage.hint, organization: administration.hint, account: accountPage.hint,
   };
-  const shownRooms = filterRooms(rooms ?? [], roomFilter);
+  // Un filtre gardé d’une autre visite n’a pas de sens si le serveur ne connaît pas les salons favoris.
+  const shownFilter = roomFilter === 'favorites' && !roomNotes ? 'all' : roomFilter;
+  const shownRooms = filterRooms(rooms ?? [], shownFilter);
   const RoomAdministration = workspaceModule?.RoomAdministration;
   const AdminPage = administrationModule?.default;
   const ApplicationPage = applicationModule?.default;
@@ -1968,7 +1980,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
         leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}/>}
       leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
-      counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length }}
+      counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length + favoriteRooms.length }}
       organizations={organizations.items} suspended={suspendedSpaces} organizationId={place.organizationId}
       chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || place.view === 'spaces' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
       createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
@@ -2053,8 +2065,11 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         {inSpace.length > results.length && <button type="button" className="button button-secondary home-all" onClick={() => go('boards')}>Voir les {inSpace.length} tableaux</button>}
       </>}
       {place.view === 'search' && matchingRooms.length > 0 && <section className="home-section" aria-label="Salons trouvés"><h2>Salons</h2>
-        <RoomGrid rooms={matchingRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom}/></section>}
-      {place.view !== 'home' && results.length > 0 && (place.view === 'search'
+        <RoomGrid rooms={matchingRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
+      {place.view === 'favorites' && favoriteRooms.length > 0 && <section className="home-section" aria-label="Salons favoris"><h2>Salons</h2>
+        <RoomGrid rooms={favoriteRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/></section>}
+      {place.view !== 'home' && results.length > 0 && (place.view === 'favorites' && favoriteRooms.length > 0
+        ? <section className="home-section" aria-label="Tableaux favoris"><h2>Tableaux</h2>{tiles(results)}</section> : place.view === 'search'
         ? <section className="home-section" aria-label="Tableaux trouvés"><h2>Tableaux</h2>{tiles(results)}</section> : tiles(results))}
       {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
       {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
@@ -2072,10 +2087,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           action={<button type="button" className="button button-primary" onClick={event => newRoom(event.currentTarget)}><Icon name="plus" size={17}/> Nouveau salon</button>}/>
           : <>
             <div className="home-chips" role="group" aria-label="Filtrer les salons">
-              {([['all', 'Tous'], ['create', 'J’y crée'], ['read', 'Je consulte']] as const).map(([value, label]) => <button key={value} type="button"
-                aria-pressed={roomFilter === value} onClick={() => setRoomFilter(value)}>{label}</button>)}
+              {([['all', 'Tous'], ['create', 'J’y crée'], ['read', 'Je consulte'], ...(roomNotes ? [['favorites', 'Favoris'] as const] : [])] as const).map(([value, label]) => <button key={value} type="button"
+                aria-pressed={shownFilter === value} onClick={() => setRoomFilter(value)}>{label}</button>)}
             </div>
-            {shownRooms.length ? <RoomGrid rooms={shownRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom}/>
+            {shownRooms.length ? <RoomGrid rooms={shownRooms} boards={boards ?? []} accountId={user.id} coverUrl={boardCoverUrl} open={openRoom} toggleFavorite={room => void toggleRoom(room)}/>
               : <p className="muted" role="status">Aucun salon dans ce filtre.</p>}
           </>)}
       {welcoming && <WelcomePanel user={user} later={endWelcome} join={address => { endWelcome(); window.location.assign(address); }}
@@ -2085,7 +2100,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           setNotice(`« ${created.name} » est prêt.`);
         }}/>}
       {nothing && !welcoming && place.view !== 'search' && (place.view === 'favorites'
-        ? <HomeEmpty icon={<Star size={30}/>} title="Aucun favori pour l’instant" text="L’étoile d’un tableau le garde ici, à portée de main."/>
+        ? !favoriteRooms.length && <HomeEmpty icon={<Star size={30}/>} title="Aucun favori pour l’instant" text={roomNotes ? 'L’étoile d’un tableau ou d’un salon le garde ici, à portée de main.' : 'L’étoile d’un tableau le garde ici, à portée de main.'}/>
         : place.view === 'recent' && inOrganization.length > 0
           ? <HomeEmpty icon={<Clock size={30}/>} title="Rien d’ouvert récemment" text="Les tableaux que vous ouvrez dans ce navigateur apparaîtront ici."/>
           : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? 'Ce salon est vide' : organization && inOrganization.length !== boards.length ? 'Aucun tableau accessible' : 'Votre espace est prêt'}

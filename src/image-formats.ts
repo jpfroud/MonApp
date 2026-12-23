@@ -33,6 +33,9 @@ function drawnElements(root: Element) {
     if (known !== undefined) return known;
     counts.set(element, 0);
     let total = 1;
+    // Un dessin dans le dessin échapperait à ce compte.
+    if (/^(?:image|feImage)$/u.test(element.localName) && [...element.attributes].some(({ localName, value }) =>
+      localName === 'href' && /^\s*data:image\/svg/iu.test(value))) total = Infinity;
     for (const child of element.children) total += count(child);
     if (element.localName === 'use') {
       const href = element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href');

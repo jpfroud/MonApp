@@ -102,7 +102,7 @@ test('central search proposes boards and rooms from the keyboard', async ({ page
   await search.fill('ete');
   await search.press('Enter');
   await expect(page.getByRole('region', { name: 'Tableaux trouvés' }).locator('.board-card')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Salons trouvés' }).getByRole('button', { name: 'Équipe été' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Salons trouvés' }).getByRole('button', { name: 'Équipe été', exact: true })).toBeVisible();
   await search.fill('bilan');
   await search.press('ArrowDown');
   await search.press('Enter');

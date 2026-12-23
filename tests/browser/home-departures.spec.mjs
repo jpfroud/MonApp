@@ -30,8 +30,8 @@ test('a room is renamed, then deleted once its boards have a destination', async
   await send(page, '/api/boards', { name: 'Plan', spaceId: design.id });
   await page.goto('/');
   await openRoom(page, design.name);
-  await roomCommand(page, 'Renommer le salon');
-  await dialogNamed(page, 'Renommer le salon').getByLabel('Nom du salon').fill('Design produit');
+  await roomCommand(page, 'Nom et description');
+  await dialogNamed(page, 'Nom et description du salon').getByLabel('Nom du salon').fill('Design produit');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Design produit', level: 1 })).toBeVisible();
 

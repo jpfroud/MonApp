@@ -1,11 +1,11 @@
-import { DoorOpen, Lock } from 'lucide-react';
+import { DoorOpen, Lock, Star } from 'lucide-react';
 import type { BoardSummary } from '../model';
 import BoardPreview from './BoardPreview';
 import { countBoards, roomRoleLabels, type Room } from './home-data';
 import { roomTone } from './HomeSidebar';
 
-export function RoomGrid({ rooms, boards, accountId, coverUrl, open }: {
-  rooms: readonly Room[]; boards: readonly BoardSummary[]; accountId: string; coverUrl: (board: BoardSummary) => string | undefined; open: (room: Room) => void;
+export function RoomGrid({ rooms, boards, accountId, coverUrl, open, toggleFavorite }: {
+  rooms: readonly Room[]; boards: readonly BoardSummary[]; accountId: string; coverUrl: (board: BoardSummary) => string | undefined; open: (room: Room) => void; toggleFavorite: (room: Room) => void;
 }) {
   return <ul className="room-grid" aria-label="Salons">{rooms.map(room => {
     const inside = boards.filter(board => board.spaceId === room.id);
@@ -15,8 +15,12 @@ export function RoomGrid({ rooms, boards, accountId, coverUrl, open }: {
           : <DoorOpen size={28}/>}
       </span>
       <span className="room-card-caption"><strong title={room.name}>{room.name}</strong>
+        {room.description && <span title={room.description}>{room.description}</span>}
         <span>{countBoards(inside.length)} · {room.organizationName}</span>
         <span className="room-card-role"><Lock size={13} aria-hidden="true"/> Privé · {room.role ? roomRoleLabels[room.role] : 'Gestion'}</span></span>
-    </button></li>;
+    </button>
+      {room.favorite !== undefined && <button type="button" className="board-tile-button board-favorite" title={room.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+        aria-label={`Favori « ${room.name} »`} aria-pressed={room.favorite} onClick={() => toggleFavorite(room)}><Star size={17} aria-hidden="true"/></button>}
+    </li>;
   })}</ul>;
 }

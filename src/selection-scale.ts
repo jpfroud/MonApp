@@ -4,8 +4,8 @@ import type { BoardObject, Point } from './model';
 
 type Box = { x: number; y: number; w: number; h: number };
 export type SelectionHandle = 'nw' | 'ne' | 'se' | 'sw';
-/** Ce qui suit l’échelle : la place, la lettre d’un texte, le tracé d’un trait. */
-export type ScaledPlace = Box & Pick<BoardObject, 'fontSize' | 'points'>;
+/** Ce qui suit l’échelle : la place, la lettre d’un texte, le tracé d’un trait et les écarts qu’une main lui a donnés. */
+export type ScaledPlace = Box & Pick<BoardObject, 'fontSize' | 'points' | 'handRoute'>;
 
 const smallestSide = 16;
 const largestSide = 1e6;
@@ -59,13 +59,21 @@ function scaleRange(object: BoardObject) {
   return { smallest: minimumTextSize / fontSize, largest: Math.min(largest, maximumTextSize / fontSize) };
 }
 
-function scaledPlace(object: BoardObject, anchor: Point, scale: number): ScaledPlace {
+/** Un tracé façonné garde ses parts de chemin ; ses écarts, eux, sont des longueurs. Un bout tenu par un objet resté en place le laisse tel quel. */
+function scaledRoute({ handRoute, fromId, toId }: BoardObject, scale: number, together: ReadonlySet<string>) {
+  if (!handRoute?.turns?.some(([, offset]) => offset) || [fromId, toId].some(id => id && !together.has(id))) return undefined;
+  return { ...handRoute, turns: handRoute.turns.map(([share, offset]): [number, number] => [share, offset * scale]) };
+}
+
+function scaledPlace(object: BoardObject, anchor: Point, scale: number, together: ReadonlySet<string>): ScaledPlace {
   const { type, x, y, w, h, points } = object;
+  const handRoute = points && isStroke(object) ? scaledRoute(object, scale, together) : undefined;
   // Après ses deux bouts, une liaison garde la direction de ses côtés d’attache : ce ne sont pas des positions.
   const drawn = type === 'pen' ? Infinity : 2;
   return { x: anchor.x + (x - anchor.x) * scale, y: anchor.y + (y - anchor.y) * scale, w: w * scale, h: h * scale,
     ...(type === 'text' && { fontSize: textStyle(object).fontSize * scale }),
-    ...(points && isStroke(object) && { points: points.map((point, index) => index < drawn ? { x: point.x * scale, y: point.y * scale } : point) }) };
+    ...(points && isStroke(object) && { points: points.map((point, index) => index < drawn ? { x: point.x * scale, y: point.y * scale } : point) }),
+    ...(handRoute && { handRoute }) };
 }
 
 /** L’échelle s’arrête avant qu’un objet ne passe sous sa taille minimale ou que la sélection ne sorte des limites du tableau. */
@@ -76,5 +84,6 @@ function scaledAround(objects: readonly BoardObject[], whole: Box, anchor: Point
   const largest = Math.max(1, Math.min(...ranges.map(range => range.largest),
     room(whole.x, anchor.x), room(whole.x + whole.w, anchor.x), room(whole.y, anchor.y), room(whole.y + whole.h, anchor.y)));
   const scale = Math.max(smallest, Math.min(largest, wanted));
-  return new Map(objects.map(object => [object.id, scaledPlace(object, anchor, scale)]));
+  const together = new Set(objects.map(object => object.id));
+  return new Map(objects.map(object => [object.id, scaledPlace(object, anchor, scale, together)]));
 }

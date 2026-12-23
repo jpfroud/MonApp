@@ -77,6 +77,9 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
   return { items: current?.items ?? null, /** Le reste de la dernière réponse. */ answer: current?.answer, error: current?.error ?? '', denied: current?.denied ?? false, code: current?.code, refresh, update };
 }
 
+/** Le serveur ne nomme que ce qui existe ; `known` dit s’il sait garder un favori et une description. */
+const withNotes = (room: RoomRecord, known: boolean): RoomRecord => known ? { ...room, favorite: room.favorite ?? false, description: room.description ?? '' } : room;
+
 type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; errors: ReadonlyMap<string, string> };
 
 /** Organisations du compte et salons accessibles dans chacune. */
@@ -95,7 +98,7 @@ export function useWorkspaces(accountId: string) {
     const read = new AbortController();
     active.current = read;
     const ids = (latest.current ?? []).map(item => item.id);
-    void Promise.allSettled(ids.map(id => request<{ spaces: RoomRecord[] }>(`${organizationsPath}/${encodeURIComponent(id)}/spaces`,
+    void Promise.allSettled(ids.map(id => request<{ spaces: RoomRecord[]; roomNotes?: boolean }>(`${organizationsPath}/${encodeURIComponent(id)}/spaces`,
       read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }))).then(results => {
       if (read.signal.aborted) return;
       setReading(previous => {
@@ -103,7 +106,7 @@ export function useWorkspaces(accountId: string) {
         const errors = new Map<string, string>();
         results.forEach((result, index) => {
           const id = ids[index];
-          if (result.status === 'fulfilled' && Array.isArray(result.value.spaces)) { rooms.set(id, result.value.spaces); return; }
+          if (result.status === 'fulfilled' && Array.isArray(result.value.spaces)) { rooms.set(id, result.value.spaces.map(room => withNotes(room, result.value.roomNotes === true))); return; }
           const failure = result.status === 'rejected' ? result.reason : undefined;
           // Un accès retiré vide la liste ; une panne garde la dernière connue.
           if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) { rooms.set(id, []); return; }
@@ -129,11 +132,22 @@ export function useWorkspaces(accountId: string) {
   function addRoom(room: RoomRecord) {
     setReading(previous => {
       const next = new Map(previous?.rooms);
-      next.set(room.organizationId, [...(next.get(room.organizationId) ?? []).filter(item => item.id !== room.id), room]);
+      const others = next.get(room.organizationId) ?? [];
+      const known = others.some(item => item.favorite !== undefined);
+      next.set(room.organizationId, [...others.filter(item => item.id !== room.id), withNotes(room, known)]);
       return { rooms: next, errors: new Map() };
     });
     // Espace créé avec son premier salon : la relecture suit l’arrivée de l’espace dans la liste, sinon elle effacerait ce salon.
     if (latest.current?.some(item => item.id === room.organizationId)) refreshRooms();
+  }
+
+  /** L’étoile change dès la réponse, sans attendre la relecture. */
+  async function toggleRoomFavorite(room: RoomRecord) {
+    const { favorite } = await request<{ favorite: boolean }>(`/api/spaces/${encodeURIComponent(room.id)}/favorite`, new AbortController().signal,
+      room.favorite ? 'DELETE' : 'PUT', undefined, { 'X-MonApp-Account': accountId });
+    setReading(previous => previous && { ...previous, rooms: new Map([...previous.rooms].map(([id, items]) =>
+      [id, items.map(item => item.id === room.id ? { ...item, favorite } : item)])) });
+    refreshRooms();
   }
 
   function forgetRoom(roomId: string) {
@@ -148,6 +162,6 @@ export function useWorkspaces(accountId: string) {
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
   /** Espaces où créer un tableau sans salon, quand le serveur sait le faire. */
   const boardSpaces = organizations.answer && 'boardsInSpace' in organizations.answer ? items ?? undefined : undefined;
-  return { organizations, boardSpaces, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom };
+  return { organizations, boardSpaces, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom, toggleRoomFavorite };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;

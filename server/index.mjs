@@ -52,6 +52,7 @@ import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
 import { answerBoardTemplates, isBoardTemplatesPath } from './board-templates-http.mjs';
+import { roomSettingsInput } from './room-notes.mjs';
 import { createMutationRate } from './mutation-rate.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
@@ -469,6 +470,7 @@ export function createMonAppServer({
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
   const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
+  const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
@@ -1560,12 +1562,12 @@ export function createMonAppServer({
       }
       if (section === 'spaces' && !target) {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
-        if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
+        if (method === 'GET') return json(response, 200, { spaces: store.roomNotes.annotate(user.id, store.organizations.listSpaces(organizationId, user.id, principal)), roomNotes: true });
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
           const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
-          return json(response, 201, { space });
+          return json(response, 201, { space: store.roomNotes.annotate(user.id, [space])[0] });
         }
       }
       if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
@@ -1586,7 +1588,7 @@ export function createMonAppServer({
       }
       return failNotFound();
     }
-    const spaceSettings = /^\/api\/spaces\/([^/]+)(?:\/(membership|removal))?$/.exec(path);
+    const spaceSettings = /^\/api\/spaces\/([^/]+)(?:\/(membership|removal|favorite))?$/.exec(path);
     if (spaceSettings) {
       const spaceId = segment(spaceSettings[1]);
       const section = spaceSettings[2];
@@ -1605,13 +1607,18 @@ export function createMonAppServer({
         refreshOrganizationAccess(departures.leaveSpace(spaceId, user.id, hash, token, principal), user.id);
         return json(response, 200, { ok: true });
       }
+      if (section === 'favorite' && (method === 'PUT' || method === 'DELETE')) {
+        roomRate(user.id);
+        return json(response, 200, store.roomNotes.favorite(user.id, hash, spaceId, method === 'PUT', principal));
+      }
       if (section || (method !== 'PATCH' && method !== 'DELETE')) return failNotFound();
-      const input = await readJson(request, false, 1024);
+      const input = await readJson(request, false, 4096);
       requirePrincipalSession(request, principal);
       if (method === 'PATCH') {
-        const { space, changed, people } = departures.renameSpace(spaceId, user.id, nameText(input?.name, 'Le nom du salon', 120), principal);
+        roomRate(user.id);
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, roomSettingsInput(input), principal);
         if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
-        return json(response, 200, { space });
+        return json(response, 200, { space: store.roomNotes.annotate(user.id, [space])[0] });
       }
       const { organizationId, spaceId: destinationId, moved, people } = departures.removeSpace(spaceId, user.id, hash, spaceRemovalInput(input), principal);
       for (const { boardId, notifications } of moved) {
@@ -2079,9 +2086,9 @@ export function createMonAppServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans tracé façonné, ou sans surlignage.
+          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans courbure ni bouts, sans tracé façonné, ou sans surlignage.
           let projection;
-          for (const [version, highlights] of [['10', true], ['10', false], ['9', true], ['9', false]]) {
+          for (const [version, highlights] of [['11', true], ['11', false], ['10', true], ['10', false], ['9', true], ['9', false]]) {
             projection = store.syncedCopies.read(boardId, user.id, undefined, true, version, principal, true, highlights);
             if (projection.etag === input.witness) break;
           }
@@ -2133,7 +2140,7 @@ export function createMonAppServer({
           const frames = request.headersDistinct['x-monapp-frame-projection'];
           const richText = request.headersDistinct['x-monapp-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
-          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
+          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
             validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));

@@ -31,7 +31,7 @@ const formats: Record<ExportFormat, { label: string; hint: string; contents: rea
   json: { label: 'JSON', hint: 'Une copie de sauvegarde, à rouvrir avec « Importer » sur l’accueil.', contents: ['board'] },
   'org-chart': { label: 'Organigramme (CSV)', hint: 'Les rectangles et les liens sélectionnés, pour réimporter l’organigramme.', contents: ['selection'] },
   mermaid: { label: 'Mermaid', hint: 'Les formes et les liens sélectionnés, ou une branche de carte mentale complète. Places et couleurs sont recalculées à l’import.', contents: ['selection'] },
-  visio: { label: 'Visio', hint: 'Les formes simples et les liens droits sélectionnés, modifiables.', contents: ['selection'] },
+  visio: { label: 'Visio', hint: 'Les formes simples et les liens droits ou coudés sélectionnés, modifiables.', contents: ['selection'] },
 };
 const allFormats = Object.keys(formats) as ExportFormat[];
 
