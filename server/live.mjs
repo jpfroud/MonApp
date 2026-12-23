@@ -2162,6 +2162,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishAccessRequests(userId, boardId) { sendToUser(userId, '{"type":"access-requests-changed"}', boardId); },
     publishOrganizationChange(userId) { publishAccountHint(userId, 'organizations-changed'); },
+    /** Nouveau nom : curseurs et présence aussitôt, puis la liste des personnes de chaque tableau ouvert. */
+    renameAccount(userId, name, boardIds) {
+      for (const client of connectedUsers.get(userId) ?? []) {
+        client.session = { ...client.session, user: { ...client.session.user, name } };
+        client.presence = { ...client.presence, name, changedAt: Date.now() };
+        client.room.presenceDirty = true;
+        send(client, JSON.stringify({ type: 'account-renamed', userId, name }));
+      }
+      for (const boardId of boardIds) if (rooms.has(boardId)) this.refreshMembers(boardId, { sceneUnchanged: true });
+    },
     publishAccountNotificationsChange(userId) { publishAccountHint(userId, 'notifications-changed'); },
     refreshClassifications(organizationId) {
       if (!rooms.size) return;

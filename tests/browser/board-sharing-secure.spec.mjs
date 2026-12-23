@@ -25,7 +25,7 @@ test('on a secure instance an address prepares a single-use invitation with its 
     await invite.getByLabel('Adresse e-mail').fill('ines@example.test, jo@example.test');
     await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: 'Peut commenter' });
     await button(invite, 'Inviter').click();
-    const prepared = invite.getByRole('group', { name: 'Invitations prêtes', exact: true });
+    const prepared = dialog.getByRole('group', { name: 'Invitations en attente', exact: true });
     await expect(prepared.getByRole('listitem')).toHaveCount(2);
     const mail = new URL(await prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true }).getAttribute('href'));
     expect([mail.protocol, mail.pathname, mail.searchParams.get('subject')]).toEqual(['mailto:', 'ines@example.test', 'Invitation au tableau « Atelier & « suite » »']);
@@ -61,14 +61,14 @@ test('inviting the same address again replaces the former link, and a pending in
     const boardId = await createBoardByApi(owner, 'Atelier remplacé');
     const dialog = await openSharing(owner, boardId);
     const invite = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
-    const prepared = invite.getByRole('group', { name: 'Invitations prêtes', exact: true });
+    const prepared = dialog.getByRole('group', { name: 'Invitations en attente', exact: true });
     const mail = prepared.getByRole('link', { name: /^Écrire à ines@example\.test$/iu });
     const send = async (right, address = 'ines@example.test') => {
       const former = await mail.count() ? await mail.getAttribute('href') : '';
       await invite.getByLabel('Adresse e-mail').fill(address);
       await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: right });
       await button(invite, 'Inviter').click();
-      await expect(prepared.getByRole('listitem').getByText(right, { exact: true })).toBeVisible();
+      await expect(prepared.getByRole('listitem').getByText(`${right} · jusqu’au`)).toBeVisible();
       await expect(mail).not.toHaveAttribute('href', former);
       return new URL(await mail.getAttribute('href')).searchParams.get('body').match(/https:\S+#invite=[a-f0-9]{64}/u)[0];
     };
@@ -88,11 +88,16 @@ test('inviting the same address again replaces the former link, and a pending in
     await expect(invite.getByLabel('Adresse e-mail')).toBeFocused();
     await refused(weak);
 
-    // Fenêtre refermée : l’adresse n’est plus connue, les invitations en attente s’annulent ensemble.
+    // Fenêtre refermée : l’invitation reste dans la liste, avec son lien tant que l’onglet vit.
+    await invite.getByLabel('Durée du lien').selectOption({ label: '7 jours' });
     const forgotten = await send('Peut commenter');
     await button(dialog, 'Terminé').click();
     await owner.locator('#share-board').click();
-    await expect(prepared).toHaveCount(0);
+    await expect(mail).toBeVisible();
+    // Page rechargée : seuls le droit et l’échéance sont connus du serveur.
+    await openSharing(owner, boardId);
+    await expect(prepared.getByText('Lien d’invitation', { exact: true })).toBeVisible();
+    await expect(mail).toHaveCount(0);
     await dialog.getByText('Réglages avancés', { exact: true }).click();
     await button(dialog, 'Annuler les invitations en attente').click();
     await expect(dialog.getByText('1 invitation annulée.', { exact: true })).toBeVisible();
@@ -196,15 +201,29 @@ test('anyone with the link gets nothing by default, then the chosen right until 
 
     await dialog.getByText('Réglages avancés', { exact: true }).click();
     const settings = dialog.getByRole('region', { name: 'Réglages du lien visiteur', exact: true });
-    await settings.getByRole('combobox', { name: 'Expiration du lien', exact: true }).selectOption({ label: '1 heure' });
-    await settings.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
+    // La durée et la phrase se changent sans nouvelle adresse.
+    await settings.getByRole('combobox', { name: 'Fin du lien', exact: true }).selectOption({ label: 'Dans 7 jours' });
+    await button(settings, 'Enregistrer la durée').click();
+    await expect(anyone().getByText('Durée enregistrée. Le lien reste le même.', { exact: true })).toBeVisible();
+    await button(settings, 'Ajouter une phrase secrète').click();
+    await settings.getByLabel('Nouvelle phrase secrète', { exact: true }).fill('Une première phrase');
+    await button(settings, 'Enregistrer la phrase').click();
+    await expect(anyone().getByText(/Phrase secrète demandée\.$/u)).toBeVisible();
+    await expect(address('Lien de contribution')).toHaveValue(second);
+    await opens(second);
+    await guest.getByLabel('Phrase secrète du lien', { exact: true }).fill('Une première phrase');
+    await guest.getByLabel('Phrase secrète du lien', { exact: true }).press('Enter');
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+
     await button(settings, 'Créer un nouveau lien').click();
+    await settings.getByRole('combobox', { name: 'Expiration du lien', exact: true }).selectOption({ label: '1 heure' });
+    await expect(settings.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true })).toBeChecked();
     const renewal = settings.getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true });
     await renewal.getByLabel('Phrase secrète', { exact: true }).fill('trop court');
     await button(renewal, 'Créer un nouveau lien').click();
     await expect(anyone().getByRole('alert')).toHaveText('La phrase secrète doit compter au moins 12 caractères visibles.');
     // Un refus de saisie ne coupe pas le lien en service.
-    await opens(second);
+    await guest.reload();
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
     await renewal.getByLabel('Phrase secrète', { exact: true }).fill('Une phrase de recette');
     await button(renewal, 'Créer un nouveau lien').click();
