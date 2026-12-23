@@ -9,7 +9,7 @@ import InviteDialog from './InviteDialog';
 import { accountRequest, Feedback, useAction, useRead } from './shared';
 
 /** Une invitation plus ancienne que cette liste n’a ni auteur ni date de création. */
-type Invitation = { id: string; expiresAt: string; createdAt?: string; createdBy?: string };
+type Invitation = { id: string; expiresAt: string; createdAt?: string; createdBy?: string; role?: 'guest' };
 const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Les liens encore valables : le lien lui-même n’est gardé nulle part, il se révoque donc sans être montré. */
@@ -31,7 +31,7 @@ export default function AdminInvitations({ organization, accountId }: { organiza
       <ul className="admin-invites" aria-label="Invitations en attente">{invites.map(invite => {
         const name = invite.id.slice(0, 8);
         return <li key={invite.id}>
-          <div><strong>Invitation {name}</strong>
+          <div><strong>{invite.role === 'guest' ? 'Invitation d’invité' : 'Invitation'} {name}</strong>
             <span>{invite.createdAt ? <>Créée par <bdi>{invite.createdBy}</bdi> le <time dateTime={invite.createdAt}>{date.format(new Date(invite.createdAt))}</time></> : 'Auteur et date de création inconnus'}</span>
             <span>Valable jusqu’au <time dateTime={invite.expiresAt}>{date.format(new Date(invite.expiresAt))}</time></span></div>
           <button type="button" className="button button-secondary" aria-label={`Révoquer l’invitation ${name}`}

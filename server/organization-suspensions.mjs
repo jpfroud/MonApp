@@ -160,7 +160,7 @@ export function createOrganizationSuspensions(db, {
         if (plan.guest) run('INSERT INTO organization_guests (organization_id, user_id, invited_by, joined_at) VALUES (?, ?, ?, ?)')
           .run(organizationId, userId, plan.guest.invitedBy, plan.guest.joinedAt);
         for (const { id } of plan.owned) projectMember(id, userId, 'owner');
-        audit.record(organizationId, { type: 'organization.member.reactivated', actorId: principal.accountId, subjectId: userId, role: 'member' });
+        audit.record(organizationId, { type: 'organization.member.reactivated', actorId: principal.accountId, subjectId: userId, role: plan.guest ? 'guest' : 'member' });
         const active = plan.owned.filter(board => !board.archived).map(({ id }) => id);
         return { ...change, boardIds: [...new Set([...change.boardIds, ...active])], changed: true };
       });

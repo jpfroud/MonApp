@@ -12,11 +12,13 @@ export const selfAdvantage = () => new RequestError(403, 'administrator_self_adv
  * Sans le contrat facultatif, personne d’autre que le propriétaire n’administre.
  */
 export function createAdministratorRegister(db, installed) {
-  let named;
+  let named, guest;
   const roleOf = (organizationId, userId, storedRole) => {
     if (storedRole !== 'member' || !installed()) return storedRole;
     named ??= db.prepare('SELECT 1 FROM organization_admins WHERE organization_id = ? AND user_id = ?');
-    return named.get(organizationId, userId) ? 'administrator' : 'member';
+    if (named.get(organizationId, userId)) return 'administrator';
+    guest ??= db.prepare('SELECT 1 FROM organization_guests WHERE organization_id = ? AND user_id = ?');
+    return guest.get(organizationId, userId) ? 'guest' : 'member';
   };
   return { installed, roleOf, administers: role => role === 'owner' || role === 'administrator' };
 }
@@ -50,9 +52,20 @@ export function createOrganizationAdministrators(db, {
   /** Ce qui empêcherait cette personne de posséder l’espace, ou `null`. */
   function obstacle(organizationId, userId) {
     if (!accountActive(userId)) return 'Le compte de cette personne est suspendu.';
+    if (organizations.roleOf(organizationId, userId) === 'guest') return 'Cette personne est invitée dans l’espace. Convertissez-la d’abord en membre.';
     if (!organizations.canOwnAnother(userId)) return 'Cette personne possède déjà autant d’espaces que possible.';
     // Sous connexion obligatoire, un propriétaire non lié laisserait l’espace fermé à la prochaine relance.
     return ownerReady(organizationId, userId) ? null : 'Cette personne ne s’est pas encore connectée avec le compte de l’organisation.';
+  }
+
+  function requireConvertible(organizationId, actorId, userId) {
+    if (userId === actorId) throw new RequestError(403, 'forbidden', 'Vous ne pouvez pas vous convertir vous-même en invité.');
+    if (run('SELECT 1 FROM scim_directory_users u JOIN scim_directories d ON d.id = u.directory_id WHERE d.organization_id = ? AND u.user_id = ?').get(organizationId, userId)) {
+      throw new RequestError(409, 'organization_member_managed', 'Ce compte est géré par l’annuaire de l’organisation : il reste membre.');
+    }
+    if (organizations.ownsBoards(organizationId, userId)) {
+      throw new RequestError(409, 'organization_board_owner', 'Cette personne possède encore un tableau de l’espace, archives comprises. Elle le transmet ou le supprime d’abord.');
+    }
   }
 
   function requireEligible(organizationId, userId) {
@@ -64,8 +77,9 @@ export function createOrganizationAdministrators(db, {
     expiresAt: new Date(offer.expiresAt).toISOString() });
 
   return {
-    /** Nomme (`administrator`) ou retire (`member`). `expectedRole` est le rôle affiché : deux personnes administrent peut-être en même temps. */
+    /** Nomme (`administrator`), retire ou convertit en membre (`member`), convertit en invité (`guest`). `expectedRole` est le rôle affiché : deux personnes administrent peut-être en même temps. */
     setRole(organizationId, principal, userId, { role, expectedRole }) {
+      const table = { administrator: 'organization_admins', guest: 'organization_guests' };
       return transaction(() => {
         authorize(organizationId, principal, 'administrator');
         const current = requireMember(organizationId, userId);
@@ -73,6 +87,8 @@ export function createOrganizationAdministrators(db, {
         if (role === 'administrator' && userId === principal.accountId && current !== 'administrator') throw selfAdvantage();
         if (current !== expectedRole) throw changed('Le rôle de cette personne a changé. Actualisez la liste des membres.');
         if (current === role) return { role, changed: false };
+        if (role === 'guest') requireConvertible(organizationId, principal.accountId, userId);
+        if (role === 'administrator' && current === 'guest') throw new RequestError(409, 'organization_member_guest', 'Un invité n’administre pas l’espace. Convertissez-le d’abord en membre.');
         audit.admitReversible(organizationId, principal.accountId);
         if (role === 'administrator') {
           if (!accountActive(userId)) throw new RequestError(409, 'organization_member_suspended', 'Le compte de cette personne est suspendu.');
@@ -81,8 +97,13 @@ export function createOrganizationAdministrators(db, {
           }
           run('INSERT INTO organization_admins (organization_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)')
             .run(organizationId, userId, principal.accountId, now());
-        } else run('DELETE FROM organization_admins WHERE organization_id = ? AND user_id = ?').run(organizationId, userId);
-        audit.record(organizationId, { type: role === 'administrator' ? 'organization.administrator.added' : 'organization.administrator.removed',
+        } else {
+          if (table[current]) run(`DELETE FROM ${table[current]} WHERE organization_id = ? AND user_id = ?`).run(organizationId, userId);
+          if (role === 'guest') run('INSERT INTO organization_guests (organization_id, user_id, invited_by, joined_at) VALUES (?, ?, ?, ?)')
+            .run(organizationId, userId, principal.accountId, now());
+        }
+        audit.record(organizationId, { type: role === 'guest' || current === 'guest' ? 'organization.member.converted'
+          : role === 'administrator' ? 'organization.administrator.added' : 'organization.administrator.removed',
           actorId: principal.accountId, subjectId: userId, previousRole: current, role });
         return { role, changed: true };
       });
@@ -147,7 +168,7 @@ export function createOrganizationAdministrators(db, {
 
 export function administratorRoleInput(value) {
   const { role, expectedRole } = requireRecord(value);
-  const known = ['member', 'administrator'];
+  const known = ['member', 'administrator', 'guest'];
   if (Object.keys(value).length !== 2 || !known.includes(role) || !known.includes(expectedRole)) throw invalid('Rôle dans l’espace invalide.');
   return { role, expectedRole };
 }

@@ -405,3 +405,81 @@ Restent, dans l’ordre, **7, 9 et 10**. Leurs tables existent déjà : ne pas t
 - **Point 7, invités.** Ne jamais écrire une invitation d’invité dans `organization_invites` : une image antérieure en ferait un membre. Refuser par défaut. L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50. La désactivation garde et rend déjà le type invité (`access.guest`) : l’essayer dès que les invités existent.
 - **Point 9, fichiers.** Rien de commencé.
 - **Point 10, couleurs.** S’accorder d’abord avec la session du lot 40, qui tient les sélecteurs de couleur. Aucun échange n’a eu lieu.
+
+## Quatrième session, 23 décembre 2026
+
+### Propriétaire parti pour de bon : matrice des droits, écrite avant le code
+
+Une commande lancée sur le serveur, avec le compte de service. Aucune route, aucun bouton.
+
+| Geste | Exploitant, sur le serveur | Propriétaire, administrateur, membre, invité, extérieur, visiteur |
+|---|---|---|
+| Voir le propriétaire et les personnes qui peuvent recevoir l’espace | oui, sans rien écrire | aucune commande |
+| Confier l’espace à un membre ou un administrateur actif | oui, en nommant l’ancien et le nouveau propriétaire et en attestant le départ | aucune commande |
+| Le confier à une personne extérieure, désactivée, suspendue par l’annuaire ou invitée | refusé | aucune commande |
+| Le confier à qui possède déjà 20 espaces, ou n’est pas lié au fournisseur d’une connexion obligatoire | refusé | aucune commande |
+| Lire la trace | par la base | propriétaire et administrateurs, dans le journal |
+
+L’ancien propriétaire devient simple membre, sans administration, et garde ses tableaux : c’est le retrait qui les transmet ensuite.
+
+### Matrice des droits du point 7, écrite avant le code
+
+Mêmes conditions que pour le point 6. Sans le contrat : 404 pour convertir ou inviter un invité. « Invité » : personne entrée par une invitation d’invité, ou convertie.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur |
+|---|---|---|---|---|---|
+| Créer une invitation d’invité, la voir, la révoquer | oui | oui | 403 | 403 | 404 |
+| Convertir un membre ou un administrateur en invité | oui | oui, sauf soi (403) | 403 | 403 | 404 |
+| Convertir un compte de l’annuaire, ou une personne qui possède un tableau de l’espace | 409 | 409 | 403 | 403 | 404 |
+| Convertir un invité en membre | oui | oui | 403 | 403 | 404 |
+| Nommer un invité administrateur, lui proposer l’espace, lui transmettre des tableaux | 409 | 409 | 403 | 403 | 404 |
+| Voir ses salons, en sortir, quitter l’espace | selon son rôle | selon son rôle | selon son rôle | oui | 404 |
+| Lire, commenter, écrire dans un tableau | selon ses accès | selon ses accès | selon ses accès | selon ses accès | 404 |
+| Entrer dans un tableau par l’accès général de l’espace | oui | oui | oui | 404 | 404 |
+| Demander l’accès à un tableau | oui | oui | oui | oui, son propriétaire décide | 404 |
+| Créer, dupliquer, ranger, restaurer ou recevoir un tableau dans l’espace | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Inviter, partager, créer un lien visiteur, une page intégrée ou un jeton de lecture | propriétaire du tableau | propriétaire du tableau | propriétaire du tableau | 403 | 404 |
+| Télécharger l’archive réimportable d’un tableau | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Changer le niveau de classification, poser une copie liée (ajouté après la relecture) | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Copier un contenu, le garder dans sa bibliothèque (ajouté après la relecture) | selon ses accès | selon ses accès | selon ses accès | oui, sauf restriction de copie | 404 |
+
+Deux barrières indépendantes. Un invité ne devient jamais propriétaire d’un tableau de l’espace : c’est vérifié dans la transaction qui l’écrirait. Et chaque adresse d’un tableau est refusée à un invité, sauf celles d’une liste ; un essai échoue si une adresse nouvelle n’est rangée ni d’un côté ni de l’autre.
+
+### Livré
+
+- **Propriétaire parti pour de bon** : `node server/manage-accounts.mjs owner`, avec ou sans le contrat. [Guide](../../../docs/operations/administration-avancee.md#remplacer-un-propriétaire-parti-pour-de-bon). Essai `organization-ownership-recovery`, espace fermé sous connexion obligatoire compris.
+- **Point 7, invités** : invitation « Membre » ou « Invité », conversion dans les deux sens, filtre, onglet Invitations, journal. `server/organization-guests.mjs` tient la liste de ce qu’un invité peut demander. Essai `organization-guests`, côté serveur et navigateur ; écrans regardés à 1440 et 390 px.
+- **Plafond du journal** : défaut trouvé en relisant la troisième session, corrigé. Un administrateur malveillant pouvait remplir le plafond commun, ce qui bloquait les autres et les départs volontaires. Chacun garde maintenant 50 gestes, et partir n’est plus refusé.
+
+### Décisions prises en autonomie
+
+- **À valider par le propriétaire.** L’ancien propriétaire reste simple membre au lieu d’être retiré d’office : la commande ne touche à aucun tableau.
+- Le journal écrit « exploitation » comme auteur, sur deux lignes : l’ancien propriétaire, puis le nouveau. Il ne dit pas qui a lancé la commande.
+- Pas de sauvegarde imposée : la commande se défait en échangeant les deux personnes.
+- L’invitation ne préremplit pas le type : c’est un lien à copier, sans adresse, donc sans domaine à lire.
+- Un invité ne change pas la classification et ne pose pas de copie liée, même s’il écrit dans le tableau. Il peut copier un contenu : l’empêcher seulement dans la bibliothèque ne protégerait rien.
+- Quitter puis revenir : cinq départs par jour et par personne, puis attendre le lendemain. Ces règles de plafond valent aussi sans le contrat, car les retraits y étaient déjà comptés.
+
+### Relectures
+
+`enterprise-security-reviewer`, deux fois, en lecture seule.
+
+- Les quatre corrections de la troisième session : restriction de copie, accès direct effacé et retrait d’une personne désactivée tiennent ; le plafond du journal avait le défaut ci-dessus.
+- Cette session : aucun bloquant, deux importants corrigés. Un invité pouvait distinguer un tableau fermé d’un tableau inexistant ; après un passage par une image antérieure, un invité devenu propriétaire d’un tableau pouvait y approuver un accès. Corrigés aussi : conversion pendant une requête, compte invité pris par l’annuaire, rôle inexact dans le journal. Ces corrections n’ont pas été relues à leur tour.
+
+### Limites
+
+- Les deux gestes refusés à un invité éditeur, classification et copie liée, restent visibles à l’écran : le serveur répond par une phrase claire.
+- Un essai du plafond dans la durée manque : à 2 000 gestes par jour, la réserve des retraits se renouvelle en cinq jours. De nombreux comptes complices pourraient aussi la vider par des départs.
+- L’essai de la restriction de copie passe par une option injectée : aucun essai ne couvre son branchement réel dans `server/store.mjs`.
+- L’aperçu de la classification automatique annonce des baisses de niveau qui seront refusées.
+- Des propositions de cession répétées par le propriétaire peuvent chasser les plus anciennes du journal.
+- Le contrôle de connexion obligatoire ne compte pas les invitations d’invité en attente.
+- Passage par l’image `43a657c5` avec des invités : lu dans le code, pas essayé. De même pour une conversion pendant une requête et pour une page ouverte pendant une conversion.
+
+### Reprise
+
+Restent **9, puis 10**. Leurs tables existent déjà : ne pas toucher au contrat. Écrire la matrice des droits avant le code.
+
+- **Point 9, fichiers.** Rien de commencé. `organization_file_policies` porte `mode` (`all`, `none`, `except`, `only`), `kinds` et `revision`. La règle vise les visiteurs et les invités ; `organizations.isBoardGuest` les reconnaît. Voies à fermer : `attachments`, `attachment-pages`, `attachment-previews`, `attachment-transcripts`, `document-export`, lecture des visiteurs, versions, pages intégrées. L’archive est déjà refusée à un invité.
+- **Point 10, couleurs.** Accord obtenu du lot 40 (`session_01MM9mMYBKpeJ9ogPHGUBaYW`) : **attendre son push**, qui ajoute l’opacité, puis poser la ligne « Couleurs de l’espace » dans `src/object-bar/ColorPanel.tsx`, juste avant le bloc `color-panel__own`, en passant par `choose`, qui remet l’opacité. Ne passent pas par ce panneau : `src/StickyPalette.tsx`, `src/SelectionColorSwatches.tsx`, `src/board-shell/DrawBar.tsx`, `src/board-shell/IconsPanel.tsx` et quatre champs du volet Propriétés. `ColorPanel` sert aussi aux visiteurs : la matrice dit que seules les personnes qui écrivent dans le tableau lisent la palette ; décider pour un visiteur qui contribue.

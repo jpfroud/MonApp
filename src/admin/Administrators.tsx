@@ -8,15 +8,28 @@ import { accountRequest, Feedback, useAction, useRead } from './shared';
 
 const organizationPath = (organization: Organization) => `${organizationsPath}/${encodeURIComponent(organization.id)}`;
 
-type Change = 'administrator' | 'member' | 'owner';
+type Change = 'administrator' | 'member' | 'owner' | 'guest';
 type Text = { title: string; confirm: string; busy: string; effects: string[]; notice: string };
 
-function wording(change: Change, name: string, space: string, self: boolean): Text {
+function wording(change: Change, name: string, space: string, self: boolean, current: AdminMember['role']): Text {
   if (change === 'administrator') return { title: `Nommer ${name} administrateur\u00a0?`, confirm: 'Nommer administrateur', busy: 'Nomination…',
     notice: `${name} administre maintenant l’espace.`, effects: [
       `Cette personne pourra gérer les membres, les salons et les réglages de «\u00a0${space}\u00a0», et nommer d’autres administrateurs.`,
       'Elle n’ouvre pas pour autant les tableaux des autres, et ne peut pas se donner un accès elle-même.',
       'Ouvrir l’espace aux visiteurs, lever un gel et céder l’espace restent à son propriétaire.',
+    ] };
+  if (change === 'guest') return { title: `Convertir ${name} en invité\u00a0?`, confirm: 'Convertir en invité', busy: 'Conversion…',
+    notice: `${name} est maintenant invité.`, effects: [
+      'Cette personne garde ses salons et les tableaux où elle travaille déjà.',
+      'Elle ne pourra plus créer, dupliquer ni recevoir de tableau dans l’espace, ni inviter quelqu’un.',
+      ...(current === 'administrator' ? ['Elle perd l’administration de l’espace, qui ne lui sera pas rendue.'] : []),
+      'Si elle possède un tableau de l’espace, elle le transmet d’abord.',
+    ] };
+  if (change === 'member' && current === 'guest') return { title: `Convertir ${name} en membre\u00a0?`, confirm: 'Convertir en membre', busy: 'Conversion…',
+    notice: `${name} est maintenant membre.`, effects: [
+      'Cette personne pourra créer des tableaux dans les salons où elle écrit, et les partager.',
+      'Elle pourra ouvrir les tableaux accessibles à tout l’espace.',
+      'Ses salons ne changent pas.',
     ] };
   if (change === 'member') return { title: self ? 'Ne plus administrer cet espace\u00a0?' : `Retirer l’administration à ${name}\u00a0?`, confirm: 'Retirer l’administration', busy: 'Retrait…',
     notice: `${name} est de nouveau simple membre.`, effects: [
@@ -39,7 +52,7 @@ export function RoleDialog({ member, change, organization, accountId, restoreFoc
   const action = useAction();
   useHeldAddress(action.busy);
   const cancel = useRef<HTMLButtonElement>(null);
-  const text = wording(change, member.name, organization.name, member.userId === accountId);
+  const text = wording(change, member.name, organization.name, member.userId === accountId, member.role);
   const base = organizationPath(organization);
   async function confirm() {
     const done = await action.run(signal => change === 'owner'
