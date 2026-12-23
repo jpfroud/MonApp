@@ -3,13 +3,13 @@ import { ApiError, request } from '../home/workspace-api';
 import type { BoardObject } from '../model';
 import { libraryMessage, scenePatience } from './library-data';
 import { repeatedLibraryScene, type LibraryScene } from './library-scene';
-import { followPlacement } from './placement-history';
+import { followPlacement, type ReturnedContent } from './placement-history';
 
 /** Une pose confirmée : l’historique garde de quoi la désigner et la refaire. */
 export type PlacedScene = { id: string; draftScope: string; scene: LibraryScene };
 /** Ce qui permet d’écrire sur le tableau, ou ce qui l’empêche pour l’instant ou pour de bon. */
 export type PlacementAccess = 'ready' | 'offline' | 'private' | 'busy' | 'revoked';
-type Entry = { order: number; undo: unknown[]; redo: unknown[]; scenePlacement?: PlacedScene };
+type Entry = { order: number; undo: unknown[]; redo: object[]; scenePlacement?: PlacedScene };
 type Receipt = { id: string; action: 'place' | 'undo'; revision: number };
 type Attempt<History, Selection> = {
   id: string; draftScope: string; order: number; selection: Selection;
@@ -66,8 +66,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   /** Réglages qu’un geste annulé a laissés en clair sur ces objets, qui ne les portaient pas. */
   restored: (objects: readonly BoardObject[]) => { objectId: string; fields: Record<string, unknown> }[];
   record: (placement: PlacedScene, order: number, afterRevision: number) => History;
-  /** Objets que cette page vient de remettre entre ces deux révisions, chacun avec celle de sa création. */
-  returned: (first: number, last: number) => ReadonlyMap<string, number>;
+  /** Ce contenu vient de revenir, un objet par révision jusqu’à celle-ci. */
+  returned: (placement: PlacedScene, revision: number) => ReturnedContent;
   setUndoHistory: Dispatch<SetStateAction<History[]>>;
   setRedoHistory: Dispatch<SetStateAction<History[]>>;
   selection: () => Selection;
@@ -111,8 +111,8 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     }
     setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
     if (history) {
-      const created = returned(revision - scene.objects.length + 1, revision);
-      setRedoHistory(entries => followPlacement(entries.filter(item => item !== history), scene.objects, created, revision, copies));
+      const content = returned(placement, revision);
+      setRedoHistory(entries => followPlacement(entries.filter(item => item !== history), scene.objects, content, revision, copies));
     } else if (clock.historyOrder === order) setRedoHistory([]);
     placed(placement, revision, selection);
   }, []);

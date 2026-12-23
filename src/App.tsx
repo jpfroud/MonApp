@@ -2566,7 +2566,7 @@ function objectLabel(object: BoardObject) {
 
 function defaultFontSize(object: BoardObject) {
   if (object.type === 'text') return 23;
-  if (object.type === 'frame' || object.type === 'image') return 14;
+  if (object.type === 'frame') return 14;
   return isConnectionLine(object) ? connectionLabelFontSize : 17;
 }
 
@@ -9143,7 +9143,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id),
       (object, field) => [undefined, sync.textBackgrounds.get(object.id)].flatMap(under => [false, true].map(pasted => undoneValue(object, field, background, under, pasted)))),
     record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
-    returned: (first, last) => sync.lockHistory.confirmReturn(first, last),
+    returned: ({ scene: { objects }, draftScope }, revision) => {
+      const series = new Map(objects.flatMap(({ id, type }) => type === 'image' ? [[id, { draftScope, revision }] as const] : []));
+      // Inscrit avant tout autre changement, le repère d’une icône suit aussi ses déplacements.
+      if (sync.revision === revision) for (const [id, entry] of series) sync.pictogramSeries.set(id, entry);
+      return { created: sync.lockHistory.confirmReturn(revision - objects.length + 1, revision), series };
+    },
     selection: () => selectionContext.current,
     placed: ({ scene, draftScope }, revision, selection) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
       scope: draftScope, epoch: replication.current.epoch, selection }),

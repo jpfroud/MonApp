@@ -161,12 +161,16 @@ function hands(page, id, at) {
   };
   return { bar, spot, click, command, type };
 }
-/** Fait ces gestes sur le contenu qui vient d’être posé, annule tout, puis rétablit tout : le tableau repasse par les mêmes états. */
-async function replay(page, id, gestures) {
-  /** Le tableau sans l’heure ni le numéro de ses écritures. */
+/**
+ * Fait ces gestes sur le contenu qui vient d’être posé, annule tout, puis rétablit tout : le tableau repasse par les mêmes états.
+ * `kept` : textes des objets déjà là, qui ne bougent pas quand le contenu s’en va.
+ */
+async function replay(page, id, gestures, kept = []) {
+  /** Le tableau sans l’heure ni le numéro de ses écritures. Un réglage annulé sur un objet déjà là revient vide au lieu d’absent. */
   const state = async () => {
     const { objects, textFormats = [], tableTextFormats = [] } = await wholeBoard(page, id);
-    return JSON.stringify([objects, textFormats, tableTextFormats, await backgroundsOf(page, id)].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))));
+    return JSON.stringify([objects, textFormats, tableTextFormats, await backgroundsOf(page, id)].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))),
+      (_, value) => value === null || Array.isArray(value) && !value.length ? undefined : value);
   };
   const step = async gesture => {
     const before = await revisionOf(page, id);
@@ -183,7 +187,7 @@ async function replay(page, id, gestures) {
     await page.keyboard.press('Escape');
   });
   for (const [name] of states.toReversed()) await test.step(`annuler : ${name}`, () => step(async () => { await undoReady(page); await page.keyboard.press('Control+z'); }));
-  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+  await expect.poll(() => textsOf(page, id)).toEqual(kept);
   for (const [name, expected] of states) await test.step(`rétablir : ${name}`, async () => {
     await step(async () => { await redoReady(page); await page.keyboard.press('Control+Shift+z'); });
     await expect.poll(state).toBe(expected);
@@ -471,11 +475,43 @@ test('cellules, verrous, niveaux, icône et prototype se rétablissent après le
       await command('Deux', 'Tout membre peut déverrouiller', 'Verrouiller');
     },
     'un niveau plus haut': () => command('Dessous', 'Avancer d’un niveau'),
+    'icône déplacée': async () => { await click('image'); await page.keyboard.press('ArrowDown'); },
     'icône bleue': () => paint('Bleu'),
     'puis jaune': () => paint('Jaune'),
     'écran suivant': () => adjust(['Continuer'], properties =>
       properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true }).selectOption({ label: 'Écran 2' })),
   });
+});
+
+test('un geste commun à un contenu et à un objet resté en place se rétablit, la suppression d’un texte mis en forme aussi', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await boardWith(page, 'Arrivée', [note('Resté', { x: -460, y: -80 })]);
+  const styled = note('Mis en forme', { x: 200, y: 0 });
+  await keep(page, id, 'Fiche', { objects: [note('Revenu', { x: 0, y: 0 }), styled],
+    textFormats: [{ objectId: styled.id, format: { version: 1, label: { basis: styled.text, runs: [{ start: 0, end: 3, bold: true }] } } }] });
+  const at = await open(page, id);
+  await openLibrary(page);
+  await tile(page, 'Fiche').click();
+  await expect.poll(() => textsOf(page, id)).toEqual(['Mis en forme', 'Resté', 'Revenu']);
+  await page.keyboard.press('Escape');
+  const { bar, click } = hands(page, id, at);
+  const both = async () => {
+    await click('Resté');
+    await page.keyboard.down('Shift');
+    await click('Revenu');
+    await page.keyboard.up('Shift');
+  };
+  await replay(page, id, {
+    couleur: async () => { await both(); await button(bar, 'Couleur des post-it').click(); await button(bar, 'Appliquer la couleur Menthe').click(); },
+    gras: async () => { await both(); await button(bar, 'Gras').click(); },
+    taille: async () => {
+      await both();
+      const size = bar.getByRole('spinbutton', { name: 'Taille du texte des post-it sélectionnés', exact: true });
+      await size.fill('40');
+      await size.press('Enter');
+    },
+    suppression: async () => { await click('Mis en forme'); await page.keyboard.press('Delete'); },
+  }, ['Resté']);
 });
 
 test('rien ne se pose sous une étape masquée du plan', async ({ page }) => {
@@ -1114,16 +1150,20 @@ test.describe('quand le réseau tombe', () => {
   test('la réponse du serveur précède parfois les objets : la pose les attend, et s’annule si l’on n’attend pas', async ({ page }) => {
     await registerByApi(page, 'Anne Contenu');
     const id = await createBoardByApi(page, 'Arrivée');
-    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    for (const name of ['Persona', 'Départ']) await keep(page, id, name, { objects: [note(name)] });
     const live = await slowReceipts(page);
     await open(page, id);
+    await openLibrary(page);
+    await tile(page, 'Départ').click();
+    await expect.poll(() => textsOf(page, id)).toEqual(['Départ']);
     const answered = async gesture => {
       const response = page.waitForResponse(reply => reply.url().endsWith('/scene-placements'));
       await gesture();
       expect((await response).ok()).toBe(true);
     };
-    live.hold();
+    await undoReady(page);
     await openLibrary(page);
+    live.hold();
     await answered(() => tile(page, 'Persona').click());
     await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
@@ -1134,16 +1174,19 @@ test.describe('quand le réseau tombe', () => {
     live.resume();
     await undoReady(page);
     live.hold();
+    let sent = 0;
+    page.on('request', demand => { if (demand.url().endsWith('/scene-placements')) sent += 1; });
     await answered(() => page.keyboard.press('Control+z'));
     await expect(waiting(page, 'Retrait du contenu…')).toBeVisible();
     // Tant que le retrait n’est pas à l’écran, un second geste d’historique ne part pas.
-    await page.keyboard.press('Control+Shift+z');
+    await page.keyboard.press('Control+z');
     live.resume();
-    await expect(waiting(page, 'Retrait du contenu…')).toHaveCount(0);
-    expect(await objectsOf(page, id)).toEqual([]);
     await redoReady(page);
+    await expect(waiting(page, 'Retrait du contenu…')).toHaveCount(0);
+    expect(sent).toBe(1);
+    expect(await textsOf(page, id)).toEqual(['Départ']);
     await page.keyboard.press('Control+Shift+z');
-    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
+    await expect.poll(() => textsOf(page, id)).toEqual(['Départ', 'Persona']);
   });
 
   test('un retrait attend les modifications encore en route, et le dit', async ({ page }) => {

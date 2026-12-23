@@ -640,6 +640,24 @@ test('les outils retirés et la manche privée s’appliquent à la pose entièr
   assert.deepEqual(await texts(f), ['Photo', 'Seul']);
 });
 
+test('une carte synchronisée revient après le contenu de sa carte, jamais sur une autre carte du même identifiant', async t => {
+  const f = await launch(t);
+  const card = { id: randomUUID(), type: 'card', x: 0, y: 0, w: 228, h: 125, text: 'Carte', cardStatus: 'todo' };
+  const twin = { id: randomUUID(), type: 'card', cardMirrorOf: card.id, x: 300, y: 0, w: 228, h: 125 };
+  const own = await placed(f, [card]);
+  const again = object => placing(f, f.board, { action: 'place', id: randomUUID(), draftScope: own.draftScope, scene: { objects: [object] } });
+  let placement = own.id;
+  for (const object of [card, card, { ...card, text: 'Autre carte' }]) {
+    assert.equal((await own.change({ kind: 'create', object: twin })).type, 'op');
+    assert.equal((await own.change({ kind: 'delete', objectId: twin.id })).type, 'op');
+    assert.equal((await own.undo(placement)).status, 201);
+    const { status, data } = await again(object);
+    assert.equal(status, 201, JSON.stringify(data));
+    placement = data.receipt.id;
+  }
+  assert.equal((await own.change({ kind: 'create', object: twin })).code, 'card_mirror_source');
+});
+
 test('un contenu déposé dans une zone y entre ; sans elle, il reste où il est tombé', async t => {
   const f = await launch(t);
   const zone = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 800, h: 600, text: 'Zone' };
