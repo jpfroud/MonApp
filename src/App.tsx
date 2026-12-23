@@ -151,6 +151,7 @@ import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameView
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
+import { SpaceColorList, SpaceColorsProvider, useJoinSpaceColors } from './SpaceColors';
 import CommentCard from './board-panels/CommentCard';
 import CommentsPanel from './board-panels/CommentsPanel';
 import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
@@ -291,7 +292,7 @@ import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, uses
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
-import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOperations, type StickyClear } from './sticky-clear';
+import { stickyClearFits, stickyClearIntent, stickyClearMessage, stickyClearOperations, reversedStickyClear, stickyContent, withoutStickyLook, type StickyClear } from './sticky-clear';
 import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent, selectionRichFontMessage, selectionRichFontOperations,
   reverseSelectionRichFont, type SelectionRichFont } from './mind-map-rich-font';
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
@@ -315,6 +316,8 @@ import { canonicalFillColor, canvasInk, colorInput, creationInk, frameTitleColor
 import { areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
+import { StickyContentDialog } from './board-shell/StickyContentDialog';
+import { knowsStickyContentLoss, rememberStickyContentLoss, type StickyContentKind } from './sticky-content-notice';
 import { ReactionLossDialog } from './board-shell/ReactionLossDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
@@ -1227,8 +1230,8 @@ export default function App() {
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
-    <BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
-      onOrganizationVerificationRequired={requireBoardVerification}/>
+    <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
+      onOrganizationVerificationRequired={requireBoardVerification}/></SpaceColorsProvider>
     {arrived && <ArrivalNotice/>}
   </AccountColorPaletteProvider>;
 }
@@ -1876,7 +1879,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <Avatar name={user.name} decorative/></button>
     </>}
     navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
-    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} section={administration.id}
+    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} colors={Boolean(organization?.administrators)} section={administration.id}
       menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }}
         choose={id => { close(); if (administers(organizations.items?.find(item => item.id === id))) go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
         create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
@@ -2630,6 +2633,8 @@ interface SyncState {
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
   stickyClearBatches: boolean;
+  stickyClearLook: boolean;
+  stickyContentSwap: boolean;
   stickyStyleBatches: boolean;
   tableIndependentCopies: boolean;
   tableIndependentCopyBatches: boolean;
@@ -4013,6 +4018,7 @@ function demoObjects(): BoardObject[] {
 
 function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
+  const joinSpaceColors = useJoinSpaceColors();
   const { default: Canvas } = canvasModule;
   const { board: initialBoard } = initialSnapshot;
   const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
@@ -4207,9 +4213,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string }>();
   const [librarySaved, setLibrarySaved] = useState('');
   const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
-  const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
+  const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number; replacesText?: boolean }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
-    note: BoardObject; scope: string; observedRevision: number; connection: WebSocket;
+    note: BoardObject; scope: string; observedRevision: number; replacesText?: boolean; connection: WebSocket;
+    /** Vue d’avant le croquis, rendue à la sortie. */
+    view: BoardView;
   }>();
   const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: RotatableObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
   const shapeRotationInput = useRef<HTMLInputElement>(null);
@@ -4403,7 +4411,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [stickyReactionNamesAvailable, setStickyReactionNamesAvailable] = useState(false);
   const [stickyReactionCountsAvailable, setStickyReactionCountsAvailable] = useState(false);
   const [stickyReactionToggleAvailable, setStickyReactionToggleAvailable] = useState(false);
-  const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number; origin?: HTMLButtonElement }>();
+  const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number; origin?: HTMLButtonElement;
+    /** Ouverte depuis le post-it survolé, sans le choisir. */
+    hovered?: boolean }>();
   const stickyReactionPanelId = useRef<string | undefined>(undefined);
   const [visitorCommentObjectId, setVisitorCommentObjectId] = useState<string>();
   const [visitorAccessRevision, setVisitorAccessRevision] = useState(0);
@@ -4767,7 +4777,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
     pictogramColors: false, iconLibrary: false, fileTiles: false, pictogramSeries: new Map(),
-    stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
+    stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyClearLook: false, stickyContentSwap: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
@@ -5946,6 +5956,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.pictogramSeries.clear();
       state.layerStepBatches = false;
       state.stickyClearBatches = false;
+      state.stickyClearLook = false;
+      state.stickyContentSwap = false;
       state.stickyStyleBatches = false;
       state.mindMapRichFontBatches = false;
       state.stickyRichFontBatches = false;
@@ -6337,6 +6349,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.pictogramColors = false;
         state.layerStepBatches = false;
         state.stickyClearBatches = false;
+        state.stickyClearLook = false;
+        state.stickyContentSwap = false;
         state.stickyStyleBatches = false;
         state.mindMapRichFontBatches = false;
         state.stickyRichFontBatches = false;
@@ -6841,6 +6855,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setRedoHistory(entries => entries.filter(supported));
             }
             state.stickyClearBatches = richTextLists && richTextLinks && richTextTypes.includes('sticky') && data.stickyClearBatches === true;
+            state.stickyClearLook = state.stickyClearBatches && data.stickyClearLook === true;
+            state.stickyContentSwap = state.stickyClearBatches && data.stickyContentSwap === true;
             state.stickyStyleBatches = data.stickyStyleBatches === true;
             if (!state.stickyStyleBatches) {
               setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isStickyStyle)));
@@ -11077,17 +11093,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [authorizeImageCrop, captureImageCropLease, sync, writeImageCrop]);
 
-  const sendStickyClear = useCallback((stickyClear: StickyClear, previous?: HistoryEntry) => {
-    const restoring = stickyClear.guard.direction === 'restore';
+  const sendStickyClear = useCallback((requested: StickyClear, previous?: HistoryEntry, { restoring = false, finished }: {
+    restoring?: boolean;
+    /** Reçoit le motif d’un refus, ou rien quand le changement est enregistré. */
+    finished?: (refusal?: string) => void;
+  } = {}) => {
+    // Ses propres changements défaits depuis ne périment pas l’étape : le serveur compare encore tout le contenu.
+    const own = previous && !sync.others.since(requested.guard.items.map(({ objectId }) => objectId), requested.guard.observedRevision);
+    const observed: StickyClear = own ? { ...requested, guard: { ...requested.guard, observedRevision: sync.revision } } : requested;
+    const stickyClear = sync.stickyClearLook ? observed : withoutStickyLook(observed);
     const from = restoring ? setUndoHistory : setRedoHistory;
     const retire = () => { if (previous) from(history => history.filter(candidate => candidate !== previous)); };
-    if (stickyClear.draftScope !== sync.draftScope || !sync.stickyClearBatches) {
+    const { direction } = stickyClear.guard;
+    if (stickyClear.draftScope !== sync.draftScope || !sync.stickyClearBatches || direction === 'swap' && !sync.stickyContentSwap) {
       retire();
-      setNotice('Le tableau ne permet plus de modifier cette sélection de post-it.');
+      const refusal = 'Le tableau ne permet plus de modifier cette sélection de post-it.';
+      setNotice(refusal);
+      finished?.(refusal);
       return;
     }
     const order = restoring ? sync.historyOrder : ++sync.historyOrder;
-    enqueueOperations(stickyClearOperations(stickyClear), false, {
+    const sent = enqueueOperations(stickyClearOperations(stickyClear), false, {
       stickyClear,
       accept: afterRevision => {
         // The restored contents and the history controls must become current together.
@@ -11095,20 +11121,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         retire();
         const entry: HistoryEntry = { order: restoring && previous ? previous.order : order, undo: [], redo: [], atomic: true,
           afterRevision, stickyClear: { ...stickyClear, guard: { ...stickyClear.guard, observedRevision: afterRevision } } };
+        finished?.();
         if (restoring) {
           if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
-          setNotice('Contenu des post-it rétabli.');
+          setNotice(direction === 'swap' ? 'Contenu du post-it rétabli.' : 'Contenu des post-it rétabli.');
         } else {
           setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
           if (!previous) setRedoHistory([]);
-          setNotice('Contenu vidé. Les croquis, commentaires et réactions restent en place.');
+          if (stickyClear.guard.direction !== 'swap') setNotice(stickyClear.guard.items.some(({ look }) => look)
+            ? 'Contenu vidé, taille et style d’origine. Les croquis, commentaires et réactions restent en place.'
+            : 'Contenu vidé. Les croquis, commentaires et réactions restent en place.');
         }
       },
       reject: (message, code) => {
         if (code === 'sticky_clear_changed') retire();
-        setNotice(message || 'Les post-it ont changé. La sélection est restée en place.');
+        const refusal = message || 'Les post-it ont changé. La sélection est restée en place.';
+        setNotice(refusal);
+        finished?.(refusal);
       },
     });
+    if (!sent) finished?.('Attendez la synchronisation du post-it avant de réessayer.');
   }, [enqueueOperations, publishScene, sync]);
 
   const sendSelectionRichFont = useCallback((font: SelectionRichFont, direction: 'apply' | 'undo' | 'redo', previous?: HistoryEntry) => {
@@ -11307,7 +11339,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (entry.stickyClear) {
-      sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'restore' } }, entry);
+      sendStickyClear(reversedStickyClear(entry.stickyClear), entry, { restoring: true });
       return;
     }
     if (entry.selectionRichFont) { sendSelectionRichFont(refittedSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont)), 'undo', entry); return; }
@@ -11416,7 +11448,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (entry.stickyClear) {
-      sendStickyClear({ ...entry.stickyClear, guard: { ...entry.stickyClear.guard, direction: 'clear' } }, entry);
+      sendStickyClear(reversedStickyClear(entry.stickyClear), entry);
       return;
     }
     if (entry.selectionRichFont) { sendSelectionRichFont(refittedSelectionRichFont(reverseSelectionRichFont(entry.selectionRichFont)), 'redo', entry); return; }
@@ -15964,10 +15996,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [board.role, stickyReactionConnection, stickyReactionViewer]);
   const activeStickyReactions = stickyReactionConnection && stickyReactionTarget
     && sync.objects.get(stickyReactionTarget.id)?.type === 'sticky' && !linkedCopyIds.has(stickyReactionTarget.id)
-    && (!stickyReactionTarget.origin || (!dialog && selectedIds.length === 1 && selectedIds[0] === stickyReactionTarget.id
+    && (!stickyReactionTarget.origin || (!dialog && (stickyReactionTarget.hovered || selectedIds.length === 1 && selectedIds[0] === stickyReactionTarget.id)
       && !sync.pendingByObject.has(stickyReactionTarget.id))) ? stickyReactionTarget : undefined;
   const directReactionConnection = stickyReactionToggleAvailable && canComment && contextMenuEnabled && !activeStickyReactions
     ? stickyReactionConnection : null;
+  const closeHoveredReactions = useCallback(() => setStickyReactionTarget(current => current?.hovered ? undefined : current), []);
+  const noteReaction = stickyReactionConnection && canComment && contextMenuEnabled ? {
+    openId: activeStickyReactions?.hovered ? activeStickyReactions.id : undefined,
+    open: (id: string, origin: HTMLButtonElement) => {
+      if (sync.pendingByObject.has(id)) { setNotice('Attendez la synchronisation du post-it avant d’y réagir.'); return; }
+      setStickyReactionTarget({ id, observedRevision: scene.observedRevision ?? sync.revision, origin, hovered: true });
+    },
+    close: closeHoveredReactions,
+  } : undefined;
   const reactionToggle = useRef<{ objectId: string; controller: AbortController } | null>(null);
   useLayoutEffect(() => () => {
     reactionToggle.current?.controller.abort();
@@ -16042,12 +16083,33 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const note = sync.objects.get(id);
     if (!canPlaceNote || !sync.stickySketches || !sync.draftScope || note?.type !== 'sticky' || note.locked
       || linkedCopyIds.has(id) || sync.pendingByObject.has(id)) return;
-    return { note, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision };
+    return { note, scope: sync.draftScope, observedRevision: scene.observedRevision ?? sync.revision,
+      replacesText: canSwapStickyContent && Boolean(note.text) && !note.stickySketch?.length };
+  }
+
+  const [stickyContentLoss, setStickyContentLoss] = useState<{ id: string; kind: StickyContentKind }>();
+  const canSwapStickyContent = sync.stickyContentSwap && !privateRoundActive && !sharedPresentation && !presentationOffer && !breakoutSession;
+  /** Un post-it montre du texte ou un croquis : la première fois, on prévient que l’un efface l’autre. */
+  function warnsOfStickyContentLoss(id: string, kind: StickyContentKind) {
+    if (knowsStickyContentLoss(user.id, kind)) return false;
+    setBoardContext(null);
+    setStickyContentLoss({ id, kind });
+    return true;
+  }
+
+  function returnStickyToText(id: string) {
+    const source = canSwapStickyContent ? stickySketchSource(id) : undefined;
+    if (!source?.note.stickySketch?.length || warnsOfStickyContentLoss(id, 'text')) return;
+    const before = stickyContent(source.note, sync.richTextFormats.get(id));
+    sendStickyClear({ draftScope: source.scope, guard: { direction: 'swap', observedRevision: source.observedRevision,
+      items: [{ objectId: id, before, after: { ...before, stickySketch: null } }] } }, undefined, { finished: refusal => {
+      if (!refusal && selectionContext.current.selectedIds.length === 1 && selectionContext.current.selectedIds[0] === id) setRichTextEditRequest({ id });
+    } });
   }
 
   function openStickySketch(id: string) {
     const source = stickySketchSource(id);
-    if (!source) return;
+    if (!source || source.replacesText && warnsOfStickyContentLoss(id, 'sketch')) return;
     setStickySketchTarget(source);
     setDialog('sticky-sketch');
   }
@@ -16082,13 +16144,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const connection = socket.current;
     if (source && connection?.readyState === WebSocket.OPEN && source.note.opacity !== 0 && source.note.w > 0 && source.note.h > 0
       && stickySketchWithinBounds(source.note)) {
-      return { ...source, connection };
+      return { ...source, connection, view: { ...viewCenter.current } };
     }
   }
 
   function openCanvasStickySketch(id: string) {
     const source = canvasStickySketchSource(id);
-    if (!source || !currentCanvasStickySketch(source)) return;
+    if (!source || !currentCanvasStickySketch(source) || source.replacesText && warnsOfStickyContentLoss(id, 'sketch')) return;
     setBoardContext(null);
     setTool('select');
     onSelection([id]);
@@ -16096,7 +16158,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     command('selection', [id]);
   }
 
+  /** Le croquis a rapproché la vue : elle revient où elle était. */
+  function leaveCanvasStickySketch() {
+    const view = canvasStickySketch?.view;
+    if (view) setCameraCommand(current => ({ action: 'follow', view, token: (current?.token ?? 0) + 1 }));
+  }
+
   function closeCanvasStickySketch() {
+    leaveCanvasStickySketch();
     setCanvasStickySketch(undefined);
     focusBoardSurface();
   }
@@ -16108,6 +16177,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { note, observedRevision } = source;
     setStickySketchSaving(true);
     try {
+      if (source.replacesText && strokes) {
+        const before = stickyContent(note, sync.richTextFormats.get(note.id));
+        return await new Promise<string | undefined>(finished => sendStickyClear({ draftScope: source.scope, guard: { direction: 'swap', observedRevision,
+          items: [{ objectId: note.id, before, after: { text: '', textFormat: null, stickySketch: strokes } }] } }, undefined, { finished }));
+      }
       return await new Promise<string | undefined>(resolve => {
         const command = newOperation({ kind: 'update', objectId: note.id, patch: { stickySketch: strokes },
           expectedFrameLayout: { ...frameLayoutGuard(note), stickySketch: { observedRevision, strokes: note.stickySketch ?? null } },
@@ -16124,7 +16198,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (strokes === undefined) { closeCanvasStickySketch(); return; }
     const result = await saveStickySketch(canvasSketchScope, strokes);
     if (result) setNotice(result);
-    else setCanvasStickySketch(current => current === canvasSketchScope ? undefined : current);
+    else {
+      leaveCanvasStickySketch();
+      setCanvasStickySketch(current => current === canvasSketchScope ? undefined : current);
+    }
   }
 
   function changeStickyAppearance(shown: BoardObject, patch: StickyAppearancePatch) {
@@ -16282,7 +16359,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && lockSelection.length === selectedIds.length && lockSelection.length > 0
     && lockSelection.every(note => !linkedCopyIds.has(note.id) && !mindMapView.hidden.has(note.id));
   const clearIntent = canClearSelection && sync.draftScope && !historyBusy && !sync.pending.size
-    ? stickyClearIntent(lockSelection, sync.objects, sync.richTextFormats, sync.draftScope, scene.observedRevision ?? revision)
+    ? stickyClearIntent(lockSelection, sync.objects, sync.richTextFormats, sync.draftScope, scene.observedRevision ?? revision,
+      sync.stickyClearLook ? (note, size) => !inGridArea(note) && (!declaredCanvasBounds || canvasBoundsContainTarget(declaredCanvasBounds, { ...note, ...size })) : undefined)
     : undefined;
   // Pendant un enregistrement, le contenu affiché dit seulement s’il y aura quelque chose à vider.
   const clearable = clearIntent !== undefined || canClearSelection && sync.draftScope && (historyBusy || sync.pending.size > 0)
@@ -17929,8 +18007,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (canFormatObjectText(single) && !linkCard) drawing.push(menuItem('Contenu', 'Modifier le texte', 'edit', () => setRichTextEditRequest({ id: single.id })));
     if (sticky && workshopDrawingAllowed && stickySketchSource(sticky.id)) {
-      drawing.push(canvasStickySketchSource(sticky.id) ? menuItem('Contenu', 'Passer au croquis', 'pen', () => openCanvasStickySketch(sticky.id))
+      const drawn = Boolean(sticky.stickySketch?.length);
+      drawing.push(canvasStickySketchSource(sticky.id) ? menuItem('Contenu', drawn ? 'Modifier le croquis' : 'Passer au croquis', 'pen', () => openCanvasStickySketch(sticky.id))
         : menuItem('Contenu', 'Croquis du post-it', 'pen', () => openStickySketch(sticky.id)));
+    }
+    if (sticky?.stickySketch?.length && canSwapStickyContent && stickySketchSource(sticky.id)) {
+      drawing.push(menuItem('Contenu', 'Revenir au texte', 'text', () => returnStickyToText(sticky.id)));
     }
     if (branchNode && mindMapBranchFormatting) drawing.push(menuItem('Contenu', sync.mindMapBranchStyles ? 'Mettre en forme la liaison' : 'Étiqueter la liaison', 'connector', () => selectMindMapBranch(branchNode.id, !sync.mindMapBranchStyles)));
     // Sans glisser : la branche choisie d’abord, puis le nœud qui la reçoit.
@@ -19603,7 +19685,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
           stickyReactionCounts={stickyReactionCounts}
-          stickyReactionAction={stickyReactionAction}
+          stickyReactionAction={stickyReactionAction} noteReaction={noteReaction}
           stickyReactionNames={stickyReactionNames}
           voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined}
           voteMarks={voteMarks}
@@ -19677,8 +19759,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           lineEndDrag={dialog ? undefined : movableLine?.id}
           lineLabelDrag={lineLabelDrag} lineBend={lineBend}
+          onEditStickySketch={note => {
+            if (!workshopDrawingAllowed || !canvasStickySketchSource(note.id)) return false;
+            openCanvasStickySketch(note.id);
+            return true;
+          }}
           stickySketchMode={canvasSketchScope ? {
-            note: canvasSketchScope.note, saving: stickySketchSaving,
+            note: canvasSketchScope.note, replacesText: canvasSketchScope.replacesText, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
             finish: finishCanvasStickySketch, cancel: closeCanvasStickySketch,
           } : undefined}
@@ -20379,6 +20466,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouveau salon du tableau n’a pas pu être confirmé.');
             setBoard(current => ({ ...current, spaceId: moved.spaceId, organizationId: moved.organizationId }));
             setDialog(null);
+            joinSpaceColors?.();
             setNotice('Tableau déplacé.');
           }}/>
           : spaceMoveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
@@ -20471,6 +20559,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       focusBoardSurface();
       void convertSelectedObject(note.id, note.type, { destination, dropReactions: true });
     }}/>}
+    {stickyContentLoss && canEdit && !accessLost && !loggingOut && <StickyContentDialog kind={stickyContentLoss.kind}
+      close={() => closeToBoard(() => setStickyContentLoss(undefined))} confirm={() => {
+        const { id, kind } = stickyContentLoss;
+        rememberStickyContentLoss(user.id, kind);
+        closeToBoard(() => setStickyContentLoss(undefined));
+        if (kind === 'text') returnStickyToText(id);
+        else if (canvasStickySketchSource(id)) openCanvasStickySketch(id);
+        else openStickySketch(id);
+      }}/>}
     {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
       <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}
@@ -21188,7 +21285,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
       <PropertyDisclosure enabled={isSticky || compactObject} title="Apparence et format du texte">
       {(isSticky || compactObject) && styleActions}
       {(compactFrame || compactMedia || compactPlanning) && standardSwatches}
-      {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
+      {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend>{canChange && <SpaceColorList id="space-colors"/>}<div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
             <option value="straight">Direct</option><option value="elbow">À angle droit</option><option value="curve">Courbe</option>
@@ -21202,15 +21299,15 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
           <label>Flèche à l’arrivée<select value={endOf(object, 'finish')} onChange={event => update(endPatch(object, 'finish', event.currentTarget.value as LineEndChoice))}>
             {(drawingChoices ? allEnds : plainEnds).map(tip => <option key={tip} value={tip}>{tip === 'none' ? 'Aucune' : endLabels[tip]}</option>)}
           </select></label>
-          <label>Couleur exacte du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
+          <label>Couleur exacte du trait<input type="color" list="space-colors" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
           <StyleNumber label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         {isShape(object) && <>
           <label className="style-wide">Forme<select value={shapeOf(object)} onChange={event => update(shapeFields(event.target.value as DrawnShape, object))}>
             {shapeGroups.map(group => ({ ...group, values: offeredShapes(group.values, drawingChoices) })).filter(group => group.values.length).map(group => <optgroup key={group.label} label={group.label}>{group.values.map(value => <option value={value} key={value}>{shapeOptions[value]}</option>)}</optgroup>)}
           </select></label>
-          <label>Remplissage<input type="color" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
-          <label>Contour<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>
+          <label>Remplissage<input type="color" list="space-colors" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
+          <label>Contour<input type="color" list="space-colors" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>
           <StyleNumber label="Épaisseur du contour" value={object.strokeWidth ?? 1.8} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         <StyleNumber label="Opacité (%)" value={Math.round((object.opacity ?? 1) * 100)} min={0} max={100} update={value => update({ opacity: value / 100 })}/>
@@ -21222,7 +21319,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
           && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
-        {!paragraph && <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
+        {!paragraph && <label>Couleur du texte<input type="color" list="space-colors" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}

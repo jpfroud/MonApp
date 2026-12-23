@@ -21,6 +21,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
+import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
@@ -75,7 +76,8 @@ import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
-import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
+import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
+import { stickyLookStyles } from './sticky-look.mjs';
 import { createStickyReactionCompensation, stickyClearReactionContentHash, stickyReactionCompensationChanged,
   stickyReactionCompensationFull, stickyReactionCompensationUnavailable } from './sticky-clear-reactions.mjs';
 import { createObjectActivityReader } from './object-activity.mjs';
@@ -1814,6 +1816,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
+    stickyContentReset = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -2198,6 +2201,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
+          if (stickyContentReset) for (const field of [...stickyLookStyles, 'stickySketch']) if (storedPatch[field] === null) delete next[field];
           if (stickyStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (mindMapStyle && storedPatch[mindMapStyle.field] === null) delete next[mindMapStyle.field];
           if (branchStyle && storedPatch.mindMapBranchStyle === null) delete next.mindMapBranchStyle;
@@ -4175,6 +4179,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationFilePolicy = createOrganizationFilePolicy(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
   });
+  const organizationColorPalette = createOrganizationColorPalette(db, {
+    transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
+  });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
@@ -6019,7 +6026,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     checkLayerStepOrder(statement.layerRanks.all(board.id, Number(frames)), batch);
   }
 
-  function checkStickyClearBatch(board, { direction, observedRevision, items }) {
+  function checkStickyClearBatch(board, batch) {
+    const { direction, observedRevision, items, operations } = batch;
+    const formats = stickyClearFormats(batch);
     const boardId = board.id;
     const ids = JSON.stringify(items.map(item => item.objectId));
     if (observedRevision > board.revision || statement.objectsChangedSince.get({ boardId, revision: observedRevision, ids })) {
@@ -6028,8 +6037,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const bounds = boardCanvasBounds.read(boardId).bounds;
     const objects = [];
     const clear = direction === 'clear';
-    const targets = items.map(item => {
+    const targets = items.map((item, index) => {
       const { objectId } = item;
+      const { patch } = operations[index];
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted || row.created_revision > observedRevision) throw stickyClearChanged();
       const object = JSON.parse(row.payload);
@@ -6041,8 +6051,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       objects.push(object);
       const current = boardRichText.read(boardId, objectId, row.created_revision);
-      const guards = checkStickyClearContent(object, current, item, clear);
-      return { guards, generation: row.created_revision, format: clear ? null : item.textFormat, formatChanged: item.textFormat !== null };
+      const guards = checkStickyClearContent(object, current, item, clear, patch);
+      // Un post-it sorti du tableau ne pourrait plus être rétabli.
+      if (item.look && !centeredOnCanvas(bounds, { ...object, ...patch })) throw stickyClearChanged();
+      return { guards, generation: row.created_revision, format: formats[index].format,
+        formatChanged: item.before ? signature(item.before.textFormat) !== signature(item.after.textFormat) : item.textFormat !== null };
     });
     requireIndependentCopyGroups(boardId, objects, stickyClearChanged);
     return targets;
@@ -6306,7 +6319,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const guarded = target ? { ...operation, ...target.guards } : operation;
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
           usedTools,
-          ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
+          ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged, stickyContentReset: Boolean(stickyClearBatch) }),
           requireUnlocked: true, followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
@@ -6392,7 +6405,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6821,6 +6834,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
+    organizationColorPalette,
     organizationFilePolicy,
     commitActivityRequests,
     attachments: {
@@ -8258,7 +8272,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        if (replicationRestricted(board)) {
+        if (batch.direction !== 'swap' && replicationRestricted(board)) {
           throw new RequestError(403, 'board_replication_restricted', 'La classification réserve le vidage des post-it au propriétaire du tableau.');
         }
         return writeOperationBatch(board, userId, batch.operations, id, scope, { stickyClearBatch: batch, liveWorkshop });

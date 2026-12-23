@@ -63,6 +63,8 @@ import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, sti
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
+import NoteReactionButton, { type NoteCorner } from './NoteReactionButton';
+import type { HoverHandle } from './use-hover-target';
 import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
@@ -2414,6 +2416,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
+  const noteReactionButton = useRef<HoverHandle>(null);
   const fileUploads = useRef<FileUploadsHandle>(null);
   const placeUpload = useCallback((point: Point) => toScreen(point, viewport.current), []);
   const movingLayer = useRef<HTMLDivElement>(null);
@@ -2868,7 +2871,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const draft = sketch?.note === placed ? sketch : undefined;
         const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
         const writing = placed.type === 'table' ? tableWriting(placed) : undefined;
-        const object = draft ? { ...placed, stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
+        const object = draft ? { ...placed, ...(sketchMode?.replacesText && { text: '' }), stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
           : writing ? withoutCellText(placed, writing.anchor)
           : movingImages.current?.plays(placed.id) ? { ...presentedObject(placed, syncedCopies), url: emptyPicture } : presentedObject(placed, syncedCopies);
         const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
@@ -3483,6 +3486,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     positionMindMapTools(camera);
     hint.current?.refresh();
     captionPencil.current?.refresh();
+    noteReactionButton.current?.refresh();
     fileUploads.current?.refresh();
     placeMovingImages(camera);
     placeWorld(camera);
@@ -7646,6 +7650,23 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
   }
 
+  /** Coin haut gauche d’un post-it, là où se pose « Réagir ». */
+  function noteCornerAt(id: string): NoteCorner | undefined {
+    const object = objectsById.current.get(id);
+    if (object?.type !== 'sticky' || object.opacity === 0) return;
+    return { id, ...toScreen(rotateShapePoint(object, object), viewport.current) };
+  }
+
+  /** Post-it sous la souris qui peut recevoir une réaction ; choisi, sa barre porte déjà la commande. */
+  function reactionNoteAt(screen: Vector): NoteCorner | undefined {
+    const { tool, selectedIds, linkedCopyIds, notePlacement, prototypeLink, stickySketchMode, voting } = current.current;
+    if (tool !== 'select' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode || voting || space.current) return;
+    const camera = viewport.current;
+    const object = hitTest(toWorld(screen, camera), false, false, true);
+    if (object?.type !== 'sticky' || selectedIds.includes(object.id) || linkedCopyIds?.has(object.id) || Math.min(object.w, object.h) * camera.zoom < 56) return;
+    return noteCornerAt(object.id);
+  }
+
   /** Bandeau de la légende d’une image modifiable sous la souris. */
   function captionAt(screen: Vector): CaptionTarget | undefined {
     const { tool, canEdit, linkedCopyIds, notePlacement, prototypeLink, stickySketchMode, voting } = current.current;
@@ -10094,6 +10115,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               current.current.onOpenImage(object);
               return;
             }
+            if (object.type === 'sticky' && !object.text && object.stickySketch?.length && current.current.onEditStickySketch?.(object)) return;
             beginEditing(object, { passage: clickedLabel(object, point, 2) });
             return;
           }
@@ -10182,6 +10204,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {!!props.fileUploads?.length && props.onRetryUpload && props.onDismissUpload && <FileUploads uploads={props.fileUploads} place={placeUpload}
         retry={props.onRetryUpload} dismiss={props.onDismissUpload} handle={fileUploads}/>}
+      {props.noteReaction && <NoteReactionButton surface={surface} read={reactionNoteAt} corner={noteCornerAt} {...props.noteReaction} handle={noteReactionButton}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">

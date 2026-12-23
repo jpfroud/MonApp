@@ -39,7 +39,7 @@ export function stickyClearReactionBatchInput(input) {
   });
   const batch = stickyClearBatchInput({ ...input, type: 'op-batch-sticky-clear', stickyClear: {
     direction: direction === 'restore' ? 'restore' : 'clear', observedRevision, items: content,
-  } }, { allowEmpty: true });
+  } }, { allowEmpty: true, allowLook: false });
   const largest = { ...input, id: identifier(input.id).padEnd(36, '0'), operations: batch.operations.map((operation, index) => ({
     ...operation, id: operation.id.padEnd(36, '0'), patch: {
       text: content[index].text, tags: content[index].tags, linkUrl: content[index].linkUrl,

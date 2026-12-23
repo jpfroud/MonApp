@@ -12,6 +12,11 @@ import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+/** Choisit un objet par son adresse, et attend que la page l’ait suivie : le navigateur prévient la page plus tard, surtout WebKit chargé. */
+const selectByAddress = (page, id) => page.evaluate(id => new Promise(done => {
+  addEventListener('hashchange', () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done))), { once: true });
+  location.hash = `object=${id}`;
+}), id);
 const bar = page => page.getByRole('region', { name: 'Mode privé en cours', exact: true });
 const mine = page => page.getByRole('group', { name: /^Mon post-it privé/u });
 const outlines = page => page.getByTestId('private-outline');
@@ -489,7 +494,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     // La même adresse deux fois de suite ne sélectionne rien : on la vide d’abord.
     const open = async id => {
       await page.evaluate(() => { location.hash = ''; });
-      await page.evaluate(value => { location.hash = `object=${value}`; }, id);
+      await selectByAddress(page, id);
       await page.getByTestId('board-canvas').press('Enter');
     };
     const own = async () => (await read(member, '/private-workshop')).notes.map(note => note.text);
@@ -596,7 +601,7 @@ test('text added to a shape or to a formatted note when a round starts goes to i
     const text = async id => (await read(owner)).objects.find(object => object.id === id).text;
     const type = async (id, value) => {
       await page.evaluate(() => { location.hash = ''; });
-      await page.evaluate(value => { location.hash = `object=${value}`; }, id);
+      await selectByAddress(page, id);
       await page.getByTestId('board-canvas').press('Enter');
       await expect(editor).toBeFocused();
       await page.keyboard.press('End');
@@ -666,7 +671,7 @@ test('a note started empty keeps what someone else wrote in it when a round star
     await page.keyboard.type('Pour moi');
     await expect.poll(async () => (await stickies()).length).toBe(2);
     const { id } = (await stickies()).find(({ text }) => !text);
-    await owner.page.evaluate(value => { location.hash = `object=${value}`; }, id);
+    await selectByAddress(owner.page, id);
     await owner.page.getByTestId('board-canvas').press('Enter');
     await expect(owner.page.getByTestId('canvas-text-editor')).toBeFocused();
     await owner.page.keyboard.type('Écrit par un autre');
