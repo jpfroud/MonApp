@@ -8,7 +8,7 @@ const surface = view => view.getByTestId('board-canvas');
 const tool = view => button(view, 'Commentaire (C)');
 const selection = view => button(view, 'Sélection (V)');
 const target = view => view.locator('.comment-drop-target');
-const hint = view => view.getByRole('status').filter({ hasText: 'Cliquez sur un objet ou à un endroit libre' });
+const hint = view => view.getByRole('status').filter({ hasText: /Cliquez sur un objet ou à un endroit libre|Touchez un objet ou un endroit libre/u });
 const toolNames = view => view.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button')
   .evaluateAll(list => list.map(element => element.getAttribute('aria-label')));
 const middle = object => ({ x: object.x + object.w / 2, y: object.y + object.h / 2 });
