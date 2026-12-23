@@ -13772,8 +13772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   // Un enregistrement en cours donnera son étape : les deux boutons gardent leur aspect et prennent l’appui, qui attendra son tour.
-  const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing
-    || receiptAhead();
+  const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing;
   const canUndo = undoHistory.length > 0 || commands.acting;
   const canRedo = redoHistory.length > 0 || commands.undoing;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';

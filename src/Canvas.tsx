@@ -1504,6 +1504,8 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
 /** Objets d’une sélection qui s’agrandissent d’un bloc, et leur cadre. `stickyRevision` : des post-it libres seulement, que le serveur confirme en un seul changement. */
 type SelectionScale = { ids: readonly string[]; objects: BoardObject[]; frame: FrameBounds; stickyRevision?: number };
+/** Écart voulu, ou calculé depuis les bandes en place au moment où le réglage s’applique. */
+type SpacingChange = number | ((bands: readonly SpacingBand[]) => number);
 type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: SelectionScale & { handle: SelectionHandle };
   keepProportions?: boolean; textRevision?: number };
 const resizeCursor: Record<ResizeHandle, string> = {
@@ -6333,7 +6335,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!bands || bands.length < 2) return;
     const stepped = (latest: readonly SpacingBand[]) => steppedGap(bandGap(latest, 0), steps);
     const origin = { x: 0, y: 0 };
-    whenWritable({ ids: selectedIds, alone: true, confirmed: true }, () => fromReceived(() => latestCommands.current.changeSpacing(axis, stepped, selectedIds)),
+    whenWritable({ ids: selectedIds, alone: true, confirmed: () => spacingChangesArea(axis, stepped, selectedIds) },
+      () => fromReceived(() => latestCommands.current.changeSpacing(axis, stepped, selectedIds)),
       () => heldGesture({ kind: 'spacing', axis, index: 0, bands: bands.length, ids: selectedIds, start: origin, end: origin, gap: stepped(bands) }));
   }
 
@@ -6353,18 +6356,32 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     current.current.onMoveFinished?.();
   }
 
-  /** Toutes les colonnes ou toutes les rangées prennent cet écart, en une seule annulation. Faux si ces objets ne le permettent plus. */
-  function changeSpacing(axis: SpacingAxis, gap: number | ((bands: readonly SpacingBand[]) => number), ids: readonly string[], count?: number) {
+  /** Places que donnerait cet écart ; rien si ces objets ne le permettent plus. */
+  function spacedPlaces(axis: SpacingAxis, gap: SpacingChange, ids: readonly string[], count?: number) {
     const members = spacedMembers(ids);
     const bands = members && spacingGrid(members)?.[axis];
-    if (!bands || bands.length < 2 || count !== undefined && bands.length !== count) return false;
-    const positions = spacedPositions(bands, axis, typeof gap === 'number' ? gap : gap(bands));
-    if (!positions.size) return;
-    const moved = new Map([...positions].map(([id, position]) => {
+    if (!bands || bands.length < 2 || count !== undefined && bands.length !== count) return;
+    return new Map([...spacedPositions(bands, axis, typeof gap === 'number' ? gap : gap(bands))].map(([id, position]) => {
       const { x, y } = objectsById.current.get(id)!;
       return [id, { x, y, [axis]: position }] as const;
     }));
-    sendPlaces(moved, () => sendSeparately([...positions].map(([objectId, position]) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { [axis]: position } }))));
+  }
+
+  /** Cet écart ferait changer un objet de zone : tout partirait d’un bloc, comme en les glissant. */
+  function spacingChangesArea(axis: SpacingAxis, gap: SpacingChange, ids: readonly string[]) {
+    if (!areaGesturesActive()) return false;
+    return withReceived(() => {
+      const places = spacedPlaces(axis, gap, ids);
+      return Boolean(places && placedBoardMembers(currentAreas(), places).parents.size);
+    });
+  }
+
+  /** Toutes les colonnes ou toutes les rangées prennent cet écart, en une seule annulation. Faux si ces objets ne le permettent plus. */
+  function changeSpacing(axis: SpacingAxis, gap: SpacingChange, ids: readonly string[], count?: number) {
+    const places = spacedPlaces(axis, gap, ids, count);
+    if (!places) return false;
+    if (places.size) sendPlaces(places, () => sendSeparately([...places].map(([objectId, place]) =>
+      ({ id: crypto.randomUUID(), kind: 'update', objectId, patch: { [axis]: place[axis] } }))));
   }
 
   function canResizeText(object: BoardObject) {
@@ -7818,11 +7835,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const ids = new Set([...action.ids, ...areaPreview(action)?.parents.keys() ?? [], ...grids.flatMap(area => [area.id, ...area.gridArea.noteIds])]);
       return { ids: [...ids], grid: grids.length > 0, confirmed: ids.size > 1 };
     }
-    if (action.kind === 'spacing') return action.gap === undefined ? undefined : { ids: action.ids, alone: true, confirmed: true };
+    if (action.kind === 'spacing') {
+      const { axis, gap, ids } = action;
+      return gap === undefined ? undefined : { ids, alone: true, confirmed: () => spacingChangesArea(axis, gap, ids) };
+    }
     if (action.kind !== 'resize' && (action.kind !== 'create' || action.type !== 'frame')) return undefined;
     const contents = [...areaPreview(action)?.parents.keys() ?? []];
     if (action.kind === 'create') return contents.length ? { ids: contents, confirmed: true } : undefined;
-    if (action.selection) return { ids: action.selection.objects.map(object => object.id), alone: true, confirmed: true };
+    // Des post-it libres s’agrandissent en un seul lot ; les autres objets gardent chacun leur opération.
+    if (action.selection) return { ids: action.selection.objects.map(object => object.id), alone: true, confirmed: action.selection.stickyRevision !== undefined };
     const grid = isGridArea(action.object);
     return { ids: [action.object.id, ...contents], alone: !grid, grid, confirmed: grid || contents.length > 0 || action.textRevision !== undefined };
   }
@@ -8160,7 +8181,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         || object.rotation || gridAreaParent(object) || linkedCopyIds?.has(object.id) || object.w <= 0 || object.h <= 0)) return;
       event.preventDefault();
       if (event.repeat) return;
-      whenWritable({ ids: selection?.ids ?? selectedIds, alone: !selection, confirmed: Boolean(selection) || object?.type !== 'sticky' },
+      whenWritable({ ids: selection?.ids ?? selectedIds, alone: !selection, confirmed: selection ? selection.stickyRevision !== undefined : object?.type !== 'sticky' },
         () => fromReceived(() => latestCommands.current.resizeFromKeyboard(selection?.ids ?? selectedIds, scale)));
       return;
     }
