@@ -119,7 +119,7 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     /**
      * Rattachement décidé par l’exploitant : l’annuaire retrouve ces comptes par leur `externalId` et peut les suspendre. Aucun droit n’est donné.
      * Sans liste, restent dehors ceux qui gardent un mot de passe local, dont le compte de secours, et les propriétaires d’un espace :
-     * suspendus, ils le laisseraient sans propriétaire et, si le SSO y est obligatoire, empêcheraient le redémarrage.
+     * suspendus, ils le laisseraient sans propriétaire et, si le SSO y est obligatoire, fermé à la prochaine relance.
      */
     attach(directory, accountIds) {
       if (!directory.oidcIssuer) throw new Error('Directory attachment requires a bound OIDC issuer');

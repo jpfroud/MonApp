@@ -154,7 +154,7 @@ import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './org
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { createGeneralAccess, personalInvite } from './general-access.mjs';
-import { requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
+import { createOrganizationSsoOwnerCheck, requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
@@ -830,6 +830,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let gridAreaWrites;
   let ssoRegistry;
   let readGrantSsoPolicies;
+  let closedOrganizations = [];
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
   let objectThreads;
@@ -848,7 +849,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const registry = openOrganizationSsoPolicyRegistry(db, {
         allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
       });
-      if (organizationSsoRuntime) requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
+      if (organizationSsoRuntime) closedOrganizations = requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
       return registry;
     }, 'DEFERRED');
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
@@ -1302,7 +1303,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  // Un espace fermé au démarrage est réexaminé à chaque accès : il rouvre dès que son propriétaire revient, sans relance.
+  const closedAtStartup = new Set(closedOrganizations.map(({ organizationId }) => organizationId));
+  const currentOwnerProblem = closedAtStartup.size ? createOrganizationSsoOwnerCheck(db) : null;
   const organizationSsoGate = ssoRegistry && createOrganizationSsoGate({
+    ownerProblem: organizationId => closedAtStartup.has(organizationId) ? currentOwnerProblem(organizationId) : null,
     readPolicy: ssoRegistry.read, profile: organizationSsoProfile, now: organizationSsoNow,
     readSessionEvidence(userId, sessionHash, time) {
       const proof = statement.sessionOidcProof.get(userId, sessionHash, time);
@@ -1332,8 +1337,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function requireOrganizationSso(organizationId, userId, principal) {
     const decision = organizationSsoDecision(organizationId, userId, principal);
     if (!decision) return null;
-    if (!decision.allowed) throw new RequestError(403, 'organization_sso_required',
-      'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+    if (!decision.allowed) throw new RequestError(403, 'organization_sso_required', decision.reason === 'owner-unavailable'
+      ? 'Cet espace est fermé pour le moment. Prévenez la personne qui gère Canevif.'
+      : 'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
     return decision.validUntil === null ? null : { validUntil: decision.validUntil, policyVersion: decision.policyVersion };
   }
 
@@ -7298,6 +7304,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     organizationSsoActive: Boolean(organizationSsoGate),
+    closedOrganizations,
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);
