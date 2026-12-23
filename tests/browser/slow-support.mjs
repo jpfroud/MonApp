@@ -11,7 +11,7 @@ export const viewport = { width: 1300, height: 840 };
 const group = ['Gauche', 'Droite'];
 
 /** Deux notes groupées, dont chaque écriture est un lot à confirmer, une note à part, et les objets en plus demandés. */
-export async function openBoard(page, member, extra = []) {
+export async function openBoard(page, member, extra = [], textFormats = []) {
   await page.setViewportSize(viewport);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const writes = [];
@@ -25,7 +25,11 @@ export async function openBoard(page, member, extra = []) {
   const groupId = randomUUID();
   const note = (text, x, more) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 120, h: 120, ...more });
   const [left, right, apart] = [note('Gauche', -300, { groupId }), note('Droite', -160, { groupId }), note('À part', 160, { fill: '#cbdcfa' })];
-  const created = await page.request.post('/api/boards/import', { data: { name: 'Réponses lentes', objects: [left, right, apart, ...extra] } });
+  const objects = [left, right, apart, ...extra];
+  const created = await page.request.post('/api/boards/import', textFormats.length ? {
+    headers: { 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-MonApp-Native-Archive-Shape-Labels': '1' },
+    data: { format: 'canevif-board', version: 2, name: 'Réponses lentes', scene: { objects, textFormats } },
+  } : { data: { name: 'Réponses lentes', objects } });
   expect(created.status()).toBe(201);
   const { board: { id } } = await created.json();
   if (member) await grantByApi(page, id, member, 'editor');

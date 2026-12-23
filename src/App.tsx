@@ -2022,7 +2022,7 @@ const hasRichTextLink = (format: BoardLabelTextFormat | null) => format?.label.r
 /** Champs d’un déplacement ou d’un redimensionnement : sans effet sur le texte ni sur sa mise en forme. */
 const placementFields = new Set(['x', 'y', 'w', 'h', 'layer', 'rotation', 'frameParentId']);
 
-/** `placed` : un simple déplacement en route n’empêche pas la copie, qui reprend la place affichée. */
+/** `placed` : un déplacement ou une suppression en route ne changent pas le contenu, et n’empêchent donc pas la copie de ce qui est affiché. */
 function selectionWithTextFormats(objects: BoardObject[], state: SyncState, placed = false): ClipboardScene {
   const textFormats = objects.flatMap(object => {
     const format = state.richTextFormats.get(object.id);
@@ -2043,7 +2043,8 @@ function selectionWithTextFormats(objects: BoardObject[], state: SyncState, plac
     throw new Error('Ce transfert ne conserve pas les formats de cellule. Retirez les tableaux concernés pour transférer le croquis.');
   }
   const pendingContent = ({ id }: BoardObject) => Array.from(state.pendingByObject.get(id)?.values() ?? []).some(operation =>
-    !placed || containsGrid || operation.kind !== 'update' || Object.keys(operation.patch).some(field => !placementFields.has(field)));
+    !placed || containsGrid || operation.kind === 'create'
+    || operation.kind === 'update' && Object.keys(operation.patch).some(field => !placementFields.has(field)));
   if (objects.some(object => state.richTextAttempt?.op.objectId === object.id)
     || (textFormats.length || containsGrid || containsSketch) && (!state.ready || objects.some(pendingContent))) {
     if (containsGrid) throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');

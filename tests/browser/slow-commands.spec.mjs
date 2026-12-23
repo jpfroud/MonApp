@@ -290,6 +290,29 @@ test('couper puis coller pendant un enregistrement gardent leur ordre', async ({
   await settle(async () => (await noted('Gauche'))?.id, left.id);
 });
 
+test('copier une forme mise en forme reste possible pendant qu’une annulation s’enregistre', async ({ page }) => {
+  const shape = { id: randomUUID(), type: 'rect', text: 'Plan visible', x: 20, y: -300, w: 230, h: 140 };
+  const format = { version: 1, label: { basis: shape.text, runs: [{ start: 0, end: 4, bold: true }] } };
+  const { at, canvas, count, receipts, settle } = await openBoard(page, undefined, [shape], [{ objectId: shape.id, format }]);
+  const copy = () => canvas.evaluate(element => {
+    const data = new DataTransfer();
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    element.dispatchEvent(event);
+    return data.getData('text/plain');
+  });
+  await page.mouse.click(...at(135, -230));
+  await canvas.press('ControlOrMeta+d');
+  await expect.poll(count).toBe(5);
+  await expect(undoOf(page)).toBeEnabled();
+  receipts.hold();
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(count).toBe(4);
+  // Le double est encore affiché : la suppression en route ne change pas son texte.
+  expect(await copy()).toContain('Plan visible');
+  await settle(count, 4);
+});
+
 test('annuler après une suppression qui attend encore un choix ne défait pas l’action d’avant', async ({ page }) => {
   const area = { id: randomUUID(), type: 'frame', text: 'Idées', x: -320, y: -300, w: 500, h: 260, fill: '#ffffff' };
   const inside = { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -280, y: -260, w: 120, h: 120, frameParentId: area.id };
@@ -325,7 +348,7 @@ test('une annulation retenue ne défait pas ce qu’une autre personne vient de 
     await canvas.press('Control+z');
     receipts.resume();
     await expect(page.getByText('Commande non appliquée : une autre personne a modifié cet objet entre-temps.', { exact: true })).toBeVisible();
-    expect((await noted('À part')).x).toBe(apart.x);
+    await expect.poll(async () => (await noted('À part')).x).toBe(apart.x);
     expect([(await noted('Gauche')).y, (await noted('Droite')).y]).toEqual([200, 10]);
   } finally { await peer.close(); }
 });
