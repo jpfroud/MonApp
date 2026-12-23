@@ -136,6 +136,7 @@ import { drawTypingMark } from './typing/draw-typing-mark';
 import { writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
+import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
@@ -7261,14 +7262,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
     const active = editing.current;
     if (!active?.rich) return;
-    const { richTextLists, richTextLinks, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
+    const { richTextLists, richTextLinks, richTextHighlights, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
     const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
     const selection = textSelection(event.currentTarget);
     if (fragment) {
       event.preventDefault();
       if (richComposition.current || event.currentTarget.readOnly) return;
       const result = pasteBoardRichTextFragment(active.value, active.rich.format, selection, fragment.input,
-        { lists: Boolean(richTextLists), links: Boolean(richTextLinks) });
+        { lists: Boolean(richTextLists), links: Boolean(richTextLinks), highlights: Boolean(richTextHighlights) });
       if (result.ok) applyRichInputChange(result);
       else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
       return;
@@ -7277,7 +7278,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!richComposition.current && !event.currentTarget.readOnly) {
       const plain = event.clipboardData.getData('text/plain');
       const styled = readStyledEditorPaste(plain, event.clipboardData.getData('text/html'), window.location.origin);
-      const support = { lists: Boolean(richTextLists), links: Boolean(richTextLinks) };
+      const support = { lists: Boolean(richTextLists), links: Boolean(richTextLinks), highlights: Boolean(richTextHighlights) };
       // Au milieu d’une ligne, une vraie liste n’est pas possible : ses puces s’écrivent alors dans le texte.
       for (const kept of styled ? [support, { ...support, lists: false }] : []) {
         const { text, format } = styledPiece(styled!.lines, kept);
@@ -7349,9 +7350,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         : 'La mise en forme de ce passage ne peut pas être copiée.');
       return;
     }
-    const style = textStyleClipboard.read();
-    if (!style) return;
-    const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection, style);
+    const copied = textStyleClipboard.read();
+    if (!copied) return;
+    const { highlight, ...style } = copied;
+    const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection,
+      current.current.richTextHighlights ? { ...style, highlight } : style);
     if (result.ok) updateRichEdit({ format: result.format, error: undefined });
     else onInteractionError?.('Cette mise en forme ne peut pas être appliquée à la sélection.');
   }
@@ -10450,7 +10453,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const passage = edit?.rich?.selection ?? { start: 0, end: edit?.value.length ?? 0 };
   const textTarget = edit?.rich && richTextTarget({
     text: edit.value, format: edit.rich.format, selection: passage,
-    base: baseMarks, typing: edit.rich.typing, ink: textInk,
+    base: baseMarks, typing: edit.rich.typing, ink: textInk, highlights: props.richTextHighlights,
     // Un texte fermé à la réécriture accepte encore un style sur le passage choisi, pas sur une frappe à venir.
     disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly && passage.start === passage.end),
     change: format => updateRichEdit({ format, error: undefined }),
@@ -10892,6 +10895,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (mark && textTarget) {
               event.preventDefault();
               if (!textTarget.disabled) textTarget.apply({ [mark]: textTarget.value(mark) !== true });
+              return;
+            }
+            if (textTarget?.supports('highlight') && isHighlightShortcut(event)) {
+              event.preventDefault();
+              if (!textTarget.disabled && !event.repeat) textTarget.apply({ highlight: toggledHighlight(textTarget.value('highlight')) });
               return;
             }
             if (active?.rich && current.current.textStyleClipboard && !event.currentTarget.readOnly

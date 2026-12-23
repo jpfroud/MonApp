@@ -6,7 +6,7 @@ export type TextSelection = { start: number; end: number };
 export type BaseMarks = { bold?: boolean; italic?: boolean; color?: string };
 export type TextInkAppearance = { foreground: string; background: string; surface: string };
 export type TextMark = 'bold' | 'italic' | 'underline' | 'strikethrough';
-export type FormatControl = TextMark | 'family' | 'color';
+export type FormatControl = TextMark | 'family' | 'color' | 'highlight';
 export type ListKind = 'bullet' | 'ordered';
 
 export const textFamilies = [
@@ -49,6 +49,7 @@ export function inkChoices(backdrop: string) {
 
 function inherited(format: BoardLabelTextFormat | null, base: BaseMarks, control: FormatControl) {
   if (control === 'color') return base.color ?? '';
+  if (control === 'highlight') return '';
   if (control === 'bold' || control === 'italic') return base[control] ?? false;
   return format?.label.defaults?.[control] ?? (control === 'family' ? '' : false);
 }
@@ -80,7 +81,7 @@ export function selectedValue(format: BoardLabelTextFormat | null, base: BaseMar
 export function caretValue(format: BoardLabelTextFormat | null, base: BaseMarks, caret: number, control: FormatControl,
   typing?: BoardRichTextSelectionPatch) {
   const chosen = typing?.[control];
-  if (chosen === null) return control === 'family' ? '' : control === 'color' ? '' : false;
+  if (chosen === null) return control === 'family' || control === 'color' || control === 'highlight' ? '' : false;
   if (chosen !== undefined) return chosen;
   const run = format?.label.runs?.find(({ start, end }) => start < caret && caret <= end);
   return run?.[control] ?? inherited(format, base, control);

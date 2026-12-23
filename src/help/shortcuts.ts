@@ -102,6 +102,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
     { id: 'write', title: 'Écrire', shortcuts: listed([
       can.edit && { label: 'Écrire dans l’objet sélectionné', keys: 'La première lettre, ou `Entrée`', also: 'modifier texte' },
       add && can.rich && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
+      add && can.rich && { label: 'Surligner, ou retirer le surlignage', keys: '`Mod` + `Maj` + `H`', also: 'fluo couleur mise en forme' },
       add && can.rich && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
       add && can.rich && { label: 'Changer le niveau d’une liste', keys: '`Tab` ou `Maj` + `Tab`', also: 'puces retrait' },
       add && can.rich && can.live && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },

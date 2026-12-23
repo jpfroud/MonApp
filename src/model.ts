@@ -418,7 +418,7 @@ export type BoardRichCellOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean; deleteBatch?: boolean;
+  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; highlights?: boolean; createBatch?: boolean; deleteBatch?: boolean;
     cells?: boolean; cellLists?: boolean; cellLinks?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
@@ -445,6 +445,8 @@ export interface Snapshot {
   boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
+  /** Le propriétaire a une page entière pour gérer les personnes. */
+  peoplePage?: boolean;
   memberInvitations?: boolean;
   memberRoleChanges?: true;
   /** Le serveur connaît l’accès général ; `generalAccessRaise` : il donnerait plus que le droit actuel. */
@@ -796,6 +798,8 @@ export interface CanvasProps {
   tagColors?: ReadonlyMap<string, string>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
+  /** Le serveur garde les passages surlignés. */
+  richTextHighlights?: boolean;
   richTextShapeLabels?: boolean;
   authorizeTextLink?: (objectId: string, range?: CanvasTextLinkRange) => boolean;
   linkedCellLinkWitness?: string;

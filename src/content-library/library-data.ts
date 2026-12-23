@@ -2,6 +2,7 @@ import { boardTagColors } from '../../server/board-tag-rules.mjs';
 import { sceneBounds } from '../../server/shape-rotation.mjs';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
+import { withRichTextHighlights } from '../../server/board-rich-text.mjs';
 import type { LibraryScene } from './library-scene';
 
 /** `w` et `h` : la place que prendra le contenu sur le tableau. */
@@ -19,6 +20,19 @@ export const libraryMessage = (error: unknown) => error instanceof Error && erro
   ? error.message : 'La bibliothèque ne répond pas. Vérifiez votre connexion.';
 /** Le contenu n’est plus dans cette bibliothèque. Tout autre refus, comme un compte changé, le laisse en place. */
 export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'library_item_not_found';
+
+type SavedHighlight = { objectId: string; marks: { start: number; end: number; highlight: string }[] };
+
+/** Le surlignage voyage à côté de la scène, qu’une page d’avant doit savoir poser. */
+function withSavedHighlights(scene: LibraryScene, saved: readonly SavedHighlight[]): LibraryScene {
+  const formats = new Map(scene.textFormats?.map(({ objectId, format }) => [objectId, format]));
+  const texts = new Map(scene.objects.map(({ id, text }) => [id, text ?? null]));
+  for (const { objectId, marks } of saved) {
+    const format = withRichTextHighlights(formats.get(objectId) ?? null, marks, texts.get(objectId) ?? null);
+    if (format) formats.set(objectId, format);
+  }
+  return { ...scene, textFormats: [...formats].map(([objectId, format]) => ({ objectId, format })) };
+}
 
 function access(accountId: string) {
   return { 'X-MonApp-Account': accountId };
@@ -85,8 +99,9 @@ export function readLibraryScene(accountId: string, { id, bytes }: Pick<LibraryI
   const known = reading.get(id);
   if (known) return known;
   const current = scenes;
-  const read = request<{ scene: LibraryScene }>(itemPath(id), new AbortController().signal, 'GET', undefined, access(accountId), scenePatience)
-    .then(({ scene }) => {
+  const read = request<{ scene: LibraryScene; textHighlights?: SavedHighlight[] }>(itemPath(id), new AbortController().signal, 'GET', undefined, access(accountId), scenePatience)
+    .then(({ scene: saved, textHighlights }) => {
+      const scene = textHighlights?.length ? withSavedHighlights(saved, textHighlights) : saved;
       if (scenes === current) {
         scenes.set(id, { scene, bytes });
         // Les plus anciens se relisent au besoin ; leur dessin reste.

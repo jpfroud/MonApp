@@ -116,13 +116,34 @@
 - Encre (`enterprise-reviewer`) : un point bloquant, corrigé. Un texte exporté sans la zone sombre qui le porte sortait en blanc sur blanc ; l’export ne compte plus que les zones dessinées (SVG, PNG, PDF). Corrigés aussi : titre écrit au-dessus d’une zone, texte privé sur une zone sombre, recherche par couleur, couleur choisie rendue par l’annulation.
 - Coût mesuré du calcul : 5 à 24 ms par image pour 5 000 objets, avec 50 à 500 zones, si tous se voient. Les vignettes d’accueil gardent des traits foncés pour un texte posé sur une zone sombre.
 
-**Taper sur un croquis.** Sur un post-it choisi qui ne porte qu’un croquis, une lettre n’écrit rien et ne lance aucun raccourci ; la page le dit et propose « Revenir au texte ». Entrée rouvre le croquis, comme deux clics. Une ancienne note qui porte déjà texte et croquis se complète comme avant. Écarté : effacer le croquis à la première lettre, trop facile par mégarde. Essai : `sticky-content-swap.spec.mjs`. Non relu.
+**Taper sur un croquis.** Sur un post-it choisi qui ne porte qu’un croquis, une lettre n’écrit rien et ne lance aucun raccourci ; la page le dit et propose « Revenir au texte ». Entrée rouvre le croquis, comme deux clics. Une ancienne note qui porte déjà texte et croquis se complète comme avant. Écarté : effacer le croquis à la première lettre, trop facile par mégarde. Essai : `sticky-content-swap.spec.mjs`. Relu avec la cinquième tranche.
 
-**Reprise.** Reste un seul point, puis la fin du lot.
+**Résultat (cinquième tranche, point 7 : surligner une partie d’un texte).**
 
-- **Point 7, surlignage** : non commencé, étudié. Accord de la session parente : plages gardées dans une ligne masquée de `board_objects`, comme `:tags` (`server/board-tags.mjs`), marquée supprimée, qu’une purge doit épargner ; un drapeau de `snapshot` ; aucun changement du schéma SQLite. Raison : la version précédente valide strictement `board_rich_text.format`, et un champ de plus dans `runStyleKeys` y rendrait le texte non modifiable.
-  - **Écrire et lire** : passer par `server/board-rich-text-store.mjs` (`read`, `active`, `write`), qui sépare et réunit les plages ; la ligne garde l’objet, sa génération et le texte de base, et ne vaut plus si l’un a changé. Contournent ce module et sont à traiter à part : lectures SQL directes des visiteurs (`visitorObjectFormats` dans `store.mjs`, `visitor-board-edits.mjs`), formats supprimés (`board_deleted_rich_text`) et versions (`board_version_rich_text`), écrits en SQL depuis `board_rich_text`.
-  - **Page précédente** : sans le drapeau, elle ne doit recevoir aucun champ nouveau, et sa réécriture du texte ne doit pas effacer les plages sans raison ; modèle : `projectEditableLabelFormat` et `restoreEditableLabelLinks`, qui font déjà cela pour les liens.
-  - **Peindre** : `BoardRichTextSegmentStyle` et `sameStyle` (`src/board-rich-text-layout.ts`), puis canevas, SVG, PPTX, saisie. L’encre automatique d’un passage surligné suit `inkOnFill`.
-  - **Essais** : retour vers `21e63d8` et `e45dd7c`, annuler et rétablir, copier, dupliquer, supprimer puis rendre, version nommée, archive, tous les exports.
-- **Fin du lot** : relecture par `enterprise-reviewer` de la frappe sur un croquis, des corrections de l’encre et du surlignage ; T53.
+- **Barre et clavier.** « Format du texte » porte cinq couleurs et « Sans surlignage », sur le passage choisi ou sur tout le texte. Pendant la saisie, Ctrl ou ⌘ + Maj + H pose la dernière couleur, ou retire celle d’un passage déjà surligné.
+- **Encre.** L’encre automatique se lit sur chaque fond (contraste de 4,5 au moins) ; une couleur choisie par une personne reste la sienne.
+- **Où il suit le texte.** Annuler et rétablir, copier et coller, dupliquer, supprimer puis rendre, versions nommées et automatiques, archive, bibliothèque, copies liées, exports PNG, SVG, PDF et PowerPoint modifiable.
+- **À plusieurs.** Qui écrit dans un texte surligné par un autre garde ses plages. Deux changements partis du même état : le second est refusé, rien n’est perdu.
+- **Visiteur.** Il voit le surlignage, ne peut pas le changer ; ce qu’il efface puis annule revient surligné.
+- **Stockage.** Lignes masquées `:highlight:<objet>` et `:highlights:version:<version>` de `board_objects`, sans texte : places, couleurs, empreinte. `server/board-text-highlights.mjs` ; aucun changement de schéma ; drapeau `richTextHighlights`, en-tête `X-MonApp-Text-Highlights`.
+- **Retour en arrière.** Essayé contre les vrais serveurs de `63cd2828` et `e45dd7c` : le tableau se lit, se modifie et se copie sans le surlignage ; remis à niveau, il le retrouve partout où le texte est resté le même. Rejouer : `MONAPP_HIGHLIGHT_PREVIOUS_SERVER=<ancien>/server/index.mjs node --test tests/product/text-highlight-transition.test.mjs` ; sans cette variable, l’essai s’annonce ignoré.
+- Essais : `text-highlight.test.mjs`, `text-highlight-page.test.mjs`, `text-highlight-privacy.test.mjs`, `canvas-text-highlight.spec.mjs`.
+
+**Décisions prises en autonomie (cinquième tranche).**
+- Cinq couleurs claires fixes, sans palette libre : le geste reste rapide et l’encre lisible.
+- Le raccourci n’agit que pendant la saisie, comme Ctrl+B ; il ne s’annonce que là.
+- La ligne masquée garde aussi le surlignage du texte précédent : un visiteur ou une page d’avant, qui ne l’envoie pas, le retrouve en annulant.
+- Si le report d’un surlignage dépasse les 128 plages ou 32 Kio d’un format, l’écriture de la personne passe et ces plages sont abandonnées : perdre du fluo vaut mieux que refuser un texte.
+
+**Limites (cinquième tranche).**
+- Pas de surlignage dans une cellule de tableau, ni dans l’ancienne barre de secours. Un visiteur qui copie un texte surligné le colle sans surlignage.
+- Une archive qui porte un surlignage est refusée par une version précédente.
+- Après un retour en arrière, une page récente restée ouverte peut voir refuser l’annulation d’une pose surlignée.
+- Une page d’avant qui coupe une grille puis annule perd le surlignage si une version est enregistrée entre les deux.
+- Rétablir le texte d’une ancienne version écarte sans prévenir un surlignage posé dans l’intervalle par quelqu’un d’autre.
+- La couture entre ligne masquée et texte repose sur une empreinte sans clé : qui lit le fichier de la base peut vérifier un texte court supposé, déjà lisible à côté tant qu’il existe.
+
+**Relectures (cinquième tranche, 23 décembre).** `enterprise-reviewer` (surlignage, corrections de l’encre, frappe sur un croquis) et `enterprise-security-reviewer` : aucun point bloquant, aucune fuite ni forge trouvée.
+- Corrigés : surlignage perdu quand un visiteur ou une page d’avant effaçait puis annulait ; écriture refusée au-delà de 128 plages ; lecture d’un long texte surligné huit fois plus rapide (1,85 à 0,23 ms) ; nettoyage quadratique d’une suppression en lot ; lignes restantes de versions expirées ; vue d’un visiteur non rafraîchie après une bascule ; essais de confidentialité trop faibles.
+- Encre : aucun défaut trouvé. Croquis : un seul, corrigé ; taper pendant l’enregistrement de la note précédente remplaçait l’explication par « Recommencez ».
+- Contre-relecture de ces corrections : un point important, corrigé ; une plage retirée exprès pouvait revenir avec l’annulation d’un visiteur. Trouvé par un parcours existant et corrigé : les liens d’une cellule liée ne s’ouvraient plus. Ces deux dernières corrections ont leur essai, sans nouvelle relecture.

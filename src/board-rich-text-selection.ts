@@ -4,7 +4,7 @@ import { normalizeObjectLink } from '../server/object-link.mjs';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 
 type TextStyle = Omit<BoardRichTextRun, 'start' | 'end'>;
-type SelectionStyle = Pick<TextStyle, 'family' | 'bold' | 'italic' | 'underline' | 'strikethrough' | 'color'>;
+type SelectionStyle = Pick<TextStyle, 'family' | 'bold' | 'italic' | 'underline' | 'strikethrough' | 'color' | 'highlight'>;
 
 export type BoardRichTextSelection = { start: number; end: number };
 
@@ -16,6 +16,7 @@ export type BoardRichTextStyleSample = {
   italic: boolean;
   underline: boolean;
   strikethrough: boolean;
+  highlight: string | null;
 };
 export type BoardRichTextStyleBase = Partial<Pick<BoardRichTextStyleSample, 'family' | 'color' | 'bold' | 'italic'>>;
 type StyleSampleResult = { ok: true; style: BoardRichTextStyleSample }
@@ -27,8 +28,8 @@ export type BoardRichTextSelectionResult = { ok: true; format: BoardLabelTextFor
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 const booleanStyles = ['bold', 'italic', 'underline', 'strikethrough'] as const;
 const visualStyles = ['family', ...booleanStyles, 'color'] as const;
-const runStyles = [...visualStyles, 'link'] as const;
-const editableStyles = new Set<string>(visualStyles);
+const runStyles = [...visualStyles, 'highlight', 'link'] as const;
+const editableStyles = new Set<string>([...visualStyles, 'highlight']);
 const color = /^#[\da-f]{6}$/iu;
 
 function validSelection(basis: string, { start, end }: BoardRichTextSelection) {
@@ -44,7 +45,7 @@ function validPatch(patch: BoardRichTextSelectionPatch) {
     const value = patch[key as keyof SelectionStyle];
     if (value === null) return true;
     if (key === 'family') return boardRichTextFamilies.some(family => family === value);
-    if (key === 'color') return typeof value === 'string' && color.test(value);
+    if (key === 'color' || key === 'highlight') return typeof value === 'string' && color.test(value);
     return typeof value === 'boolean';
   });
 }
@@ -73,8 +74,9 @@ export function sampleBoardRichTextSelectionStyle(text: string, format: BoardLab
         italic: run?.italic ?? base.italic ?? false,
         underline: run?.underline ?? defaults?.underline ?? false,
         strikethrough: run?.strikethrough ?? defaults?.strikethrough ?? false,
+        highlight: run?.highlight ?? null,
       };
-      if (style && visualStyles.some(key => style?.[key] !== current[key])) return 'mixed-style' as const;
+      if (style && [...visualStyles, 'highlight' as const].some(key => style?.[key] !== current[key])) return 'mixed-style' as const;
       style = current;
     }
 
@@ -148,6 +150,10 @@ function applySelection(
         if (Object.hasOwn(patch, 'color')) {
           if (patch.color == null) delete style.color;
           else style.color = patch.color;
+        }
+        if (Object.hasOwn(patch, 'highlight')) {
+          if (patch.highlight == null) delete style.highlight;
+          else style.highlight = patch.highlight;
         }
         if (Object.hasOwn(patch, 'link')) {
           if (patch.link == null) delete style.link;

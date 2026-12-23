@@ -217,11 +217,13 @@ test.describe('réponse simulée', () => {
   });
 });
 
-test('« Gérer les personnes » ouvre tout de suite la liste des accès', async ({ page }) => {
+test('« Gérer les personnes » ouvre la page du propriétaire à côté du tableau', async ({ page }) => {
   await registerByApi(page, 'Lou Accès');
   await open(page, await createBoardByApi(page, 'Équipe'));
+  const opening = page.context().waitForEvent('page');
   await button(await showBoardOptionsGroup(page, 'Options'), 'Gérer les personnes').click();
-  const dialog = page.getByRole('dialog', { name: 'Partager « Équipe »', exact: true });
-  await expect(button(dialog, 'Retour')).toBeVisible();
-  await expect(dialog.getByText('Lou Accès').filter({ visible: true }).first()).toBeVisible();
+  const people = await opening;
+  await expect(people.getByRole('heading', { level: 1 })).toHaveText(/^Personnes de «\sÉquipe\s»$/u);
+  await expect(people.getByRole('table', { name: 'Personnes ayant accès' }).getByText('Lou Accès')).toBeVisible();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
 });

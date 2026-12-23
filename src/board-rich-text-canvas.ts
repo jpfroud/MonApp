@@ -1,7 +1,7 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import type { BoardPaper } from './board-background.ts';
-import { automaticPassageInk, objectBodyFill, textStyle } from './canvas-object-style.ts';
+import { automaticPassageInk, hasAutomaticInk, objectBodyFill, textStyle } from './canvas-object-style.ts';
 import { fadeLongText } from './note-overflow.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -126,8 +126,9 @@ export function plainCanvasBaseline(size: number, leading: number, bounds?: Pick
 function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper): Layout {
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
-  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper) };
-  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor]);
+  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper),
+    automatic: hasAutomaticInk(object) };
+  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor, base.automatic]);
   const last = layouts.get(object.id);
   if (last?.format === format && last.key === key && last.layout.source === source) return last.layout;
 
@@ -277,6 +278,8 @@ export function readRichCanvasTextLayout(object: BoardObject, text: string, form
 }
 
 type RichCanvasTextPainter = {
+  /** Fond des passages surlignés, peint avant tout le texte. */
+  highlight?: (area: Box, color: string) => void;
   text?: (value: string, x: number, baseline: number, style: BoardRichTextSegmentStyle) => void;
   rule?: (x: number, y: number, width: number, height: number, color: string) => void;
   link?: (fragment: Range, measuredBox: Box) => void;
@@ -288,7 +291,25 @@ function lineLeft(layout: Layout, box: Box, line: PaintedLine) {
   return box.x + (layout.align === 'center' ? spareWidth / 2 : layout.align === 'right' ? spareWidth : 0);
 }
 
+/** Fonds surlignés, ligne par ligne ; deux passages voisins de même couleur n’en font qu’un, sans couture. */
+function visitHighlights(layout: Layout, box: Box, paint: NonNullable<RichCanvasTextPainter['highlight']>) {
+  for (const [index, line] of layout.lines.entries()) {
+    const { left, top } = lineBox(layout, box, index);
+    const baseline = top + layout.baseline;
+    const y = Math.max(top, baseline - layout.ascent);
+    const height = Math.min(top + layout.leading, baseline + layout.descent) - y;
+    let start = 0, end = 0, color: string | undefined;
+    const flush = () => { if (color && end > start) paint({ x: left + start, y, width: end - start, height }, color); };
+    for (const { x, width, style } of line.segments) {
+      if (style.highlight !== color) { flush(); start = x; color = style.highlight; }
+      end = x + width;
+    }
+    flush();
+  }
+}
+
 export function visitRichCanvasText(layout: Layout, box: Box, painter: RichCanvasTextPainter) {
+  if (painter.highlight) visitHighlights(layout, box, painter.highlight);
   const thickness = Math.max(.5, layout.size * .065);
   for (const [index, line] of layout.lines.entries()) {
     const left = lineLeft(layout, box, line);
@@ -443,7 +464,12 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
   if (!layout) return false;
   const sticky = object.type === 'sticky';
   if (!layout.lines.length) return true;
+  const highlight = (area: Box, color: string) => {
+    context.fillStyle = color;
+    context.fillRect(area.x, area.y, Math.min(area.width, box.x + box.width - area.x), area.height);
+  };
   if (!writesText(layout.size, zoom)) {
+    visitHighlights(layout, box, highlight);
     for (const [index, line] of layout.lines.entries()) {
       const { left, top } = lineBox(layout, box, index);
       for (const { x, width, style } of line.segments) {
@@ -462,6 +488,7 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
   visitRichCanvasText(layout, box, {
+    highlight,
     text(value, x, baseline, style) {
       context.font = canvasFont(style, layout.size, fallback);
       context.fillStyle = style.color;

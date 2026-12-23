@@ -41,7 +41,7 @@ export function normalizeNativeRichTextFormats(input, objects, { shapeLabels = f
       throw invalid('Une mise en forme doit désigner un unique libellé compatible présent dans l’archive.');
     }
     seen.add(objectId);
-    const format = normalizeEditableLabelFormat(entry.format, object.text ?? null, { lists: true, links: true });
+    const format = normalizeEditableLabelFormat(entry.format, object.text ?? null, { lists: true, links: true, highlights: true });
     if (format === null) throw invalid('Omettez les libellés sans mise en forme du tableau des formats.');
     return { objectId, format };
   });

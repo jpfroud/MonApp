@@ -146,6 +146,8 @@ export function useWorkspaces(accountId: string) {
     ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
   // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
-  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom };
+  /** Espaces où créer un tableau sans salon, quand le serveur sait le faire. */
+  const boardSpaces = organizations.answer && 'boardsInSpace' in organizations.answer ? items ?? undefined : undefined;
+  return { organizations, boardSpaces, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;

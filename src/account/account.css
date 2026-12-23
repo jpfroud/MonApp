@@ -17,3 +17,25 @@
 .inbox-decision .button { min-height: 32px; padding: 0 11px; font-size: 12px; }
 .board-classification-button { padding: 0; border: 0; background: none; cursor: pointer; }
 .board-classification-button:hover .board-classification { text-decoration: underline; }
+
+/* Réglages du compte en pages */
+.account-more { margin-top: 18px; }
+.account-page { display: grid; max-width: 760px; gap: 18px; }
+.account-block { min-width: 0; margin: 0; padding: 20px 22px 22px; border: 1px solid var(--home-line); border-radius: 14px; background: #fff; }
+.account-block legend { float: left; width: 100%; margin-bottom: 10px; font-size: 16.5px; font-weight: 700; letter-spacing: -.02em; }
+.account-choices > label { display: flex; clear: both; align-items: flex-start; gap: 12px; padding: 11px 0; border-top: 1px solid var(--home-line); cursor: pointer; }
+.account-choices input { width: 18px; height: 18px; flex: none; margin: 2px 0 0; accent-color: var(--accent-strong); }
+.account-choices span { display: grid; gap: 2px; font-size: 14px; }
+.account-block small { color: #5f6e7c; font-size: 13px; font-weight: 400; }
+.account-side-person { display: flex; min-width: 0; align-items: center; gap: 10px; padding: 0 8px 6px; }
+.account-side-person > span:last-child { display: grid; min-width: 0; }
+.account-side-person :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-side-person small { color: #5f6e7c; font-size: 12.5px; }
+.account-notifications { width: 100%; border-collapse: collapse; font-size: 14px; }
+.account-notifications :is(th, td) { padding: 12px 8px; border-top: 1px solid var(--home-line); font-weight: 400; text-align: center; vertical-align: middle; }
+.account-notifications th:first-child { padding-left: 0; text-align: left; }
+.account-notifications thead :is(th, td) { padding-top: 0; border-top: 0; color: #51606e; font-size: 13px; font-weight: 600; }
+.account-notifications th small { display: block; margin-top: 2px; }
+.account-notifications input { width: 18px; height: 18px; accent-color: var(--accent-strong); }
+.account-always { display: inline-flex; align-items: center; gap: 5px; color: #3f5a51; font-size: 13px; white-space: nowrap; }
+@media (max-width: 760px) { .account-block { padding: 16px; } }

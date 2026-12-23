@@ -1,4 +1,4 @@
-import { isAutomaticInk } from './canvas-object-style.ts';
+import { inkOnFill, isAutomaticInk } from './canvas-object-style.ts';
 import type { BoardRichTextDefaults, BoardRichTextFamily, BoardRichTextLabel, BoardRichTextListLine, BoardRichTextRun } from '../server/board-rich-text.mjs';
 
 type FontStyle = 'normal' | 'italic';
@@ -13,6 +13,8 @@ export type BoardRichTextLineBase = {
   textColor: string;
   /** Encre d’un passage remis en « Automatique » ; absente, c’est celle du libellé. */
   automaticColor?: string;
+  /** Personne n’a choisi la couleur du libellé : elle s’adapte au surlignage. */
+  automatic?: boolean;
 };
 
 export type BoardRichTextSegmentStyle = {
@@ -24,6 +26,7 @@ export type BoardRichTextSegmentStyle = {
   underline: boolean;
   strikethrough: boolean;
   link?: string;
+  highlight?: string;
 };
 
 type StyledRange = LineRange & { style: BoardRichTextSegmentStyle };
@@ -74,6 +77,13 @@ export function projectBoardRichTextList(text: string, label: BoardRichTextLabel
   return paragraphs;
 }
 
+/** Encre d’un passage. Automatique, elle se lit sur le surlignage plutôt que sur le papier. */
+function passageInk(base: BoardRichTextLineBase, run?: BoardRichTextRun) {
+  const automatic = run?.color ? isAutomaticInk(run.color) : base.automatic;
+  if (run?.highlight && automatic) return inkOnFill(run.highlight);
+  return !run?.color ? base.textColor : automatic ? base.automaticColor ?? run.color : run.color;
+}
+
 function inheritedStyle(base: BoardRichTextLineBase, defaults?: BoardRichTextDefaults, run?: BoardRichTextRun): BoardRichTextSegmentStyle {
   const family = run?.family ?? defaults?.family ?? base.family;
   return {
@@ -81,16 +91,18 @@ function inheritedStyle(base: BoardRichTextLineBase, defaults?: BoardRichTextDef
     fontSize: base.fontSize,
     fontWeight: run?.bold === undefined ? base.fontWeight : run.bold ? 700 : base.normalWeight,
     fontStyle: run?.italic === undefined ? base.fontStyle : run.italic ? 'italic' : 'normal',
-    color: !run?.color ? base.textColor : isAutomaticInk(run.color) ? base.automaticColor ?? run.color : run.color,
+    color: passageInk(base, run),
     underline: run?.underline ?? defaults?.underline ?? false,
     strikethrough: run?.strikethrough ?? defaults?.strikethrough ?? false,
     ...(run?.link !== undefined && { link: run.link }),
+    ...(run?.highlight !== undefined && { highlight: run.highlight }),
   };
 }
 
 function sameStyle(a: BoardRichTextSegmentStyle, b: BoardRichTextSegmentStyle) {
   return a.family === b.family && a.fontSize === b.fontSize && a.fontWeight === b.fontWeight && a.fontStyle === b.fontStyle
-    && a.color === b.color && a.underline === b.underline && a.strikethrough === b.strikethrough && a.link === b.link;
+    && a.color === b.color && a.underline === b.underline && a.strikethrough === b.strikethrough && a.link === b.link
+    && a.highlight === b.highlight;
 }
 
 function lineStyles(label: BoardRichTextLabel, { start, end }: LineRange, base: BoardRichTextLineBase,

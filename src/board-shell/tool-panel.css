@@ -88,6 +88,12 @@
 .images-panel__grid button:hover { border-color: var(--selection); }
 .images-panel__grid img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
 
+
+.tables-panel__cards { display: grid; align-content: start; gap: 8px; }
+.tables-panel__cards .tool-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 14px; text-align: start; }
+.tables-panel__text { display: grid; gap: 3px; }
+.tables-panel__text strong { font-size: 14px; }
+.tables-panel__text small { color: #566a7b; font-size: 12.5px; font-weight: 450; line-height: 1.35; }
 .tables-panel .tool-tile__art { grid-template-columns: repeat(3, 1fr); gap: 0; border: 1.5px solid #5d7486; border-radius: 4px; overflow: hidden; }
 .tables-panel .tool-tile__art i { border: .75px solid #9fb2c0; }
 .tables-panel [data-kind='table'] i:nth-child(-n + 3) { background: #cfdceb; }

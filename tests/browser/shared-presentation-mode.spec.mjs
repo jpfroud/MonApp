@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, presentTogether, registerByApi } from './support.mjs';
+import { armTool, chooseBarCommand, grantByApi, inBarMenu, presentTogether, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -35,10 +35,10 @@ test('the audience can edit or leave a live canvas interlude before the new host
     await button(viewer, 'Rejoindre la présentation').click();
     await button(page, 'Zone suivante').click();
     for (const view of [page, editor, viewer]) await expect(currentFrame(view)).toHaveValue(frames[1].id);
-    await expect(button(editor, 'Ouvrir le canevas')).toHaveCount(0);
+    await inBarMenu(editor, command => expect(command('Ouvrir le canevas')).toHaveCount(0));
     await expect(button(viewer, 'Ouvrir le canevas')).toHaveCount(0);
 
-    await button(page, 'Ouvrir le canevas').click();
+    await chooseBarCommand(page, 'Ouvrir le canevas');
     await expect(button(page, 'Revenir aux zones')).toBeVisible();
     await expect(button(editor, 'Quitter la présentation')).toBeVisible();
     await expect(button(viewer, 'Quitter la présentation')).toBeVisible();

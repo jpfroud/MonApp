@@ -31,7 +31,7 @@ const allowed = new Map([
 ]);
 /** Écrites pour qu’une adresse nouvelle demande un choix : `tests/product/organization-guests.test.mjs` refuse celle qui n’est nulle part. */
 export const guestDeniedSections = [
-  'archive', 'data-discovery', 'duplicate', 'facilitators', 'group-grants', 'invite', 'live-embed', 'native-archive', 'note-grants', 'ownership', 'read-grants', 'restore',
+  'archive', 'data-discovery', 'duplicate', 'facilitators', 'group-grants', 'invite', 'live-embed', 'native-archive', 'note-grants', 'ownership', 'people', 'read-grants', 'restore',
   'space-move', 'version-embed', 'visitor-link',
 ];
 export const guestAllowedSections = [...allowed.keys()].filter(Boolean);
