@@ -39,6 +39,9 @@ export function mergeTextEdits(base: string, local: string, confirmed: string): 
   const theirs = changeBetween(base, confirmed);
   let merged: string;
   if (mine.start === mine.end && theirs.start === theirs.end && mine.start === theirs.start) {
+    // Le même ajout déjà enregistré, par un autre onglet de cette personne : le répéter doublerait ses mots.
+    const [added, saved] = [mine.text.trim(), theirs.text.trim()];
+    if (saved.endsWith(added) && isSpace(saved[saved.length - added.length - 1])) return null;
     merged = base.slice(0, mine.start) + joinAdditions(theirs.text, mine.text, !base.trim()) + base.slice(mine.end);
   } else {
     const [first, second] = theirs.end <= mine.start ? [theirs, mine] : [mine, theirs];
