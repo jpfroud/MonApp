@@ -65,6 +65,8 @@ for (const [change, write, left] of [
   await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
   if (!first) await write(theirs, area.id, content.id);
   await expect.poll(title).toBe(left);
+  // Le déplacement d’Anne et ce que Bruno a écrit doivent arriver ensemble : la page ne peut pas deviner un changement encore en route.
+  await expect.poll(() => ['ops', 'op'].map(type => receipts.waiting(type))).toEqual([1, change === 'supprime' ? 2 : 1]);
   receipts.resume();
   const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
   await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Décisions');
