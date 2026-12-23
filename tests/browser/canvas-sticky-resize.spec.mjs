@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi, undoReady } from './support.mjs';
 
 const defaultSize = { w: 160, h: 160 };
 const firstPoint = { x: 290, y: 210 };
@@ -143,6 +143,8 @@ test('a pending resize does not set the size and the confirmed size is local to 
   releaseResize();
   const remembered = { w: defaultSize.w + dx, h: defaultSize.h + dy };
   await expect.poll(() => findObject(page, board, 'Premier post-it')).toMatchObject(remembered);
+  // La taille se retient à la confirmation reçue par la page.
+  await undoReady(page);
   await addSticky(page, canvas, board, { x: 86, y: 430 }, 'Après confirmation', remembered);
 
   const otherCanvas = await openBoard(page, otherBoard);

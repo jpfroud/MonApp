@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, selectFromSearch, share, openExport, showObjectProperties } from './support.mjs';
+import { followBoard, openBoardSearch, register, selectFromSearch, share, openExport, showObjectProperties } from './support.mjs';
 
 async function exportedLabel(view, label) {
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
@@ -42,6 +42,7 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     await page.goto(url);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await share(page, email, 'viewer');
+    const received = followBoard(reader, board.id);
     await reader.goto(url);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
@@ -67,6 +68,7 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expect.poll(async () => (await state(reader)).find(object => object.id === line.id).text).toBe(label);
     const find = async () => {
+      await received();
       await reader.keyboard.press('Control+f');
       const query = reader.getByRole('searchbox', { name: 'Rechercher un objet' });
       await query.fill('controle requis');

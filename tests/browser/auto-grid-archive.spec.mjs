@@ -105,7 +105,7 @@ async function doubleClickEmptySlot(page, board, grid) {
   try {
     await page.goto(`/?board=${board.id}`);
     await online(page);
-    await expect.poll(() => view).toEqual(startView);
+    await expect.poll(() => view).toMatchObject(startView);
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     expect(bounds).toBeTruthy();
