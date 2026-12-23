@@ -2816,6 +2816,7 @@ function publishProjection(state: SyncState): BoardScene {
 }
 
 const areaFullNotice = `Une zone et son contenu réunissent jusqu’à ${areaMemberLimit} objets. Les autres restent sur le tableau.`;
+const areaPartedNotice = 'Ces objets ont quitté leur ancienne zone : la nouvelle ne pouvait pas y entrer.';
 
 function hasSelectedFrameContents(selection: readonly BoardObject[], state: SyncState) {
   const frameIds = new Set(selection.filter(object => object.type === 'frame').map(object => object.id));
@@ -10989,10 +10990,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Zone nouvelle : elle prend ce qu’elle entoure, et d’abord les objets choisis `picked`. */
   const enqueueArea = useCallback((operation: Extract<BoardOperation, { kind: 'create' }>, picked?: readonly string[]) => {
-    const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object, picked);
+    const { parentId, parents, crowded, parted } = createArea(currentAreaScene(), operation.object, picked);
     const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
     if (!content.ok) { setNotice(content.error.message); return false; }
     if (crowded) setNotice(areaFullNotice);
+    else if (parted) setNotice(areaPartedNotice);
     const create = { ...operation, object: { ...operation.object, ...(parentId && { frameParentId: parentId }) } };
     return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
   }, [currentAreaScene, enqueue, enqueueAtomic, sync]);

@@ -35,8 +35,10 @@ export function frameTitleInside(object) {
   return object.type === 'frame' && object.shape === 'rectangle';
 }
 
+/** Bas du titre d’une zone neuve, mesuré depuis son bord. */
+export const newFrameTitleBottom = titleTop + titleHeight(newFrameStyle.fontSize);
 /** Place à laisser en haut d’une zone neuve pour que son titre ne couvre pas ce qu’elle entoure. */
-export const newFrameTitleRoom = titleTop + titleHeight(newFrameStyle.fontSize) + titleInset;
+export const newFrameTitleRoom = newFrameTitleBottom + titleInset;
 
 /**
  * Hauteur du titre au-dessus des post-it d’une grille. La grille enregistrée commence à ses post-it, comme avant ;

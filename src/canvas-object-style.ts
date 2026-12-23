@@ -2,6 +2,7 @@ import type { BoardObject } from './model';
 import type { boardBackgrounds } from './board-background';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { frameTitleInside } from '../server/frame-appearance.mjs';
+import { frameLevels } from '../server/frame-paint-order.mjs';
 
 export const canvasInk = '#29263d';
 
@@ -98,21 +99,13 @@ export function canonicalFillColor(value: string) {
 }
 
 /**
- * Ordre de peinture : les zones d’abord, celle du dessus après celle qui la contient, puis le reste par calque. Une grille n’a pas
- * de zone parente : elle vient après toutes les zones libres, sans quoi celle qui l’entoure cacherait son bord et son titre.
+ * Ordre de peinture : les zones d’abord, chacune après celles qui la contiennent ou l’entourent, puis le reste par calque. Une grille
+ * vient après toutes les zones libres ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
+ * qui l’entoure.
  */
 export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
-  const parents = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object.frameParentId] as const] : []));
-  const levels = new Map<string, number>();
-  function level(id: string): number {
-    const known = levels.get(id);
-    if (known !== undefined) return known;
-    levels.set(id, 0);
-    const parentId = parents.get(id);
-    const depth = parentId != null && parents.has(parentId) ? level(parentId) + 1 : 0;
-    levels.set(id, depth);
-    return depth;
-  }
+  const levels = frameLevels(objects.filter(object => object.type === 'frame'));
+  const level = (id: string) => levels.get(id) ?? 0;
   return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
     || (a.type === 'frame' && b.type === 'frame' ? Number(Boolean(a.gridArea)) - Number(Boolean(b.gridArea)) || level(a.id) - level(b.id) : 0)
     || (a.layer ?? 0) - (b.layer ?? 0));

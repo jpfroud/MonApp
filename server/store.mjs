@@ -35,7 +35,7 @@ import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
 import { coordinateLimit, createGridAreaWrites, fitsGrid, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
-import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance, shownFrame } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource, isConnectorDropSource } from './connected-shape.mjs';
@@ -6205,7 +6205,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const textFormats = [];
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
-          'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
+          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
@@ -6246,7 +6246,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
-          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));
+          const shown = shownFrame(source);
+          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
           const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true });

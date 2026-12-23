@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { frameBox } from '../../server/frame-appearance.mjs';
+import { frameBox, newFrameStyle } from '../../server/frame-appearance.mjs';
 import { areaBoard, frameNamed, gridOf, item } from './area-board-support.mjs';
 import { chooseContextCommand, contextCommand, showSelectionProperties } from './support.mjs';
 
@@ -70,6 +70,33 @@ test.describe('sur un écran large', () => {
     await expect.poll(() => frameNamed(board, 'Zone')).toBeTruthy();
     await board.undo();
     await expect.poll(parents).toEqual(before);
+  });
+
+  test('« Ajouter à › Zone » reste dans la zone de l’objet tant que le titre y tient, et dit quand elle en sort', async ({ page }) => {
+    const host = item('frame', 'Hôte', -500, -300, 640, 520, newFrameStyle);
+    const near = item('sticky', 'Près du bord', -488, -224, 120, 120, { frameParentId: host.id });
+    const high = item('sticky', 'Trop haut', -240, -290, 120, 120, { frameParentId: host.id });
+    const board = await areaBoard(page, { objects: [host, near, high] }, view);
+    const parent = async name => (await board.contents()).find(([label]) => label === name)?.[3];
+    const parted = page.getByText('Ces objets ont quitté leur ancienne zone', { exact: false });
+    const surround = async (place, name) => {
+      await board.select(place);
+      await chooseContextCommand(await board.openMenu(place), 'Zone');
+      await expect(field(page)).toBeFocused();
+      await field(page).fill(name);
+      await field(page).press('Enter');
+    };
+
+    await surround({ x: -430, y: -160 }, 'Dedans');
+    await expect.poll(() => frameNamed(board, 'Dedans')).toMatchObject({ x: -500, y: -300, w: 164, h: 228 });
+    expect([await parent('Dedans'), await parent('Près du bord')]).toEqual(['Hôte', 'Dedans']);
+    await expect(parted).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await surround({ x: -180, y: -230 }, 'Dehors');
+    await expect(parted).toBeVisible();
+    await expect.poll(() => frameNamed(board, 'Dehors')).toMatchObject({ x: -272, y: -374 });
+    expect([await parent('Dehors'), await parent('Trop haut')]).toEqual([null, 'Dehors']);
   });
 
   test('un seul objet ou une grille s’entourent aussi, pas un post-it d’une grille ni un objet verrouillé', async ({ page }) => {

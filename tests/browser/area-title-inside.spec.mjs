@@ -91,6 +91,36 @@ test.describe('sur un écran large', () => {
     await drag({ x: -330, y: -130 }, { x: -230, y: -50 });
     await expect.poll(() => frameNamed(board, 'Priorités')).toMatchObject({ x: before.x + 100, y: before.y + 80 });
   });
+
+  test('une zone verrouillée reste visible dans celle que l’on trace ou que l’on pose autour d’elle', async ({ page }) => {
+    const locked = item('frame', 'Fixe', -100, -60, 240, 200, { ...newFrameStyle, fill: '#bde9e1', locked: true });
+    const board = await areaBoard(page, { objects: [locked] }, view);
+    const colour = async () => new Set((await board.pixels({ x: 40, y: 60, w: 40, h: 40 })).split(',')).size;
+    const seen = await board.pixels({ x: 40, y: 60, w: 40, h: 40 });
+    expect(await colour()).toBeGreaterThan(1);
+    const drag = async (from, to) => {
+      await page.mouse.move(...await board.point(from));
+      await page.mouse.down();
+      await page.mouse.move(...await board.point(to), { steps: 8 });
+      await page.mouse.up();
+    };
+    await page.keyboard.press('f');
+    await drag({ x: -300, y: -200 }, { x: 260, y: 240 });
+    await expect(field(page)).toBeFocused();
+    await field(page).fill('Autour');
+    await field(page).press('Enter');
+    await expect.poll(() => frameNamed(board, 'Autour')).toMatchObject({ x: -300, y: -200, w: 560, h: 440 });
+    await page.keyboard.press('Escape');
+    await expect.poll(() => board.pixels({ x: 40, y: 60, w: 40, h: 40 })).toBe(seen);
+    // Ôtée, puis reposée autour d’elle.
+    await drag({ x: -280, y: 200 }, { x: -280, y: 420 });
+    await expect.poll(() => frameNamed(board, 'Autour')).toMatchObject({ y: 20 });
+    await page.keyboard.press('Escape');
+    await drag({ x: -280, y: 420 }, { x: -280, y: 200 });
+    await expect.poll(() => frameNamed(board, 'Autour')).toMatchObject({ y: -200 });
+    await page.keyboard.press('Escape');
+    await expect.poll(() => board.pixels({ x: 40, y: 60, w: 40, h: 40 })).toBe(seen);
+  });
 });
 
 test.describe('sur un écran étroit', () => {

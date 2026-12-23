@@ -1879,7 +1879,9 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
 
 function sameObjectOrder(before: BoardObject, after: BoardObject) {
   return before.id === after.id && before.type === after.type && before.layer === after.layer
-    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea));
+    // La place d’une zone compte : elle se dessine après celles qui l’entourent.
+    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea)
+      && before.x === after.x && before.y === after.y && before.w === after.w && before.h === after.h);
 }
 
 function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {

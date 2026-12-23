@@ -191,6 +191,29 @@ test('a new area drawn around a selection takes it whole, even from another area
   assert.deepEqual(areaAround(scene, ['inside'], 32, { x: 120, y: 120, w: 40, h: 40 }), { x: 100, y: 100, w: 100, h: 100 });
 });
 
+test('an area added around content near the edge of its area stays in it, or tells that they parted', () => {
+  const titled = { shape: 'rectangle', fontSize: 36 };
+  const added = (holder, at, canvas) => {
+    const scene = areaScene([holder, note('near', at.x, at.y, { frameParentId: holder.id })]);
+    const box = areaAround(scene, ['near'], 32, canvas, 84);
+    const { parentId, parted } = createArea(scene, area('new', box.x, box.y, box.w, box.h, titled), ['near']);
+    return { box, parentId, parted };
+  };
+  const host = area('host', 0, 0, 600, 400, titled);
+  // Les marges cèdent tant que le titre tient au-dessus du contenu.
+  assert.deepEqual(added(host, { x: 12, y: 76 }), { box: { x: 0, y: 0, w: 144, h: 208 }, parentId: 'host', parted: false });
+  assert.deepEqual(added(host, { x: 490, y: 290 }), { box: { x: 458, y: 206, w: 142, h: 194 }, parentId: 'host', parted: false });
+  assert.deepEqual(added(host, { x: 12, y: 63 }), { box: { x: -20, y: -21, w: 164, h: 216 }, parentId: null, parted: true });
+  assert.equal(added(area('host', 0, 0, 120, 200, titled), { x: 10, y: 80 }).parted, true, 'une zone de même taille n’entre pas dans l’autre');
+  assert.equal(added({ ...host, locked: true }, { x: 200, y: 200 }).parted, true, 'une zone verrouillée ne prend rien');
+  assert.deepEqual(added(host, { x: 12, y: 76 }, { x: -50, y: 8, w: 900, h: 900 }).box, { x: 0, y: 8, w: 144, h: 200 });
+  // Un arrondi ne fait jamais dépasser la zone neuve.
+  for (let step = 1; step <= 400; step += 1) {
+    const holder = { ...host, x: step * 977.1 + step / 7, y: -step * 13.3 - step / 9, w: 600 + step / 3, h: 400 + step / 11 };
+    assert.equal(added(holder, { x: holder.x + holder.w - 101.3, y: holder.y + holder.h - 100.7 }).parentId, 'host', String(step));
+  }
+});
+
 test('an area stops at 600 objects and says so', () => {
   const crowd = Array.from({ length: areaMemberLimit }, (_, index) => note(`n${index}`, 20 + index % 30 * 120, 20 + Math.floor(index / 30) * 120));
   const created = createArea(areaScene(crowd), area('zone', 0, 0, 4000, 4000));

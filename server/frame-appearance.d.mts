@@ -12,6 +12,7 @@ export const frameAppearanceProperties: readonly (keyof FrameAppearance)[];
 type FrameLook = Pick<BoardObject, 'type' | 'shape' | 'gridArea' | 'frameTitleHidden' | 'fontSize'>;
 type FrameRectangle = { x: number; y: number; w: number; h: number };
 export const newFrameStyle: { readonly shape: 'rectangle'; readonly fill: '#ffffff'; readonly fontSize: 36; readonly fontWeight: 'bold' };
+export const newFrameTitleBottom: number;
 export const newFrameTitleRoom: number;
 export function frameTitleInside(object: Pick<BoardObject, 'type' | 'shape'>): boolean;
 export function gridTitleBand(object: FrameLook): number;

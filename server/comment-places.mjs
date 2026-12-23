@@ -1,7 +1,6 @@
 import { commentCurtain, curtainHolds, curtainSurface, underCurtain } from './comment-curtains.mjs';
 import { gridTitleBand, shownFrame } from './frame-appearance.mjs';
-import { drawCurtains } from './outline-covered-view.mjs';
-import { rotatedShapeBounds } from './shape-rotation.mjs';
+import { drawCurtains, shownPlace } from './outline-covered-view.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
 
 const pointPattern = /^canvas-point_(0|-?[1-9]\d{0,8})_(0|-?[1-9]\d{0,8})(?::([A-Za-z0-9][A-Za-z0-9_.:-]*))?$/;
@@ -30,7 +29,7 @@ export function sameCommentPlace(given, stored) {
 /** Où un fil reste quand son objet disparaît : sous la pointe de sa pastille à 100 %, ou au milieu d’une ligne entre les objets qu’elle relie. */
 export function departurePoint(object, linkedObject) {
   if (!['line', 'arrow', 'connector'].includes(object.type)) {
-    const { x, y, w, h } = rotatedShapeBounds(object);
+    const { x, y, w, h } = shownPlace(object);
     return { x: x + w - Math.min(12, w / 3), y: y + Math.min(48, h) };
   }
   const [start = { x: 0, y: 0 }, end = { x: object.w, y: object.h }] = object.points ?? [];

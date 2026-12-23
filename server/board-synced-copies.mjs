@@ -1,3 +1,4 @@
+import { frameLevels } from './frame-paint-order.mjs';
 import { normalizeTableFieldState } from './table-field-data.mjs';
 import { readBoardRichTextLinks } from './board-rich-text.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
@@ -275,8 +276,10 @@ function drawingTouchesFrame(root, child, content) {
 export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false, includeSketches = false) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
+  const levels = frameLevels(descendants.filter(({ type }) => type === 'frame'));
   const ordered = descendants.filter(child => sourceTypes.has(child.type) || (drawings && diagramType(child.type)))
-    .sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0)
+    .sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
+      || (levels.get(a.id) ?? 0) - (levels.get(b.id) ?? 0) || (a.layer ?? 0) - (b.layer ?? 0)
       || a.generation - b.generation || (a.id < b.id ? -1 : 1));
   const nodes = new Map();
   let estimatedBytes = 2;
