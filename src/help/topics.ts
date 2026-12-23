@@ -158,7 +158,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
-          'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
+          'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
           '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
@@ -275,7 +275,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['presentation', 'exporter'],
     },
     {
-      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner',
+      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner figer masquer en-tête lien',
       summary: 'Des lignes, des colonnes et des cellules où l’on écrit.',
       parts: [
         { title: 'En créer un', lines: [
@@ -290,6 +290,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le transformer', lines: [
           '« Lignes et colonnes », dans sa barre, en ajoute. Pour en retirer une, cliquez d’abord une de ses cellules.',
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
+          'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
+          'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
         ] },
       ],
       see: ['importer', 'contenus'],

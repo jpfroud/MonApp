@@ -1083,6 +1083,11 @@ test('leaves offline edits from revoked access out of a fresh editing grant', as
     await expect(restoredEditor.locator('#connection-status')).toContainText('En direct');
     expect(writes).toHaveLength(1);
     expect((await boardSnapshot(page, board.id)).objects[0].text).toBe(note.text);
+    // Le texte écrit sous l’ancien droit revient à son auteur, sans être envoyé : il le garde ou ferme la fenêtre.
+    const returned = restoredEditor.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(marker);
+    await returned.getByRole('button', { name: 'Fermer', exact: true }).last().click();
+    await expect(returned).toHaveCount(0);
     await renameNote(restoredEditor, note.text, 'Nouveau droit actif');
     await expect.poll(async () => (await boardSnapshot(page, board.id)).objects[0].text).toBe('Nouveau droit actif');
     expect(writes).toHaveLength(2);

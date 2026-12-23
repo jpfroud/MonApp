@@ -170,6 +170,8 @@ export interface BoardObject extends CardFields, CardDetails {
   textAlign?: 'left' | 'center' | 'right';
   rotation?: number;
   rotationActive?: boolean;
+  /** Angle d’un objet que les versions précédentes ne savent pas tourner : voir `shapeRotationDegrees`. */
+  turned?: boolean;
   layer?: number;
   groupId?: string | null;
   locked?: boolean;
@@ -453,7 +455,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -470,6 +472,7 @@ export interface Snapshot {
   /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
   shapeLinkChoices?: boolean;
   labelRotation?: boolean;
+  drawingChoices?: boolean;
   textResize?: boolean;
   presentationOutline?: boolean;
   presentationOutlineOrder?: boolean;
@@ -864,6 +867,8 @@ export interface CanvasProps {
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   /** `objects` : tout ce que la copie emporte, à peindre pendant le geste. `at` : où le pointeur lâche. */
   prepareObjectDragCopy?: (ids: string[]) => { objects: BoardObject[]; current: () => boolean; place: (translation: Point, at: Point) => void } | undefined;
+  /** Tourner un groupe, un croquis, une image ou une forme que `shapeRotationDrag` ne prend pas. */
+  turnsSelection?: boolean;
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
@@ -990,7 +995,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
     ...(labelPosition != null && { labelPosition }) };
-  if (updated.rotationActive === false) delete updated.rotationActive;
+  if (updated.rotationActive === false || patch.turned !== undefined) delete updated.rotationActive;
+  if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
   if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;

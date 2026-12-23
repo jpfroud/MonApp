@@ -1,18 +1,19 @@
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
+import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
 // Fond : x = adresse × 256 + opacité, y = couleur RVB. Fusion : x = adresse, y = −(lignes × 100 + colonnes).
 // L’adresse d’une cellule est ligne × 100 + colonne. Une entrée hors de la grille est ignorée.
 // Taille : x = (9000 + colonne) × 256 + 1 ou (9100 + ligne) × 256 + 1, y = largeur ou hauteur. Adresse 9200 : taille automatique arrêtée.
-// Mise en forme du texte d’une cellule : voir table-cell-format.ts.
+// Mise en forme du texte d’une cellule : voir table-cell-format.ts. Rangs figés ou masqués : voir table-view.ts.
 // Ces tailles sont des proportions du cadre : agrandir le tableau entier agrandit chaque ligne et chaque colonne.
 
 export interface TableCell { row: number; column: number }
 export interface TableRange { row: number; column: number; rows: number; columns: number }
 export interface TableSizes { columns: readonly number[]; rows: readonly number[] }
-export interface TableStyle {
+export interface TableStyle extends TableViewStyle {
   fills: ReadonlyMap<string, string>;
   merges: readonly TableRange[];
   /** Texte mis en forme cellule par cellule ; absent quand toutes suivent le tableau. */
@@ -62,15 +63,16 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
       fills.set(cellKey(cell.row, cell.column), `#${hex(y, 6)}${alpha < 255 ? hex(alpha, 2) : ''}`);
     }
   }
-  return { fills, merges, ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }) };
+  return { fills, merges, ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
-export function writeTableStyle({ fills, merges, formats, sizes, fixed }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
     list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
   }
   if (fixed) points.push({ x: fixedAddress * 256 + 1, y: 0 });
+  points.push(...writeTableView({ frozen, hidden }));
   for (const [key, color] of fills) {
     const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/iu.exec(color);
     if (!match) continue;
@@ -205,7 +207,7 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     return [{ row: rows.start, column: columns.start, rows: rows.size, columns: columns.size }];
   });
   return { fills, merges, ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
-    ...(style.fixed && { fixed: true }) };
+    ...(style.fixed && { fixed: true }), ...reorderTableView(style, order) };
 }
 
 /** Une taille suit sa ligne ou sa colonne ; celle qui arrive prend la taille de la précédente, ou de la suivante en tête. */
@@ -291,21 +293,21 @@ export interface TableCellBox extends TableRange { x: number; y: number; width: 
 export const tableCellPadding = 8;
 type TableBox = { x: number; y: number; width: number; height: number };
 
-/** Taille de chaque rang d’un axe, en proportion du cadre ; un rang sans taille connue prend la moyenne des autres. */
-function shares(sizes: readonly (number | undefined)[] | undefined, count: number, total: number): number[] {
+/** Taille de chaque rang d’un axe, en proportion du cadre ; un rang sans taille connue prend la moyenne des autres. Un rang masqué garde la sienne, hors du cadre. */
+function shares(sizes: readonly (number | undefined)[] | undefined, count: number, total: number, hidden: ReadonlySet<number>): number[] {
   const known = Array.from({ length: count }, (_, index) => sizes?.[index]);
   const given = known.filter(size => size !== undefined);
-  if (!given.length) return known.map(() => total / count);
+  if (!given.length) return known.map(() => total / (count - hidden.size));
   const mean = given.reduce((sum, size) => sum + size, 0) / given.length;
-  const sum = known.reduce<number>((all, size) => all + (size ?? mean), 0);
+  const sum = known.reduce<number>((all, size, index) => hidden.has(index) ? all : all + (size ?? mean), 0);
   return known.map(size => total * (size ?? mean) / sum);
 }
 
 /** Position de chaque trait d’un axe ; des rangs égaux gardent le calcul d’origine, au dixième de pixel près. */
-function edges(sizes: readonly number[], start: number, total: number, equal: boolean) {
-  if (equal) return Array.from({ length: sizes.length + 1 }, (_, index) => start + total / sizes.length * index);
+function edges(sizes: readonly number[], start: number, total: number, equal: boolean, hidden: ReadonlySet<number>) {
+  if (equal && !hidden.size) return Array.from({ length: sizes.length + 1 }, (_, index) => start + total / sizes.length * index);
   const found = [start];
-  for (const size of sizes) found.push(found[found.length - 1] + size);
+  sizes.forEach((size, index) => found.push(found[found.length - 1] + (hidden.has(index) ? 0 : size)));
   return found;
 }
 
@@ -323,27 +325,32 @@ export function layoutTable(object: BoardObject, box: TableBox) {
   }
   const { rows, style } = content;
   const columns = rows[0].length;
-  const widths = shares(style.sizes?.columns, columns, box.width), heights = shares(style.sizes?.rows, rows.length, box.height);
-  const xs = edges(widths, box.x, box.width, !style.sizes?.columns.length), ys = edges(heights, box.y, box.height, !style.sizes?.rows.length);
+  const hidden = { rows: hiddenRanks(style.hidden?.rows, rows.length), columns: hiddenRanks(style.hidden?.columns, columns) };
+  const frozen = { rows: frozenRanks(style.frozen?.rows, rows.length, style.merges.map(({ row, rows }) => ({ start: row, size: rows }))),
+    columns: frozenRanks(style.frozen?.columns, columns, style.merges.map(({ column, columns }) => ({ start: column, size: columns }))) };
+  const widths = shares(style.sizes?.columns, columns, box.width, hidden.columns), heights = shares(style.sizes?.rows, rows.length, box.height, hidden.rows);
+  const xs = edges(widths, box.x, box.width, !style.sizes?.columns.length, hidden.columns), ys = edges(heights, box.y, box.height, !style.sizes?.rows.length, hidden.rows);
   const paddingOf = (row: number, column: number) => Math.min(tableCellPadding, heights[row] * 0.17, widths[column] * 0.1);
   const grid = { row: 0, column: 0, rows: rows.length, columns };
-  const cells: TableCellBox[] = visibleCells(style, grid).map(({ row, column }) => {
+  // `all` compte aussi les cellules masquées : on peut encore y écrire, sans les voir.
+  const all: TableCellBox[] = visibleCells(style, grid).map(({ row, column }) => {
     const range = style.merges.find(merge => merge.row === row && merge.column === column) ?? { row, column, rows: 1, columns: 1 };
     const padding = paddingOf(row, column);
     const look = cellLook(object, row, style.formats?.get(cellKey(row, column)));
     return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
       text: rows[row][column], fill: style.fills.get(cellKey(row, column)), padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
+  const cells = hidden.rows.size || hidden.columns.size ? all.filter(({ row, column, rows, columns }) => ys[row + rows] > ys[row] && xs[column + columns] > xs[column]) : all;
   const maxFont = Math.max(...cells.map(({ font }) => font));
   const lines: [Point, Point][] = [];
   if (style.merges.length) for (const { x, y, width, height, row, column } of cells) {
-    if (column) lines.push([{ x, y }, { x, y: y + height }]);
-    if (row) lines.push([{ x, y }, { x: x + width, y }]);
+    if (column && x > box.x) lines.push([{ x, y }, { x, y: y + height }]);
+    if (row && y > box.y) lines.push([{ x, y }, { x: x + width, y }]);
   } else {
-    for (let column = 1; column < columns; column++) lines.push([{ x: xs[column], y: box.y }, { x: xs[column], y: box.y + box.height }]);
-    for (let row = 1; row < rows.length; row++) lines.push([{ x: box.x, y: ys[row] }, { x: box.x + box.width, y: ys[row] }]);
+    for (let column = 1; column < columns; column++) if (!hidden.columns.has(column) && xs[column] > box.x) lines.push([{ x: xs[column], y: box.y }, { x: xs[column], y: box.y + box.height }]);
+    for (let row = 1; row < rows.length; row++) if (!hidden.rows.has(row) && ys[row] > box.y) lines.push([{ x: box.x, y: ys[row] }, { x: box.x + box.width, y: ys[row] }]);
   }
-  return { rows, style, columns, widths, heights, xs, ys, maxFont, cells, lines,
+  return { rows, style, columns, widths, heights, xs, ys, maxFont, cells, all, lines, hidden, frozen,
     inner: ({ x, y, width, height, padding }: TableCellBox) => ({ x: x + padding, y: y + padding, width: width - padding * 2, height: height - padding * 2 }) };
 }
 
@@ -355,8 +362,12 @@ export function nextCell(cells: readonly TableRange[], from: TableCell, step: 1 
 
 /** Cellule voisine dans une direction, en sautant l’étendue d’une fusion. */
 export function neighbourCell(cells: readonly TableRange[], from: TableRange, dx: number, dy: number): TableCell | undefined {
-  const row = dy > 0 ? from.row + from.rows : from.row + dy;
-  const column = dx > 0 ? from.column + from.columns : from.column + dx;
-  const next = cells.find(cell => rangesMeet(cell, { row, column, rows: 1, columns: 1 }));
-  return next && { row: next.row, column: next.column };
+  let row = dy > 0 ? from.row + from.rows : from.row + dy;
+  let column = dx > 0 ? from.column + from.columns : from.column + dx;
+  // Un rang masqué n’a pas de cellule : la flèche passe par-dessus.
+  for (; row >= 0 && row < tableRowLimit && column >= 0 && column < tableColumnLimit; row += dy, column += dx) {
+    const next = cells.find(cell => rangesMeet(cell, { row, column, rows: 1, columns: 1 }));
+    if (next) return { row: next.row, column: next.column };
+    if (!dx && !dy) return;
+  }
 }

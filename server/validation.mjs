@@ -11,7 +11,7 @@ import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableField
 import { isTableContentField } from './table-content-patch.mjs';
 import { tableCellLimit } from './table-text.mjs';
 import { isChosenTextSize } from './text-size.mjs';
-import { isShapeRotationTarget } from './shape-rotation.mjs';
+import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { proportionalImageSize } from './image-sizing.mjs';
 import { gridAreaLimit } from './grid-area-layout.mjs';
@@ -248,7 +248,10 @@ export function operationInput(input, allowStickyBatch = false) {
         || !validMindMapStyleSize(frameLayout.mindMapStyle.field, fields[frameLayout.mindMapStyle.field]))) {
         throw invalid('Modifiez uniquement le style observé sur chaque nœud.');
       }
-      if (Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
+      const turns = Object.hasOwn(fields, 'turned');
+      if (turns && (frameLayout?.shapeRotation || !Object.hasOwn(fields, 'rotation') || fields.rotationActive === true
+        || fields.turned !== (fields.rotation !== 0) || Math.abs(fields.rotation) > 180)) throw invalid('Rotation invalide.');
+      if (!turns && Boolean(frameLayout?.shapeRotation) !== Object.hasOwn(fields, 'rotationActive')
         || frameLayout?.shapeRotation && (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, 'rotation')
           || fields.rotationActive && (fields.rotation === 0 || Math.abs(fields.rotation) > 180))) throw invalid('Rotation attendue de la forme invalide.');
       if (Boolean(frameLayout?.stickySketch) !== Object.hasOwn(fields, 'stickySketch')
@@ -640,6 +643,8 @@ export function boardObjectInput(input) {
     throw invalid('La rotation active est réservée aux rectangles et ellipses autonomes.');
   }
   if (object.rotationActive === false) delete object.rotationActive;
+  if (object.turned && !isValidTurn(object)) throw invalid('Cet objet ne peut pas être tourné ainsi.');
+  if (object.turned === false) delete object.turned;
   omitDefaultFrameAppearance(object);
   return object;
 }
@@ -773,6 +778,7 @@ export function detachVideoAttachment(input) {
 
 const geometryFields = new Set(['x', 'y', 'w', 'h']);
 const stickyAppearanceFields = new Set(['w', 'h', 'shape', 'strokeWidth']);
+const turningFields = new Set(['rotation', 'rotationActive', 'turned']);
 const arrangementFields = new Set([...geometryFields, 'layer', 'groupId']);
 const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
@@ -985,6 +991,8 @@ export function atomicUpdateOperations(input) {
       }
       objects.add(operation.objectId);
     } else if (operation.expectedText !== undefined || !keys.length || keys.some(key => !arrangementFields.has(key)
+      && !(turningFields.has(key) && keys.includes('turned'))
+      && !(key === 'points' && ['x', 'y', 'w', 'h'].every(field => keys.includes(field)))
       && !(key === 'frameParentId' && operation.expectedFrameLayout))) {
       throw invalid('Propriété de disposition invalide.');
     }
@@ -1266,6 +1274,10 @@ const fieldValidators = new Map([
   ['textAlign', (value) => styleOption(value, textAlignments)],
   ['fontSize', (value) => dimension(value)], ['rotation', coordinate], ['layer', coordinate],
   ['rotationActive', (value) => {
+    if (typeof value !== 'boolean') throw invalid('État de rotation invalide.');
+    return value;
+  }],
+  ['turned', (value) => {
     if (typeof value !== 'boolean') throw invalid('État de rotation invalide.');
     return value;
   }],
