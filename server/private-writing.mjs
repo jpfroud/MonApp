@@ -23,3 +23,11 @@ export function writtenByCreation(object, removed) {
 
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.');
+
+/** Seule règle qui dit si un texte non révélé peut se lire chez les autres. */
+export const createWritingVisibility = ({ privateRound, hides }) => ({
+  /** Aucun texte neuf ne part chez les autres pendant une manche privée. */
+  open: boardId => !privateRound(boardId),
+  /** Un texte d’un objet derrière un rideau non plus. */
+  shown: (boardId, objectId) => !privateRound(boardId) && !hides(boardId, objectId),
+});

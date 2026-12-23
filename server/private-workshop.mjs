@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { createMutationRate } from './mutation-rate.mjs';
-import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from './private-note-style.mjs';
+import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText } from './private-note-style.mjs';
+import { coarseObject, coarseSize, drawnAgain, measuredLength, packPrivateObject, privateObjectInput, privateObjectTools, privateSize, unpackPrivateObject } from './private-object-style.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
 import { workshopToolRestriction } from './workshop-tools.mjs';
 
@@ -38,11 +39,13 @@ export const privateWorkshopSchema = `
 
 export const anonymousWorkshopIdentity = { userId: 'private-workshop', authorName: 'Participant anonyme' };
 
-const noteLimit = 200;
-const authorNoteLimit = 20;
+const noteLimit = 1000;
+const authorNoteLimit = 200;
 // Une note retirée garde sa ligne, vidée, pour que son identifiant ne resserve pas : ce plafond borne la table.
-const authorRowLimit = 200;
+const authorRowLimit = 1000;
 const noteTextLimit = 1000;
+// Chaque relecture rend à une personne tout ce qu’elle a posé, tracés compris. Compté en octets.
+const authorStoredLimit = 1_600_000;
 const mutationWindow = 10_000;
 const mutationLimit = 30;
 const maxTrackedUsers = 8192;
@@ -71,12 +74,14 @@ export function privateWorkshopAction(input) {
       return { action, roundId: identifier(input.roundId), allowSelfReveal: boolean(input.allowSelfReveal) };
     case 'save-note': {
       const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
+      const object = input.object === undefined ? undefined : privateObjectInput(input.object);
+      if (style && object) throw invalid('Une note privée est un post-it ou un objet.');
       const text = typeof input.text === 'string' ? privateNoteText(input.text) : input.text;
       return {
         action, roundId: identifier(input.roundId), noteId: identifier(input.noteId),
         // Un post-it posé sur le canevas peut attendre son texte ; l’ancien formulaire, sans style, exige toujours le sien.
-        text: style && typeof text === 'string' && text.length <= noteTextLimit ? text : requiredText(text, 'La note privée', noteTextLimit),
-        x: coordinate(input.x), y: coordinate(input.y), ...(style && { style }),
+        text: (style || object) && typeof text === 'string' && text.length <= noteTextLimit ? text : requiredText(text, 'La note privée', noteTextLimit),
+        x: coordinate(input.x), y: coordinate(input.y), ...(style && { style }), ...(object && { object }),
       };
     }
     case 'delete-note':
@@ -91,7 +96,7 @@ export function privateWorkshopAction(input) {
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Ce rôle ou les réglages du tour interdisent cette action.');
 
-export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen, canFacilitate, canWriteNotes }) {
+export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen, canFacilitate, canUseTool }) {
   const statement = Object.fromEntries(Object.entries({
     hasRound: 'SELECT 1 FROM private_workshop_rounds WHERE board_id = ?',
     round: 'SELECT * FROM private_workshop_rounds WHERE board_id = ?',
@@ -104,10 +109,11 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       WHERE round_id = ? AND user_id = ? AND status = 'pending' ORDER BY ordinal`,
     pending: `SELECT ordinal, user_id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND status = 'pending' ORDER BY ordinal`,
-    outlines: `SELECT text, x, y FROM private_workshop_notes
+    outlines: `SELECT substr(text, 1, ${measuredLength}) AS text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id <> ? AND status = 'pending'`,
     counts: `SELECT count(*) FILTER (WHERE status <> 'discarded') AS total,
-      count(*) FILTER (WHERE user_id = $user AND status = 'pending') AS own, count(*) FILTER (WHERE user_id = $user) AS rows
+      count(*) FILTER (WHERE user_id = $user AND status = 'pending') AS own, count(*) FILTER (WHERE user_id = $user) AS rows,
+      coalesce(sum(length(CAST(text AS BLOB))) FILTER (WHERE user_id = $user AND status = 'pending'), 0) AS stored
       FROM private_workshop_notes WHERE round_id = $round`,
     note: 'SELECT ordinal, status, text FROM private_workshop_notes WHERE round_id = ? AND user_id = ? AND id = ?',
     insertNote: `INSERT INTO private_workshop_notes (round_id, user_id, id, status, text, x, y)
@@ -140,12 +146,18 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     };
   }
 
+  const pack = (text, { style, object }) => object ? packPrivateObject(text, object) : packPrivateNote(text, style ?? defaultPrivateNoteStyle);
+  const requireTools = (board, userId, object) => {
+    if (!privateObjectTools(object).every(tool => canUseTool(board.id, userId, tool))) throw workshopToolRestriction();
+  };
+
   // Une place et une taille, rien d’autre : ni texte, ni couleur, ni forme, ni identifiant.
   // Le tri par position efface l’ordre d’arrivée, qui regrouperait les notes d’une même personne.
   function outlines(roundId, userId) {
     return statement.outlines.all(roundId, userId).map(({ text, x, y }) => {
-      const { w, h } = unpackPrivateNote(text).style;
-      return { ...coarse({ x, y }), w, h };
+      const { w, h } = coarseSize(privateSize(text), placeStep);
+      // Un trait n’a pas d’épaisseur : son contour reste visible, et ne se distingue pas d’un petit objet.
+      return { ...coarse({ x, y }), w: Math.max(w, 2 * placeStep), h: Math.max(h, 2 * placeStep) };
     }).sort((a, b) => a.y - b.y || a.x - b.x || a.w - b.w || a.h - b.h);
   }
 
@@ -159,28 +171,42 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         startedAt: round.started_at,
       } : null,
       notes: allowed.canSubmit ? statement.notesByAuthor.all(round.id, userId).map(note => {
-        const { text, style } = unpackPrivateNote(note.text);
-        return { ...note, text, ...(style !== defaultPrivateNoteStyle && { style }) };
+        const { text, style, object } = unpackPrivateObject(note.text);
+        return { ...note, text, ...(style !== defaultPrivateNoteStyle && { style }), ...(object && { object }) };
       }) : [],
       outlines: round ? outlines(round.id, userId) : [],
       permissions: allowed,
+      // Une page récente sait ainsi que ce serveur garde aussi textes, formes et traits.
+      objects: true,
     };
+  }
+
+  const limitReached = () => new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
+  function requireRoom(round, userId, added) {
+    const counts = statement.counts.get({ user: userId, round: round.id });
+    if (counts.stored + added > authorStoredLimit) throw limitReached();
+    return counts;
   }
 
   function saveNote(board, round, userId, input) {
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
       if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Cette note privée a déjà été traitée.');
-      const style = input.style ?? unpackPrivateNote(previous.text).style;
-      statement.updateNote.run(packPrivateNote(input.text, style), input.x, input.y, previous.ordinal);
+      const saved = unpackPrivateObject(previous.text);
+      // Une page plus ancienne prend un objet pour un post-it : elle en change le texte et la place, pas la nature.
+      const next = saved.object ? { object: input.object ?? saved.object } : input.object ? input : { style: input.style ?? saved.style };
+      if (next.object && (next.object.type !== saved.object?.type || drawnAgain(saved.object, next.object))) requireTools(board, userId, next.object);
+      const written = pack(input.text, next);
+      const added = Buffer.byteLength(written) - Buffer.byteLength(previous.text);
+      if (added > 0) requireRoom(round, userId, added);
+      statement.updateNote.run(written, input.x, input.y, previous.ordinal);
       return;
     }
-    if (!canWriteNotes(board.id, userId)) throw workshopToolRestriction();
-    const { own, total, rows } = statement.counts.get({ user: userId, round: round.id });
-    if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) {
-      throw new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
-    }
-    statement.insertNote.run(round.id, userId, input.noteId, packPrivateNote(input.text, input.style ?? defaultPrivateNoteStyle), input.x, input.y);
+    requireTools(board, userId, input.object);
+    const written = pack(input.text, input);
+    const { own, total, rows } = requireRoom(round, userId, Buffer.byteLength(written));
+    if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) throw limitReached();
+    statement.insertNote.run(round.id, userId, input.noteId, written, input.x, input.y);
   }
 
   function deleteNote(round, userId, noteId) {
@@ -200,24 +226,37 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       occupied.set(key, (occupied.get(key) ?? 0) + count);
     }
     const notes = [];
-    rows = rows.map(row => ({ ...row, ...originOf(row) }));
+    rows = rows.map(row => {
+      const { text, style, object } = unpackPrivateObject(row.text);
+      return { ...row, ...originOf(row), text: text.trim(), style: round.anonymous ? { ...style, ...coarseSize(style, placeStep) } : style, object: object && round.anonymous ? coarseObject(object, placeStep) : object };
+    });
     // Sans auteurs, l’ordre de publication ne redit pas l’ordre d’écriture : il suit la place montrée, puis le hasard.
-    if (round.anonymous) rows = rows.map(row => ({ row, tie: randomInt(2 ** 32) })).sort((a, b) => a.row.y - b.row.y || a.row.x - b.row.x || a.tie - b.tie).map(({ row }) => row);
+    // À la même place, le plus grand passe dessous : un texte reste lisible sur sa forme.
+    const area = ({ object, style: { w, h } }) => object ? object.w * object.h : w * h;
+    if (round.anonymous) rows = rows.map(row => ({ row, tie: randomInt(2 ** 32) })).sort((a, b) => a.row.y - b.row.y || a.row.x - b.row.x || area(b.row) - area(a.row) || a.tie - b.tie).map(({ row }) => row);
     for (const row of rows) {
+      if (row.object) {
+        // Un texte resté vide ne se verrait pas : il ne rejoint pas le tableau.
+        if (row.object.type === 'text' && !row.text) { statement.deleteNote.run(row.ordinal); continue; }
+        notes.push({ userId: row.user_id, object: boardObjectInput({ ...row.object, id: randomUUID(), x: row.x, y: row.y, ...(row.text && { text: row.text }) }) });
+        statement.publishNote.run(row.ordinal);
+        continue;
+      }
       const key = originKey(row);
       const previous = occupied.get(key) ?? 0;
       occupied.set(key, previous + 1);
-      const { text, style: { w, h, color, round: circle } } = unpackPrivateNote(row.text);
+      const { text, style: { w, h, color, round: circle } } = row;
       const stepX = w + gridGap;
       const stepY = h + gridGap;
       const x = row.x + (row.x > coordinateLimit - (gridColumns - 1) * stepX ? -1 : 1) * (previous % gridColumns) * stepX;
       const y = row.y + (row.y > coordinateLimit - Math.ceil(noteLimit / gridColumns) * stepY ? -1 : 1) * Math.floor(previous / gridColumns) * stepY;
       const object = boardObjectInput({
-        id: randomUUID(), type: 'sticky', text: text.trim(), x, y, w, h, color, ...(circle && { shape: 'ellipse' }),
+        id: randomUUID(), type: 'sticky', text, x, y, w, h, color, ...(circle && { shape: 'ellipse' }),
       });
       notes.push({ userId: row.user_id, object });
       statement.publishNote.run(row.ordinal);
     }
+    if (!notes.length) return [];
     return publish(board, notes, Boolean(round.anonymous), time);
   }
 

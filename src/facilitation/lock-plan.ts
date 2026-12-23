@@ -2,11 +2,14 @@ import { stickyLockBatchLimit } from '../../server/sticky-lock-batch.mjs';
 import type { BoardObject } from '../model';
 import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../object-kinds';
 
-export type LockScope = 'all' | ReadonlySet<ObjectKind>;
+export type LockScope = 'all' | ReadonlySet<ObjectKind> | { selected: ReadonlySet<string> };
+
+export const inLockScope = (object: BoardObject, scope: LockScope) => scope === 'all'
+  || ('selected' in scope ? scope.selected.has(object.id) : scope.has(objectKind(object)));
 
 /** Objets que la commande change : ceux qui sont déjà dans l’état demandé gardent leur verrou actuel. */
 export function lockTargets(objects: readonly BoardObject[], scope: LockScope, locked: boolean) {
-  return objects.filter(object => Boolean(object.locked) !== locked && (scope === 'all' || scope.has(objectKind(object))));
+  return objects.filter(object => Boolean(object.locked) !== locked && inLockScope(object, scope));
 }
 
 /** Lots acceptés par le verrou d’animation : 32 objets au plus et jamais un objet seul à côté d’un lot. */
