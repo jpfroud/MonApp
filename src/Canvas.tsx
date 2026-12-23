@@ -2576,6 +2576,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const tableToolsLayer = useRef<HTMLDivElement>(null);
   const tableTools = useRef<TableToolsHandle>(null);
   const dynamicLayer = useRef<HTMLDivElement>(null);
+  /** Dernière case cochée ou décochée ici, et le tableau alors affiché. */
+  const lastCheck = useRef<{ id: string; base: string | undefined; row: number; column: number; text: string; at: number }>(undefined);
   /** Tableaux dynamiques que cette personne regarde en colonnes. */
   const [laneViews, setLaneViews] = useState<ReadonlySet<string>>(new Set());
   const lanesOf = useRef(laneViews);
@@ -6754,7 +6756,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
     if (picked?.kind !== 'check') return false;
     openTableCell(object, cell, 'choose');
-    void current.current.tableCells!.edit(object.id, (_, rows) => chooseValue(rows, object.text, cell, picked.text === checkedCell ? '' : checkedCell));
+    // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
+    const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
+    const before = again ? last.text : picked.text, text = before === checkedCell ? '' : checkedCell;
+    lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, at: Date.now() };
+    const refuse = () => { lastCheck.current = undefined; return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.'; };
+    void current.current.tableCells!.edit(object.id, (_, rows) => {
+      const change = chooseValue(rows, object.text, cell, text, before);
+      return typeof change === 'string' ? refuse() : change;
+    });
     return true;
   }
 

@@ -83,6 +83,8 @@ test('une valeur choisie suit sa ligne, ou se refuse si elle n’est plus reconn
   assert.deepEqual(choose([seen[0], seen[3], seen[2], seen[1]]).rows[3], ['Affiche', 'Fait']);
   assert.deepEqual(choose([seen[0], ['Neuve', ''], ...seen.slice(1)]).rows[2], ['Affiche', 'Fait']);
   assert.equal(typeof choose([seen[0], ['Affiches', ''], seen[2], seen[3], ['Neuve', '']]), 'string');
+  const again = chooseValue([seen[0], ['Affiche', 'Fait'], seen[2], seen[3]], base, { row: 1, column: 1 }, '', 'Fait');
+  assert.deepEqual(again.rows[1], ['Affiche', ''], 'un second appui part du premier, pas encore affiché');
   assert.equal(typeof choose([seen[0], ['Affiche', 'En cours'], seen[2], seen[3]]), 'string');
 });
 

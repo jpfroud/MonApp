@@ -115,9 +115,10 @@ export function sortDirection(table: BoardObject, column: number): 1 | -1 | unde
   return ([1, -1] as const).find(direction => sortedRows(rows, column, direction, kind).every((from, index) => from === index));
 }
 
-/** Valeur choisie d’un geste, sans saisie ouverte : elle suit sa ligne si le tableau a bougé, et se refuse si quelqu’un l’a déjà changée. */
-export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string): TableContentChange | string {
-  const seen = parseTableText(base), place = followCell(seen, rows, { row, column });
+/** Valeur choisie d’un geste, sans saisie ouverte : elle suit sa ligne si le tableau a bougé, et se refuse si quelqu’un l’a déjà changée. `before` : valeur attendue, si la personne vient elle-même de la changer. */
+export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string): TableContentChange | string {
+  const seen = parseTableText(base).map((cells, index) => index === row && before !== undefined ? cells.map((cell, at) => at === column ? before : cell) : cells);
+  const place = followCell(seen, rows, { row, column });
   // Des lignes en plus ou en moins : la place déduite ne vaut que si la ligne est restée la même.
   const moved = place && rows.length !== seen.length && JSON.stringify(rows[place.row]) !== JSON.stringify(seen[row]);
   if (!place || moved || rows[place.row][place.column] !== seen[row]?.[column]) return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.';

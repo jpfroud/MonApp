@@ -44,7 +44,9 @@
 - Une page de visiteur ouverte avant la mise à jour et qui change un fond retire nom, types et vues : `keepDynamicTable` ne couvre que les membres.
 - Les fils de discussion d’un post-it rangé n’ont pas été examinés.
 
+**Contrôles**, 23 décembre 2026. Suite produit : 3 062 réussis, 0 échec, 66 ignorés. Navigateur, `dynamic-table`, `table-tools`, `board-dock-add` et `table-contents` sur trois moteurs : 39, 38 et 38 réussis, 0 échec, un ignoré sur Firefox et un sur WebKit. Sept autres parcours de tableaux, de plan et de pose sur Chromium : 64 réussis. Aller et retour vers `e45dd7c` : réussi. Écrans regardés à 1440 et 390 px. Non essayés : le vote, les images PNG et le PDF, deux dépôts simultanés de post-it, un réseau lent.
+
 **Relecture** indépendante, en lecture seule : deux défauts bloquants et sept importants, corrigés.
 - *Bloquants.* La carte glissée garde le contenu vu à l’appui : elle suit sa ligne si quelqu’un trie, et se refuse si quelqu’un l’a déjà classée. Un post-it n’est retiré que si son texte est celui qui entre dans la ligne : le serveur compare (`expectedText` sur une suppression).
 - *Importants.* Annuler un dépôt pendant un mode privé ne se relance plus sans fin ; lignes et colonne masquées évitées ; étiquettes et liens gardés ; rideau du plan devant le calque ; Échap abandonne la date ; valeur refusée si sa ligne n’est plus reconnue ; lecture et tris faits une fois par changement du tableau.
-- *Mineurs corrigés* : le clavier suit la carte, les flèches changent d’onglet, agrandir un post-it resté posé ne le range pas. Les essais ajoutés ont aussi montré que le texte des cartes se sélectionnait et empêchait le glisser suivant : corrigé.
+- *Mineurs corrigés* : le clavier suit la carte, les flèches changent d’onglet, agrandir un post-it resté posé ne le range pas. Les essais ajoutés ont aussi montré que le texte des cartes se sélectionnait et empêchait le glisser suivant : corrigé. Sous WebKit, un second appui rapide sur une case était refusé : corrigé. La relecture n’a pas été refaite sur ces corrections.

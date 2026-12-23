@@ -23,7 +23,7 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
   const [held, show] = useState<Held | null>(null);
   const live = useRef<Held | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const following = useRef<{ row: number; value: string } | null>(null);
+  const following = useRef<{ row: number; value: string; at: number } | null>(null);
   const hold = (next: Held | null) => { live.current = next; show(next); };
   const { columns } = style.dynamic!;
   const masked = hiddenRanks(style.hidden?.rows, rows.length), maskedColumns = hiddenRanks(style.hidden?.columns, rows[0].length);
@@ -76,7 +76,9 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
     event.stopPropagation();
     const next = shown[shown.findIndex(lane => lane.value === value) + step];
     if (!next || !editable) return;
-    following.current = { row, value: next.value };
+    // Le premier déplacement n’est pas encore affiché : un second appui viserait l’ancienne colonne.
+    if (following.current?.row === row && Date.now() - following.current.at < 1000) return;
+    following.current = { row, value: next.value, at: Date.now() };
     move(row, next.value, text);
   }
 
