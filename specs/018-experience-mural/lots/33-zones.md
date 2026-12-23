@@ -44,7 +44,7 @@
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** En cours. Livré le 22 décembre 2026 : le point 1 pour les post-it, puis le point 2.
+**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : le point 1 pour les post-it, puis le point 2.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -56,5 +56,7 @@
 | Dupliquer, copier ou couper une zone qui contient une grille | La grille et ses post-it suivent ; avant, ils restaient sur place. |
 | Supprimer ou couper un tableau aux cellules mises en forme, ou la zone qui le contient | Il part, et une annulation le rend tel quel. |
 | Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
+
+**Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
 
 Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu », puis les points 3 à 8.
