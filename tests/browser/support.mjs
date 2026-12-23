@@ -604,3 +604,18 @@ export async function withoutGuides(page) {
     };
   });
 }
+
+/** Valide la fenêtre d’explication du mode privé dès qu’elle paraît, comme le ferait la personne. Son propre essai s’en passe. */
+export function acknowledgePrivateMode(context) {
+  return context.addInitScript(() => setInterval(() => {
+    const { dataset } = document.documentElement;
+    if (!document.querySelector('.private-bar')) delete dataset.privateModeRead;
+    const confirm = [...document.querySelectorAll('dialog[open] button')].find(({ textContent }) => textContent === 'J’ai compris');
+    if (!confirm) return;
+    confirm.click();
+    dataset.privateModeRead = 'true';
+  }, 50));
+}
+
+/** Attend que cette personne, qui n’écrit pas, ait lu et validé l’explication de la manche en cours. */
+export const privateModeRead = page => expect(page.locator('html')).toHaveAttribute('data-private-mode-read', 'true');

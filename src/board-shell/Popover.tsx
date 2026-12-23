@@ -5,11 +5,13 @@ import './popover.css';
 const margin = 8;
 
 /** Petite fenêtre non bloquante rattachée à un bouton ; Échap ou un clic ailleurs la referme. */
-export default function Popover({ anchor, label, align = 'center', className, close, children }: {
+export default function Popover({ anchor, label, align = 'center', className, passive, close, children }: {
   anchor: HTMLElement;
   label: string;
   align?: 'start' | 'center' | 'end';
   className?: string;
+  /** Ouverte au survol : le focus reste où il était. */
+  passive?: boolean;
   close: (restoreFocus: boolean) => void;
   children: ReactNode;
 }) {
@@ -31,22 +33,33 @@ export default function Popover({ anchor, label, align = 'center', className, cl
     const observer = new ResizeObserver(place);
     observer.observe(element);
     window.addEventListener('resize', place);
-    if (!element.contains(document.activeElement)) {
+    if (!passive && !element.contains(document.activeElement)) {
       (element.querySelector<HTMLElement>('[data-initial-focus]:enabled') ?? element.querySelector<HTMLElement>('input:enabled, button:enabled') ?? element).focus({ preventScroll: true });
     }
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [anchor, align]);
+  }, [anchor, align, passive]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Node && !panel.current?.contains(event.target) && !anchor.contains(event.target)) close(false);
     };
     document.addEventListener('pointerdown', dismiss, true);
-    return () => document.removeEventListener('pointerdown', dismiss, true);
-  }, [anchor, close]);
+    // Ouverte au survol, elle n’a pas le clavier : Échap la ferme quand même, et ne ferme qu’elle.
+    const escape = (event: KeyboardEvent) => {
+      if (!passive || event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(false);
+    };
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [anchor, close, passive]);
 
   return createPortal(<div ref={panel} role="dialog" aria-label={label} tabIndex={-1} className={`board-popover${className ? ` ${className}` : ''}`}
     onKeyDown={event => {

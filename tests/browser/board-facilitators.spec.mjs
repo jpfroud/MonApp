@@ -259,14 +259,14 @@ test('a designated person gathers the group, holds its view and hides its pointe
     await expect(own(hide)).toBeChecked();
     await own(gather).click();
     for (const view of [owner, guest]) await expect(status(view, 'Vous suivez Dominique Relais')).toBeVisible();
-    await button(guide, 'Prendre la main').click();
+    await button(guide, 'Garder les vues avec moi').click();
     for (const view of [owner, guest]) await expect(status(view, 'Dominique Relais guide votre vue')).toBeVisible();
 
     // Le rôle retiré rend aussitôt leur vue aux personnes suivies, et la personne redevient un éditeur comme les autres.
     await designate(false);
     for (const view of [owner, guest]) await expect(status(view, 'Dominique Relais guide votre vue')).toHaveCount(0);
-    await expect(button(guide, 'Rendre la main')).toHaveCount(0);
-    await expect(button(guide, 'Prendre la main')).toHaveCount(0);
+    await expect(button(guide, 'Les libérer')).toHaveCount(0);
+    await expect(button(guide, 'Garder les vues avec moi')).toHaveCount(0);
     await avatar.click();
     await expect(own('Demander à être suivi')).toBeVisible();
     for (const name of [gather, hide]) await expect(own(name)).toHaveCount(0);

@@ -8,7 +8,9 @@ import './export-dialog.css';
 const steps: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
 
 /** Cadre la partie du tableau à exporter : un rectangle libre tiré sur le canevas, ou les flèches. */
-export default function ExportAreaPicker({ currentView, onSelect, onCancel }: {
+export default function ExportAreaPicker({ currentView, onSelect, onCancel, label = 'Partie du tableau à exporter' }: {
+  /** Ce que désigne le cadre. */
+  label?: string;
   currentView: () => BoardView; onSelect: (area: PageArea) => void; onCancel: () => void;
 }) {
   const surface = useRef<HTMLDivElement>(null);
@@ -68,8 +70,8 @@ export default function ExportAreaPicker({ currentView, onSelect, onCancel }: {
     event.stopPropagation();
   }
 
-  return <section className="board-cover-picker export-area-picker" aria-label="Partie du tableau à exporter" onKeyDown={onKeyDown}>
-    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} role="group" aria-label="Cadre de la partie à exporter"
+  return <section className="board-cover-picker export-area-picker" aria-label={label} onKeyDown={onKeyDown}>
+    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} role="group" aria-label={label === 'Partie du tableau à exporter' ? 'Cadre de la partie à exporter' : `Cadre : ${label}`}
       aria-describedby="export-area-help" onPointerDown={begin} onPointerMove={update} onPointerUp={end}
       onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}>
       {region && <div className="board-cover-selection" aria-hidden="true" style={{ left: region.x, top: region.y, width: region.w, height: region.h }}/>}

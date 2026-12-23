@@ -7,6 +7,8 @@ export const voteKindLabels: Record<VotableKind, string> = {
 };
 export const voteCount = (count: number) => `${count} vote${count > 1 ? 's' : ''}`;
 export const voterCount = (count: number) => `${count} votant${count > 1 ? 's' : ''}`;
+/** Un nombre seulement : le vote est anonyme, personne n’est nommé. */
+export const stillVoting = (count: number) => count === 0 ? 'tout le monde a fini' : count === 1 ? '1 personne vote encore' : `${count} personnes votent encore`;
 /** À un ou deux votants, un total désigne un choix : celui d’une personne seule, ou celui de l’autre par soustraction. */
 export const fewVoters = (voters: number) => voters < 3;
 export const fewVotersWarning = 'À un ou deux votants, le résultat peut révéler le choix de chacun.';

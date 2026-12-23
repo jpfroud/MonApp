@@ -3,6 +3,7 @@
 .facilitation-window h2 { margin: 0; font-size: 16px; font-weight: 680; }
 .facilitation-window :is(.field-hint, .form-error) { margin: 0; line-height: 1.45; }
 .facilitation-window .button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; }
+.facilitation-window, .facilitation-form, .facilitation-field { grid-template-columns: minmax(0, 1fr); }
 .facilitation-form, .facilitation-field { display: grid; min-width: 0; gap: 12px; }
 .facilitation-field { gap: 5px; }
 
@@ -44,6 +45,11 @@
 .facilitation-clock[data-finished] { background: #fdecee; color: #a02637; }
 .facilitation-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .facilitation-actions .button { padding-inline: 6px; font-size: 13px; white-space: nowrap; }
+/* Quatre commandes sur une ligne : 1 min, 5 min, puis la durée choisie et son bouton. */
+.facilitation-add { display: flex; align-items: center; gap: 6px; }
+.facilitation-add .button { flex: 1; gap: 3px; min-width: 0; padding-inline: 4px; font-size: 13px; white-space: nowrap; }
+.facilitation-add > span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.facilitation-add input { width: 40px; min-height: 38px; box-sizing: border-box; padding: 0 4px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; text-align: center; }
 .facilitation-window .facilitation-stop { color: #a02637; }
 
 .facilitation-choices { display: grid; min-width: 0; gap: 2px; margin: 0; padding: 0; border: 0; }

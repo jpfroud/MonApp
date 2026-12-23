@@ -169,3 +169,31 @@ test('timer guards distinguish restarted and resumed phases with the same deadli
   clock.mock.mockImplementation(() => extended.endsAt);
   assert.throws(() => change(pauseCommand(extended)), { code: 'workshop_timer_changed' });
 });
+
+test('time is added by the wanted amount, paused or not, up to two hours', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path);
+  t.after(async () => { await app.close(); await database.close(); });
+  const [owner, reader] = await Promise.all([account(app.url, 'Alix'), account(app.url, 'Camille')]);
+  const { id } = (await request(app.url, '/api/boards', { cookie: owner.cookie, method: 'POST', body: { name: 'Temps ajouté' } })).data.board;
+  assert.equal((await request(app.url, `/api/boards/${id}/share`, { cookie: owner.cookie, method: 'POST', body: { email: reader.email, role: 'editor' } })).status, 200);
+  const command = (actor, body) => request(app.url, `/api/boards/${id}/workshop?timerPause=1`, { cookie: actor.cookie, headers: { 'X-MonApp-Account': actor.id }, method: 'POST', body });
+  const { data } = await command(owner, { action: 'timer-start', durationSeconds: 60 });
+  assert.equal(data.timerExtensionSupported, true);
+  const running = { action: 'timer-extend', expectedEndsAt: data.timer.endsAt, expectedTimerToken: data.timer.timerToken };
+  for (const seconds of [0, -60, 1.5, '300', 7200]) assert.equal((await command(owner, { ...running, seconds })).status, 400);
+  assert.equal((await command(reader, { ...running, seconds: 300 })).status, 403);
+  const { timer } = (await command(owner, { ...running, seconds: 300 })).data;
+  assert.deepEqual([timer.endsAt - data.timer.endsAt, timer.durationSeconds], [300_000, 360]);
+
+  const { timer: paused } = (await command(owner, { action: 'timer-pause', expectedEndsAt: timer.endsAt, expectedTimerToken: timer.timerToken })).data;
+  const longer = { action: 'timer-extend', expectedPauseToken: paused.pauseToken, seconds: 720 };
+  assert.equal((await command(reader, longer)).status, 403);
+  const attempts = await Promise.all([command(owner, longer), command(owner, longer)]);
+  assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409], 'a repeated click adds once');
+  const { timer: extended } = attempts.find(({ status }) => status === 200).data;
+  assert.deepEqual([extended.endsAt, extended.pausedRemainingMs - paused.pausedRemainingMs, extended.durationSeconds], [null, 720_000, 1080]);
+  assert.equal((await command(owner, { ...longer, expectedPauseToken: extended.pauseToken, seconds: 7000 })).data.code, 'workshop_timer_limit');
+  const { timer: resumed } = (await command(owner, { action: 'timer-resume', expectedPauseToken: extended.pauseToken })).data;
+  assert.ok(resumed.endsAt > Date.now() + 1_000_000);
+});
