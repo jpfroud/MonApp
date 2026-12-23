@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { WebSocket } from 'ws';
+import { startServer, temporaryDatabase } from '../product/support.mjs';
+
+const origin = 'https://boards.example.test:8443';
+const host = new URL(origin).host;
+export const visitorBoardPath = '/api/visitors/board';
+export const visitorNotesPath = '/api/visitors/notes';
+
+/** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
+export async function visitorServer(t, { v13Styles = false } = {}) {
+  const database = await temporaryDatabase();
+  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
+  const previous = new Map(Object.keys(settings).map(name => [name, process.env[name]]));
+  const apply = values => {
+    for (const [name, value] of values) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  let app;
+  apply(Object.entries(settings));
+  try { app = await startServer(database.path, { secureCookies: true }); }
+  finally { apply(previous); }
+  t.after(async () => { await app.close(); await database.close(); });
+
+  function call(path, { cookie, account, method = 'GET', body, headers = {} } = {}) {
+    const json = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const request = httpRequest(`${app.url}${path}`, { method, timeout: 5000, headers: { Host: host, Origin: origin,
+        ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
+        ...(json !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }),
+        ...Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) } }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: response.statusCode, headers: response.headers, data: raw ? JSON.parse(raw) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
+        });
+      });
+      request.on('error', reject);
+      request.on('timeout', () => request.destroy(new Error(`Délai dépassé : ${method} ${path}`)));
+      request.end(json);
+    });
+  }
+
+  function socket(path, cookie, first) {
+    const ws = new WebSocket(app.url.replace(/^http/u, 'ws') + path, { headers: { Host: host, Origin: origin, Cookie: cookie }, handshakeTimeout: 4000 });
+    if (first) ws.once('open', () => ws.send(JSON.stringify(first)));
+    return ws;
+  }
+
+  async function scopeOf(cookie, linkId) {
+    const ws = socket('/api/visitors/live', cookie, { type: 'join', linkId });
+    try {
+      return await new Promise((resolve, reject) => {
+        ws.once('error', reject);
+        ws.once('message', raw => resolve(JSON.parse(raw.toString()).scope));
+      });
+    } finally { ws.close(); }
+  }
+
+  return {
+    call, socket, database: () => new DatabaseSync(database.path),
+    async account(name) {
+      const response = await call('/api/auth/register', { method: 'POST',
+        body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
+      assert.equal(response.status, 201);
+      return { account: response.data.user.id, cookie: response.cookie };
+    },
+    async board(owner, name, objects = []) {
+      const response = await call('/api/boards/import', { ...owner, method: 'POST', body: { name, objects } });
+      assert.equal(response.status, 201, JSON.stringify(response.data));
+      return response.data.board.id;
+    },
+    async link(owner, boardId, role = 'contribute') {
+      const response = await call(`/api/boards/${boardId}/visitor-link`, { ...owner, method: 'POST',
+        body: { durationHours: 1, ...(role && { role }) } });
+      assert.equal(response.status, 201);
+      return { token: response.data.token, id: response.data.link.id };
+    },
+    /** Un invité et ses commandes : `edits` annonce le protocole général, comme le fait la page des visiteurs. */
+    async guest({ token, id }, { contributes = true } = {}) {
+      const admission = await call('/api/visitors/redeem', { method: 'POST', body: { token } });
+      assert.equal(admission.status, 200);
+      const { cookie } = admission;
+      const headers = { 'X-MonApp-Visit': id, ...(contributes && { 'X-MonApp-Visit-Scope': await scopeOf(cookie, id) }), 'X-MonApp-Visitor-Edits': '1' };
+      const read = async (extra = {}) => (await call(visitorBoardPath, { cookie, headers: { ...headers, ...extra } })).data;
+      const post = (body, extra = {}) => call(visitorNotesPath, { cookie, method: 'POST', body, headers: { ...headers, ...extra } });
+      return { cookie, headers, read, post,
+        edit: (operations, operationId = randomUUID()) => post({ id: operationId, kind: 'edit', operations }),
+        history: (kind, targetOperationId) => post({ id: randomUUID(), kind, edit: true, targetOperationId }),
+        async generation(objectId) {
+          const found = (await read()).contribution.edits.objects.find(([objectIdentifier]) => objectIdentifier === objectId);
+          return found?.[1];
+        } };
+    },
+    /** Une personne membre qui modifie un objet par sa liaison en direct ; l’écriture est finie quand elle se relit. */
+    async member({ account, cookie }, boardId, features = '') {
+      const ws = socket(`/api/boards/${boardId}/live?account=${account}${features}`, cookie);
+      t.after(() => ws.terminate());
+      const frames = [];
+      ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
+      const next = async found => {
+        const signal = AbortSignal.timeout(4000);
+        for (;;) {
+          const frame = frames.find(found);
+          if (frame) return frame;
+          await once(ws, 'message', { signal });
+        }
+      };
+      const { draftScope } = await next(({ type }) => type === 'snapshot');
+      return { frames, next, draftScope, async write(objectId, patch, expected = {}, type = 'op') {
+        const id = randomUUID();
+        ws.send(JSON.stringify({ type, draftScope, op: { id, objectId, ...(patch && { kind: 'update', patch }), ...expected } }));
+        const answer = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
+        assert.notEqual(answer.type, 'error', answer.code);
+        return answer;
+      } };
+    },
+    async scene(owner, boardId) { return (await call(`/api/boards/${boardId}`, owner)).data; },
+  };
+}
+
+export const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+export const sticky = (x, y, extra = {}) => ({ id: randomUUID(), type: 'sticky', x, y, w: 160, h: 160, text: 'Idée', color: '#ffe066', ...extra });
+export const create = object => ({ kind: 'create', object });
+export const pick = (object, fields) => Object.fromEntries(fields.map(field => [field, object[field] ?? null]));
+
+export async function visitorWorkshop(t, objects = [], options) {
+  const server = await visitorServer(t, options);
+  const owner = await server.account('Membre de recette');
+  const boardId = await server.board(owner, 'Atelier ouvert aux visiteurs', objects);
+  const link = await server.link(owner, boardId);
+  const guest = await server.guest(link);
+  const scene = () => server.scene(owner, boardId);
+  const current = async id => (await scene()).objects.find(object => object.id === id);
+  const update = async (object, patch, extra = {}) => ({ kind: 'update', objectId: object.id, createdRevision: await guest.generation(object.id),
+    expected: pick(await current(object.id), Object.keys(patch)), patch, ...extra });
+  return { server, owner, boardId, link, guest, scene, current, update };
+}
+
+export async function accepted(response) {
+  const { status, data } = await response;
+  assert.equal(status, 200, JSON.stringify(data));
+  return data;
+}

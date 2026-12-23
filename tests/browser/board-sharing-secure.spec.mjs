@@ -156,7 +156,7 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     const opens = async url => {
       await guest.goto('about:blank');
       await guest.goto(url);
-      await guest.getByRole('button', { name: /^Ouvrir/u }).click();
+      await guest.getByRole('button', { name: /^(Entrer en visiteur|Ouvrir en lecture seule)$/u }).click();
     };
     await expect(access()).toHaveValue('none');
     await expect(anyone().getByRole('option')).toHaveText(['Aucun accès', 'Peut voir', 'Peut modifier']);
@@ -248,7 +248,7 @@ test('two tabs replacing one link: the second says the old link is gone, creates
 
     // Le lien créé par le premier onglet reste en service.
     await guest.goto(await address.inputValue());
-    await guest.getByRole('button', { name: /^Ouvrir/u }).click();
+    await guest.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click();
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
   });
 });

@@ -85,7 +85,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 ## Tranche 4 · Accueil et visiteur
 
 - [x] T20 Accueil, salons, recherche, création
-- [ ] T21 Visiteur dans la même coquille
+- [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
 - [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités

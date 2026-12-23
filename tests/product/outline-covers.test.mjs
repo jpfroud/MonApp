@@ -325,10 +325,26 @@ test('a grid that rearranges itself leaves nothing out from under a curtain', as
   await g.expectOrder(ids(6));
   // Plus loin, la grille se range comme d’habitude.
   assert.equal((await member.operate({ kind: 'delete', objectId: 'n4' })).type, 'op');
-  await g.expectOrder(['n1', 'n2', 'n3', 'n5', 'n6']);
+  const held = ['n1', 'n2', 'n3', 'n5', 'n6'];
+  await g.expectOrder(held);
+
+  // Toute la grille ne part pas avec ce qu’elle a sous le rideau, mais elle peut s’en aller seule et revenir.
+  const { byId } = await g.read();
+  const removals = [...held, 'grille'].map(objectId => ({ kind: 'delete', objectId }));
+  assert.equal((await member.batch(removals)).code, 'presentation_outline_step_hidden');
+  await g.expectOrder(held);
+  const attach = (parentId, next) => held.map(id => ({ kind: 'update', objectId: id, patch: { frameParentId: next },
+    expectedFrameLayout: { x: byId.get(id).x, y: byId.get(id).y, parentId } }));
+  assert.equal((await member.batch([...attach('grille', null), { kind: 'delete', objectId: 'grille' }])).code, undefined);
+  const { gridArea, ...grid } = byId.get('grille');
+  assert.equal((await member.batch([{ kind: 'create', object: grid, gridOrder: gridArea.noteIds }, ...attach(null, 'grille')])).code, undefined);
+  await g.expectOrder(held);
+
   await designate(g.app.url, g.path.split('/').at(-1), g.owner, g.editor);
   assert.equal((await member.operate(added)).type, 'op');
-  await g.expectOrder(['n0', 'n1', 'n2', 'n3', 'n5', 'n6']);
+  await g.expectOrder(['n0', ...held]);
+  assert.equal((await member.batch([{ kind: 'delete', objectId: 'n0' }, ...removals])).code, undefined);
+  assert.deepEqual((await g.read()).objects.map(({ id }) => id), ['schema']);
 });
 
 test('a content covered since it was placed stays whole until the step is revealed', async t => {

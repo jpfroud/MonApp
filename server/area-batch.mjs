@@ -25,8 +25,8 @@ export function areaBatchOperations(input) {
     if (ids.has(operation.id) || objects.has(objectId)) throw invalid('Une action de zone exige des opérations et des objets distincts.');
     ids.add(operation.id);
     objects.add(objectId);
-    if (operation.kind === 'create' && (!whole && operation.object.type !== 'frame' || operation.object.gridArea)) {
-      throw invalid('Une action de zone ne peut créer qu’une zone libre.');
+    if (operation.kind === 'create' && !whole && operation.object.type !== 'frame') {
+      throw invalid('Une action de zone ne peut créer qu’une zone.');
     }
     if (operation.kind === 'update') {
       const { patch, expectedFrameLayout } = operation;

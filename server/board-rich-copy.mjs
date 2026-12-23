@@ -5,7 +5,7 @@ import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { normalizeNativeTables } from './board-native-tables.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
 
-const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion', 'gridPlace'];
+const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion', 'gridPlace', 'gridOrder'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
 export function richCopyBatchInput(input, id, kind, gridMode,
@@ -29,6 +29,8 @@ export function richCopyBatchInput(input, id, kind, gridMode,
   }
   if (kind === 'create') {
     const objects = operations.map(({ object }) => object);
+    // Une grille retirée avec une mise en forme revient avec l’ordre de ses post-it ; une copie le donne dans `gridAreas`.
+    if ((!restores || localRemoval || gridCopy) && objects.some(object => object.gridArea)) throw invalid('Opération de copie enrichie invalide.');
     if (sketchCut) requireSketch(objects);
     const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, { shapeLabels });
     const tables = withTables ? { tables: normalizeNativeTables(input.tables, objects) } : undefined;

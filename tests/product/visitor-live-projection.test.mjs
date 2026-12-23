@@ -245,3 +245,51 @@ test('visitor projection invalidates a batch without an acknowledgement within t
   assert.equal(rebuilt.revision, revision);
   assert.equal(reader.frames.filter(isType('projection-delta')).length, 1);
 });
+
+test('readers following live never take the last places of contributing guests, nor the projection of another kind of visit', async t => {
+  const linkId = randomUUID();
+  const boardId = randomUUID();
+  const actor = prefix => {
+    const cookie = `__Host-monapp_visitor=${prefix}${randomBytes(32).toString('base64url')}`;
+    return { cookie, sessionHash: visitorSessionHash({ headers: { cookie } }) };
+  };
+  let role;
+  const basis = { boardId, scope: 'lecture', revision: 0, version: token(), metadataVersion: token(), budget: 0, writable: false };
+  const live = createVisitorLive({ origin, allowsHost: () => true, limit() {}, places: { contributing: 3, reading: 2 },
+    readStates: clients => clients.map(() => ({ boardId, revision: 0, writable: false, scope: 'lecture', expiresAt: Date.now() + 60_000 })),
+    projectionSnapshot: () => ({ basis, snapshot: { linkId, ...(role && { role }), board: { id: boardId }, revision: 0, version: basis.version, objects: [] } }),
+    projectionDelta: () => ({ kind: 'unchanged' }) });
+  const app = createServer();
+  app.on('upgrade', (request, socket, head) => live.upgrade(request, socket, head, new URL(request.url, origin)));
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const sockets = [];
+  t.after(async () => {
+    live.close();
+    for (const ws of sockets) ws.terminate();
+    await new Promise(resolve => app.close(resolve));
+  });
+  const connect = ({ cookie } = {}) => new Promise(resolve => {
+    const ws = new WebSocket(`ws://127.0.0.1:${app.address().port}`, { origin, headers: { Host: new URL(origin).host, ...(cookie && { Cookie: cookie }) } });
+    sockets.push(ws);
+    ws.on('error', () => {});
+    ws.once('unexpected-response', (_, response) => resolve(response.statusCode));
+    ws.once('message', raw => resolve(JSON.parse(raw.toString())));
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'join', linkId })));
+  });
+  assert.equal(await connect(), 401);
+  assert.equal(await connect({ cookie: '__Host-monapp_visitor=inconnu' }), 401);
+  const readers = Array.from({ length: 3 }, () => actor(''));
+  const first = await connect(readers[0]);
+  assert.deepEqual({ type: first.type, writable: first.writable }, { type: 'ready', writable: false });
+  assert.equal((await connect(readers[1])).type, 'ready');
+  assert.equal(await connect(readers[2]), 429);
+  assert.equal((await connect(actor('c1.'))).type, 'ready');
+  assert.equal(await connect(actor('c1.')), 429);
+
+  const read = (channel, session = readers[0]) => live.snapshotForProjection(channel, session.sessionHash, linkId, {});
+  assert.match(read(first.projectionChannel).projectionBasis, hex64);
+  assert.throws(() => read(first.projectionChannel, readers[1]), { code: 'visitor_projection_channel_unavailable' });
+  role = 'contribute';
+  assert.throws(() => read(first.projectionChannel), { code: 'visitor_projection_channel_unavailable' });
+});

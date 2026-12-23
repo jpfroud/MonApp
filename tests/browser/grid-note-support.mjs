@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
-import { connectBoard } from '../product/support.mjs';
-import { grantByApi, redoReady, registerByApi, undoReady } from './support.mjs';
+import { joinBoard } from './area-board-support.mjs';
+import { redoReady, registerByApi, undoReady } from './support.mjs';
 
 export const names = ['Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept'];
 
@@ -65,18 +65,7 @@ export async function gridBoard(page, { x, y, w, size, fills = {} }) {
   const redo = async () => { await redoReady(page); await page.keyboard.press('Control+y'); };
   /** Une deuxième personne, avec son propre compte et sa propre connexion. */
   const guest = async (request, baseURL, role = 'editor') => {
-    const email = `${randomUUID()}@example.test`;
-    expect((await request.post('/api/auth/register', { data: { name: 'Lou', email, password: `Qa-${randomUUID()}` } })).status()).toBe(201);
-    await grantByApi(page, board.id, email, role);
-    const cookie = (await request.storageState()).cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
-    const live = connectBoard(baseURL, board.id, cookie);
-    await live.open;
-    const { draftScope: scope } = await live.next(message => message.type === 'snapshot');
-    const operate = operation => {
-      const id = randomUUID();
-      live.send({ type: 'op', draftScope: scope, op: { id, ...operation } });
-      return live.next(message => message.op?.id === id || message.opId === id);
-    };
+    const { close, operate } = await joinBoard(page, board.id, request, baseURL, role);
     /** Supprime un post-it et attend que la page le sache. */
     const remove = async text => {
       const answer = await operate({ kind: 'delete', objectId: (await find(text)).id });
@@ -84,7 +73,7 @@ export async function gridBoard(page, { x, y, w, size, fills = {} }) {
       await expect.poll(() => messages.some(message => message.includes(answer.op.id))).toBe(true);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     };
-    return { close: () => live.close(), operate, remove };
+    return { close, operate, remove };
   };
   const find = async text => (await read()).objects.find(object => object.text === text);
   return { id: board.id, path, user, read, find, expectOrder, point, select, openMenu, undo, redo, guest };

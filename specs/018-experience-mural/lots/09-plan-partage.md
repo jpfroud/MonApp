@@ -93,4 +93,78 @@ Pages : `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentatio
 
 ## Résultat
 
-À remplir par la sous-session.
+Livré : T19 en entier et la moitié « plan et présentation » de T18. T18 reste ouverte pour les commentaires (lot 08).
+
+### Ce qu’on voit de nouveau
+
+- **Plan.** Cartes numérotées en liste ou en vignettes, double-clic pour renommer, menu ⋮ (renommer, consigne, copier le lien, monter, descendre, retirer), œil pour masquer sur le canevas, sous-étapes, « Présenter » en bas. ↑ et ↓ vont d’étape en étape et la vue suit. Clic droit, « Ajouter à », « Plan de présentation » : un objet, plusieurs ou un groupe.
+- **Présentation.** Plein écran d’office. Barre en bas au centre : précédent, position, suivant, laser, minuteur, célébrer, plein écran, plan, quitter ; elle s’efface et revient au survol. La consigne de l’étape se lit au-dessus. L’étape et son titre se cadrent dans la place qui reste, au téléphone aussi. Sans plan ni zone, le tableau entier se présente.
+- **Partager.** Une seule fenêtre : inviter une ou plusieurs adresses avec un rôle, changer ou retirer un accès sur la ligne de la personne, « Peut animer » compris, ouvrir ou fermer un lien pour « toute autre personne », régler son expiration et sa phrase secrète, copier le lien.
+- **Versions.** Frise plein écran en bas du canevas, version en lecture seule, « Récupérer » des objets choisis, ⋮ pour créer un tableau, renommer, supprimer.
+- **Journal d’activité et informations.** Deux entrées du menu du titre. Le journal dit qui a fait quoi et quand, mène à l’objet et récupère une suppression.
+
+### Contrôles
+
+Réellement passés, le 23 décembre 2026 :
+
+- **Après la dernière fusion** : types, construction, 52 essais produit du plan, du rideau et des grilles ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi.
+- **Avant la fusion, sur `e81d56fa`**, 20 fichiers de parcours : Chromium 184 réussis et 1 échec corrigé (23 fichiers) ; Firefox 167 réussis, aucun échec ; WebKit 162 réussis et 5 échecs. Rejoués seuls, quatre des cinq passent, dont un essai corrigé ; `visitor-contribution:644` dépasse encore son délai à la fermeture des pages.
+- **Suite produit complète** : 2 340 réussis sur 2 402 au premier envoi, 61 ignorés, 1 échec d’un autre lot corrigé depuis. Sur `bc2bc59a`, elle a été arrêtée par la pause à 1 577 réussis et aucun échec.
+- **Écrans regardés** : Partager à 1440 et 390 px, présentation à 1440, 1200 et 390, plan à 1440 et 390, versions, journal et rideau du visiteur à 1440.
+- **Preuve de la garde** : la version précédente fait échouer six des nouveaux essais.
+
+**Relectures.** Plan revu avec `plan-eng-review` avant le code. Deux relectures indépendantes, produit et sécurité, après chaque envoi ; leurs constats sont corrigés, ou écrits dans la décision 5. La garde réécrite ensuite n’a pas encore été relue par une autre session.
+
+### Mesures
+
+Conteneur de développement, base locale, tableau de 4 800 objets dont 200 zones au plan.
+
+- Un éditeur qui n’anime pas déplace ou supprime un objet en 2 ms environ ; en 7 ms quand 200 étapes sont masquées, le plafond.
+- Avec ces 200 rideaux, il déplace une étape masquée en 60 ms environ, et en 75 ms sur 10 000 objets. Au-delà de 40 000 objets comparés dans la seconde, le refus prend 8 ms au plus.
+- Avant le plafond, 10 000 zones masquées occupaient le serveur 950 ms par lecture du tableau.
+
+### Écarts connus
+
+- La présentation commune ne liste que les zones : une étape faite d’un autre objet n’y figure pas (décision 10).
+- La recherche de l’espace de travail montre à un membre le contenu d’une étape masquée.
+- Le journal ne relève ni les arrivées, ni les exports, ni les commandes d’animation.
+- Une invitation en attente ne se retrouve plus par adresse une fois la fenêtre fermée : le serveur n’en garde qu’une empreinte. Toutes s’annulent d’un coup.
+- L’historique de publication d’une version disparaît avec elle ; sa suppression reste dans l’audit de l’organisation. Le garder demanderait une évolution du schéma.
+- Les limites acceptées du rideau sont dans la décision 5.
+
+### Retour arrière
+
+L’image `856a63a` lit ces données. Elle ignore les étapes masquées et les perd à la première modification du plan : révéler ce qui doit l’être avant de revenir en arrière. Les versions renommées gardent leur nom, les versions supprimées ne reviennent pas. Voir `docs/operations/rolling.md`.
+
+### Hors de la zone du lot
+
+Branchements au minimum :
+
+- lot 11 : `src/VisitorBoard.tsx` et `src/visitor-board-api.ts` (rideau et refus de création), repris depuis par ce lot dans son nouvel écran ;
+- lot 14 : `src/facilitation/LiveTimer.tsx` (compte à rebours dans la barre), `MemberRole.tsx` retiré, règles mortes de `facilitation.css` retirées, commentaire de `RefusedText.tsx` ;
+- lot 15 : `src/admin/audit-labels.ts` et `src/admin/AuditLog.tsx` (libellés des nouveaux événements), `server/board-preview.mjs` (rideau) ;
+- bibliothèque : `src/content-library/SaveToLibrary.tsx` et `server/scene-placement.mjs` (contenu masqué laissé de côté) ;
+- communs : `src/Canvas.tsx` (dépôt dans une zone masquée), `src/area-layout.ts` (grille sous un rideau), `src/error-text.ts` (message quand le serveur ne répond pas), `server/frame-hierarchy.mjs`, `server/note-cluster-layout.mjs` et `src/frame-layout.ts` (réunir autre chose que des post-it dans une zone), `src/export-coverage.ts` (`shownBox` exportée), `src/board-files.ts` (import qui cassait un essai Visio, venu d’un autre lot).
+
+### À valider par une personne
+
+- Le contenu d’une étape masquée reste transmis aux membres et aux visiteurs contributeurs.
+- La suppression définitive d’une version nommée.
+- L’ouverture des liens sans compte, toujours fermée par défaut.
+
+## Reprise
+
+Pause du 23 décembre 2026. Tout le code est poussé : aucun correctif à appliquer.
+
+**Fait depuis `b22a670e`.** La garde du serveur juge un geste entre son début et sa fin, la relecture de grands tableaux est limitée, une étape masquée supprimée ne revient plus à découvert. Une consigne ou un titre s’enregistre même si le plan change ailleurs, et un texte non enregistré est rendu. Annuler sous un rideau et ranger une grille sous un rideau sont expliqués. Décisions 5, 12 et 20, TM-059 et contrôles sont à jour.
+
+**Reste, dans l’ordre.**
+
+1. Suite produit complète sur la tête de la branche.
+2. Firefox et WebKit : `outline-covers`, `presentation-bar`, `board-sharing-dialog`, `presentation-outline`, `presentation-plan`, puis `visitor-contribution:644` sous WebKit s’il existe encore.
+3. Relecture par `enterprise-security-reviewer` de la garde réécrite : `server/outline-covers.mjs`, `server/outline-covered-view.mjs` et leurs appels dans `server/store.mjs`, à côté de `objectThreads` du lot 08. Elle a été arrêtée avant tout résultat.
+4. Un essai à ajouter : dans la bibliothèque, « Le contenu que le plan masque n’est pas enregistré. » reste affiché quand le premier envoi échoue et que l’étape est révélée avant le second (`src/content-library/SaveToLibrary.tsx`).
+5. Écran à regarder à 1440 et 390 px : la ligne d’état du volet Plan, avec « Masquée ici. Un jeton ou une version publiée plus tôt la montre encore. ».
+6. Compléter « Contrôles » et « Relectures » ci-dessus, puis envoyer le compte rendu à la session parente. T18 reste ouverte pour la moitié du lot 08.
+
+**Prochaine action exacte.** Fusionner la branche, puis lancer `scripts/agent/product-suite.sh` et demander la relecture du point 3 pendant qu’elle tourne.
