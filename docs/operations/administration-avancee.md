@@ -8,6 +8,8 @@ La même commande installe un second contrat, `sqlite-organization-visitor-optio
 
 Elle installe enfin un troisième contrat, `sqlite-space-openings-v1` : quatre tables, pour [les espaces à rejoindre](#laisser-rejoindre-un-espace) et les notifications que chacun coupe. L’installer ne rend aucun espace visible et ne coupe aucun avis. Il ajoute trois avis dans la cloche : première entrée dans un de ses tableaux, arrivée par son invitation, animation confiée.
 
+Avec l’option `--application`, elle installe aussi l’[administration générale](administration-generale.md), pour toute l’installation. Sans cette option, elle ne l’installe pas.
+
 ## Activer
 
 C’est à l’exploitant de le décider et de le lancer.
@@ -103,6 +105,7 @@ La première ligne montre le propriétaire et les membres, avec ce qui empêche 
 | Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
 | Connaît le contrat, mais pas les réglages des visiteurs | En mode classique, elle démarre et ferme les liens donnés avec ces réglages. En mode roulant, elle refuse de démarrer. |
 | Connaît les deux premiers contrats, mais pas les espaces à rejoindre (`63cd2828` compris) | En mode classique, elle démarre. En mode roulant, **elle refuse de démarrer** dès que ces tables existent. |
+| Ne connaît pas l’[administration générale](administration-generale.md#revenir-en-arrière), installée avec `--application` | En mode classique, elle démarre, et les suspensions tiennent. En mode roulant, elle refuse de démarrer. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
 

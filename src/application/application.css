@@ -1,0 +1,17 @@
+/* Administration générale : reprend la page Administration d’un espace. */
+.application-boundary { max-width: 78ch; margin: 0 0 18px; padding: 10px 14px; border-radius: 10px; background: #eaf4f3; color: #24504e; font-size: 13.5px; }
+.application-side-title { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; padding: 8px 12px; font-size: 14px; }
+.application-conditions { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.application-conditions > li { display: flex; align-items: start; gap: 11px; }
+.application-conditions svg { flex: none; margin-top: 1px; color: #a2452e; }
+.application-conditions > li[data-met='true'] svg { color: #2c8a63; }
+.application-conditions strong { font-size: 14px; }
+.application-conditions p { max-width: 78ch; margin: 2px 0 0; color: #51606e; font-size: 13.5px; line-height: 1.5; }
+.application-list { display: grid; margin: 0; padding: 0; border: 1px solid var(--home-line); border-radius: 14px; background: #fff; list-style: none; }
+.application-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 13px 18px; }
+.application-list > li + li { border-top: 1px solid var(--home-line); }
+.application-list > li > div:first-child { display: flex; min-width: 0; flex: 1 1 260px; flex-wrap: wrap; align-items: center; gap: 3px 9px; font-size: 14px; }
+.application-list > li > div:first-child > :is(span:not(.admin-status), small) { flex: 1 1 100%; color: #51606e; font-size: 13.5px; overflow-wrap: anywhere; }
+.application-list .button { min-height: 36px; padding: 5px 14px; font-size: 13.5px; }
+.application-memberships { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.application-panel { border-color: var(--accent-strong); }

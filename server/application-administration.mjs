@@ -102,7 +102,9 @@ export function createApplicationAdministration(db, { transaction, rules, requir
     return { id: organization.id, name: organization.name, owner: person, ...assignableAt(owner.id),
       members: candidates.map(({ id: userId, name, email, role, obstacle }) => ({ id: userId, name, email, role, obstacle })) };
   }
-  const requireSpace = id => { if (!run('SELECT 1 FROM organizations WHERE id = ?').get(id)) throw missing(); };
+  const requireSpace = id => { if (!run('SELECT 1 FROM organizations WHERE id = ?').get(id)) throw missing();
+    if (!run("SELECT 1 FROM organization_members WHERE organization_id = ? AND role = 'owner'").get(id)) throw conflict('application_space_orphan', 'Cet espace n’a plus de propriétaire. Demandez à la personne qui exploite Canevif de restaurer une sauvegarde saine.');
+  };
 
   return {
     isAdministrator: rules.isAdministrator,

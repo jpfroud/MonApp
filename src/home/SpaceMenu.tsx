@@ -1,4 +1,4 @@
-import { Ban, Building2, Check, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, UserPlus } from 'lucide-react';
+import { Ban, Building2, Check, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, Settings2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { administers, spaceInitial, type Organization, type SuspendedSpace } from './home-data';
@@ -6,9 +6,10 @@ import { administers, spaceInitial, type Organization, type SuspendedSpace } fro
 const everySpace = 'Tous les espaces';
 
 /** Le nom de l’espace ouvre son menu : y inviter, l’administrer, en changer. */
-export default function SpaceMenu({ organizations, suspended = [], organization, choose, create, invite, manage, leave, showAll }: {
+export default function SpaceMenu({ organizations, suspended = [], organization, choose, create, invite, manage, leave, showAll, administerAll }: {
   organizations: readonly Organization[]; /** Espaces où ce compte est désactivé. */ suspended?: readonly SuspendedSpace[]; organization?: Organization; choose: (id: string) => void; create: (trigger: HTMLButtonElement) => void;
   invite: (organization: Organization, trigger: HTMLButtonElement) => void; /** Absent dans l’administration : on y est déjà. */ manage?: (organization: Organization) => void;
+  /** Administration de toute l’installation, pour les seules personnes désignées. */ administerAll?: () => void;
   /** La page de tous ses espaces. */ showAll: () => void;
   /** Un espace que l’on ne possède pas se quitte. */ leave: (organization: Organization, trigger: HTMLButtonElement) => void;
 }) {
@@ -33,6 +34,7 @@ export default function SpaceMenu({ organizations, suspended = [], organization,
     }),
     ...suspended.map(({ name }) => ({ group: 'Changer d’espace', label: `${name} (désactivé)`, icon: <Ban size={16}/>, run: showAll })),
     ...(organizations.length || suspended.length ? [{ group: 'Nouvel espace', label: 'Voir mes espaces', icon: <List size={16}/>, run: showAll }] : []),
+    ...(administerAll ? [{ group: 'Nouvel espace', label: 'Administration générale', icon: <Settings2 size={16}/>, run: administerAll }] : []),
     { group: 'Nouvel espace', label: 'Créer une organisation', icon: <Plus size={16}/>, run: () => create(anchor) },
     ...(departing ? [{ group: 'Départ', label: `Quitter ${departing.name}`, icon: <LogOut size={16}/>, danger: true, run: () => leave(departing, anchor) }] : []),
   ];

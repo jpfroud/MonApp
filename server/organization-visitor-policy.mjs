@@ -157,7 +157,8 @@ export function organizationVisitorPolicyInput(value) {
     if (typeof id !== 'string' || !labelIdPattern.test(id) || unique.has(id)) throw invalidPolicy();
     unique.add(id);
   }
-  return { mode, expectedVersion, allowedLabelIds: withoutLabels ? [unclassified] : [...unique].sort() };
+  // Relue une seconde fois par le magasin : la réponse garde la forme de la demande.
+  return { mode, expectedVersion, allowedLabelIds: [...unique].sort(), ...(withoutLabels && { unclassified: true }) };
 }
 
 export function createOrganizationVisitorPolicy(db, {
@@ -288,7 +289,8 @@ export function createOrganizationVisitorPolicy(db, {
       }, 'DEFERRED');
     },
     change(organizationId, principal, input) {
-      const { mode, expectedVersion, allowedLabelIds } = organizationVisitorPolicyInput(input);
+      const { mode, expectedVersion, unclassified: withoutLabels, allowedLabelIds: labelIds } = organizationVisitorPolicyInput(input);
+      const allowedLabelIds = withoutLabels ? [unclassified] : labelIds;
       return transaction(() => {
         authorize(principal, organizationId);
         const current = adminState(organizationId);

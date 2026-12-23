@@ -9,6 +9,7 @@ import { reassignmentDelay } from '../../server/application-administration.mjs';
 import { createApplicationRules } from '../../server/application-rules.mjs';
 import { issuePassword, manageAdministrators, recoverOwnership } from '../../server/manage-accounts.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
+import { organizationVisitorPolicyInput } from '../../server/organization-visitor-policy.mjs';
 import { createStore } from '../../server/store.mjs';
 import { missingRelease, publishedReleases, releaseModule, startRelease } from './previous-release.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
@@ -36,7 +37,7 @@ async function installation(t, { contract = true, visitorOptions = visitors } = 
   f.email = person => f.db.prepare('SELECT email FROM users WHERE id = ?').get(person.id).email;
   f.designate = (person = f.people.admin) => manageAdministrators(f.path, { email: f.email(person) });
   f.settings = async change => {
-    const { settings: { revision, ...current } } = await f.ok(f.people.admin, '/api/application/settings');
+    const { installation: { settings: { revision, ...current } } } = await f.ok(f.people.admin, '/api/application/settings');
     return f.ok(f.people.admin, '/api/application/settings', 'PUT', { ...current, ...change, expectedRevision: revision });
   };
   f.space = async (members = [f.people.member]) => {
@@ -70,7 +71,7 @@ test('without the contract or the role, the administration does not exist', asyn
   assert.equal((await f.ok(f.people.admin, '/api/auth/me')).applicationAdministrator, true);
   assert.equal((await f.call(f.people.owner, '/api/application/settings')).status, 404);
   assert.equal((await f.call(null, '/api/application/settings')).status, 401);
-  assert.deepEqual((await f.ok(f.people.admin, '/api/application/settings')).settings, { revision: 0, ...start });
+  assert.deepEqual((await f.ok(f.people.admin, '/api/application/settings')).installation.settings, { revision: 0, ...start });
   assert.equal((await f.call(f.people.admin, '/api/application/settings', 'GET', undefined, { 'X-MonApp-Account': f.people.owner.id })).status, 403);
   // Retiré pendant que la page est ouverte : la requête suivante ne trouve plus rien.
   manageAdministrators(f.path, { email: f.email(f.people.admin), remove: true });
@@ -142,7 +143,7 @@ test('an installation that keeps visitors closed stays closed under the widest s
   await f.settings({ visitorMaxHours: 100 });
   const { board } = await f.ok(f.people.owner, '/api/boards', 'POST', { name: 'Tableau' });
   assert.equal((await f.call(f.people.owner, `/api/boards/${board.id}/visitor-link`, 'POST', { duration: 'hour' })).status, 404);
-  assert.deepEqual((await f.ok(f.people.admin, '/api/application/settings')).visitors, { linksEnabled: false, contributionEnabled: false, spaces: 0, openSpaces: 0 });
+  assert.deepEqual((await f.ok(f.people.admin, '/api/application/settings')).installation.visitors, { linksEnabled: false, contributionEnabled: false, spaces: 0, openSpaces: 0 });
 });
 
 test('a space without any published label may open its links, until it publishes one', async t => {
@@ -166,6 +167,9 @@ test('a space without any published label may open its links, until it publishes
   assert.equal(change({ unclassified: true }, f.people.member).status, 403);
   ({ policy } = change({ unclassified: true }));
   assert.deepEqual([policy.mode, policy.unclassified, policy.allowedLabelIds], ['read', true, []]);
+  // La route lit la demande, puis le magasin la relit.
+  const sent = { mode: 'closed', expectedVersion: 0, allowedLabelIds: [], unclassified: true };
+  assert.deepEqual(organizationVisitorPolicyInput(organizationVisitorPolicyInput(sent)), sent);
   assert.equal((await f.link(board, owner)).status, 201);
   const labels = JSON.stringify({ labels: [{ id: 'ouvert', name: 'Ouvert', description: '', color: 'teal', guidelineUrl: null, restrictReplication: false }], defaultId: null });
   f.db.prepare('INSERT INTO organization_classifications (organization_id, version, published_version, published, draft) VALUES (?, 1, 0, NULL, ?)').run(id, labels);
@@ -316,8 +320,28 @@ for (const commit of publishedReleases) test(`a return to ${commit} opens nothin
   assert.equal((await f.call(admin, '/api/application/settings')).status, 404);
   await f.app.close();
   f.app = await startServer(f.path);
-  assert.equal((await f.ok(admin, '/api/application/settings')).settings.visitorMode, 'closed');
+  assert.equal((await f.ok(admin, '/api/application/settings')).installation.settings.visitorMode, 'closed');
   assert.equal((await login()).status, 401);
+});
+
+test('an account suspended across a restart comes back able to edit, from the page and from the command', async t => {
+  const f = await installation(t);
+  f.designate();
+  const { admin, owner } = f.people;
+  const { board } = await f.ok(owner, '/api/boards', 'POST', { name: 'Tableau' });
+  const suspension = suspended => f.ok(admin, `/api/application/accounts/${owner.id}/suspension`, 'PUT', { suspended });
+  const scopes = () => f.db.prepare('SELECT draft_scope AS scope FROM board_draft_scopes WHERE board_id = ? AND user_id = ?').all(board.id, owner.id).map(({ scope }) => scope);
+  const [first] = scopes();
+  await suspension(true);
+  assert.deepEqual(scopes(), []);
+  await f.app.close();
+  f.app = await startServer(f.path);
+  await suspension(false);
+  const [second, ...others] = scopes();
+  assert.ok(second && second !== first && !others.length);
+  await suspension(true);
+  manageAdministrators(f.path, { email: f.email(owner), reactivate: true });
+  assert.equal(scopes().length, 1);
 });
 
 test('a start installs nothing, and refuses a partial contract', async t => {
@@ -352,7 +376,7 @@ test('the command installs it only when asked, and a backup restores roles, sett
   const restored = await startServer(`${f.path}.copie`);
   t.after(() => restored.close());
   const get = path => request(restored.url, path, { cookie: f.people.admin.cookie, headers: { 'X-MonApp-Account': f.people.admin.id } });
-  assert.equal((await get('/api/application/settings')).data.settings.visitorMode, 'read');
+  assert.equal((await get('/api/application/settings')).data.installation.settings.visitorMode, 'read');
   assert.equal((await get(`/api/application/accounts/${f.people.owner.id}`)).data.account.suspended, true);
   manageAdministrators(f.path, { email: f.email(f.people.owner), reactivate: true });
   assert.equal((await f.ok(f.people.admin, `/api/application/accounts/${f.people.owner.id}`)).account.suspended, false);

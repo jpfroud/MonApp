@@ -19,7 +19,7 @@ export async function answerApplicationAdministration({ request, response, url, 
   };
 
   if (section === 'settings' && !id) {
-    if (method === 'GET') return json(response, 200, administration.settings(session));
+    if (method === 'GET') return json(response, 200, { installation: administration.settings(session) });
     if (method === 'PUT') {
       const { changed, ...result } = administration.changeSettings(session, await input(applicationSettingsInput));
       if (changed) visitorsChanged();

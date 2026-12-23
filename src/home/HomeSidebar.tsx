@@ -14,12 +14,12 @@ export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   </div>;
 }
 
-export default function HomeSidebar({ create, view, room, rooms, counts, organizations, suspended, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives, openTemplates }: {
+export default function HomeSidebar({ create, view, room, rooms, counts, organizations, suspended, organizationId, chooseOrganization, createOrganization, invite, leave, administerAll, go, openRoom, canDrop, drop, openArchives, openTemplates }: {
   create: ReactNode; view: HomeView; room?: Room; rooms: readonly Room[] | null; counts: { favorites: number; boards: number };
   organizations: readonly Organization[] | null; suspended: readonly SuspendedSpace[]; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
   /** Ouvre l’invitation dans un espace dont ce compte est propriétaire. */
   invite: (organization: Organization, trigger: HTMLButtonElement) => void;
-  leave: (organization: Organization, trigger: HTMLButtonElement) => void;
+  leave: (organization: Organization, trigger: HTMLButtonElement) => void; administerAll?: () => void;
   go: (view: HomeView, change?: { organizationId: string }) => void; openRoom: (room: Room) => void;
   /** Une tuile de tableau glissée peut être déposée sur ce salon. */ canDrop: (room: Room) => boolean; drop: (room: Room) => void; openArchives: (trigger: HTMLButtonElement) => void;
   /** Absent si le serveur ne propose pas de modèles. */ openTemplates?: (trigger: HTMLButtonElement) => void;
@@ -39,7 +39,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} suspended={suspended} organization={organization} choose={chooseOrganization} create={createOrganization}
-        invite={invite} leave={leave} showAll={() => go('spaces')} manage={item => go('organization', { organizationId: item.id })}/>
+        invite={invite} leave={leave} administerAll={administerAll} showAll={() => go('spaces')} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
         {entry('rooms', 'Salons', DoorOpen, rooms?.length)}

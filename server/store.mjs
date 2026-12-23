@@ -186,7 +186,7 @@ import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema
 import { bornPrivate } from './private-object-style.mjs';
 import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
-import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
+import { createScimDirectory, reissueDraftScopes, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
 import { boardGroupGrantsSchema, createBoardGroupGrants } from './board-group-grants.mjs';
 import { createSpaceGroupGrants, spaceGroupGrantsSchema } from './space-group-grants.mjs';
@@ -6861,7 +6861,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       revokeOwnedAccess(userId);
       return ended;
     },
-    reopenAccount: scimDirectory.issueDraftScopes,
+    reopenAccount: userId => reissueDraftScopes(db, userId),
     state: () => ({
       visitors: { linksEnabled: Boolean(visitorLinksEnabled), contributionEnabled: Boolean(visitorContributionEnabled),
         ...db.prepare(`SELECT count(*) AS spaces, count(p.organization_id) AS openSpaces FROM organizations o

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { accountFromUrl, accountHref, type AccountSection } from '../account/account-place';
+import { applicationFromUrl, applicationHref, type ApplicationSection } from '../application/application-place';
 import type { HomeView } from '../home/home-data';
 
 /** Rubriques de la page Administration, dans l’ordre de sa colonne. */
@@ -33,7 +34,7 @@ function write(hash: string, replace = false) {
   if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
 }
 
-type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection; /** Tableau dont la page « Personnes » est ouverte. */ boardId?: string; personId?: string };
+type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection; applicationSection?: ApplicationSection; /** Tableau dont la page « Personnes » est ouverte. */ boardId?: string; personId?: string };
 
 export const peopleHref = (boardId: string) => `#${new URLSearchParams({ personnes: boardId })}`;
 function peopleFromUrl() {
@@ -49,6 +50,8 @@ function personFromUrl() {
 export function pageFromUrl(): Partial<Place> & Pick<Place, 'view'> | null {
   const administration = adminFromUrl();
   if (administration) return { view: 'organization', ...administration };
+  const applicationSection = applicationFromUrl();
+  if (applicationSection) return { view: 'application', applicationSection };
   const boardId = peopleFromUrl();
   if (boardId) return { view: 'people', boardId };
   const personId = personFromUrl();
@@ -56,8 +59,8 @@ export function pageFromUrl(): Partial<Place> & Pick<Place, 'view'> | null {
   const account = accountFromUrl();
   return account && (account === 'espaces' ? { view: 'spaces' } : { view: 'account', accountSection: account });
 }
-const pageHref = ({ view, organizationId, section, accountSection, boardId, personId }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
-  : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection)
+const pageHref = ({ view, organizationId, section, accountSection, applicationSection, boardId, personId }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
+  : view === 'application' ? applicationHref(applicationSection) : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection)
     : view === 'people' && boardId ? peopleHref(boardId) : view === 'person' && personId ? personHref(personId) : '';
 
 /** Une adresse refusée est remplacée dans l’historique. */

@@ -9,7 +9,7 @@ import { administratorLimit, createApplicationRules } from './application-rules.
 import { passwordDigest } from './auth.mjs';
 import { oidcOptions } from './oidc.mjs';
 import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
-import { createScimDirectory } from './scim-directory.mjs';
+import { createScimDirectory, reissueDraftScopes } from './scim-directory.mjs';
 import { scimOptions } from './scim-http.mjs';
 import { emailAddress, personName } from './validation.mjs';
 
@@ -110,6 +110,7 @@ export function manageAdministrators(path, { email, remove = false, reset = fals
         if (!account) throw new Error('Aucun compte n’utilise cette adresse.');
         if (reactivate) {
           if (!db.prepare('DELETE FROM application_account_suspensions WHERE user_id = ?').run(account.id).changes) throw new Error('Ce compte n’est pas suspendu par l’administration générale.');
+          if (!db.prepare('SELECT 1 FROM scim_directory_users WHERE user_id = ? AND active = 0').get(account.id)) reissueDraftScopes(db, account.id);
           rules.record({ type: 'application.account.reactivated', actorId: operatorActor, subjectId: account.id });
         } else if (remove) {
           if (!db.prepare('DELETE FROM application_administrators WHERE user_id = ?').run(account.id).changes) throw new Error('Cette personne n’administre pas Canevif.');
