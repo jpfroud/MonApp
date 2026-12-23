@@ -318,35 +318,16 @@ a { color: inherit; }
 .history-list li > span:nth-child(2) { display: grid; flex: 1; gap: 2px; }
 .history-list li small, .history-number { color: #6b8192; font-size: 10px; }
 
-.comments-panel { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
-.comments-list { flex: 1 1 auto; }
-.selection-filter { margin-bottom: 9px; }
 .comment-thread { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px solid #e9eff3; }
 .comment-message { display: flex; align-items: flex-start; gap: 7px; }
-.comment-linked { padding: 5px; border-radius: 7px; background: #edf8f6; outline: 1px solid #81b9b4; }
 .comment-message > div { min-width: 0; }
 .comment-message strong { display: block; color: #33495d; font-size: 12px; }
 .comment-message time { color: #748596; font-size: 10px; }
 .comment-message p { margin-top: 4px; color: #475f72; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .comment-reply { padding-left: 12px; margin-left: 5px; border-left: 1px solid #dce8ed; }
-.thread-actions { display: flex; gap: 8px; padding-left: 34px; font-size: 11px; }
-.comment-revision .thread-actions { padding-left: 0; }
-.comment-revision-form { display: grid; gap: 6px; margin-block: 4px; padding: 7px; border-radius: 7px; background: #eef6f7; }
-.comment-revision-form label { display: grid; gap: 4px; color: var(--muted); font-size: .77rem; }
-.comment-revision-form textarea { min-height: 72px; width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
-.comment-revision-form .button-row { flex-wrap: wrap; }
-.comment-message .comment-removed { color: var(--muted); font-style: italic; }
-.resolved-label { display: flex; align-items: center; gap: 4px; padding-left: 34px; color: #48776e; font-size: 10px; }
 .comment-compose { display: grid; flex: 0 0 auto; gap: 7px; padding: 12px; border-top: 1px solid #e6edf3; }
 .comment-compose textarea { display: block; min-height: 59px; font-size: 12px; resize: vertical; }
-.comment-mention-field { position: relative; }
-.comment-mention-options { position: absolute; z-index: 2; right: 0; bottom: calc(100% + 4px); left: 0; display: grid; max-height: min(32vh, 205px); gap: 2px; overflow: auto; padding: 4px; border: 1px solid #dce7ef; border-radius: 8px; background: #fff; box-shadow: var(--shadow); }
-.comment-mention-options > li { padding: 7px 8px; border-radius: 5px; color: #31495c; font-size: 12px; overflow-wrap: anywhere; cursor: pointer; }
-.comment-mention-options > li[aria-selected="true"], .comment-mention-options > li:hover { background: #dff2ee; color: #204f4c; }
-.comment-mention-options > li span { margin-left: 4px; color: #4d6478; font-size: 10px; }
-.reply-target, .comment-compose-actions { display: flex; min-height: 24px; align-items: center; justify-content: space-between; color: #667b8e; font-size: 11px; }
-.reply-target .icon-button { width: 24px; height: 24px; }
-.reply-target .icon-button svg { width: 13px; height: 13px; }
+.comment-compose-actions { display: flex; min-height: 24px; align-items: center; justify-content: space-between; color: #667b8e; font-size: 11px; }
 .comment-compose-actions .button { min-height: 30px; margin-left: auto; padding-inline: 9px; font-size: 12px; }
 
 .dialog { pointer-events: auto; width: min(calc(100% - 24px), 459px); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #dce6ee; border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 20px 70px #132a4760; }
