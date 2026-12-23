@@ -155,8 +155,9 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
     await button(bar, 'Crayon').click();
     await stage.drag([-300, 200], [-200, 200]);
     await stage.drag([-300, 230], [-200, 230]);
-    await expect.poll(async () => new Set((await objects('pen')).filter(({ y }) => y > 150).map(({ groupId }) => groupId)).size).toBe(1);
-    expect((await objects('pen')).filter(({ y, groupId }) => y > 150 && groupId)).toHaveLength(2);
+    const drawn = async () => (await objects('pen')).filter(({ y, groupId }) => y > 150 && groupId);
+    await expect.poll(async () => (await drawn()).length).toBe(2);
+    expect(new Set((await drawn()).map(({ groupId }) => groupId)).size).toBe(1);
     await button(bar, 'Terminer le dessin').click();
     await expect(bar).toHaveCount(0);
     await expect(visitorTool(guest, 'draw')).toBeVisible();
