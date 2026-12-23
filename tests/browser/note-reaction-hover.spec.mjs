@@ -29,6 +29,9 @@ test('passer sur un post-it propose d’y réagir sans le choisir ; un lecteur n
   const picker = page.getByRole('button', { name: /^J’adore/u });
   await expect(picker).toBeVisible();
   await expect(react).toHaveAttribute('aria-expanded', 'true');
+  // La palette ne cache pas la note.
+  const shown = await picker.boundingBox();
+  expect(shown.y + shown.height).toBeLessThan(at(0, -80)[1]);
   await expect(bar).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('reagir-au-survol.png') });
   await picker.click();
