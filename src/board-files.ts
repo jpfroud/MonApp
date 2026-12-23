@@ -1,3 +1,4 @@
+import { encodeCanvas } from './encode-canvas';
 import type { BoardObject, Point } from './model';
 
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
@@ -89,7 +90,7 @@ export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pix
     { type: 'image/png' }, { type: 'image/webp', quality: 0.9 }, { type: 'image/webp', quality: 0.76 }, { type: 'image/webp', quality: 0.58 },
   ];
   for (const { type, quality } of encodings) {
-    const blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, type, quality));
+    const blob = await encodeCanvas(output, type, quality);
     if (!blob || blob.type !== type || `data:${type};base64,`.length + Math.ceil(blob.size / 3) * 4 > encodedImageLimit) continue;
     const url = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();

@@ -42,7 +42,8 @@ test('seules les lettres des gestes maintenus peuvent redevenir un geste', () =>
 });
 
 /** Frappe gardée après ces touches, l’une après l’autre. */
-const ahead = (...keys) => keys.reduce((text, key) => typedAhead(text, typeof key === 'string' ? press(key) : key, false), undefined);
+const typed = (keys, requested) => keys.reduce((text, key) => typedAhead(text, typeof key === 'string' ? press(key) : key, requested, false), undefined);
+const ahead = (...keys) => typed(keys, false);
 
 test('la frappe gardée commence par un caractère écrit, puis prend aussi l’espace et les signes du zoom', () => {
   assert.equal(ahead('n', 'o', ' ', '+', 'É'), 'no +É');
@@ -51,6 +52,15 @@ test('la frappe gardée commence par un caractère écrit, puis prend aussi l’
   // Une lettre maintenue n’est comptée qu’une fois ; une flèche ne sort pas de la frappe gardée.
   assert.equal(ahead('a', press('a', { repeat: true }), 'ArrowLeft', 'b'), 'ab');
   assert.equal(ahead('a', 'b', '😀', 'Backspace', 'Backspace'), 'a');
+});
+
+test('après Tab, l’espace et les signes du zoom commencent aussi le texte de la note suivante', () => {
+  assert.equal(typed(['-', '1', '0'], true), '-10');
+  assert.equal(typed(['+', ' ', 'a'], true), '+ a');
+  assert.equal(typed([' ', ' ', 'a'], true), '  a');
+  assert.equal(typed(['a', 'Backspace', '-', 'b'], true), '-b');
+  // Ctrl et « - » restent au navigateur ; une touche sans caractère ne commence rien.
+  for (const key of [press('-', { ctrlKey: true }), 'Enter', 'Tab', 'Escape', 'Backspace', 'ArrowLeft', 'F5']) assert.equal(typed([key], true), undefined);
 });
 
 test('Tab et Échap restent des touches à rejouer, Annuler efface tout, une autre commande n’est pas prise', () => {
