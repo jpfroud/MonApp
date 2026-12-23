@@ -25,7 +25,7 @@ Seul le propriétaire administre un espace. Mural permet d’en charger plusieur
 ## Conséquences et risques qui restent
 
 - La règle 4 empêche un geste direct, pas une entente : un administrateur peut inviter un second compte à lui, lui donner un accès ou le nommer administrateur. Le journal garde chaque geste, dans une réserve que les autres gestes ne vident pas.
-- Un propriétaire suspendu par l’annuaire après une cession empêche le redémarrage si la connexion obligatoire est active. Ce défaut existait ; céder l’espace ouvre un chemin de plus vers lui.
+- Si la connexion obligatoire est active, un propriétaire suspendu par l’annuaire ferme son espace à la relance suivante. Le reste de l’installation est servi.
 - Une image antérieure refuse la base en mode roulant.
 
 ## Validation et retour arrière

@@ -116,7 +116,7 @@ import { richTextTarget, TextEditingContext, type TextEditing } from './object-b
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
-import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
+import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
@@ -2216,6 +2216,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
   const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
+  /** Appui sur un objet que son verrou, ou celui de son groupe, empêche de bouger. */
+  const lockedPress = useRef<{ id: string; screen: Vector } | null>(null);
   const edgeWatch = useRef<EdgeWatch | null>(null);
   const refusedCopy = useRef<{ message: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
@@ -2589,7 +2591,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     images.startDrawing();
     const { width, height, ratio } = dimensions.current;
     const { shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
-      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds, hideLocks } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -2690,6 +2692,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
             copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
+        }
+        if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
+          drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
         if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((reaction, box) => {
@@ -4893,6 +4898,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       touchGesture.current.suppressDoubleClick = true;
       textLinkPress.current = null;
       caretPress.current = null;
+      lockedPress.current = null;
       mindMapBranchPress.current = null;
       backgroundClick.current = false;
       menuHold.current = { ...hold, opened: true };
@@ -6125,7 +6131,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
     if (object.type === 'table') {
-      if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
+      if (current.current.canEdit && object.locked) current.current.onLockedGesture?.(object.id);
+      else if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
       return;
     }
     if (editing.current?.rich) {
@@ -6164,6 +6171,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const shapeLabels = !notePermissions && current.current.richTextShapeLabels;
     const richScope = (beginRichText || submitRichText) && isEditableRichTextLabelType(object.type, shapeLabels)
       && (!notePermissions || noteRichPermission !== undefined) ? richTextScope : undefined;
+    if (canEdit && object.locked) current.current.onLockedGesture?.(object.id);
     if (!canEdit || object.locked || notePermissions && !richScope && !notePermissions.canEditText(object.id)) return;
     if (notePermissions && generation === undefined) return;
     if (object.type === 'text' && notePermissions && !notePermissions.freeTextWritable) return;
@@ -7662,6 +7670,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (current.current.keyboardKind) current.current.onKeyboardKind?.();
     mindMapBranchPress.current = null;
     caretPress.current = null;
+    lockedPress.current = null;
     refusedCopy.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
@@ -8019,6 +8028,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         && event.pointerType === 'mouse' && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
       if (touching) touch.selection = tapping ? clickedIds : ids;
       else if (!deferToggle) onSelection(tapping ? clickedIds : ids);
+      if (canEdit && (target.locked || target.groupId && objectGroups.current.get(target.groupId)?.lockedMembers)
+        && !deferToggle && !tapping && event.isPrimary && event.button === 0) lockedPress.current = { id: target.id, screen };
       if (canEdit && ids.includes(target.id) && canMove(target)) {
         prepareMove(target, ids, start, spacing, {
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
@@ -8218,6 +8229,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
     if (caretPress.current && distance(caretPress.current.screen, screen) > linkPressTravel) caretPress.current = null;
+    if (lockedPress.current && distance(lockedPress.current.screen, screen) > linkPressTravel) {
+      // Une seule fois par geste.
+      current.current.onLockedGesture?.(lockedPress.current.id);
+      lockedPress.current = null;
+    }
     if (refusedCopy.current && distance(refusedCopy.current.screen, screen) > contextDragThreshold) {
       if (event.buttons & 1) current.current.onInteractionError?.(refusedCopy.current.message);
       refusedCopy.current = null;
@@ -8358,6 +8374,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function finishPointer(event: ReactPointerEvent<HTMLElement>, save: boolean) {
+    lockedPress.current = null;
     const canvas = surface.current;
     if (!canvas) return;
     const { pointerId } = event;
