@@ -13,7 +13,8 @@ const tile = { width: 452, height: 272, scale: 1.1, margin: 32 };
 /** Tailles dans la tuile, en pixels : en dessous, le détail ne se voit pas et n’est pas envoyé. */
 const visible = { object: 0.35, point: 0.6, stroke: 0.6, letters: 1.2, crowdedLetters: 2, line: 0.45, written: 3.5, image: 5, detail: 14 };
 /** Au plus une teinte et une fusion par case. */
-const tableStyles = 2 * tableRowLimit * tableColumnLimit;
+// Par cellule : un fond, une encre et un texte ; plus les fusions et les tailles.
+const tableStyles = 4 * tableRowLimit * tableColumnLimit;
 /** Temps de préparation accordé à un compte, en millisecondes : relire des aperçus ne doit pas ralentir les autres. */
 const share = { time: 10_000, window: 60_000 };
 const limits = { objects: 12_000, points: 40_000, labels: 500, letters: 60_000, lines: 4_000, images: 3_000_000, kept: 24 * 1024 ** 2 };

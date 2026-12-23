@@ -394,7 +394,7 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
   return views;
 }
 
-/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que l’écran montre l’action précédente et offre la commande. */
+/** Attend que l’écran montre l’action précédente, confirmée, et offre la commande. Demandée plus tôt, une annulation attend son tour. */
 async function historyReady(view, name) {
   const painted = () => view.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
   await painted();
@@ -483,20 +483,25 @@ export async function freeAreaCenter(page) {
 }
 
 /** Réseau lent, du serveur vers la page : après `hold`, les messages du direct attendent `confirm`. À poser avant d’ouvrir la page. */
-export async function slowReceipts(page) {
+export async function slowReceipts(page, sent) {
   const late = [];
   let slow = false;
   let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     live = socket;
     const server = socket.connectToServer();
+    if (sent) socket.onMessage(wire => {
+      sent(JSON.parse(String(wire)));
+      server.send(wire);
+    });
     server.onMessage(wire => {
-      if (slow) late.push(() => socket.send(wire));
+      if (slow) late.push(wire);
       else socket.send(wire);
     });
   });
-  const confirm = () => late.splice(0).forEach(deliver => deliver());
-  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
+  const confirm = () => late.splice(0).forEach(wire => live.send(wire));
+  const waiting = type => late.filter(wire => !type || JSON.parse(String(wire)).type === type).length;
+  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
 }
 
 /** Range des notes déjà créées dans une zone en grille. */
@@ -527,7 +532,6 @@ export function writeAs(member, boardId, body) {
   }), { boardId, op: { id: randomUUID(), ...body } });
 }
 
-/** Message qui annonce une commande de la barre abandonnée. */
 /** Presse-papiers employé au clavier dans une autre page, comme par une personne : l’autorisation de le lire n’existe que sous Chromium. */
 async function inAnotherPage(page, act) {
   const other = await page.context().newPage();
@@ -549,6 +553,7 @@ export const copyText = (page, text) => inAnotherPage(page, async field => {
   await field.press('ControlOrMeta+c');
 });
 
+/** Message qui annonce une commande abandonnée faute de réponse. */
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
 
 /** Remplace la sortie audio, absente en CI, et retient chaque note que la page demande à jouer. À poser avant d’ouvrir la page. */

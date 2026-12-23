@@ -11,6 +11,12 @@ test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture
 async function visit(browser, options, run) {
   const board = await visitorBoard(browser, options);
   try {
+    if (options.bounds) {
+      const { draftScope } = await board.scene();
+      const bounded = await board.owner.request.patch(`${board.boardPath}/appearance/canvas-bounds`, { headers: board.headers,
+        data: { expectedVersion: 0, bounds: options.bounds, draftScope } });
+      expect(bounded.status(), await bounded.text()).toBe(200);
+    }
     const { address } = await board.link();
     const guest = await board.open(options.context);
     const writes = board.watchWrites(guest);
@@ -135,6 +141,22 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
     await button(bar, 'Terminer le dessin').click();
     await expect(bar).toHaveCount(0);
     await expect(visitorTool(guest, 'draw')).toBeVisible();
+  });
+});
+
+test('a table a guest duplicates sits on the right, or below when the board ends there', async ({ browser }) => {
+  const table = { id: newId(), type: 'table', x: 60, y: -260, w: 300, h: 160, text: 'monapp-table/1\n[["Nom","Statut"],["Accueil",""]]',
+    points: [{ x: 20100 * 256 + 1, y: 1024 }] };
+  const other = { ...table, id: newId(), x: -420 };
+  const bounds = { width: 1000, height: 1000 };
+  await visit(browser, { objects: [table, other], bounds }, async ({ guest, objects, stage }) => {
+    const places = async () => (await objects('table')).map(({ x, y, points }) => [x, y, points]).sort(([a, b], [c, d]) => a - c || b - d);
+    await stage.click(table.x + 1, table.y + 1);
+    await stage.canvas.press('Control+d');
+    await expect.poll(places).toEqual([[-420, -260, table.points], [60, -260, table.points], [60, -72, table.points]]);
+    await stage.click(other.x + 1, other.y + 1);
+    await stage.canvas.press('Control+d');
+    await expect.poll(async () => (await places()).map(([x, y]) => [x, y])).toEqual([[-420, -260], [-92, -260], [60, -260], [60, -72]]);
   });
 });
 

@@ -583,8 +583,11 @@ function takeCovered(scene: AreaScene, layout: AreaLayout, placed: ReadonlyMap<s
   return { taken, full };
 }
 
-/** Réunit ce que le geste emporte : la sélection, le contenu des zones, leurs groupes et les objets libres posés dessus. */
-export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): FrameLayoutResult<{ drag: AreaDrag }> {
+/**
+ * Réunit ce que le geste emporte : la sélection, le contenu des zones, leurs groupes et les objets libres posés dessus. `known` : ce que le
+ * même geste emportait au départ ; un objet libre posé depuis à l’ancienne place d’une zone y reste.
+ */
+export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?: ReadonlySet<string>): FrameLayoutResult<{ drag: AreaDrag }> {
   const moving = new Set<string>();
   const picked = new Map<string, string>();
   let locked: BoardObject | undefined;
@@ -614,7 +617,7 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
     if (frame.gridArea) continue;
     for (const unit of scene.units) {
       if (!unit.eligible || unit.parentId === undefined || unit.parentId === id || !holdsUnit(frame, unit, unit.box!)
-        || unit.members.some(member => member.id === id)) continue;
+        || unit.members.some(member => member.id === id || known && !known.has(member.id))) continue;
       const nearest = scene.frames.find(area => !unit.members.includes(area) && holdsUnit(area, unit, unit.box!));
       if (nearest !== frame || unit.parentId !== null && !layout.isWithin(id, unit.parentId)) continue;
       if (!unit.objects.every(object => moving.has(object.id)) && moving.size + unit.objects.length > scene.limit || !layout.accepts(unit, frame)) continue;
@@ -624,7 +627,7 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
       populated = true;
     }
     for (const grid of scene.grids) {
-      if (moving.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;
+      if (moving.has(grid.id) || known && !known.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;
       // La grille reste d’un seul tenant : ses post-it entrent avec elle, puis le parcours continue sur elle.
       for (const object of [grid, ...scene.children.get(grid.id) ?? []]) add(scene.unitOf.get(object.id)!);
       populated = true;
@@ -757,12 +760,14 @@ export function resizeArea(scene: AreaScene, frame: BoardObject, geometry: Place
 /**
  * Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. Ceux de `picked`, que la
  * personne a choisis, y entrent même s’ils sont à une autre zone ; `parted` dit qu’ils ont alors quitté celle qui les tenait tous.
+ * Ceux de `moving` ne sont pas là où le tableau les croit.
  */
-export function createArea(scene: AreaScene, frame: BoardObject, picked: readonly string[] = []): AreaDrop & { parentId: string | null; parted: boolean } {
+export function createArea(scene: AreaScene, frame: BoardObject, picked: readonly string[] = [],
+  moving?: ReadonlySet<string>): AreaDrop & { parentId: string | null; parted: boolean } {
   const drop: AreaDrop = { parents: new Map(), targetIds: new Set(), takenIds: new Set(), crowded: false };
   const unit: AreaUnit = { objects: [frame], members: [frame], frames: [frame], box: frame, parentId: null, locked: false, eligible: true, covered: false };
   const layout = areaLayout(scene, frame);
-  const parent = scene.frames.find(area => holdsUnit(area, unit, frame) && layout.accepts(unit, area));
+  const parent = scene.frames.find(area => !moving?.has(area.id) && holdsUnit(area, unit, frame) && layout.accepts(unit, area));
   if (parent) layout.attach(unit, parent.id);
   let budget = scene.limit - 1;
   let left = false;
@@ -774,7 +779,8 @@ export function createArea(scene: AreaScene, frame: BoardObject, picked: readonl
     layout.attach(unit, frame.id);
     for (const member of unit.members) drop.takenIds.add(member.id);
   }
-  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), unit => !chosen.has(unit), budget);
+  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]),
+    unit => !chosen.has(unit) && !unit.members.some(member => moving?.has(member.id)), budget);
   for (const id of taken.keys()) drop.takenIds.add(id);
   collectParents(scene, layout, drop.parents);
   drop.parents.delete(frame.id);
@@ -840,21 +846,21 @@ export function areaAround(scene: AreaScene, ids: readonly string[], margin: num
     && box.y - held.y >= Math.min(top, newFrameTitleBottom) ? held : within(canvas);
 }
 
-/** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. */
-export function joinAreas(scene: AreaScene, created: readonly BoardObject[]): BoardObject[] {
+/** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. Les zones de `moving` ne sont pas là où le tableau les croit. */
+export function joinAreas(scene: AreaScene, created: readonly BoardObject[], moving?: ReadonlySet<string>): BoardObject[] {
   const layout = areaLayout(scene);
   const units = new Set(created.flatMap(object => scene.unitOf.get(object.id) ?? []));
   const added = new Set(created.map(object => object.id));
   for (const unit of units) {
     if (!unit.eligible || unit.parentId !== null || unit.objects.some(object => !added.has(object.id))) continue;
     // Dessiné ou collé sous les post-it d’une grille, il y entre sans bouger ; posé sur eux, il reste libre.
-    const grid = scene.gridTargets.find(area => !area.locked && !added.has(area.id) && overGrid(area, unit.box!));
-    if (grid && fitsGridBlock(unit.members) && !scene.frames.some(frame => surfaceOf(frame) < surfaceOf(grid) && holdsUnit(frame, unit, unit.box!))
+    const grid = scene.gridTargets.find(area => !area.locked && !added.has(area.id) && !moving?.has(area.id) && overGrid(area, unit.box!));
+    if (grid && fitsGridBlock(unit.members) && !scene.frames.some(frame => !moving?.has(frame.id) && surfaceOf(frame) < surfaceOf(grid) && holdsUnit(frame, unit, unit.box!))
       && layout.accepts(unit, grid)) {
       const point = placeInGrid(grid as Parameters<typeof placeInGrid>[0], unit.members, unit.box!, [], id => scene.objects.get(id), { still: true });
       if (typeof point === 'object') { layout.attach(unit, grid.id); continue; }
     }
-    const area = scene.frames.find(frame => !added.has(frame.id) && holdsUnit(frame, unit, unit.box!) && layout.accepts(unit, frame));
+    const area = scene.frames.find(frame => !added.has(frame.id) && !moving?.has(frame.id) && holdsUnit(frame, unit, unit.box!) && layout.accepts(unit, frame));
     if (area) layout.attach(unit, area.id);
   }
   return created.map(object => {

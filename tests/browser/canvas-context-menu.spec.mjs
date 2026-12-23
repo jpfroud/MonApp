@@ -529,15 +529,18 @@ test('a pending layer step keeps the properties buttons in place when only the n
   expect(batches[0].operations.map(op => op.objectId)).toEqual([objects[1].id]);
   await clickAgain();
   await expect(order.getByRole('button')).toHaveCount(4);
-  await expect(order.locator('button:disabled')).toHaveCount(4);
+  await expect(advance).toBeEnabled();
   expect(await advance.boundingBox()).toEqual(box);
   await canvas.press('Control+]');
+  expect(batches).toHaveLength(1);
+  // Le second niveau, puis le premier plan, partent dans cet ordre après l’accusé du premier.
   release();
-  await expect(advance).toBeEnabled();
-  expect(batches.map(batch => batch.type)).toEqual(['op-batch-layer-step']);
+  await expect.poll(() => batches.length).toBe(3);
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  expect(batches[1].type).toBe('op-batch-layer-step');
   const changed = await snapshot(page, boardId);
-  expect(changed.revision).toBe(initial.revision + 1);
-  expect(changed.objects.sort((a, b) => a.layer - b.layer).map(object => object.text).join('')).toBe('BACD');
+  expect(changed.revision).toBe(initial.revision + batches.reduce((total, batch) => total + batch.operations.length, 0));
+  expect(changed.objects.sort((a, b) => a.layer - b.layer).map(object => object.text).join('')).toBe('BCDA');
 });
 
 test('a single layer step preserves ties through properties, undo, redo and a concurrent edit', async ({ page, browser, baseURL }) => {

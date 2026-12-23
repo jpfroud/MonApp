@@ -328,7 +328,7 @@ test('Alt pulls copies out of the empty space and leaves the originals', async (
   await expectPlaces(page, board, notes);
 });
 
-test('a copy asked before the server has answered waits, a plain Alt click says nothing', async ({ page }) => {
+test('a copy asked before the server has answered is made as soon as it has, a plain Alt click says nothing', async ({ page }) => {
   await registerByApi(page, 'Anne Attente');
   const notes = scattered();
   const receipts = await slowReceipts(page);
@@ -346,20 +346,22 @@ test('a copy asked before the server has answered waits, a plain Alt click says 
   await page.mouse.move(start.x + 90, start.y + 90, { steps: 3 });
   await page.evaluate(() => new Promise(painted => requestAnimationFrame(() => requestAnimationFrame(painted))));
   await expect(wait).toHaveCount(0);
-  const copy = async () => {
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    await page.mouse.move(start.x + 200, start.y + 150, { steps: 4 });
-    await page.mouse.up();
-  };
-  await copy();
-  await expect(wait).toBeVisible();
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 200, start.y + 150, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(status).toHaveText('Synchronisation');
+  await expect(wait).toHaveCount(0);
+  expect((await scene(page, board)).objects).toHaveLength(3);
   receipts.resume();
   await expect(status).toHaveText('En direct');
-  await copy();
-  await page.keyboard.up('Alt');
   await expect.poll(async () => (await scene(page, board)).objects.length).toBe(6);
   await expectPlaces(page, board, moved(notes, 30, 20));
+  // Les copies partent de la place confirmée des originaux.
+  const originals = new Set(notes.map(({ id }) => id));
+  const copies = (await scene(page, board)).objects.filter(({ id }) => !originals.has(id));
+  expect(copies.map(({ x, y }) => [x, y]).sort()).toEqual(moved(notes, 230, 170).map(({ x, y }) => [x, y]).sort());
 });
 
 test('Alt copies a drawing with a note, then a group, and never moves the originals', async ({ page }) => {

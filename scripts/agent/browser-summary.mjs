@@ -1,11 +1,12 @@
 // Total des parcours par navigateur et cause de chaque échec, d’après les journaux de browser-suite.sh.
 import { readFileSync } from 'node:fs';
 
+const results = process.env.results ?? '.local/logs/browser';
 const totals = {};
 for (const name of process.argv.slice(2)) {
   const total = totals[name.match(/\.(firefox|webkit)$/u)?.[1] ?? 'chromium'] ??= { files: 0, passed: 0, failed: 0, skipped: 0, incomplete: 0 };
   let log;
-  try { log = readFileSync(`.local/logs/browser/${name}.log`, 'utf8').replace(/\u001b\[[0-9;]*m/gu, ''); } catch { log = ''; }
+  try { log = readFileSync(`${results}/${name}.log`, 'utf8').replace(/\u001b\[[0-9;]*m/gu, ''); } catch { log = ''; }
   total.files++;
   const count = word => Number(log.match(new RegExp(`^ +(\\d+) ${word}`, 'mu'))?.[1] ?? 0);
   const failed = count('failed');

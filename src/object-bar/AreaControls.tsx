@@ -30,7 +30,7 @@ export default function AreaControls({ frame, busy, change, layout }: {
       <WidthControl label="Épaisseur du contour" value={style.strokeWidth} none widths={[1, 2, 4, 8]} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
       <PatternControl label="Style du contour" value={style.linePattern} busy={busy} change={linePattern => change({ linePattern })}/>
     </BarGroup>
-    <BarGroup><BarAction label={hidden ? 'Afficher le titre' : 'Masquer le titre'} busy={busy}
+    <BarGroup><BarAction label={hidden ? 'Afficher le titre' : 'Masquer le titre'} toggles busy={busy}
       icon={hidden ? <EyeOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
       run={() => change({ frameTitleHidden: !hidden })}/></BarGroup>
     {layout && <BarGroup><BarMenu id="layout" label="Disposition de la zone" busy={busy}
