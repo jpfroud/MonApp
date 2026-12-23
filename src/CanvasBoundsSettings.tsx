@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { isBoardCanvasBounds, maxCanvasDimension, minCanvasDimension,
   type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
-import { objectsOutsideCanvas } from './canvas-bounds';
+import { canvasAroundContent, objectsOutsideCanvas } from './canvas-bounds';
 import type { BoardObject } from './model';
 
 interface Props {
   state: BoardCanvasBoundsState;
+  /** Le serveur sait placer le cadre ailleurs qu’à l’origine. */
+  centers: boolean;
   editable: boolean;
   /** Objets du tableau, pour dire combien resteraient dehors. */
   objects: () => readonly BoardObject[];
@@ -17,7 +19,7 @@ function fromState(state: BoardCanvasBoundsState) {
     width: String(state.bounds?.width ?? 1920), height: String(state.bounds?.height ?? 1080) };
 }
 
-export default function CanvasBoundsSettings({ state, editable, objects, save }: Props) {
+export default function CanvasBoundsSettings({ state, centers, editable, objects, save }: Props) {
   const [draft, setDraft] = useState<ReturnType<typeof fromState>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25,8 +27,12 @@ export default function CanvasBoundsSettings({ state, editable, objects, save }:
   const stale = displayed.version !== state.version;
   const dimensions = { width: Number(displayed.width), height: Number(displayed.height) };
   const valid = !displayed.bounded || isBoardCanvasBounds(dimensions);
-  const changed = displayed.bounded ? dimensions.width !== state.bounds?.width || dimensions.height !== state.bounds?.height : state.bounds !== null;
-  const outside = displayed.bounded && valid ? objectsOutsideCanvas(objects(), dimensions) : 0;
+  const content = displayed.bounded && valid ? objects() : [];
+  const frame: BoardCanvasBounds = centers ? canvasAroundContent(content, dimensions) : dimensions;
+  const resized = dimensions.width !== state.bounds?.width || dimensions.height !== state.bounds?.height;
+  const moved = valid && (frame.x !== state.bounds?.x || frame.y !== state.bounds?.y);
+  const changed = displayed.bounded ? resized || moved : state.bounds !== null;
+  const outside = objectsOutsideCanvas(content, frame);
 
   function edit(patch: Partial<Pick<typeof displayed, 'bounded' | 'width' | 'height'>>) {
     setDraft({ ...displayed, ...patch });
@@ -37,7 +43,7 @@ export default function CanvasBoundsSettings({ state, editable, objects, save }:
     if (!editable || busy || stale || !valid || !changed) return;
     setBusy(true);
     setError('');
-    try { await save(displayed.bounded ? dimensions : null, displayed.version); setDraft(undefined); }
+    try { await save(displayed.bounded ? frame : null, displayed.version); setDraft(undefined); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Les dimensions du canevas n’ont pas pu être enregistrées.'); }
     finally { setBusy(false); }
   }
@@ -55,13 +61,13 @@ export default function CanvasBoundsSettings({ state, editable, objects, save }:
         <label>Hauteur du canevas<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={displayed.height}
           disabled={busy} onChange={event => edit({ height: event.target.value })}/></label>
       </div>}
-      {displayed.bounded && <p className="appearance-feedback">De 320 à 60 000 unités par côté. Les objets gardent leur position.</p>}
+      {displayed.bounded && <p className="appearance-feedback">De 320 à 60 000 unités par côté.{centers && ' Le cadre se centre sur le contenu.'} Les objets gardent leur position.</p>}
       {outside > 0 && <p className="appearance-feedback" role="status">{outside === 1 ? 'Un objet reste' : `${outside.toLocaleString('fr-FR')} objets restent`} hors
         de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.</p>}
       {stale && <p className="appearance-feedback" role="status">Le réglage partagé a changé. <button className="text-button" type="button"
         onClick={() => { setDraft(undefined); setError(''); }}>Relire les dimensions</button></p>}
       <button className="button button-secondary" type="button" disabled={busy || stale || !valid || !changed} onClick={() => void submit()}>
-        {busy ? 'Enregistrement…' : 'Enregistrer les dimensions'}
+        {busy ? 'Enregistrement…' : displayed.bounded && moved && !resized ? 'Recentrer le cadre' : 'Enregistrer les dimensions'}
       </button>
     </> : <p className="appearance-feedback">{state.bounds ? `Canevas borné · ${state.bounds.width} × ${state.bounds.height}` : 'Canevas infini'}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

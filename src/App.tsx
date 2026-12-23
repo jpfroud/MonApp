@@ -178,6 +178,7 @@ import { followCopies } from './history-copies';
 import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
@@ -2881,7 +2882,7 @@ function isDirectObjectLockTarget(object: BoardObject, bounds: BoardCanvasBounds
     || object.prototypeTargetId != null || object.prototypeBranch != null || object.prototypeControl != null
     || object.cardMirrorOf || object.cardDependency || object.fromId || object.toId || object.opacity === 0
     || (stroke ? object.w <= 0 && object.h <= 0 : object.w <= 0 || object.h <= 0)
-    || bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2)) return false;
+    || !centeredOnCanvas(bounds, object)) return false;
   return object.type !== 'card' || !scene.some(item => item.cardMirrorOf === object.id
     || item.cardDependency && (item.fromId === object.id || item.toId === object.id));
 }
@@ -3748,6 +3749,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const [board, setBoard] = useState(initialBoard);
   const [canvasBounds, setCanvasBounds] = useState<BoardCanvasBoundsState>();
+  const [canvasCenter, setCanvasCenter] = useState(false);
   const [revealOutsideCanvas, setRevealOutsideCanvas] = useState(false);
   const declaredCanvasBounds = useMemo(() => canvasBounds?.bounds ? boardCanvasRectangle(canvasBounds.bounds) : undefined, [canvasBounds]);
   const declaredCanvasBoundsRef = useRef(declaredCanvasBounds);
@@ -5680,7 +5682,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
-        canvasBounds: '1', followControls: '1',
+        canvasBounds: '1', canvasCenter: '1', followControls: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1', tableIndependentCopyBatches: '1',
@@ -6544,6 +6546,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             noteEditorChange(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
+            setCanvasCenter(data.canvasCenter === true);
             if (data.board.organizationId) {
               classificationChanges.current++;
               setClassificationRevision(value => value + 1);
@@ -18829,7 +18832,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </Dialog>}
     {dialog === 'appearance' && <Dialog title="Apparence du tableau" icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}
-        canvasBounds={canvasBounds && { state: canvasBounds, editable: board.role === 'owner' && canEdit && status === 'live', objects: () => projectObjects(sync), save: changeCanvasBounds }}/>
+        canvasBounds={canvasBounds && { state: canvasBounds, centers: canvasCenter, editable: board.role === 'owner' && canEdit && status === 'live', objects: () => projectObjects(sync), save: changeCanvasBounds }}/>
         : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
           : <p role="status">Chargement des réglages…</p>}
     </Dialog>}

@@ -120,3 +120,63 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await expect(button(readerAppearance, 'Enregistrer les dimensions')).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+test('un canevas se borne autour du contenu, et un objet sorti du cadre se choisit, se déplace et revient', async ({ page }) => {
+  page.setDefaultTimeout(7_500);
+  await registerByApi(page, 'Lou Recentrage');
+  const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 200, h: 140 });
+  const [first, second, stray] = [note('Un', 2700, 900), note('Deux', 2950, 900), note('Sorti', 2700, 1100)];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Contenu loin de l’origine', objects: [first, second, stray] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const boardPath = `/api/boards/${board.id}`;
+  const view = await openBoard(page, board.id);
+
+  const modal = await openAppearance(page);
+  await modal.getByRole('combobox', { name: 'Mode du canevas', exact: true }).selectOption('bounded');
+  await modal.getByRole('spinbutton', { name: 'Largeur du canevas', exact: true }).fill('460');
+  await modal.getByRole('spinbutton', { name: 'Hauteur du canevas', exact: true }).fill('320');
+  await expect(modal.getByText(/hors\s+de ces dimensions/u)).toHaveCount(0);
+  await modal.getByRole('spinbutton', { name: 'Hauteur du canevas', exact: true }).fill('600');
+  await button(modal, 'Enregistrer les dimensions').click();
+  // Rien n’a bougé depuis : il n’y a plus rien à enregistrer.
+  await expect(button(modal, 'Enregistrer les dimensions')).toBeDisabled();
+  await button(modal, 'Fermer').click();
+  await closeOptions(page);
+  await button(page, 'Tout afficher (0)').click();
+  await expect.poll(() => view()?.x).toBeCloseTo(2925, 3);
+  await expect.poll(() => view()?.y).toBeCloseTo(1070, 3);
+
+  const canvas = page.getByTestId('board-canvas');
+  const area = await canvas.boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + (x - view().x) * view().zoom, area.y + area.height / 2 + (y - view().y) * view().zoom];
+  const objects = async () => new Map((await (await page.request.get(boardPath)).json()).objects.map(object => [object.id, object]));
+  const bar = page.locator('.object-bar');
+  const drag = async (from, to) => {
+    await page.mouse.move(...at(...from));
+    await page.mouse.down();
+    await page.mouse.move(...at(...to), { steps: 6 });
+    await page.mouse.up();
+  };
+  const place = async () => (await objects()).get(stray.id)?.x;
+  await drag([2740, 1140], [3240, 1140]);
+  await expect.poll(place).toBeGreaterThan(3150);
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  // Hors du cadre : un clic choisit le post-it, un clic à côté le lâche sans rien créer.
+  await page.mouse.click(...at(3300, 1140));
+  await expect(bar).toBeVisible();
+  await page.mouse.click(...at(3300, 1330));
+  await expect(bar).toHaveCount(0);
+  await page.mouse.dblclick(...at(3300, 1330));
+  expect((await objects()).size).toBe(3);
+  // Un cadre de sélection le prend aussi ; on le ramène ensuite en le glissant.
+  await drag([3180, 1320], [3440, 1080]);
+  await expect(bar).toBeVisible();
+  await drag([3300, 1140], [2800, 1140]);
+  await expect.poll(place).toBeLessThan(2800);
+  await drag([2800, 1140], [3300, 1140]);
+  await expect.poll(place).toBeGreaterThan(3150);
+  await page.keyboard.press('Delete');
+  await expect.poll(place).toBeUndefined();
+});

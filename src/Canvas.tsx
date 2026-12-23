@@ -3332,6 +3332,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return !bounds || canvasBoundsContainPoint(bounds, point);
   }
 
+  /** L’outil Sélection atteint aussi un objet sorti d’un canevas borné, tant qu’on le voit ; les autres gestes restent sur le canevas. */
+  function pointReachable(point: Vector) {
+    const { tool, navigationFrame, notePlacement, prototypeLink, stickySketchMode } = current.current;
+    return pointInCanvas(point) || tool === 'select' && !navigationFrame && !notePlacement && !prototypeLink && !stickySketchMode;
+  }
+
   function objectDragTranslation({ sources, scene, start, end }: Extract<Interaction, { kind: 'duplicate-objects' }>) {
     const translation = { x: end.x - start.x, y: end.y - start.y };
     const bounds = activeBoardBounds();
@@ -4421,7 +4427,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
     projections?: ReadonlyMap<string, SyncedCopyContent>) {
-    if (!pointInCanvas(point)) return;
+    if (!pointReachable(point)) return;
     const objects = orderedObjects.current;
     const context = surface.current?.getContext('2d');
     for (let index = objects.length - 1; index >= 0; index -= 1) {
@@ -4437,7 +4443,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   /** Le vide d'une zone lui appartient : un clic la sélectionne, un glisser la déplace. Une zone verrouillée reste un fond. */
   function areaAt(point: Vector) {
     const { canEdit, prototypeLink, navigationFrame } = current.current;
-    if (!canEdit || prototypeLink || navigationFrame || !pointInCanvas(point)) return;
+    if (!canEdit || prototypeLink || navigationFrame || !pointReachable(point)) return;
     const objects = orderedObjects.current;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const area = objects[index];
@@ -4465,7 +4471,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   /** L’intérieur du cadre d’une sélection multiple lui appartient, vide compris : le tirer la déplace. Rend l’objet qui mène le geste. */
   function selectionGripAt(point: Vector) {
     const { canEdit, tool, prototypeLink, notePlacement, selectedIds } = current.current;
-    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || selectedIds.length < 2 || !pointInCanvas(point)) return;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || selectedIds.length < 2 || !pointReachable(point)) return;
     const objects = selectedIds.flatMap(id => objectsById.current.get(id) ?? []);
     const frame = selectionFrame(objects);
     const reach = groupOutlinePadding / viewport.current.zoom;
@@ -4516,7 +4522,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string, announceSelection?: () => void) {
-    if (!pointInCanvas(point)) return;
+    if (!(objectId ? pointReachable(point) : pointInCanvas(point))) return;
     const box = canvas.getBoundingClientRect();
     current.current.onContextMenu?.({
       clientX: box.left + screen.x, clientY: box.top + screen.y, point,
@@ -4534,10 +4540,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
   }
 
-  function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean, includeFoldedGroups = false) {
-    const { layoutObjects } = current.current;
+  function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean, includeFoldedGroups = false, includeOutside = false) {
+    const { layoutObjects, navigationFrame } = current.current;
     const eligible = (object: BoardObject, index?: Map<string, BoardObject>) =>
-      (includeLocked || !object.locked) && canvasObjectNavigable(object, index);
+      (includeLocked || !object.locked) && (includeOutside && !navigationFrame ? object.opacity !== 0 : canvasObjectNavigable(object, index));
     const visible = objects.filter(object => eligible(object));
     const visibleIds = new Set(visible.map(object => object.id));
     const layoutIndex = includeFoldedGroups && layoutObjects && new Map(layoutObjects.map(object => [object.id, object]));
@@ -7123,7 +7129,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
-    if (!pointInCanvas(start)) return;
+    if (!pointReachable(start)) return;
     const notePlacement = current.current.notePlacement;
     if (notePlacement && canEdit && event.isPrimary && event.button === 0) {
       if (objectsById.current.get(notePlacement.id) !== notePlacement || !canMove(notePlacement)) {
@@ -7863,7 +7869,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action.kind === 'marquee') {
       if (distance(action.start, action.end) * viewport.current.zoom > 4) {
         const area = dragBox(action.start, action.end);
-        const matching = selectableCanvasObjects(orderedObjects.current, action.includeLocked).filter(object => {
+        const matching = selectableCanvasObjects(orderedObjects.current, action.includeLocked, false, true).filter(object => {
           const box = objectBounds(object, objectsById.current, viewport.current.zoom);
           return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
         });
@@ -8668,7 +8674,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const { tool, canEdit, prototypeLink, onSelection } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
-          if (!pointInCanvas(point)) return;
+          if (!pointReachable(point)) return;
           const object = hitTest(point);
           if (object) {
             if (object.groupId) onSelection([object.id]);
@@ -8687,7 +8693,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }
           if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          createStickyOnCanvas(point, createCanvasSticky(point), 'double-click');
+          if (pointInCanvas(point)) createStickyOnCanvas(point, createCanvasSticky(point), 'double-click');
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {

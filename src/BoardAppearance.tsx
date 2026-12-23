@@ -12,7 +12,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
   grid: GridPreferences;
   onBackground: (background: BoardBackground) => Promise<void>;
   onGrid: (grid: GridPreferences) => void;
-  canvasBounds?: { state: BoardCanvasBoundsState; editable: boolean; objects: () => readonly BoardObject[]; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
+  canvasBounds?: { state: BoardCanvasBoundsState; centers: boolean; editable: boolean; objects: () => readonly BoardObject[]; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
 }) {
   const [pending, setPending] = useState<BoardBackground | null>(null);
   const [failure, setFailure] = useState('');

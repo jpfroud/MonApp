@@ -32,8 +32,9 @@ async function fixture(t) {
   for (const [member, role] of [[editor, 'editor'], [viewer, 'viewer']]) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
-  async function open(actor, capable = true) {
-    const connection = connectBoard(app.url, id, actor.cookie, capable ? [['account', actor.id], ['canvasBounds', '1']] : []);
+  async function open(actor, capable = true, center = false) {
+    const connection = connectBoard(app.url, id, actor.cookie, capable
+      ? [['account', actor.id], ['canvasBounds', '1'], ...(center ? [['canvasCenter', '1']] : [])] : []);
     connections.add(connection);
     await connection.open;
     return { connection, snapshot: await connection.next(item => item.type === 'snapshot') };
@@ -86,6 +87,51 @@ test('only the owner can bound an existing canvas, and opted-in members see the 
   assert.equal((await f.save(f.owner, 0, bounded.bounds, snapshot.draftScope)).data.code, 'board_canvas_bounds_changed');
   const extreme = { width: 60_000, height: 320 };
   assert.deepEqual((await f.save(f.owner, 2, extreme, snapshot.draftScope)).data.canvasBounds, { version: 3, bounds: extreme });
+});
+
+test('un cadre placé sur le contenu garde son centre, et une page qui l’ignore n’en montre aucun', async t => {
+  const f = await fixture(t);
+  const [owner, former] = await Promise.all([f.open(f.owner, true, true), f.open(f.viewer)]);
+  assert.equal(owner.snapshot.canvasCenter, true);
+  assert.equal(Object.hasOwn(former.snapshot, 'canvasCenter'), false);
+  const { draftScope } = owner.snapshot;
+  const around = { width: 640, height: 480, x: 1900, y: 1270 };
+  for (const invalid of [{ width: 640, height: 480, x: 1900 }, { ...around, x: 0.5 }, { ...around, y: 1e9 }, { ...around, z: 1 }]) {
+    assert.equal((await f.save(f.owner, 0, invalid, draftScope)).status, 400);
+  }
+  const before = await f.call(f.owner, f.board);
+  assert.deepEqual((await f.save(f.owner, 0, around, draftScope)).data.canvasBounds, { version: 1, bounds: around });
+  assert.deepEqual((await owner.connection.next(item => item.type === 'board-canvas-bounds')).canvasBounds, { version: 1, bounds: around });
+  assert.deepEqual((await former.connection.next(item => item.type === 'board-canvas-bounds')).canvasBounds, { version: 1, bounds: null });
+  const after = await f.call(f.owner, f.board);
+  assert.deepEqual(after.data.objects, before.data.objects);
+  assert.equal(after.data.revision, before.data.revision);
+
+  await f.restart();
+  const reopened = await f.open(f.owner, true, true);
+  assert.deepEqual(reopened.snapshot.canvasBounds, { version: 1, bounds: around });
+  assert.deepEqual((await f.open(f.viewer)).snapshot.canvasBounds, { version: 1, bounds: null });
+  const scope = reopened.snapshot.draftScope;
+  // Déplacer le cadre sans changer sa taille est un changement ; revenir à l’origine efface le centre.
+  assert.deepEqual((await f.save(f.owner, 1, { ...around, x: -40 }, scope)).data.canvasBounds, { version: 2, bounds: { ...around, x: -40 } });
+  assert.deepEqual((await f.save(f.owner, 2, { width: 640, height: 480, x: 0, y: 0 }, scope)).data.canvasBounds, { version: 3, bounds: bounded.bounds });
+  assert.deepEqual((await f.get(f.owner)).data.canvasBounds, { version: 3, bounds: bounded.bounds });
+});
+
+test('le serveur juge la place d’un objet d’après le centre du cadre', async () => {
+  const { centeredOnCanvas, fitsOnCanvas } = await import('../../server/canvas-area.mjs');
+  const { isSelectionLockTarget } = await import('../../server/sticky-lock-batch.mjs');
+  const { imageSizeWithinCanvas } = await import('../../server/image-sizing.mjs');
+  const bounds = { width: 640, height: 480, x: 1900, y: 1270 };
+  const note = { type: 'sticky', x: 1800, y: 1200, w: 200, h: 140 };
+  assert.equal(isSelectionLockTarget(note, bounds), true);
+  assert.equal(isSelectionLockTarget(note, { width: 640, height: 480 }), false);
+  assert.equal(imageSizeWithinCanvas(note, bounds), true);
+  assert.equal(imageSizeWithinCanvas({ ...note, x: 2100 }, bounds), false);
+  // Centre sur le bord : dessus, mais pas en entier.
+  const edge = { ...note, x: 2220 - 100 };
+  assert.deepEqual([centeredOnCanvas(bounds, edge), fitsOnCanvas(bounds, edge)], [true, false]);
+  assert.deepEqual([centeredOnCanvas(null, note), fitsOnCanvas(undefined, note)], [true, true]);
 });
 
 const previous = process.env.MONAPP_CANVAS_BOUNDS_PREVIOUS;
