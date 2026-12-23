@@ -11,6 +11,7 @@ import { chromium } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
+import { grantEditors } from './load-members.mjs';
 import { browserStartupPhases } from './browser-load-startup.mjs';
 import { awaitDrainedRevision } from './browser-load-timing.mjs';
 import { calibrateProbeClock, chromiumLaunchOptions, loadPhysicalProbeManifest, loadRemoteProbes,
@@ -638,14 +639,9 @@ async function fixture(url, dbPath) {
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, offset) => account(url, `Éditeur ${batch + offset + 1}`)));
-    for (const guest of guests) {
-      const shared = await request(url, `${path}/share`, {
-        cookie: owner.cookie, method: 'POST', body: { email: guest.email, role: 'editor' },
-      });
-      assert.equal(shared.status, 200);
-      actors.push(guest);
-    }
+    actors.push(...guests);
   }
+  grantEditors(dbPath, boardId, owner, actors.slice(1));
   assert.equal(new Set(actors.map(({ id }) => id)).size, clients, 'Les comptes éditeurs de recette doivent être distincts.');
   const targets = objects.sort((left, right) => Math.abs(left.x) + Math.abs(left.y) - Math.abs(right.x) - Math.abs(right.y))
     .slice(0, clients).map(({ id, x, y }) => ({ id, x, y }));

@@ -9,6 +9,7 @@ import { Worker } from 'node:worker_threads';
 import { WebSocket } from 'ws';
 import { createStore } from '../server/store.mjs';
 import { account, request, temporaryDatabase } from '../tests/product/support.mjs';
+import { grantEditors } from './load-members.mjs';
 import { createSearchExercise } from './load-search.mjs';
 
 const { values } = parseArgs({ options: {
@@ -90,14 +91,9 @@ async function createFixture(url, dbPath) {
   const actors = [owner];
   for (let batch = 1; batch < clients; batch += 8) {
     const guests = await Promise.all(Array.from({ length: Math.min(8, clients - batch) }, (_, index) => account(url, `Éditeur ${batch + index + 1}`)));
-    for (const guest of guests) {
-      const response = await request(url, `${path}/share`, {
-        cookie: owner.cookie, method: 'POST', body: { email: guest.email, role: 'editor' },
-      });
-      assert.equal(response.status, 200);
-      actors.push(guest);
-    }
+    actors.push(...guests);
   }
+  grantEditors(dbPath, boardId, owner, actors.slice(1));
   return { boardId, path, actors, initialIds, owner };
 }
 
