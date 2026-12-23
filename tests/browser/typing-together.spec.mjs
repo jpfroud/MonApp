@@ -39,8 +39,8 @@ const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
 }));
 
 /** Anne et Bruno, éditeurs du même tableau, chacun dans son navigateur, devant un seul objet au centre. */
-async function together(page, browser, object, prepare) {
-  const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+async function together(page, browser, object, prepare, options) {
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', ...options });
   const other = await context.newPage();
   await prepare?.(other);
   const received = [];
@@ -294,7 +294,7 @@ test('accès au tableau supprimé pendant la saisie d’une cellule : son texte 
 test('accès supprimé avant que la page ait pu relire un texte fini hors ligne : il revient à son auteur', async ({ page, browser }) => {
   let link;
   const { context, id, other, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
-    async view => { link = await network(view); });
+    async view => { link = await network(view); }, { serviceWorkers: 'block' });
   try {
     await link.cut();
     await write(other);

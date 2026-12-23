@@ -865,7 +865,7 @@ function withoutCellText(object: BoardObject, { row, column }: TableCell) {
 }
 
 /** L’objet tel que le montre la frappe d’une autre personne, sans mise en forme. Rien si elle n’a encore rien changé. */
-function withTyping(object: BoardObject, typed?: readonly TypingPreview[]): BoardObject | undefined {
+function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?: readonly TypingPreview[]): BoardObject | undefined {
   const preview = typed?.[typed.length - 1];
   if (!preview || Boolean(preview.cell) !== (object.type === 'table')) return;
   if (preview.cell) {
@@ -878,6 +878,7 @@ function withTyping(object: BoardObject, typed?: readonly TypingPreview[]): Boar
   if (fieldText(object) === preview.text) return;
   return writtenObject(object, preview, () => {
     const next = { ...object, text: preview.text };
+    if (isMindMapNode(next)) return { ...next, ...resizedMindMapBox(objects, next, fittedMindMapNode(next, null, next)) };
     return object.type === 'text' ? { ...next, ...growText(next, fittedTextHeight(next)) } : next;
   });
 }
@@ -2660,7 +2661,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         } else {
           const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
           const copy = syncedCopies?.get(placed.id);
-          const typed = copy || editingId === object.id ? undefined : withTyping(object, typingPreviews?.get(placed.id));
+          const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id));
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, labelDraft ? labelDraft.object : typed ?? object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
             labelDraft ? labelDraft.format : typed ? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
@@ -2809,7 +2810,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       for (const [id, writers] of current.current.typing?.overlay.byObject ?? []) {
         const placed = objects.get(id);
         if (!placed || !objectIsVisible(placed, view, objects, camera.zoom)) continue;
-        const object = withTyping(placed, writers) ?? placed;
+        const object = withTyping(placed, previousObjects.current, writers) ?? placed;
         const straight = lineObject(object);
         const shown = shownFrame(object);
         const box = straight ? objectBounds(object, objects, camera.zoom) : { x: shown.x, y: shown.y, width: shown.w, height: shown.h };
