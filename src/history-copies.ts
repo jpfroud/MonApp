@@ -14,10 +14,6 @@ function withCopies(value: unknown, copies: ReadonlyMap<string, string>): unknow
  * Rétablir une création pose des copies. Les étapes qu’il reste à rétablir (déplacer, espacer, changer la forme d’un collage)
  * visent alors ces copies ; sans cela, elles chercheraient les objets d’origine, disparus.
  */
-export function followCopies<T extends { undo: unknown[]; redo: unknown[] }>(history: T[], copies: ReadonlyMap<string, string>): T[] {
-  return history.map(step => {
-    const undo = withCopies(step.undo, copies) as T['undo'];
-    const redo = withCopies(step.redo, copies) as T['redo'];
-    return undo === step.undo && redo === step.redo ? step : { ...step, undo, redo };
-  });
+export function followCopies<T extends object>(history: T[], copies: ReadonlyMap<string, string>): T[] {
+  return history.map(step => withCopies(step, copies) as T);
 }

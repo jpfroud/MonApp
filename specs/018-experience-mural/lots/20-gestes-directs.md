@@ -44,13 +44,14 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 - Une note, une forme, un texte, une carte ou un nœud, seul sélectionné : le premier caractère ouvre la saisie et s’écrit à la fin du texte, une seule fois. Même chose pour une forme juste posée.
 - `N`, `é`, `@`, `^` puis `e`, `¨` puis `i`, frappe rapide et saisie composée donnent le même texte que dans un champ ordinaire, sous Chromium, Firefox et WebKit.
-- Rien d’inscriptible sélectionné, plusieurs objets, objet verrouillé, copie liée, objet d’une autre personne en mode privé, lecture seule : rien ne s’écrit, les raccourcis d’une lettre gardent leur effet.
+- Rien d’inscriptible sélectionné, plusieurs objets, objet verrouillé, copie liée, objet d’une autre personne en mode privé, lecture seule : rien ne s’écrit, les raccourcis d’une lettre gardent leur effet. Un texte resté ouvert, faute de réponse du serveur, ne bloque pas ces raccourcis.
+- Taper pendant que la note précédente s’enregistre, même sans pause : la frappe s’écrit dans l’objet choisi dès la réponse, entière et dans l’ordre. S’il n’est plus choisi, un message le dit. Deux exceptions figurent dans les limites : une espace ou un signe de zoom en tête sur un objet choisi, et l’accent d’une touche morte.
 - `Ctrl` et `Cmd` inchangés : copier, couper, coller, tout sélectionner, annuler, grouper. Flèches, `Suppr`, `Entrée`, `Échap`, `Espace` et `Tab` aussi.
 - `C`, `H`, `X`, `Z` **maintenus** gardent leur geste, même avec une note sélectionnée.
 - Une seule annulation efface toute la saisie ; l’objet revient à son texte d’avant.
 - Au doigt, sélectionner un objet n’ouvre pas le clavier de l’écran.
 
-**2. Zone ou tableau neuf.** Posé d’un clic, d’un glisser ou au clavier : le titre de la zone, libre ou en grille, est ouvert et remplacé par la frappe ; la première cellule du tableau reçoit la frappe. Échap referme sans rien changer.
+**2. Zone ou tableau neuf.** Posé d’un clic, d’un glisser ou au clavier : le titre de la zone, libre ou en grille, est ouvert et remplacé par la frappe ; la première cellule du tableau reçoit la frappe. Échap referme sans rien changer. Annuler, sans avoir rien écrit, retire la zone ou le tableau.
 
 **3. Glisser depuis la barre de gauche.** Glisser une icône pose, là où on lâche, le dernier objet utilisé avec cet outil. Un aperçu suit le pointeur. Échap, un lâcher hors du tableau ou la perte de la fenêtre n’ajoutent rien. Un simple clic ouvre toujours le panneau.
 
@@ -58,7 +59,7 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 **5. Curseur là où l’on clique.** À la souris, le premier clic choisit l’objet. Le suivant, sur une ligne de texte, y place le curseur. Deux clics prennent le mot, trois tout le texte. Vaut pour une note, un texte, un rectangle ou une ellipse, même tournés. Glisser par le texte déplace toujours l’objet. Verrou, lecture seule, objet privé d’une autre personne : rien ne s’ouvre.
 
-**6. Tab.** Dans une note qui a du texte, Tab l’enregistre et ouvre la suivante, du même style, où que soit le curseur et même si un mot est choisi. Une note vide n’en ajoute pas. Une liste garde Tab pour ses niveaux. Échap puis Tab entre dans la barre de la note.
+**6. Tab.** Dans une note qui a du texte, Tab l’enregistre et ouvre la suivante, du même style, où que soit le curseur et même si un mot est choisi. Une note vide n’en ajoute pas. Dans une liste, Tab change le niveau ; quand c’est impossible (première puce, troisième niveau), il ne fait rien et la frappe continue au même endroit. Échap puis Tab entre dans la barre de la note. Ce qui est tapé avant que la note suivante s’ouvre s’y écrit.
 
 ## Plan court
 
@@ -84,11 +85,22 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Un tableau neuf naît vide, trois lignes et trois colonnes | Garder l’en-tête d’exemple « Nom, Statut, Responsable » | La frappe devait d’abord effacer un exemple. Les tableaux déjà posés ne changent pas | `blankTable` dans `Canvas.tsx` |
 | Un clic à côté des lignes n’ouvre rien ; un double-clic à côté place le curseur à la fin | Tout sélectionner, comme avant | Rien ne s’efface par erreur, et la note reste facile à déplacer | `clickedLabel` dans `Canvas.tsx` |
 | Entrée, le menu et la création choisissent toujours tout le texte ; titre de zone, connecteur et carte aussi, au double-clic | Placer le curseur partout | L’aide ne parle que du clic dans le texte ; un titre se remplace le plus souvent en entier | Même fonction |
-| Au doigt, deux touchers ouvrent la saisie, un seul choisit | Ouvrir au deuxième toucher simple | Le clavier de l’écran ne doit pas surgir pendant qu’on déplace une note | `caretPress` dans `Canvas.tsx` |
+| Ctrl+F depuis un texte ou une cellule ouverts ouvre la recherche du tableau, et garde ce qui est écrit | Laisser la recherche du navigateur | Elle ne trouve rien sur un canevas, et davantage d’objets s’ouvrent maintenant dès la pose | `searchesFromBoardText` dans `src/typing/typed-keys.ts` |
+| Au doigt et au stylet, deux touchers ouvrent la saisie, un seul choisit | Ouvrir au deuxième toucher simple | Le clavier de l’écran ne doit pas surgir pendant qu’on déplace une note | `caretPress` dans `Canvas.tsx` |
 | Tab ajoute la note suivante depuis n’importe où dans le texte | Garder la fin du texte seulement | C’est le geste de l’aide, et le double-clic choisit maintenant un mot. Les specs 001 et 015 sont mises d’accord | Une condition dans l’éditeur de `Canvas.tsx` |
-| Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone ou la note à peine posée disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx` |
-| Une note ou une zone retirée par « Annuler » quitte aussitôt la sélection | Attendre la réponse du serveur | Une lettre tapée juste après s’écrivait dans l’objet en train de disparaître, au lieu de choisir l’outil | `withoutRemoved` dans `App.tsx` |
-| `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | `holdDelay` dans `src/typing/use-typing-field.ts` |
+| Dans une liste, Tab ne quitte jamais le texte ; Échap en sort. Un nœud de carte mentale garde Tab pour son enfant, une cellule de tableau pour ses boutons | Laisser Tab aller à la barre, ou à la note suivante | La suite de la frappe tombait sur un bouton ou dans une autre note. Demandé par l’audit, oublié à la première livraison | Une condition dans l’éditeur de `Canvas.tsx` |
+| Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone, la note ou le tableau à peine posé disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx`, `undo` dans `TableCellLayer.tsx` |
+| Annuler après un gras, une liste ou un collage, sans rien avoir tapé, rend le texte tel qu’à l’ouverture. Un gras choisi pour la frappe à venir s’ôte d’abord | Revenir geste par geste | Le champ du navigateur ne connaît pas la mise en forme. Un historique complet dans le texte touche au lot 24 | `undoing` dans `Canvas.tsx` |
+| La frappe attend la fin de l’enregistrement précédent, puis s’écrit d’un bloc | La refuser par un message, ou ouvrir deux textes à la fois | Une note mise en forme n’est libérée qu’à la réponse du serveur. Avec 150 ms de réseau, « note » tapé après un clic se perdait entièrement | `keep` et `release` dans `src/typing/use-typing-field.ts` |
+| Échap, Tab et Entrée tapés pendant cette attente sont rejoués à leur place : la suite va dans la même note, la suivante ou une nouvelle branche | Les ignorer | On enchaîne sans regarder si le serveur a répondu | `replayedKeys` dans `src/typing/use-typing-field.ts` |
+| Un texte se ferme et le suivant s’ouvre dans le même affichage ; dans une grille, la frappe attend que la note soit confirmée | Laisser deux affichages successifs | En tapant sans pause pendant la réponse du serveur, le début se perdait le plus souvent, et dans une grille les lettres retournaient dans la note précédente | `openAtOnce` et les deux `flushSync` de fin d’enregistrement dans `Canvas.tsx` |
+| Une frappe toute effacée pendant l’attente garde la main sur Retour arrière ; l’objet choisi reste fermé | Rendre la touche au tableau | Un Retour arrière de trop aurait supprimé la note choisie, alors que rien ne se voit encore à l’écran | `keep` dans `src/typing/use-typing-field.ts` |
+| Une branche de carte mentale demandée par Tab n’est pas créée si l’on est parti ailleurs avant la réponse du serveur | La créer sans l’ouvrir | Elle prenait le curseur au champ de recherche, ou la frappe à l’objet choisi entre-temps | `addBranch` dans `Canvas.tsx` |
+| Une carte neuve s’ouvre par son titre, remplacé par la frappe | La laisser seulement choisie | La frappe s’ajoutait à l’exemple : « CarteBudget » | `placePanelObject('card', …)` dans `App.tsx` |
+| Poser une zone en grille, même autour d’une seule note choisie, ou une note dans une grille retire la sélection précédente | L’attendre | Leur texte s’ouvre à la réponse du serveur : la frappe allait à l’objet choisi avant | `createGridArea` dans `App.tsx`, `createStickyOnCanvas` dans `Canvas.tsx` |
+| Parcourir les objets au clavier (Tab, ou Alt avec une flèche, Origine, Fin ou H) rend le curseur au tableau | Garder le champ discret | Un lecteur d’écran annoncerait ce champ à chaque pas | `browsesByKey` dans `src/typing/typed-keys.ts` |
+| Un objet retiré, par `Suppr` ou « Annuler », ne reçoit plus la frappe, même si le serveur n’a pas encore répondu | Attendre la réponse | La lettre suivante s’écrivait dans l’objet en train de disparaître, au lieu de choisir l’outil | `awaitsRemoval` dans `App.tsx` |
+| `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux. Le délai seul décide : un clavier vif répète une lettre à peine appuyée | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
 | Une zone existante se renomme par double-clic ; un tableau choisi par sa bordure ne reçoit pas la frappe | Écrire dans le titre ou la première cellule | C’est ce que dit l’aide. Cliquer dans une zone la sélectionne : une lettre la renommerait par accident | Même fonction |
 | Une icône glissée avant tout choix pose un sourire ; « Images » sans image déjà posée ouvre son panneau | Ne rien faire | Un outil qui se glisse doit toujours répondre. L’aide ne dit que « last-used object » | `toolDrags` dans `App.tsx` |
@@ -104,10 +116,13 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 ## Limites connues
 
 - L’accent d’une touche morte se perd sur la première lettre dans trois cas : objet choisi au clavier, tablette tactile avec clavier physique, curseur resté sur un bouton de la barre. Dès la deuxième lettre, tout est juste.
+- Pendant qu’un enregistrement se termine, l’accent d’une touche morte se perd à chaque fois : « fête » devient « fete ». Les lettres accentuées qui ont leur propre touche sont justes.
 - Pendant un tour privé, sa propre note déjà posée est un élément à part, sans champ discret : l’accent d’une touche morte s’y perd aussi sur la première lettre.
-- Une copie liée de carte ne reçoit pas la frappe : son texte se modifie sur l’original.
-- Une zone en grille est confirmée par le serveur. Une lettre tapée avant que son titre s’ouvre garde son effet de raccourci.
-- Au téléphone, une note posée dans une zone en grille ou pendant un tour privé ouvre le clavier, sans zoom.
+- Une copie liée, venue d’un autre tableau, ne reçoit pas la frappe. Une carte synchronisée la reçoit, et change aussi son original.
+- Une zone en grille est confirmée par le serveur. Une lettre tapée avant que son titre s’ouvre garde son effet de raccourci ; elle ne va plus à l’objet choisi avant.
+- Au téléphone, une note posée dans une zone en grille ou pendant un tour privé s’ouvre sans zoom. Dans une grille, ou si l’on touche « Post-it » pendant un enregistrement, le clavier peut demander un toucher de plus : à essayer sur un vrai téléphone.
+- Dans un texte où l’on a aussi tapé, Annuler reste celui du navigateur : il efface la frappe, pas le gras. C’était déjà le cas ; à voir avec le lot 24.
+- Autre objet choisi pendant un enregistrement : une espace, « + » ou « - » en tête de la frappe n’est pas gardé, car ces touches commandent la vue. Après Tab, elles s’écrivent, et « - » suivi d’une espace commence une liste.
 - Tableau visiteur : `+` et `-` n’y zooment pas encore, et la barre de la note se réduit au format du texte pendant la saisie. Ces deux points relèvent du lot 11.
 
 ## Reste à faire, hors de ce lot
@@ -118,7 +133,7 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 
 ## Résultat
 
-Livré le 22 décembre 2026 : points 1 à 4 et tableau neuf vide dans `01ecd06c`, curseur, Tab et annulation dans `5c22715e`. Rien ne change côté serveur ni dans les tableaux existants.
+Livré les 22 et 23 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Curseur, Tab et annulation : `5c22715e`. Frappe pendant un enregistrement et corrections des trois relectures : `69444e8d`, `e4f54fb3`, `7d3b425b`, `af969b5f`, `77cfe12d`, `b5fa4096` et `e5c9f6c2`. Rien ne change côté serveur ni dans les tableaux existants.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -127,7 +142,8 @@ Livré le 22 décembre 2026 : points 1 à 4 et tableau neuf vide dans `01ecd06c`
 | Glisser depuis la barre | Post-it, Texte, Formes, Icônes, Images, Carte mentale et Tableaux se glissent. L’aperçu suit le pointeur ; l’objet posé reçoit aussitôt la frappe. |
 | Téléphone | Toucher « Post-it » pose la note, s’en approche et ouvre le clavier. « Dessiner » et « Photo » sont dans la barre du bas. Pour leur faire place, « Icônes », « Images », « Carte mentale » et « Tableaux et zones » passent sous « Plus d’outils ». |
 | Curseur | Un clic dans le texte d’un objet déjà choisi y place le curseur ; deux prennent le mot, trois tout le texte. |
-| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. |
+| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. Dans une liste, il change le niveau ou ne fait rien. |
+| Réseau lent | Taper aussitôt après un clic, Tab ou Échap : la frappe attend, puis s’écrit en entier, même sans pause (deux exceptions dans les limites). Si elle n’a plus où aller, un message le dit. |
 | Raccourcis clavier | La liste montre ces gestes. |
 
 ### Essais d’autres lots adaptés
@@ -141,4 +157,12 @@ La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxiè
 
 ### Contrôles
 
-À compléter.
+| Contrôle | Commit | Résultat |
+|---|---|---|
+| Suite navigateur complète, Chromium | `4f2249b5` | 393 fichiers, 1 578 réussis, aucun échec, 4 ignorés d’avance |
+| Parcours du lot et 40 fichiers voisins, Chromium | `ca133d54` | 50 fichiers, 421 réussis, aucun échec, 2 ignorés d’avance |
+| `pnpm check` et construction | `ca133d54` | passés |
+
+**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : trois. Tous les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf l’accent d’une touche morte pendant un enregistrement, écrit dans les limites.
+
+**Pas essayé** : vrai téléphone, stylet, lecteur d’écran, clavier Mac.

@@ -1,4 +1,5 @@
 import { boardCoverHeight, boardCoverWidth } from './board-cover-preview.ts';
+import { encodeCanvas } from './encode-canvas.ts';
 
 export const boardCoverPresets = [
   { id: 'workshop', label: 'Atelier', colors: ['#f8f0df', '#afe9dc', '#006e6c'] },
@@ -152,12 +153,9 @@ async function renderPreset(id: string, width: number, height: number): Promise<
   context.lineJoin = 'round';
   context.scale(width / boardCoverWidth, height / boardCoverHeight);
   artwork[preset.id](context, preset.colors);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (blob?.type === 'image/png' && blob.size) resolve(blob);
-      else reject(new Error('Le navigateur n’a pas pu créer la couverture PNG.'));
-    }, 'image/png');
-  });
+  const cover = await encodeCanvas(canvas, 'image/png');
+  if (cover?.type !== 'image/png' || !cover.size) throw new Error('Le navigateur n’a pas pu créer la couverture PNG.');
+  return cover;
 }
 
 export const boardCoverThumbnailWidth = 192;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { presentInWindow, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
@@ -47,7 +47,7 @@ test('board favorites persist and stay private to each account', async ({ page, 
     const sharing = page.getByRole('dialog');
     await sharing.getByLabel('Adresse e-mail').fill(email);
     await sharing.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
-    await sharing.getByRole('button', { name: 'Donner accès' }).click();
+    await sharing.getByRole('button', { name: 'Inviter', exact: true }).click();
     await expect(sharing.getByText(email)).toBeVisible();
     await sharing.getByRole('button', { name: 'Terminé', exact: true }).click();
     await page.locator('.home-mark').click();
@@ -117,7 +117,7 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect.poll(canvasImage).not.toBe(keyboardView);
   await expect(zoom).toHaveText(zoomLevel);
 
-  await page.locator('#present-board').click();
+  await presentInWindow(page);
   await expect(page.getByRole('region', { name: 'Commandes de présentation' })).toBeVisible();
   await expect(minimap).toHaveCount(0);
   await page.keyboard.press('Escape');

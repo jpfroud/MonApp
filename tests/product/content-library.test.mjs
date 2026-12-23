@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { contentLibraryLimits } from '../../server/content-library.mjs';
+import { contentLibraryBodyLimit, contentLibraryLimits } from '../../server/content-library.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { scenePlacementInput } from '../../server/scene-placement.mjs';
@@ -283,6 +283,38 @@ test('le journal de l’organisation dit qui a gardé un contenu et depuis quel 
   assert.doesNotMatch(JSON.stringify(journal), /onfidentiel/u);
 });
 
+test('des enregistrements répétés par un lecteur ne chassent pas les autres événements du journal', async t => {
+  const app = await launch(t);
+  const [owner, member] = await Promise.all(['Camille', 'Robin'].map(name => account(app.url, name)));
+  const ask = async (actor, route, method = 'GET', body) => {
+    const { status, data } = await request(app.url, route, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+    assert.ok(status < 300, `${method} ${route}: ${status} ${JSON.stringify(data)}`);
+    return data;
+  };
+  const { organization } = await ask(owner, '/api/organizations', 'POST', { name: 'Recette' });
+  const base = `/api/organizations/${organization.id}`;
+  const { space } = await ask(owner, `${base}/spaces`, 'POST', { name: 'Espace de recette' });
+  const { token } = await ask(owner, `${base}/invites`, 'POST');
+  await ask(member, '/api/organization-invites/redeem', 'POST', { token });
+  await ask(owner, `/api/spaces/${space.id}/members/${member.id}`, 'PUT', { role: 'viewer' });
+  const [first, second] = [await board(app, owner, { spaceId: space.id }), await board(app, owner, { spaceId: space.id })];
+  const copies = async () => Object.values(await ask(owner, `${base}/audit?type=board.content_saved`)).find(Array.isArray).map(({ actorId, boardId }) => [actorId, boardId]);
+  const keep = async (actor, source) => assert.equal((await save(app, actor, source, [note()])).status, 201);
+  for (let turn = 0; turn < 3; turn++) {
+    const { status, id } = await save(app, member, first, [note()]);
+    assert.equal(status, 201);
+    assert.equal((await call(app, member, 'DELETE', id)).status, 200);
+  }
+  assert.deepEqual(await copies(), [[member.id, first]]);
+  // Une autre personne et un autre tableau ont chacun leur ligne, puis le lendemain une nouvelle.
+  await keep(owner, first);
+  await keep(member, second);
+  assert.deepEqual(await copies(), [[member.id, second], [owner.id, first], [member.id, first]]);
+  sql(app, db => db.prepare("UPDATE organization_audit SET created_at = ? WHERE type = 'board.content_saved'").run(new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()));
+  await keep(member, first);
+  assert.equal((await copies()).length, 4);
+});
+
 test('une carte enregistrée ne garde pas la personne qui en était chargée', async t => {
   const app = await launch(t);
   const owner = await account(app.url, 'Camille');
@@ -359,12 +391,19 @@ test('les limites annoncées sont celles du serveur', async t => {
   const many = Array.from({ length: contentLibraryLimits.objects + 1 }, () => note());
   denied(await save(app, owner, source, many), 413, 'library_item_too_large');
   const picture = { id: randomUUID(), type: 'image', x: 0, y: 0, w: 100, h: 100, url: `data:image/png;base64,${'A'.repeat(740_000)}` };
-  denied(await save(app, owner, source, Array.from({ length: 9 }, () => ({ ...picture, id: randomUUID() }))), 413);
+  const pictures = (count, last) => [...Array.from({ length: count }, () => ({ ...picture, id: randomUUID() })),
+    ...(last ? [{ ...picture, id: randomUUID(), url: `data:image/png;base64,${'A'.repeat(last)}` }] : [])];
+  denied(await save(app, owner, source, pictures(9)), 413, 'body_too_large');
+  // Entre les deux limites, la demande se lit en entier : c’est le contenu lui-même qui est refusé.
+  const between = pictures(8, 372_000);
+  const weight = JSON.stringify({ name: 'Fiche', boardId: source, scene: { objects: between } }).length;
+  assert.ok(weight > contentLibraryLimits.itemBytes && weight < contentLibraryBodyLimit, `${weight}`);
+  denied(await save(app, owner, source, between), 413, 'library_item_too_large');
   for (const name of ['', '   ', 'x'.repeat(contentLibraryLimits.name + 1), 'Cloche \u0007', 12, null]) denied(await save(app, owner, source, [note()], { name }), 400);
   assert.deepEqual(everyRow(app), before);
   assert.equal((await save(app, owner, source, many.slice(1), { name: 'x'.repeat(contentLibraryLimits.name) })).status, 201);
   // Huit images de 740 000 caractères tiennent sous 6 Mo.
-  const heavy = await save(app, owner, source, Array.from({ length: 8 }, () => ({ ...picture, id: randomUUID() })));
+  const heavy = await save(app, owner, source, pictures(8));
   assert.equal(heavy.status, 201);
   assert.ok(heavy.data.item.bytes > 5_920_000);
   assert.equal((await call(app, owner, 'GET', heavy.id)).data.scene.objects[7].url, picture.url);
@@ -416,6 +455,7 @@ test('une scène invalide ou liée à son tableau est refusée entière', async 
     [[first], { gridAreas: [{ objectId: first.id, noteIds: [] }] }],
     [[first], { tableFields: [{ objectId: first.id, fields: [] }] }],
     [[first], { comments: [{ text: 'Privé' }] }],
+    [[{ ...first, type: 'text' }], { textBackgrounds: [{ objectId: first.id, color: ['#ffe08a'] }] }],
   ];
   for (const [objects, extra] of refused) {
     const response = await save(app, owner, source, objects, extra);

@@ -69,15 +69,6 @@
 .facilitation-preview ul { display: flex; flex-wrap: wrap; margin: 0; padding: 4px; border-radius: 10px; background: #fff; box-shadow: var(--bar-shadow, 0 1px 3px #20324426); list-style: none; }
 .facilitation-preview li { display: grid; width: 26px; height: 30px; place-items: center; }
 
-.access-role--choice { min-height: 32px; max-width: 128px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
-.access-role--choice[aria-busy='true'] { opacity: .6; cursor: progress; }
-/* Écran étroit : le nom garde sa ligne, le rôle et les commandes passent dessous. */
-@media (max-width: 480px) {
-  .participants-list li { flex-wrap: wrap; }
-  .participants-list .participant-name { flex-basis: calc(100% - 44px); }
-  .participants-list .access-role { margin-left: 35px; }
-}
-
 .refused-text { width: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #f7f9fb; color: inherit; font: inherit; line-height: 1.45; resize: vertical; }
 
 @media (prefers-reduced-motion: reduce) {

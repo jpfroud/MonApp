@@ -370,6 +370,39 @@ test('prototype readings isolate choices and a copied screen link starts a new r
   }
 });
 
+test('a click draws the next screen at once, without waiting for the browser to be idle', async ({ page }) => {
+  await registerByApi(page, 'Lectrice pressée');
+  const first = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 400, h: 220, text: 'Écran de départ' };
+  const second = { ...first, id: randomUUID(), x: 500, text: 'Écran de confirmation' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Lecture rapide', objects: [first, second] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.addInitScript(() => {
+    window.encodingTimes = [];
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      const started = performance.now();
+      return encode.call(this, blob => {
+        if (type === 'image/jpeg') window.encodingTimes.push(performance.now() - started);
+        callback(blob);
+      }, type, quality);
+    };
+  });
+  await page.goto(`/?board=${board.id}#prototype=${first.id}`);
+  const view = player(page);
+  await actualScreen(view, first);
+  await page.evaluate(() => { window.encodingTimes.length = 0; });
+  for (const [command, frame] of [['Écran suivant', second], ['Écran précédent', first], ['Écran suivant', second]]) {
+    await button(view, command).click();
+    await actualScreen(view, frame);
+  }
+  // Entre deux écrans seulement, Chromium faisait attendre chaque image une seconde entière. La plus rapide des trois
+  // suffit à le voir, même sur une machine chargée.
+  const times = await page.evaluate(() => window.encodingTimes);
+  expect(times).toHaveLength(3);
+  expect(Math.min(...times)).toBeLessThan(900);
+});
+
 test('restarting clears a removed screen from the reading history even if it is restored', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   let writer;

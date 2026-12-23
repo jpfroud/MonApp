@@ -28,7 +28,7 @@ export function frameTitleBox(object, fontSize) {
 
 /** Un titre tient sur une ligne : un retour à la ligne, tapé, collé ou déjà enregistré, cacherait la suite. */
 export function frameTitleText(text = '') {
-  return text.includes('\n') ? text.replace(/^\s*\n\s*|\s*\n\s*$/gu, '').replace(/\s*\n\s*/gu, ' ') : text;
+  return text.includes('\n') ? text.split('\n').map(line => line.trim()).filter(Boolean).join(' ') : text;
 }
 
 export function omitDefaultFrameAppearance(object) {

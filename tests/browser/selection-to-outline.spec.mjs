@@ -117,6 +117,46 @@ async function previewAll(page) {
   return preview(page);
 }
 
+test('cartes, grille, dessin et liaison groupés deviennent une étape, et la zone les emporte ensemble', async ({ page }) => {
+  await registerByApi(page, 'Anne Atelier');
+  const groupId = randomUUID();
+  const card = { id: randomUUID(), type: 'card', text: 'Lancer le pilote', x: -320, y: -80, w: 200, h: 130, groupId };
+  const grid = { id: randomUUID(), type: 'table', text: 'Qui\tQuand\nAnne\tMars', x: -40, y: -60, w: 240, h: 96, groupId };
+  const drawing = { id: randomUUID(), type: 'pen', text: '', x: 240, y: -40, w: 90, h: 60, groupId, points: [{ x: 0, y: 0 }, { x: 40, y: 60 }, { x: 90, y: 10 }] };
+  const link = { id: randomUUID(), type: 'connector', text: '', x: 0, y: 0, w: 0, h: 0, fromId: card.id, toId: grid.id };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Décisions mêlées', objects: [card, grid, drawing, link] } });
+  expect(imported.status()).toBe(201);
+  const path = '/api/boards/' + (await imported.json()).board.id;
+  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
+  await load(page, path.split('/').at(-1));
+
+  await keyboardMenu(page);
+  await (await item(page, toOutline)).press('Enter');
+  const form = await preview(page);
+  await confirm(form).click();
+  await expect(form).toHaveCount(0);
+  const panel = await openPlan(page);
+  await expectOrder(panel, [{ text: title }]);
+  const { objects } = await (await page.request.get(path)).json();
+  const area = objects.find(object => object.type === 'frame');
+  expect(objects.filter(object => object.frameParentId === area.id).map(object => object.id).sort()).toEqual([card.id, grid.id, drawing.id].sort());
+  // Une liaison attachée à ses deux bouts les suit déjà.
+  expect(objects.find(object => object.id === link.id)).toMatchObject({ fromId: card.id, toId: grid.id });
+  // Rien n’a bougé, et la zone entoure tout ce qui la compose.
+  for (const object of [card, grid, drawing]) {
+    const { x, y, w, h } = objects.find(({ id }) => id === object.id);
+    expect([x, y]).toEqual([object.x, object.y]);
+    expect(area.x < x && area.y < y && area.x + area.w > x + w && area.y + area.h > y + h).toBe(true);
+  }
+
+  await panel.getByRole('button', { name: 'Cadrer ' + title, exact: true }).click();
+  await canvas(page).press('ArrowRight');
+  await expect.poll(async () => {
+    const moved = (await (await page.request.get(path)).json()).objects;
+    return [area, card, grid, drawing].map(({ id }) => moved.find(object => object.id === id).x - objects.find(object => object.id === id).x > 0);
+  }).toEqual([true, true, true, true]);
+});
+
 test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et de retrouver les repères et la consigne', async ({ browser, baseURL, page }) => {
   const reader = await browser.newPage({ baseURL });
   try {

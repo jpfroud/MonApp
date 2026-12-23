@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, openBoardHistory, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, registerByApi, showBoardOptionsGroup, openVersionHistory, openVersionDetails } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -25,18 +25,16 @@ test('a named version previews its frozen milestones and restores them to a priv
   await publish(0, first);
   await page.goto(`/?board=${boardId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await openBoardHistory(page);
-  await button(page, 'Enregistrer une version').click();
+  const history = await openVersionHistory(page);
+  await button(history, 'Enregistrer une version').click();
   const save = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
   const versionName = 'Calendrier avant décision';
   await save.getByLabel('Nom de la version').fill(versionName);
   await button(save, 'Enregistrer la version').click();
-  const opener = button(page, `Aperçu de la version ${versionName}`);
-  await expect(opener).toBeVisible();
+  await expect(button(history, `Afficher la version ${versionName}`)).toBeVisible();
   await publish(1, changed);
 
-  await opener.press('Enter');
-  const preview = page.getByRole('dialog', { name: versionName, exact: true });
+  const preview = await openVersionDetails(page, versionName);
   const summary = preview.locator('.version-preview-milestones summary');
   await expect(summary).toContainText('Jalons de la version');
   await summary.press('Enter');
