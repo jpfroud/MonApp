@@ -2637,7 +2637,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
     if (object.id !== objectId || !isVisitorRemovableNote(object) || hasRichTextLinks(format)
       || visitorNoteState(object, format) !== before?.noteState) throw visitorNoteRemovalUnavailable();
-    presentationOutline.requireRecoverable(boardId, null, object, object, beforeRemoval(boardId, cutoff));
+    // La note se juge telle qu’elle reviendra : hors de sa zone, si elle n’y tient plus entièrement.
+    const { object: returned } = followVisitorArea(boardId, { kind: 'create', object });
+    presentationOutline.requireRecoverable(boardId, null, object, returned, beforeRemoval(boardId, cutoff));
     return commitVisitorScene(session, { id, kind: 'create', object }, session.revision + 1, null, null, format ?? undefined);
   }
 
@@ -2837,6 +2839,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (!hasVisitorNoteValues(current, kind === 'undo' ? source.patch : before)) throw conflict();
     const patch = kind === 'redo' ? source.patch : (Object.hasOwn(before, 'text') ? { text: before.text ?? '' } : before);
+    visitorEdits.requireInside(session.id, { kind: 'update', objectId, patch });
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, visitorNoteTextStyleField(patch));
   }
 

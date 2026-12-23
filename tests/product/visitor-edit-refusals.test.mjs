@@ -184,12 +184,17 @@ test('malformed or oversized values are refused before anything is written', asy
   await accepted(guest.edit([create(picture(exact))]));
 
   const away = sticky(3000, 0);
-  await accepted(guest.edit([create(away)]));
+  const earlier = sticky(3000, 400);
+  await accepted(guest.edit([create(away), create(earlier)]));
+  const broughtEarlier = randomUUID();
+  await accepted(guest.post({ id: broughtEarlier, kind: 'update', objectId: earlier.id, expectedCreatedRevision: await guest.generation(earlier.id),
+    expected: { x: 3000, y: 400 }, patch: { x: 0, y: 1300 } }));
   const brought = await accepted(guest.edit([await update(away, { x: 0, y: 1500 })]));
   const { draftScope } = await scene();
   assert.equal((await server.call(`${path}/appearance/canvas-bounds`, { ...owner, method: 'PATCH',
     body: { expectedVersion: 0, draftScope, bounds: { width: 4000, height: 4000 } } })).status, 200);
   await refused(() => guest.history('undo', brought.history.undo), 'visitor_history_conflict', 'reprise d’une place hors du canevas');
+  await refused(() => guest.history('undo', broughtEarlier), 'visitor_edit_bounds', 'reprise d’un ancien geste');
   // Une page ouverte avant la commande générale n’en sort pas davantage.
   const { w, h, ...far } = sticky(5000, 0);
   await refused(() => guest.post({ id: randomUUID(), kind: 'create', object: { ...far, w, h } }), 'visitor_edit_bounds', 'ancienne commande, création');

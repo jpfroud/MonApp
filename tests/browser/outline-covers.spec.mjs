@@ -35,6 +35,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await button(ownerPlan, 'Masquer Décision').click();
     await button(ownerPlan, 'Masquer Réponse 42').click();
     await expect(button(ownerPlan, 'Révéler Réponse 42')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ownerPlan.getByText('les membres et les visiteurs qui peuvent modifier la reçoivent')).toBeVisible();
     for (const page of [owner, reader]) await expect(curtains(page)).toHaveCount(2);
     // Le nom d’une zone reste lisible ; le texte d’un post-it en est le contenu, il disparaît aussi du plan.
     await expect(readerPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);

@@ -142,6 +142,50 @@ test('undoing never lifts a curtain: neither a move made before it, nor a deleti
   assert.equal((await current(moved.id)).text, 'Déplacée avant');
 });
 
+test('the removal of an older page brings no note back into the open', { timeout: 15_000 }, async t => {
+  const zone = frame(1000, 0);
+  // Rangée dans la zone, cette note en dépasse : sa suppression la rendrait détachée, donc à découvert.
+  const wide = sticky(1500, 100, { text: 'Dépasse de la zone', frameParentId: zone.id });
+  const whole = sticky(1040, 100, { text: 'Tient dans la zone', frameParentId: zone.id });
+  const { server, owner, boardId, guest, current } = await visitorWorkshop(t, [zone, wide, whole]);
+  const cover = covers({ server, owner, boardId });
+  await cover.pin(zone);
+  await cover.turn('hide', zone);
+  const older = { 'X-MonApp-Visitor-Note-Removal': '1' };
+  const remove = async object => {
+    const { revision, contribution } = await guest.read(older);
+    const { createdRevision } = contribution.notes.find(({ id }) => id === object.id);
+    const id = randomUUID();
+    await accepted(guest.post({ id, kind: 'delete', objectId: object.id, observedRevision: revision, expectedCreatedRevision: createdRevision }, older));
+    return id;
+  };
+  const undo = targetOperationId => guest.post({ id: randomUUID(), kind: 'undo', removeNote: true, targetOperationId }, older);
+
+  const removedWhole = await remove(whole);
+  await accepted(undo(removedWhole));
+  assert.equal((await current(whole.id)).frameParentId, zone.id);
+  await refused(undo(await remove(wide)));
+  assert.equal(await current(wide.id), undefined);
+
+  const again = await remove(whole);
+  await (await server.member(owner, boardId)).write(zone.id, { x: 3000 });
+  await refused(undo(again));
+  assert.equal(await current(whole.id), undefined);
+});
+
+test('a hidden area cannot be taken out of its step to uncover what sticks out of it', { timeout: 15_000 }, async t => {
+  const step = frame(1000, 0);
+  const inner = frame(1300, 100, { w: 300, h: 200, text: 'Sous-zone', frameParentId: step.id });
+  const note = sticky(1500, 120, { text: 'Dépasse de l’étape', frameParentId: inner.id });
+  const { guest, scene, update, ...workshop } = await visitorWorkshop(t, [step, inner, note]);
+  const cover = covers(workshop);
+  await cover.pin(step);
+  await cover.turn('hide', step);
+  const before = (await scene()).objects;
+  await refused(guest.edit([await update(inner, { x: 1300, y: 100 }, { frameParentId: null })]));
+  assert.deepEqual((await scene()).objects, before);
+});
+
 test('a guest cannot undo the creation of an object that became a hidden step', { timeout: 15_000 }, async t => {
   const { guest, scene, ...workshop } = await visitorWorkshop(t);
   const cover = covers(workshop);

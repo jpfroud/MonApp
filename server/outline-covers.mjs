@@ -77,8 +77,11 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
             // Une étape masquée le reste où qu’elle aille ; ce qui est posé dessus, lui, pourrait se découvrir.
             watchOthers(other => !before.has(other.id) && !before.nested(other) && isLaidOn(other, object));
           } else if (before.hides(object)) {
-            if (next) watched.add(object.id);
-            else watchOthers(({ fromId, toId }) => fromId === object.id || toId === object.id);
+            if (next) {
+              watched.add(object.id);
+              // Une zone cachée porte son contenu : détachée de l’étape, elle pourrait en découvrir ce qui dépasse.
+              if (object.type === 'frame') watchOthers(before.nested);
+            } else watchOthers(({ fromId, toId }) => fromId === object.id || toId === object.id);
           }
         },
         check() {
