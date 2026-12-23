@@ -106,6 +106,25 @@ Après le démarrage, `/api/health` contrôle le service. Sur `/api/auth/oidc/co
 
 Dans les deux modes, vérifier qu’un lecteur reste lecteur, qu’un utilisateur sans accès ne voit pas un tableau privé, que les mises à jour WSS arrivent en direct et qu’un lien visiteur respecte les droits du tableau.
 
+### Fermer l’inscription par mot de passe
+
+Par défaut, une personne peut encore créer un compte avec une adresse et un mot de passe, à côté du SSO : l’adresse n’est pas vérifiée, et ce compte échappe à l’annuaire. **Avec le SSO, fermer cette inscription.**
+
+1. Créer d’abord un compte local de secours et garder son mot de passe dans le coffre. Il entre par `/?login=local`, même si le fournisseur est en panne.
+2. Sur OpenShift, ajouter `--close-registration` à la commande `render-oidc.mjs`. Sur Compose, exécuter `export MONAPP_PASSWORD_REGISTRATION=0`. Toute valeur autre que `0` ou `1` bloque le démarrage.
+3. Vérifier que `/api/auth/oidc/config` contient `"registration":false`, que la page de connexion ne propose plus **Créer un compte** ni le tableau d’exemple, et que le compte de secours entre.
+
+Les comptes existants gardent leur mot de passe et leurs tableaux. Une invitation ne crée pas de compte : la personne invitée se connecte d’abord par le SSO. Une version antérieure de Canevif ignore ce réglage et rouvre l’inscription. Pour revenir en arrière, retirer l’option ou remettre `1`.
+
+Pour créer un compte de secours alors que l’inscription est déjà fermée, ou remplacer un mot de passe perdu, lancer sur le serveur :
+
+```bash
+node server/manage-accounts.mjs password --email secours@example.test --create "Compte de secours"
+node server/manage-accounts.mjs password --email personne@example.test
+```
+
+La seconde commande ferme toutes les sessions du compte ; un tableau déjà ouvert se ferme en 25 secondes au plus. Les jetons de lecture créés par la personne restent valables jusqu’à leur échéance. Le mot de passe s’affiche une seule fois : le remettre par un canal sûr, sans l’écrire dans un ticket ni un journal de commandes. Un compte SSO ou géré par l’annuaire est refusé.
+
 ## 5. Récupérer l’accès et revenir au mode manuel
 
 - **Fournisseur indisponible ou tentative interrompue.** Ouvrir `/?login=local` sur le site Canevif pour utiliser un mot de passe existant. Ce chemin ne donne aucun mot de passe à un compte créé par SSO et ne contourne aucune politique obligatoire. Pour un compte exclusivement SSO, rétablir l’accès chez le fournisseur avec le même émetteur et le même sujet, puis utiliser **Se connecter avec mon organisation**.

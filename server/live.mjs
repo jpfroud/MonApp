@@ -1969,6 +1969,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
+  function endSession(hash, { renewed = false } = {}) {
+    const connections = sessions.get(hash);
+    if (!connections) return;
+    const reason = renewed ? 'Session renewed' : 'Session ended';
+    for (const client of connections) client.accessRevoked = true;
+    for (const client of connections) disconnect(client, reason);
+  }
+
   const timer = setInterval(flushPresence, presenceInterval);
   const operationTimer = setInterval(() => {
     for (const room of rooms.values()) flushOperations(room);
@@ -1981,6 +1989,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }, 5000).unref();
   const heartbeat = setInterval(() => {
     const time = Date.now();
+    // Une commande d’exploitation ferme des sessions sans passer par ce processus.
+    for (const hash of [...sessions.keys()]) {
+      if (!store.sessionInfo(hash)) endSession(hash);
+    }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);
@@ -2320,13 +2332,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         broadcast(room, { type: 'card-assignees', assignments: store.cardAssignees(boardId) });
       }
     },
-    endSession(hash, { renewed = false } = {}) {
-      const connections = sessions.get(hash);
-      if (!connections) return;
-      const reason = renewed ? 'Session renewed' : 'Session ended';
-      for (const client of connections) client.accessRevoked = true;
-      for (const client of connections) disconnect(client, reason);
-    },
+    endSession,
     restartConnections() {
       flushCanvasWrites();
       for (const room of rooms.values()) flushOperations(room);

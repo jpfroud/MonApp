@@ -465,7 +465,7 @@ function formatDate(value: string) {
 }
 
 type IdentityOutcome = 'linked' | 'error' | null;
-type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true };
+type IdentityConfig = { enabled: boolean; linked: boolean; autoLogin?: true; registration?: false };
 type InvitationRecovery = { accountId: string; invitation: IdentityInvitation; reason: 'proof' | 'interrupted'; identityFailed?: boolean };
 const identityError = 'La connexion avec votre organisation n’a pas pu être confirmée.';
 
@@ -484,7 +484,7 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed }: {
+function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed, registration }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
   invitationPending: boolean;
@@ -494,8 +494,11 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
   boardPending?: string;
   identityEnabled: boolean;
   identityFailed: boolean;
+  /** Fermée par l’installation : seuls les comptes qui existent entrent par mot de passe. */
+  registration: boolean;
 }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [chosenMode, setMode] = useState<'login' | 'register'>('login');
+  const mode = registration ? chosenMode : 'login';
   const [working, setWorking] = useState<'form' | 'demo' | null>(null);
   const [workingIdentity, setWorkingIdentity] = useState(false);
   const [error, setError] = useState('');
@@ -546,6 +549,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-primary auth-submit" disabled={!!working || workingIdentity}>{working === 'form' ? 'Connexion en cours…' : mode === 'login' ? 'Se connecter' : 'Créer mon compte'}<Icon name="arrow" size={17}/></button>
     </form>
+    {mode === 'login' && <p className="auth-hint">Mot de passe oublié&#8239;? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.</p>}
     {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
     {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
       beforeRedirect={participationId ? () => {
@@ -559,11 +563,11 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
         forgetReplayIntent();
         return rememberBoardIntent(boardPending);
       } : undefined}/>}
-    <div className="auth-switch">
+    {registration && <div className="auth-switch">
       {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
       <button type="button" className="text-button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }} disabled={!!working || workingIdentity}>{mode === 'login' ? 'Créer un compte' : 'Se connecter'}</button>
-    </div>
-    {!invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
+    </div>}
+    {registration && !invitationPending && !participationId && !replayDestination && <button id="demo-entry" type="button" className="button button-demo" onClick={() => void enterDemo()} disabled={!!working || workingIdentity}><Icon name="spark" size={16}/>{working === 'demo' ? 'Création du tableau…' : 'Essayer avec un tableau exemple'}</button>}
   </AuthShell>;
 }
 
@@ -1123,7 +1127,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -2049,7 +2053,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     </Dialog>}
     {profileTrigger && <AccountProfile user={user} request={request} restoreFocus={profileTrigger} onUser={inbox.onUser} close={() => setProfileTrigger(null)}/>}
     {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
-      <AccountSessions request={request}/>
+      <AccountSessions request={request} accountId={user.id}/>
     </Dialog>}
     {archiveTrigger && <Dialog title="Tableaux archivés" icon="trash" restoreFocus={archiveTrigger} onClose={() => setArchiveTrigger(null)}>
       <ArchiveLibrary request={request} openBoard={(id, outcome) => {
