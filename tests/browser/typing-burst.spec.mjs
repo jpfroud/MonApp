@@ -7,7 +7,9 @@ const note = { id: 'note', type: 'sticky', x: -260, y: -100, w: 200, h: 200, tex
 const node = { id: 'note', type: 'rect', shape: 'rounded-rectangle', text: 'Première', x: -250, y: -40, w: 180, h: 80, mindMapParentId: null };
 
 for (const [name, source, grid] of [['une note', note], ['une note d’une zone en grille', note, true], ['un nœud de carte mentale', node]]) {
-  test(`${name} puis Tab, sans cesser de taper : chaque lettre arrive dans la suite, dans l’ordre`, async ({ page }) => {
+  test(`${name} puis Tab, sans cesser de taper : chaque signe arrive dans la suite, dans l’ordre`, async ({ page }) => {
+    // Le premier règle le zoom quand rien ne s’écrit.
+    const typed = `-${letters}`;
     const network = await slowReceipts(page);
     await registerByApi(page, 'Anne Rafale');
     const response = await page.request.post('/api/boards/import', { data: { name: 'Frappe sans pause', objects: [source] } });
@@ -27,15 +29,15 @@ for (const [name, source, grid] of [['une note', note], ['une note d’une zone 
       network.hold();
       await page.keyboard.press('Tab');
       await expect.poll(network.waiting).toBeGreaterThan(0);
-      const typing = page.keyboard.type(letters, { delay: 1 });
+      const typing = page.keyboard.type(typed, { delay: 1 });
       await page.waitForTimeout(delay);
       network.resume();
       await typing;
-      await expect(editor(page)).toHaveValue(letters);
+      await expect(editor(page)).toHaveValue(typed);
     }
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects
-      .filter(({ type }) => type === source.type).map(({ text }) => text)).toEqual(['Première', letters, letters, letters, letters]);
+      .filter(({ type }) => type === source.type).map(({ text }) => text)).toEqual(['Première', typed, typed, typed, typed]);
   });
 }
 

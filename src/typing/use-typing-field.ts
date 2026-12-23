@@ -26,7 +26,7 @@ type TypingSurface = {
 type Ahead = { from: string; to?: string; text?: string; open?: () => boolean };
 
 /** Touches gardées avec la frappe, puis rejouées dans la saisie qui suit. */
-const replayedKeys = new Map([['\t', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape']]);
+const replayedKeys = new Map([['\t', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape'], [' ', 'Space']]);
 
 type TypingControl = {
   rest: () => void;
@@ -107,7 +107,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (!edited) return false;
       // Une note demandée entre-temps passe avant l’objet sélectionné.
       const started = ahead?.from === edited.id && (ahead.to === to || ahead.open && !ahead.to) ? ahead : undefined;
-      const text = typedAhead(started?.text, event);
+      const text = typedAhead(started?.text, event, started ? !started.to : to === undefined);
       if (text === undefined) {
         if (event.key === 'Escape') ahead = undefined;
         return false;
@@ -130,26 +130,29 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         if (text) latest.current.refuse(true);
         return;
       }
-      const end = text.search(/[\t\n\x1b]/u);
+      // L’espace après un tiret ou « 1. » est une touche à rejouer aussi : c’est elle qui commence une liste.
+      const marker = /^(?:[-*]|1\.) /u.exec(text)?.[0];
+      const end = marker ? marker.length - 1 : text.search(/[\t\n\x1b]/u);
       const now = end < 0 ? text : text.slice(0, end);
       // La saisie garde ainsi sa mise en forme, et « Annuler » efface ce texte d’un coup.
       if (now) document.execCommand('insertText', false, now);
       if (end < 0) return;
-      const key = replayedKeys.get(text[end]);
-      const replayed = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+      const code = replayedKeys.get(text[end]);
+      const replayed = new KeyboardEvent('keydown', { key: code === 'Space' ? ' ' : code, code, bubbles: true, cancelable: true });
       copies.add(replayed);
       // Un texte refermé doit être à jour partout avant de se rouvrir : le rendu suit aussitôt.
       flushSync(() => { input.dispatchEvent(replayed); });
-      if (key === 'Enter' && !replayed.defaultPrevented) document.execCommand('insertText', false, '\n');
+      const writes = code === 'Enter' || code === 'Space';
+      if (writes && !replayed.defaultPrevented) document.execCommand('insertText', false, text[end]);
       const later = text.slice(end + 1);
       if (!later) return;
       const still = edited();
-      if (key === 'Enter' && still?.id === id && !still.saving) {
+      if (writes && still?.id === id && !still.saving) {
         insert(later);
         return;
       }
       // Échap laisse l’objet sélectionné : la suite s’y écrit encore.
-      ahead = { from: id, text: later, ...(key === 'Escape' && { to: id, open: reopen(id) }) };
+      ahead = { from: id, text: later, ...(code === 'Escape' && { to: id, open: reopen(id) }) };
       release();
     };
     /** La saisie précédente est enregistrée : rend la frappe gardée à celle qui la suit. */

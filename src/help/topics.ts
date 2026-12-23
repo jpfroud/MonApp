@@ -115,12 +115,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le bouton « Post-it » se glisse aussi vers le tableau : il pose le dernier format choisi.',
         ] },
         { title: 'En écrire plusieurs', lines: [
-          'À la fin d’un texte, `Tab` ouvre un nouveau post-it à côté.',
+          'Dans un post-it écrit, `Tab` ouvre le suivant à côté. Dans une liste, il change le niveau.',
           '« Post-it en série », dans « Plus d’outils », crée un post-it par ligne, ou par cellule copiée d’un tableur.',
           'Vous pouvez aussi coller ces lignes sur le tableau : « Options de collage » propose des post-it, un tableau ou des paragraphes.',
         ] },
         { title: 'Le modifier', lines: [
-          'Sélectionnez-le et tapez : le texte s’écrit dedans. Double-cliquez pour placer le curseur dans le texte.',
+          'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
           'La taille du texte s’adapte au papier tant que vous ne la réglez pas.',
           '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
         ] },
