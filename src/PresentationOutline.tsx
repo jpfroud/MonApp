@@ -67,8 +67,10 @@ type Props = {
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
   onRetry: () => void;
-  /** Étapes masquées sur le tableau. Sans `toggle`, elles sont signalées et leur contenu n’est pas nommé. */
-  /** `hidden` : les étapes masquées. `content` : tout ce que leurs rideaux cachent, étapes comprises. */
+  /**
+   * `hidden` : les étapes masquées sur le tableau. `content` : tout ce que leurs rideaux cachent, étapes comprises.
+   * Sans `toggle`, elles sont signalées et leur contenu n’est pas nommé.
+   */
   covers?: { hidden: ReadonlySet<string>; content: ReadonlySet<string>; toggle?: (id: string, generation: number, hide: boolean) => void };
   onPresent?: () => void;
 };

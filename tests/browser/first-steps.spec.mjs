@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, presentInWindow, registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -441,7 +441,7 @@ test('the guide is not offered during a vote or a presentation, and starting it 
 
   await page.goto(page.url());
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Présenter').click();
+  await presentInWindow(page);
   await expect(page.getByRole('main', { name: 'Présentation de Atelier produit' })).toBeVisible();
   await expect(page.locator('.first-steps')).toHaveCount(0);
   await page.keyboard.press('Escape');

@@ -29,6 +29,7 @@ import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './syn
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
+import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -3748,7 +3749,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (dx || dy) setCamera({ ...camera, x: camera.x - dx, y: camera.y - dy }, 'wheel');
       }
     };
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      const before = dimensions.current;
+      resize();
+      // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
+      if (dimensions.current === before || !pendingFrame.current) return;
+      cancelAnimationFrame(pendingFrame.current);
+      render(performance.now());
+    });
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
     const cancelConnector = () => endConnectorKey(canvas);
@@ -5221,6 +5229,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         expectedArea: preview.expectedArea } });
     } else if (!keepParent) {
       const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h }, areaLimit());
+      if (parent && isHiddenArea(parent.id)) {
+        onInteractionError?.(underCoverNotice);
+        return true;
+      }
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
     }
@@ -5270,6 +5282,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (source.frameParentId ?? null) === (latest.frameParentId ?? null);
   }
 
+  /** Une zone que le plan masque garde sa place sans s’afficher : rien n’y entre avant qu’on la révèle. */
+  function isHiddenArea(id: string | null) {
+    return !objectsById.current.has(id ?? '') && Boolean(current.current.layoutObjects?.some(object => object.id === id));
+  }
+
   function dropWitnessFrames(sourceParentId: string | null, targetParentId: string | null) {
     const frames: BoardObject[] = [];
     for (const id of new Set([sourceParentId, targetParentId])) {
@@ -5300,7 +5317,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const originalParent = update.expectedFrameLayout.parentId;
       const parentId = parents ? parents.get(source.id) ?? null : originalParent;
       const frames = dropWitnessFrames(originalParent, parentId);
-      if (!frames) return onInteractionError?.('Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
+      if (!frames) return onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
       operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, ...(parentId !== originalParent && { frameParentId: parentId }) },
         expectedFrameLayout: { ...update.expectedFrameLayout,
           drop: { ...frameObjectDropGuard(source, selection.revision, frames), groupId: source.groupId ?? null } } });
@@ -5353,7 +5370,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (parentId === (source.frameParentId ?? null)) return false;
     const frames = dropWitnessFrames(source.frameParentId ?? null, parentId);
     if (!frames) {
-      onInteractionError?.('La zone de départ a changé. Sélectionnez de nouveau l’objet.');
+      onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'La zone de départ a changé. Sélectionnez de nouveau l’objet.');
       return true;
     }
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: source.id,

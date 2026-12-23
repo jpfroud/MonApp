@@ -72,7 +72,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   const change = (patchOf: (object: BoardObject) => VisitorPatch | undefined, targets = selection) => {
     const edits = editsOf(patchOf, targets);
     const { w, h } = targets.length === 1 && targets[0].type === 'sticky' && edits[0]?.patch || {};
-    return editing.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
+    return gestures.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
   };
   /** La liste se recalcule sur la version du serveur : une étiquette posée au même moment par quelqu’un d’autre reste. */
   const changeTags = (tagsOf: (note: BoardObject) => string[] | undefined) => {
@@ -217,7 +217,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       return selection.every(target => read(target) === value) ? value : null;
     };
     const units = arrangementUnitCount([...selection]);
-    const run = (command: Arrangement) => editing.submit(arrange(objects, [...selection], command).map(({ objectId, patch }) =>
+    const run = (command: Arrangement) => gestures.submit(arrange(objects, [...selection], command).map(({ objectId, patch }) =>
       ({ id: crypto.randomUUID(), kind: 'update' as const, objectId, patch })));
     const noted = selection.some(({ type }) => type === 'sticky');
     const notes = selection.every(({ type }) => type === 'sticky');

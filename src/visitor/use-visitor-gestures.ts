@@ -6,7 +6,7 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPast
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
-import { underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
+import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
@@ -69,12 +69,15 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   const confirmedSize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const cells = openedCells && selection.length === 1 && selection[0].id === openedCells.id ? openedCells : null;
 
-  /** Un objet posé sous un rideau disparaîtrait aussitôt : même refus que pour un membre. */
+  /** Un objet posé ou glissé sous un rideau disparaîtrait aussitôt : même refus que pour un membre. */
   function landsUnderCover(edits: readonly VisitorEdit[]) {
-    if (!covered.panels.length || !edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))) return false;
+    if (!covered.panels.length || !edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))
+      && !slipsUnderCover(objects, covered.panels, new Map(edits.flatMap(edit => edit.kind === 'update' ? [[edit.objectId, edit.patch]] : [])))) return false;
     say(underCoverNotice);
     return true;
   }
+
+  const submit: VisitorEditing['submit'] = (edits, options) => !landsUnderCover(edits) && editing.submit(edits, options);
 
   function send(gesture: VisitorGesture) {
     if ('refusal' in gesture) {
@@ -112,13 +115,13 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   const operation: CanvasProps['onOperation'] = (next, intent) => {
     if (next.kind === 'create') return send(creationGesture(objects, [next.object]));
     const note = intent === 'sticky-resize' && next.kind === 'update' && objects.find(({ id }) => id === next.objectId);
-    return editing.submit([next], note ? { accept: () => rememberSize({ ...note, ...next.patch }) } : undefined);
+    return submit([next], note ? { accept: () => rememberSize({ ...note, ...next.patch }) } : undefined);
   };
 
   function operations(next: BoardOperation[], whole = false) {
     const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
     if (created.length === next.length) return void send(creationGesture(objects, created));
-    if (!landsUnderCover(next)) editing.submit(next, { whole });
+    submit(next, { whole });
   }
 
   function remove(targets = selection, content?: 'keep' | 'remove') {
@@ -138,7 +141,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
 
   function erase(ids: readonly string[]) {
     const gesture = removalGesture(objects, ids);
-    if ('edits' in gesture) return editing.submit(gesture.edits, { whole: true });
+    if ('edits' in gesture) return submit(gesture.edits, { whole: true });
     if ('refusal' in gesture) say(gesture.refusal);
     return false;
   }
@@ -283,7 +286,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   function arrangeSelection(action: Arrangement) {
-    editing.submit(arrange(objects, selection, action).map(({ objectId, patch }) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch })));
+    submit(arrange(objects, selection, action).map(({ objectId, patch }) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch })));
   }
 
   function growMindMap(nodeId: string, relation: MindMapRelation) {
@@ -324,7 +327,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
-  return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
+  return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
     externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };

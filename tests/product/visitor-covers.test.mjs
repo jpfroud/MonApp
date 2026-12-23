@@ -104,6 +104,9 @@ test('a guest leaves what a hidden step covers in place, and takes the step else
     { kind: 'delete', objectId: zone.id, createdRevision: await guest.generation(zone.id) }]));
   // Le refus porte sur le geste entier : la note libre qui l’accompagne ne bouge pas non plus.
   await refused(guest.edit([await update(open, { x: 60 }), await update(caption, { x: 0, y: 300 })]));
+  // Ni un objet visible glissé sous le rideau, ni un rideau agrandi par-dessus lui : il disparaîtrait pour tous.
+  await refused(guest.edit([await update(open, { x: 1040, y: 80 }, { frameParentId: zone.id })]));
+  await refused(guest.edit([await update(zone, { x: open.x - 40, y: open.y - 40, w: 4000, h: 2000 })]));
   // Partie sans sa légende, l’étape la découvrirait.
   await refused(guest.edit([await update(zone, { x: 2000 }), await update(secret, { x: 2040 })]));
   assert.deepEqual((await scene()).objects, before);
@@ -125,10 +128,12 @@ test('undoing never lifts a curtain: neither a move made before it, nor a deleti
   await refused(guest.history('undo', entered));
   assert.deepEqual((await scene()).objects, before);
 
-  // Supprimée sous le rideau, la note y revient ; si la zone est partie entre-temps, elle ne revient pas à découvert.
+  // Supprimée avant que l’étape ne se cache, la note y revient ; si la zone est partie entre-temps, elle ne revient pas à découvert.
   const removal = async () => {
+    await cover.turn('reveal', zone);
     const id = randomUUID();
     await accepted(guest.edit([{ kind: 'delete', objectId: moved.id, createdRevision: await guest.generation(moved.id) }], id));
+    await cover.turn('hide', zone);
     return id;
   };
   await accepted(guest.history('undo', await removal()));
@@ -150,20 +155,26 @@ test('the removal of an older page brings no note back into the open', { timeout
   const { server, owner, boardId, guest, current } = await visitorWorkshop(t, [zone, wide, whole]);
   const cover = covers({ server, owner, boardId });
   await cover.pin(zone);
-  await cover.turn('hide', zone);
   const older = { 'X-MonApp-Visitor-Note-Removal': '1' };
-  const remove = async object => {
+  const removal = async (object, id = randomUUID()) => {
     const { revision, contribution } = await guest.read(older);
-    const { createdRevision } = contribution.notes.find(({ id }) => id === object.id);
+    const { createdRevision } = contribution.notes.find(note => note.id === object.id);
+    return guest.post({ id, kind: 'delete', objectId: object.id, observedRevision: revision, expectedCreatedRevision: createdRevision }, older);
+  };
+  /** Supprimée à découvert, avant que l’étape ne se cache. */
+  const remove = async object => {
+    await cover.turn('reveal', zone);
     const id = randomUUID();
-    await accepted(guest.post({ id, kind: 'delete', objectId: object.id, observedRevision: revision, expectedCreatedRevision: createdRevision }, older));
+    await accepted(removal(object, id));
+    await cover.turn('hide', zone);
     return id;
   };
   const undo = targetOperationId => guest.post({ id: randomUUID(), kind: 'undo', removeNote: true, targetOperationId }, older);
 
-  const removedWhole = await remove(whole);
-  await accepted(undo(removedWhole));
+  await accepted(undo(await remove(whole)));
   assert.equal((await current(whole.id)).frameParentId, zone.id);
+  // Personne ne supprime ce qu’un rideau lui cache.
+  await refused(removal(whole));
   await refused(undo(await remove(wide)));
   assert.equal(await current(wide.id), undefined);
 
