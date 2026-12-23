@@ -21,6 +21,14 @@ const shared = (title, scenario) => test(title, async ({ browser, page }) => {
   } finally { await peer.close(); }
 });
 
+/** Livre d’un coup tout ce qui attend : les messages arrivent pendant que la page est occupée, qui les lit ensuite d’affilée. */
+async function deliverTogether(page, receipts) {
+  const busy = page.evaluate(() => { const end = performance.now() + 400; while (performance.now() < end); });
+  await new Promise(resolve => { setTimeout(resolve, 100); });
+  receipts.resume();
+  await busy;
+}
+
 const zone = more => ({ id: randomUUID(), type: 'frame', text: 'Idées', x: -320, y: -330, w: 420, h: 240, fill: '#ffffff', ...more });
 const inside = area => ({ id: randomUUID(), type: 'sticky', text: 'Dedans', x: area.x + 20, y: area.y + 40, w: 120, h: 120, frameParentId: area.id });
 
@@ -67,7 +75,7 @@ for (const [change, write, left] of [
   await expect.poll(title).toBe(left);
   // Le déplacement d’Anne et ce que Bruno a écrit doivent arriver ensemble : la page ne peut pas deviner un changement encore en route.
   await expect.poll(() => ['ops', 'op'].map(type => receipts.waiting(type))).toEqual([1, change === 'supprime' ? 2 : 1]);
-  receipts.resume();
+  await deliverTogether(page, receipts);
   const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
   await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Décisions');
   await expect(returned).toContainText('Texte non enregistré');
@@ -91,16 +99,18 @@ shared('un texte déjà parti quand la page apprend la suppression de l’objet 
 });
 
 shared('agrandir un objet qu’une autre personne vient de déplacer ne le ramène pas à son ancienne place', async ({ page, open }) => {
-  const { apart, at, noted, pick, theirs } = await open();
+  const { apart, at, noted, pick, receipts, theirs } = await open();
   const place = async () => { const { x, y, w, h } = await noted(undefined, apart.id); return [x, y, w, h]; };
   await pick(apart);
   await page.mouse.move(...at(apart.x + apart.w, apart.y + apart.h));
   await page.mouse.down();
   await page.mouse.move(...at(apart.x + apart.w + 60, apart.y + apart.h + 60), { steps: 5 });
+  receipts.hold();
   await theirs({ kind: 'update', objectId: apart.id, patch: { x: apart.x, y: apart.y + 200 } });
   // Le déplacement est arrivé sur la page avant le relâchement.
-  await expect.poll(place).toEqual([apart.x, apart.y + 200, 120, 120]);
-  await page.evaluate(() => new Promise(resolve => { setTimeout(resolve, 300); }));
+  await expect.poll(() => receipts.waiting('op')).toBe(1);
+  await deliverTogether(page, receipts);
+  await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
   await page.mouse.up();
   await expect(page.getByText('L’objet a changé. Reprenez le redimensionnement.', { exact: true })).toBeVisible();
   expect(await place()).toEqual([apart.x, apart.y + 200, 120, 120]);

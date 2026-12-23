@@ -51,8 +51,12 @@ test('a board object stores a deliberate external link and its reader follows it
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(reader.getByRole('textbox', { name: 'Lien associé' })).toHaveCount(0);
     expect(opens).toBe(0);
-    const popup = reader.waitForEvent('popup');
     await link.click();
+    const warning = reader.getByRole('dialog', { name: /^Ouvrir ce/u });
+    await expect(warning.locator('.link-warning__site')).toHaveText(new URL(destination).host);
+    expect(opens).toBe(0);
+    const popup = reader.waitForEvent('popup');
+    await warning.getByRole('link', { name: /^Ouvrir/u }).click();
     const opened = await popup;
     await expect(opened).toHaveTitle('Fiche de recette');
     expect(await opened.evaluate(() => Boolean(window.opener))).toBe(false);

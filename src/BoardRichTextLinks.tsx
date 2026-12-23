@@ -1,6 +1,9 @@
 import { Link2 } from 'lucide-react';
-import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import type { boardRichTextLinks } from './board-rich-text-links';
+import { secretLink } from './links/link-card.ts';
+import { OpenLinkContext } from './links/open-link';
+import { siteOf } from './links/web-address.ts';
 
 type TextLink = ReturnType<typeof boardRichTextLinks>[number] & { key?: string; navigationHref?: string; context?: string };
 
@@ -15,6 +18,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
   guardedActivation?: boolean;
 }) {
   const listId = useId();
+  const warnThenOpen = useContext(OpenLinkContext);
   const list = useRef<HTMLUListElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const keyboardOpening = useRef(false);
@@ -43,6 +47,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
 
   function followLink(event: MouseEvent<HTMLAnchorElement>, range: TextLink) {
     if (!canFollowLink(range)) event.preventDefault();
+    else if (!range.navigationHref && secretLink(range.href) && event.button < 2) warnThenOpen?.(range.href, event);
   }
 
   return <div className="monapp-text-links" onBlur={event => {
@@ -80,7 +85,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
             onAuxClick={event => followLink(event, link)} onPointerDown={event => {
               if (event.button === 0) event.preventDefault();
             }}>{link.label.trim() || 'Passage lié'}</a>}
-        <span className="monapp-text-links__destination">{link.href}</span>
+        <span className="monapp-text-links__destination">{secretLink(link.href) ? siteOf(link.href) : link.href}</span>
         {link.context && <span className="monapp-text-links__destination">{link.context}</span>}
       </li>)}
     </ul>

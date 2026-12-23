@@ -1,4 +1,6 @@
 import type { BoardObject, Point } from './model';
+import { linkCardRows, withoutSecretLinks } from './links/link-card.ts';
+import { pastedWebAddress } from './links/web-address.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readDelimitedRows, serializeTableText, tableColumnLimit, tableRowLimit } from './table.ts';
@@ -10,6 +12,7 @@ type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: 
   /** La même grille quand la première ligne collée n’est pas un en-tête ; absente si la ligne ajoutée ne tient plus. */
   unheaded?: { text: string; rows: number } };
 export type ExternalPasteMode = ExternalPasteTable
+  | { kind: 'link-cards'; links: readonly string[] }
   | { kind: 'cell-notes'; layout: StickyCellLayout }
   | { kind: 'row-notes'; texts: readonly string[] }
   | { kind: 'paragraphs'; texts: readonly string[] }
@@ -118,10 +121,21 @@ function cellRefusal(issue: StickyCellIssue | null) {
   return `${stickyCellLimits.rows} lignes et ${stickyCellLimits.columns} colonnes au plus`;
 }
 
-export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }): ExternalBoardPaste | undefined {
+const pageOrigin = () => globalThis.location?.origin ?? '';
+
+/** Une adresse par ligne, et rien d’autre. */
+function addressLines(raw: string) {
+  const lines = raw.replace(/^\uFEFF/u, '').split(lineBreak).map(line => line.trim()).filter(Boolean);
+  const links = lines.map(pastedWebAddress);
+  return links.every(link => link !== undefined) ? links : undefined;
+}
+
+export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }, origin = pageOrigin()): ExternalBoardPaste | undefined {
   if ((!spreadsheet && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
   if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
-  const text = raw.replace(/^\uFEFF/u, '');
+  const links = spreadsheet ? undefined : addressLines(raw);
+  // Hors d’une carte, une invitation montrerait son jeton à tout lecteur du tableau.
+  const text = withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
   // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
   const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
   const rows = tabular ? readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);
@@ -132,6 +146,8 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const modes: ExternalPasteMode[] = [];
   const refused: ExternalPasteRefusal[] = [];
   const offer = (mode: ExternalPasteMode | ExternalPasteRefusal) => 'reason' in mode ? refused.push(mode) : modes.push(mode);
+  if (links) offer(links.length > stickyBatchLimits.notes ? { kind: 'link-cards', reason: `${count(stickyBatchLimits.notes)} cartes au plus` }
+    : { kind: 'link-cards', links });
   if (rows && populated.length) {
     const columns = rows.reduce((width, row) => Math.max(width, row.length), 0);
     offer(prepareTable(rows, columns));
@@ -167,6 +183,8 @@ function paragraphHeight(text: string) {
 /** `fit` mesure la hauteur réelle d’un texte ; sans elle, une estimation large évite tout chevauchement. */
 export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: (object: BoardObject) => number) {
   if (mode.kind === 'cell-notes') return stickyCellBatchPlacement(mode.layout, center, color, frame);
+  if (mode.kind === 'link-cards') return linkCardRows(mode.links, pageOrigin(), center, frame && { id: frame.id, left: frame.x + 8,
+    top: frameContentTop(frame) + 8, right: frame.x + frame.w - 8, bottom: frame.y + frame.h - 8 });
   if (mode.kind === 'row-notes') return stickyBatchPlacement(mode.texts, center, color, frame);
 
   const table = mode.kind === 'table';

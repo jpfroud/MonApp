@@ -54,7 +54,7 @@ test('une cellule ouverte pendant l’attente d’un geste garde sa saisie', asy
   receipts.hold();
   await step('Shift+ArrowDown', [0, 10]);
   await drag([-230, 60], [-230, 260]);
-  await page.mouse.click(...at(120, -210));
+  await page.mouse.dblclick(...at(120, -210));
   await expect(cell(page)).toBeFocused();
   await page.keyboard.type('En cours');
   await settle(moved, [0, 210]);

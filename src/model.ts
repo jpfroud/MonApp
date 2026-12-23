@@ -842,6 +842,14 @@ export interface CanvasProps {
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;
   onDropLocalPdf?: (file: File, point: Point) => void;
+  /** Adresse glissée depuis un autre onglet, avec ou sans image. */
+  onDropAddress?: (address: string, point: Point) => void;
+  /** Boutons « Ouvrir », placés par le canevas sur l’objet que nomme leur `data-object-id`. */
+  objectLinks?: import('react').ReactNode;
+  /** Double-clic sur un objet qui porte un lien : vrai si le lien s’ouvre. */
+  onOpenObjectLink?: (object: BoardObject) => boolean;
+  /** Écriture demandée sur un objet : vrai pour une carte de lien, dont Entrée ouvre le titre. Un simple clic, sans `open`, n’y ouvre rien. */
+  onEditLinkCard?: (object: BoardObject, open: boolean) => boolean;
   onCodeRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onDocumentRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onChartRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;

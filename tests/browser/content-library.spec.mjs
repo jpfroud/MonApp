@@ -154,8 +154,7 @@ function hands(page, id, at) {
   /** Ouvre l’éditeur de cet objet et y écrit. */
   const type = async (editor, target, text) => {
     const { x, y } = await spot(...target);
-    if (editor === 'table-cell-editor') await page.mouse.click(x, y);
-    else await page.mouse.dblclick(x, y);
+    await page.mouse.dblclick(x, y);
     await expect(page.getByTestId(editor)).toBeFocused();
     await page.keyboard.type(text);
   };

@@ -4,10 +4,22 @@ import type { BoardObject, Point } from './model';
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
 // Fond : x = adresse × 256 + opacité, y = couleur RVB. Fusion : x = adresse, y = −(lignes × 100 + colonnes).
 // L’adresse d’une cellule est ligne × 100 + colonne. Une entrée hors de la grille est ignorée.
+// Taille : x = (9000 + colonne) × 256 + 1 ou (9100 + ligne) × 256 + 1, y = largeur ou hauteur. Adresse 9200 : taille automatique arrêtée.
+// Ces tailles sont des proportions du cadre : agrandir le tableau entier agrandit chaque ligne et chaque colonne.
 
 export interface TableCell { row: number; column: number }
 export interface TableRange { row: number; column: number; rows: number; columns: number }
-export interface TableStyle { fills: ReadonlyMap<string, string>; merges: readonly TableRange[] }
+export interface TableSizes { columns: readonly number[]; rows: readonly number[] }
+export interface TableStyle {
+  fills: ReadonlyMap<string, string>;
+  merges: readonly TableRange[];
+  /** Absent quand toutes les lignes et toutes les colonnes sont égales. */
+  sizes?: { columns: readonly (number | undefined)[]; rows: readonly (number | undefined)[] };
+  /** Vrai quand la taille ne suit plus le contenu. */
+  fixed?: true;
+}
+
+const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200;
 
 export const emptyTableStyle: TableStyle = { fills: new Map(), merges: [] };
 export const cellKey = (row: number, column: number) => `${row}:${column}`;
@@ -21,6 +33,8 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
   if (!points?.length) return emptyTableStyle;
   const fills = new Map<string, string>();
   const merges: TableRange[] = [];
+  const columns: (number | undefined)[] = [], heights: (number | undefined)[] = [];
+  let fixed = false;
   for (const { x, y } of points) {
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0) continue;
     if (y < 0) {
@@ -32,16 +46,26 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
     } else if (y <= 0xffffff) {
       const cell = cellOf(Math.floor(x / 256));
       const alpha = x % 256;
+      if (alpha === 1) {
+        const address = Math.floor(x / 256);
+        if (address === fixedAddress) fixed = true;
+        else if (y && address >= columnAddress && address < columnAddress + tableColumnLimit) columns[address - columnAddress] = y;
+        else if (y && address >= rowAddress && address < rowAddress + tableRowLimit) heights[address - rowAddress] = y;
+      }
       if (!cell || !alpha) continue;
       const hex = (value: number, size: number) => value.toString(16).padStart(size, '0');
       fills.set(cellKey(cell.row, cell.column), `#${hex(y, 6)}${alpha < 255 ? hex(alpha, 2) : ''}`);
     }
   }
-  return { fills, merges };
+  return { fills, merges, ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }) };
 }
 
-export function writeTableStyle({ fills, merges }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, sizes, fixed }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
+  for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
+    list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
+  }
+  if (fixed) points.push({ x: fixedAddress * 256 + 1, y: 0 });
   for (const [key, color] of fills) {
     const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/iu.exec(color);
     if (!match) continue;
@@ -142,7 +166,16 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     if (!rows || !columns || rows.size * columns.size < 2) return [];
     return [{ row: rows.start, column: columns.start, rows: rows.size, columns: columns.size }];
   });
-  return { fills, merges };
+  return { fills, merges, ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
+    ...(style.fixed && { fixed: true }) };
+}
+
+/** Une taille suit sa ligne ou sa colonne ; celle qui arrive prend la taille de la précédente, ou de la suivante en tête. */
+export function followSizes<T extends number | undefined>(sizes: readonly T[], order: readonly (number | null)[]): T[] {
+  return order.map((from, index) => {
+    for (let near = index; near >= 0; near--) if (order[near] !== null) return sizes[order[near]!];
+    return sizes[order.find(value => value !== null) ?? 0];
+  });
 }
 
 /** Déduit l’ordre d’un axe : par identifiant quand il est connu, sinon par le contenu qui n’a pas bougé au début et à la fin. */
@@ -213,8 +246,27 @@ export function insertIndex(length: number, index: number): (number | null)[] {
   return order;
 }
 
-export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string }
+export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; font: number; padding: number }
+export const tableCellPadding = 8, tableFontSize = 15;
 type TableBox = { x: number; y: number; width: number; height: number };
+
+/** Taille de chaque rang d’un axe, en proportion du cadre ; un rang sans taille connue prend la moyenne des autres. */
+function shares(sizes: readonly (number | undefined)[] | undefined, count: number, total: number): number[] {
+  const known = Array.from({ length: count }, (_, index) => sizes?.[index]);
+  const given = known.filter(size => size !== undefined);
+  if (!given.length) return known.map(() => total / count);
+  const mean = given.reduce((sum, size) => sum + size, 0) / given.length;
+  const sum = known.reduce<number>((all, size) => all + (size ?? mean), 0);
+  return known.map(size => total * (size ?? mean) / sum);
+}
+
+/** Position de chaque trait d’un axe ; des rangs égaux gardent le calcul d’origine, au dixième de pixel près. */
+function edges(sizes: readonly number[], start: number, total: number, equal: boolean) {
+  if (equal) return Array.from({ length: sizes.length + 1 }, (_, index) => start + total / sizes.length * index);
+  const found = [start];
+  for (const size of sizes) found.push(found[found.length - 1] + size);
+  return found;
+}
 
 const layouts = new WeakMap<BoardObject, { rows: TableRows; style: TableStyle }>();
 
@@ -230,25 +282,27 @@ export function layoutTable(object: BoardObject, box: TableBox) {
   }
   const { rows, style } = content;
   const columns = rows[0].length;
-  const cellWidth = box.width / columns, cellHeight = box.height / rows.length;
-  const padding = Math.min(8, cellHeight * 0.17, cellWidth * 0.1);
-  const maxFont = Math.min(object.fontSize ?? 15, cellHeight - padding * 2);
+  const widths = shares(style.sizes?.columns, columns, box.width), heights = shares(style.sizes?.rows, rows.length, box.height);
+  const xs = edges(widths, box.x, box.width, !style.sizes?.columns.length), ys = edges(heights, box.y, box.height, !style.sizes?.rows.length);
+  const paddingOf = (row: number, column: number) => Math.min(tableCellPadding, heights[row] * 0.17, widths[column] * 0.1);
   const grid = { row: 0, column: 0, rows: rows.length, columns };
   const cells: TableCellBox[] = visibleCells(style, grid).map(({ row, column }) => {
     const range = style.merges.find(merge => merge.row === row && merge.column === column) ?? { row, column, rows: 1, columns: 1 };
-    return { ...range, x: box.x + cellWidth * column, y: box.y + cellHeight * row, width: cellWidth * range.columns, height: cellHeight * range.rows,
-      text: rows[row][column], fill: style.fills.get(cellKey(row, column)) };
+    const padding = paddingOf(row, column);
+    return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
+      text: rows[row][column], fill: style.fills.get(cellKey(row, column)), padding, font: Math.min(object.fontSize ?? tableFontSize, heights[row] - padding * 2) };
   });
+  const maxFont = Math.max(...cells.map(({ font }) => font));
   const lines: [Point, Point][] = [];
   if (style.merges.length) for (const { x, y, width, height, row, column } of cells) {
     if (column) lines.push([{ x, y }, { x, y: y + height }]);
     if (row) lines.push([{ x, y }, { x: x + width, y }]);
   } else {
-    for (let column = 1; column < columns; column++) lines.push([{ x: box.x + cellWidth * column, y: box.y }, { x: box.x + cellWidth * column, y: box.y + box.height }]);
-    for (let row = 1; row < rows.length; row++) lines.push([{ x: box.x, y: box.y + cellHeight * row }, { x: box.x + box.width, y: box.y + cellHeight * row }]);
+    for (let column = 1; column < columns; column++) lines.push([{ x: xs[column], y: box.y }, { x: xs[column], y: box.y + box.height }]);
+    for (let row = 1; row < rows.length; row++) lines.push([{ x: box.x, y: ys[row] }, { x: box.x + box.width, y: ys[row] }]);
   }
-  return { rows, style, columns, cellWidth, cellHeight, padding, maxFont, cells, lines,
-    inner: (cell: TableBox) => ({ x: cell.x + padding, y: cell.y + padding, width: cell.width - padding * 2, height: cell.height - padding * 2 }) };
+  return { rows, style, columns, widths, heights, xs, ys, maxFont, cells, lines,
+    inner: ({ x, y, width, height, padding }: TableCellBox) => ({ x: x + padding, y: y + padding, width: width - padding * 2, height: height - padding * 2 }) };
 }
 
 /** Rang de la cellule suivante ou précédente dans l’ordre de lecture ; indéfini au bout du tableau. */

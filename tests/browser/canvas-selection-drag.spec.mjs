@@ -248,7 +248,7 @@ test('a shape that carries the selection stays in place, and a click still takes
   await expectPlaces(page, board, [...moved([carrier], -20, 0), ...moved(notes, 40, 30)]);
 });
 
-test('a table that carries the selection stays in place, and its cell opens at the first click', async ({ page }) => {
+test('a table that carries the selection stays in place; the first click chooses it, the next one its cell', async ({ page }) => {
   await registerByApi(page, 'Anne Tableau');
   const table = { id: randomUUID(), type: 'table', x: -400, y: -260, w: 800, h: 520, text: 'monapp-table/1\n' + JSON.stringify([['', ''], ['', '']]) };
   const notes = scattered();
@@ -270,11 +270,14 @@ test('a table that carries the selection stays in place, and its cell opens at t
   await toggle();
   await expect(cell).toHaveCount(0);
   await page.mouse.click(point.x, point.y);
-  await expect(cell).toBeFocused();
   await expect(several(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Lignes et colonnes' })).toBeVisible();
+  await expect(cell).toHaveCount(0);
+  await page.mouse.click(point.x, point.y);
+  await expect(cell).toBeFocused();
 });
 
-test('a cell opens only in a table chosen alone', async ({ page }) => {
+test('a cell is chosen only in a table already chosen alone', async ({ page }) => {
   await registerByApi(page, 'Anne Cellule');
   const table = { id: randomUUID(), type: 'table', text: 'Cellule\tVoisine\nReste\tFin', x: -300, y: -120, w: 320, h: 120 };
   const locked = note('Verrouillée', 120, -120, { locked: true });
@@ -296,9 +299,12 @@ test('a cell opens only in a table chosen alone', async ({ page }) => {
   await at(onLocked, 'Shift');
   await expect(tableBar).toBeVisible();
   await expect(cell).toHaveCount(0);
-  // Seul choisi, il quitte la sélection avec Maj ; un clic simple y ouvre une cellule.
+  // Seul choisi, il quitte la sélection avec Maj ; un clic le reprend, le suivant choisit une cellule.
   await at(inTable, 'Shift');
   await expect(tableBar).toHaveCount(0);
+  await expect(cell).toHaveCount(0);
+  await at(inTable);
+  await expect(tableBar).toBeVisible();
   await expect(cell).toHaveCount(0);
   await at(inTable);
   await expect(cell).toBeFocused();

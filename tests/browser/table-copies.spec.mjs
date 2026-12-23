@@ -86,9 +86,8 @@ test.describe('sur un écran large', () => {
     await board.expectContents(rows);
     const cell = { x: -540, y: -20 };
 
-    // Échap quitte la cellule ouverte par le clic : le tableau reste choisi.
+    // Le premier clic choisit le tableau, sans ouvrir de cellule.
     await page.mouse.click(...await board.point(cell));
-    await page.keyboard.press('Escape');
     await page.keyboard.press('Control+d');
     const twice = byName([...rows, ['Tableau', -532, -192, 'Suivi', complete]]);
     await board.expectContents(twice);
@@ -110,7 +109,6 @@ test.describe('sur un écran large', () => {
     // Une cellule mise en forme n’empêche plus de supprimer le tableau.
     await page.keyboard.press('Escape');
     await page.mouse.click(...await board.point(cell));
-    await page.keyboard.press('Escape');
     await page.keyboard.press('Delete');
     await board.expectContents(rows.slice(0, 2));
     await board.undo();
@@ -129,7 +127,6 @@ test.describe('sur un écran large', () => {
     const rows = [['Suivi', -600, -300, null], ['Tableau', -560, -220, 'Suivi', typed]];
     await board.expectContents(rows);
     await page.mouse.click(...await board.point({ x: -540, y: -20 }));
-    await page.keyboard.press('Escape');
     await page.keyboard.press('Delete');
     await board.expectContents(rows.slice(0, 1));
     await board.undo();

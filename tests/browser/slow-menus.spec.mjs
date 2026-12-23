@@ -189,7 +189,7 @@ test('annuler vise la ligne que l’on vient d’ajouter, même si le tableau re
   await page.route(url => url.pathname.includes('/table-fields/'), async route => { read++; await gate; await route.continue(); });
   await page.mouse.click(...at(table.x + 40, table.y + 20));
   await button(page, 'Lignes et colonnes').click();
-  await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Ajouter une ligne', exact: true }).click();
   await expect.poll(() => read).toBeGreaterThan(0);
   await canvas.press('Control+z');
   open();
@@ -203,4 +203,19 @@ test('annuler vise la ligne que l’on vient d’ajouter, même si le tableau re
   await expect(undoOf(page)).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(place).toBe(apart.x);
+});
+
+test('doubler une ligne de tableau puis la retirer n’enlève que la copie', async ({ page }) => {
+  const table = { id: randomUUID(), type: 'table', x: -160, y: -200, w: 320, h: 180,
+    text: `monapp-table/1\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi'], ['Livrer', 'Lundi']])}` };
+  const { at, noted } = await openBoard(page, undefined, [table]);
+  const tasks = async () => JSON.parse((await noted(undefined, table.id)).text.split('\n')[1]).map(([task]) => task);
+  await page.mouse.move(...at(table.x + 40, table.y + 90));
+  await button(page, 'Ligne 2').click();
+  await page.keyboard.press('Control+d');
+  await expect(page.getByTestId('table-line-row-2')).toHaveCount(1);
+  await page.mouse.move(...at(table.x + 40, table.y + 150));
+  await expect(button(page, 'Ligne 3')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Delete');
+  await expect.poll(tasks).toEqual(['Tâche', 'Cadrer', 'Livrer']);
 });

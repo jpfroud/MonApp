@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LinkedText } from '../links/ObjectLinks';
 import type { OutlineInstructionAccess } from '../OutlineInstruction';
 
 /** Consigne de l’étape présentée, lue en entier au-dessus de la barre. Le plan n’en garde que le début. */
@@ -31,7 +32,7 @@ export default function StepInstruction({ id, generation, preview, refresh, read
 
   // Une longue consigne défile sur place : le clavier doit pouvoir y entrer.
   return closed ? null : <section ref={card} className="step-instruction" aria-label="Consigne de l’étape" tabIndex={0}>
-    <p>{shown.text}</p>
+    <p><LinkedText text={shown.text}/></p>
     <button type="button" className="step-instruction__close" aria-label="Masquer la consigne" title="Masquer la consigne"
       onClick={event => {
         event.currentTarget.closest<HTMLElement>('.presentation')?.focus({ preventScroll: true });
