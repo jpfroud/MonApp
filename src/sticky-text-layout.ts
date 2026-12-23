@@ -20,6 +20,8 @@ export function wrapsBetweenCharacters(text: string) {
 type TextLayout = {
   widths: number[];
   lines: string[];
+  /** Une partie du texte ne tient pas dans la note. */
+  overflows: boolean;
   padding: number;
   paddingTop: number;
   width: number;
@@ -141,7 +143,7 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
   const widths = lines.map(line => context?.measureText(line.replaceAll('\t', '    ')).width ?? [...line].length * size * 0.55);
-  const layout = { lines, widths, padding, paddingTop, width, height, size, leading, weight, italic, align,
+  const layout = { lines, widths, overflows: !complete, padding, paddingTop, width, height, size, leading, weight, italic, align,
     offset: complete ? Math.max(0, (height - lines.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2,
   };

@@ -21,6 +21,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
+import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
@@ -3278,7 +3279,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const organizationId = board.organization_id;
       if (!organizationId) return { restricted: false, guard: 'personal' };
       const sso = readGrantSsoPolicies?.read(organizationId);
-      if (sso && sso.enforced !== 0) return { ssoRestricted: true };
+      if (sso && sso.enforced !== 0 || organizations.guestSpaceOf(board.id, board.owner_id)) return { ssoRestricted: true };
       const policy = boardClassification.delegation(board.id, organizationId);
       const guard = [organizationId, board.space_id, policy.catalogVersion, policy.version];
       // A disabled policy still carries its version so an earlier bearer cannot regain access on a restart.
@@ -3678,7 +3679,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const inviteCount = db.prepare(`SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
-  const findInvite = db.prepare(`SELECT i.board_id, i.role FROM board_invites i
+  const findInvite = db.prepare(`SELECT i.board_id, i.role, b.owner_id FROM board_invites i
     JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
   const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
@@ -4145,6 +4146,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationAdministrators = createOrganizationAdministrators(db, {
     transaction, installed: () => administrationInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
+  });
+  const organizationFilePolicy = createOrganizationFilePolicy(db, {
+    transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
@@ -5266,12 +5270,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const attachmentAccess = { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, requireReplication, transaction };
   const attachmentPreviewStore = createAttachmentPreviewStore(db);
-  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore,
+  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore, blockedFor: organizationFilePolicy.blockedFor,
     requireUpload: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'import') });
   function requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal) {
     const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
     requireReplication(board);
-    boardAttachments.requirePdf(boardId, fileId, fileVersion);
+    boardAttachments.requirePdf(boardId, userId, fileId, fileVersion);
     return board;
   }
   const attachmentPreviews = createAttachmentPreviews(attachmentPreviewStore, { ...attachmentAccess,
@@ -5325,7 +5329,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
-    enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso,
+    enabled: activityAudienceEnabled, ownedByGuest: organizations.guestSpaceOf, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso,
     requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     recordEvent: organizationAudit.record,
   });
@@ -5339,7 +5343,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const limitActivityExports = createActivityExportBudget();
   const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
-    enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled,
+    enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled, ownedByGuest: organizations.guestSpaceOf,
     transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession,
     readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
@@ -6363,7 +6367,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6792,6 +6796,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
+    organizationFilePolicy,
     commitActivityRequests,
     attachments: {
       list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,
@@ -8048,7 +8053,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {
         const invite = findInvite.get(tokenHash, Date.now());
-        if (!invite || !organizations.canJoinBoard(invite.board_id, userId)) {
+        if (!invite || !organizations.canJoinBoard(invite.board_id, userId) || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
           throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
         }
         const placement = organizations.boardScope(invite.board_id);

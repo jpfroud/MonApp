@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Baseline } from 'lucide-react';
 import { gridColorName } from '../color-grid';
-import ColorPanel, { transparentColor } from './ColorPanel';
+import ColorPanel, { splitColor, transparentColor } from './ColorPanel';
 import { BarPanel, useWhenReady } from './ObjectBar';
 
 type Kind = 'fill' | 'stroke' | 'ink' | 'background';
@@ -10,7 +10,8 @@ function describe(value: string | null) {
   if (value === null) return 'Plusieurs couleurs sont sélectionnées.';
   if (!value) return 'Sans couleur.';
   if (value === transparentColor) return 'Couleur transparente.';
-  return `Couleur actuelle ${gridColorName(value)?.toLowerCase() ?? value}.`;
+  const { base, opacity } = splitColor(value);
+  return `Couleur actuelle ${gridColorName(base)?.toLowerCase() ?? base}${opacity < 100 ? `, opacité ${opacity} %` : ''}.`;
 }
 
 function ColorIcon({ kind, value }: { kind: Kind; value: string | null }) {
@@ -21,7 +22,7 @@ function ColorIcon({ kind, value }: { kind: Kind; value: string | null }) {
 }
 
 /** Couleur d’un fond, d’un contour ou d’un texte : la pastille du bouton montre la valeur actuelle. */
-export default function ColorControl<Aim = undefined>({ id, label, kind, value, aim, transparent, automatic, busy, disabled, description, choose, children }: {
+export default function ColorControl<Aim = undefined>({ id, label, kind, value, aim, transparent, opacity, automatic, busy, disabled, description, choose, children }: {
   id: string;
   label: string;
   kind: Kind;
@@ -30,6 +31,8 @@ export default function ColorControl<Aim = undefined>({ id, label, kind, value, 
   /** Portée du choix, prise au clic : la commande peut partir après un changement de portée. */
   aim?: Aim;
   transparent?: boolean;
+  /** Propose de régler la transparence. */
+  opacity?: boolean;
   automatic?: { label: string; active: boolean; choose: () => void };
   busy?: boolean;
   disabled?: boolean;
@@ -41,7 +44,7 @@ export default function ColorControl<Aim = undefined>({ id, label, kind, value, 
   const apply = useWhenReady((next: string, chosen?: Aim) => { if (next !== value || chosen !== aim) choose(next, chosen); }, { busy, disabled });
   return <BarPanel id={id} label={label} icon={<ColorIcon kind={kind} value={value}/>} disabled={disabled} description={description ?? describe(value)}>
     {close => <>
-      <ColorPanel value={value === '' && transparent ? transparentColor : value} transparent={transparent} automatic={automatic && { ...automatic, choose: () => { close(true); automatic.choose(); } }}
+      <ColorPanel value={value === '' && transparent ? transparentColor : value} transparent={transparent} opacity={opacity} fade={next => apply(next, aim)} automatic={automatic && { ...automatic, choose: () => { close(true); automatic.choose(); } }}
         choose={next => {
           close(true);
           apply(next, aim);

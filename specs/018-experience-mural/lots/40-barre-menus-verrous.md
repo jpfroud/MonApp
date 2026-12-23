@@ -44,8 +44,28 @@
 
 **Limites.** Un post-it avec un croquis, une conversation d’invités, le badge du dernier éditeur, un jeton de notes actif ou une liaison d’invité ne change toujours pas de type ; le message dit lequel. Annuler un tel changement d’étiquettes demande ce serveur : la version précédente le refuse, sans rien perdre. Les flèches sur un objet verrouillé déplacent la vue, sans message. Le cadenas pose « Tout membre » sans le dire quand l’objet n’accepte pas le niveau réservé aux animateurs. Au-delà de 200 objets déverrouillés à part, il faut plusieurs annulations.
 
-**Reprise.**
-- Point 4 : `server/sticky-clear.mjs` exige exactement trois champs par opération et cinq par post-it. Ajouter la taille et le style demande un champ facultatif du lot, gardé pour la restauration, et un drapeau. Une note d’une zone en grille garde sa taille.
-- Point 3 : `openCanvasStickySketch` et `saveStickySketch` (`src/App.tsx`). Texte et croquis passent aujourd’hui par deux commandes différentes ; les effacer ensemble en une annulation demande une commande commune.
-- Point 2 : commande du serveur à écrire, avec relecture de sécurité. Prévenir la session du lot 32.
-- Points 7 et 8 : non commencés.
+**Résultat (deuxième tranche, points 7 et 8).**
+
+- **Taille du texte.** Jusqu’à 256, par la liste, la saisie, les boutons et les poignées d’un texte. Bornes communes : `server/text-size.mjs`. Drapeau `largeText` du `snapshot` : sans lui, un texte et un nœud de carte mentale restent à 128 au plus.
+- **Texte trop long.** La dernière ligne visible d’un post-it se fond dans le papier (`src/note-overflow.ts`) et la barre propose « Taille automatique ».
+- **Opacité.** Curseur dans la palette, pour le fond et le contour d’un post-it, d’une forme et d’une zone, seuls ou en sélection. Elle s’enregistre dans la couleur (`#rrggbbaa`), que la version précédente lit déjà. Une autre teinte garde l’opacité réglée.
+- **Post-it.** « Zoomer sur le post-it » et « Afficher le dernier éditeur » dans la barre ; colonne « Dernier éditeur » dans le CSV, vide quand le nom n’est pas lisible.
+- **X maintenu** agrandit l’objet sur place, légèrement transparent.
+- Essai : `tests/browser/note-reading.spec.mjs`.
+- **Relecture** (`enterprise-reviewer`) : aucun point bloquant ; les quatre importants et cinq mineurs sont corrigés, non relus à leur tour.
+
+**Décisions prises en autonomie (deuxième tranche).**
+- L’opacité appartient à chaque couleur, pas à l’objet entier. Écarté : le champ `opacity`, qui pâlirait aussi le texte. Retour : retirer `opacity` des `ColorControl`.
+- Le curseur s’arrête à 5 % ; « Transparent » reste un choix à part.
+- La transparence d’origine d’une zone sans couleur choisie ne passe pas à la couleur suivante (`plainAreaFill`).
+
+**Limites (deuxième tranche).** Pas de dégradé sur un papier translucide, ni dans les exports. Pas de curseur d’opacité pour un trait ou une cellule, ni pour des objets de teintes différentes (chacun garde la sienne quand on change la teinte). Une note verrouillée se zoome par le clic droit ou Alt+2, pas par la barre. Le CSV nomme l’éditeur des post-it, textes, rectangles et ellipses, seuls types suivis ; il ne nomme personne pendant une manche privée, un sous-groupe ou une présentation partagée, et c’est la page qui s’en abstient : le serveur ne refuse pas cette lecture, déjà utilisée par la recherche. Le contrôle d’accessibilité ne mesure pas le contraste d’une forme translucide. Au-dessus de 60 % d’opacité, le titre d’une zone choisit son encre d’après la teinte ; en dessous, d’après le tableau.
+
+**Barre décalée d’une image, corrigé.** À la fermeture d’une saisie, le canevas se met à jour avant la page : « Lien du texte » manquait encore quand la barre était mesurée, et elle se plaçait 18 px à côté pendant une image. Le placement relit maintenant la taille dès que le contenu de la barre a changé. `object-bar-creation:70` sous Chromium : 3 échecs sur 8 avant ; après, un échec au premier essai, dont le journal est perdu et la cause inconnue, puis 152 réussites de suite.
+
+**Reprise.** Dans cet ordre :
+- **Point 7, surlignage** : non commencé, et la fiche se trompe sur un point. Un champ de plus dans `runStyleKeys` s’écrit dans `board_rich_text.format`, et la version précédente valide ces plages strictement (`normalizeRuns`) : après un retour, un texte surligné s’afficherait mais ne pourrait plus être modifié. Piste : ranger les plages surlignées hors du format, dans une ligne masquée de `board_objects` comme `:tags`, et les réunir à la lecture ; la version précédente les ignore. À trancher avant d’écrire.
+- **Point 8, icône de réaction au survol** : non commencé. `paintedReactionAt` et `stickyReactionAction` (`src/Canvas.tsx`) ne connaissent que les réactions déjà peintes ; il faut une cible de plus sur la note survolée, qui ouvre `setStickyReactionTarget`.
+- **Point 3** : `openCanvasStickySketch` et `saveStickySketch` (`src/App.tsx`). Texte et croquis passent par deux commandes différentes ; les effacer ensemble en une annulation demande une commande commune.
+- **Point 4** : `server/sticky-clear.mjs` exige exactement trois champs par opération et cinq par post-it. Ajouter un champ facultatif `look` à chaque post-it (dimensions, `fontSize`, `fontWeight`, `fontStyle`, `textAlign`, `textColor`), gardé pour la restauration, et un drapeau. Garder la couleur du papier et la forme. Une note d’une zone en grille garde sa taille ; une note que sa taille d’origine ferait sortir du tableau aussi. Vérifier le passage de `w` et `h` par les contrôles de zone de `writeOperationBatch`.
+- **Point 2** : commande du serveur à écrire. Faire relire en même temps, par `enterprise-security-reviewer`, les corrections de verrou de la première tranche. Prévenir la session du lot 32.

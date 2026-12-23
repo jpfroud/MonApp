@@ -45,7 +45,7 @@ test('text handles keep the opposite grip fixed while resizing along the local a
 
 test('font, size and position bounds do not flip the text or slide its anchor', () => {
   const title = { ...paragraph, fontSize: 30, fontWeight: 'bold' };
-  near(drag(title, 'ne', 50).fontSize, 128);
+  near(drag(title, 'ne', 50).fontSize, 256);
   near(drag(title, 'sw', -1).fontSize, 8);
   near(drag(title, 'w', -1).w, 16);
   near(drag(title, 'e', 1e6).w, 1e6);
@@ -130,7 +130,7 @@ test('member text resizes reject stale writes and restore the implicit font with
   assert.deepEqual(snapshot.data.objects.find(object => object.id === paragraph.id), paragraph);
 
   assert.equal((await send(author, command(paragraph, { fontSize: null }))).code, 'invalid_request');
-  assert.equal((await send(author, command(paragraph, { fontSize: 129 }))).code, 'invalid_request');
+  assert.equal((await send(author, command(paragraph, { fontSize: 257 }))).code, 'invalid_request');
   assert.equal((await send(author, command(paragraph, { fontSize: 30 }))).type, 'op');
   const manual = { ...paragraph, fontSize: 30 };
   assert.equal((await send(peer, update({ fontSize: 23 }))).type, 'op');

@@ -1,6 +1,9 @@
 /* Palette commune : une grille de pastilles, puis les couleurs du compte. */
 .color-panel { display: grid; box-sizing: border-box; width: 272px; gap: 10px; padding: 12px; }
 .color-panel__grid { display: grid; grid-template-columns: repeat(8, 28px); justify-content: space-between; gap: 4px 3px; }
+.color-panel__opacity { display: grid; grid-template-columns: auto 1fr 44px; align-items: center; gap: 10px; font-size: 13px; }
+.color-panel__opacity input { width: 100%; min-width: 0; height: 28px; margin: 0; accent-color: var(--selection, #2f66e8); }
+.color-panel__opacity output { text-align: right; font-variant-numeric: tabular-nums; }
 .color-swatch {
   display: grid;
   width: 28px;

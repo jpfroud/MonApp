@@ -66,6 +66,7 @@ import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './i
 import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { fadeLongText } from './note-overflow';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -447,6 +448,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   if (!writesText(layout.size, zoom)) {
     context.fillStyle = textStyle(object).textColor;
     drawLineMarks(context, layout.widths, width => alignedLeft(x, width, layout.align), baseline, layout.leading, layout.size);
+    if (layout.overflows) fadeLongText(context, stickyLabelBox(object), layout.lines.length, layout.leading, objectBodyFill(object));
     return;
   }
   context.save();
@@ -461,6 +463,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
+  if (layout.overflows) fadeLongText(context, stickyLabelBox(object), layout.lines.length, layout.leading, objectBodyFill(object));
 }
 
 function drawCursor(context: CanvasRenderingContext2D, point: Vector, name: string, color: string) {
@@ -1623,7 +1626,7 @@ export const privateDrawing: PrivateDrawing = {
   textHeight: object => fittedTextHeight(object),
 };
 
-export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
+export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -2374,6 +2377,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  /** Le contenu de la barre a changé depuis sa dernière mesure. */
+  const selectionToolbarChanged = useRef(false);
   const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
@@ -3301,14 +3306,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const padding = 12;
     const edge = 12;
     const scale = Math.min(Math.max(1.35, camera.zoom * 1.6),
-      (Math.min(460, width - edge * 2) - padding * 2) / outline.width,
-      (Math.min(360, height - edge * 2) - padding * 2) / outline.height);
+      (width - (edge + padding) * 2) / outline.width,
+      (height - (edge + padding) * 2) / outline.height);
+    // Un objet qui remplit déjà l’écran ne grandirait pas.
+    if (scale <= camera.zoom) {
+      preview.hidden = true;
+      return;
+    }
     const panelWidth = Math.ceil(outline.width * scale) + padding * 2;
     const panelHeight = Math.ceil(outline.height * scale) + padding * 2;
-    const gap = 20;
-    const beside = cursor.x + gap + panelWidth <= width - edge ? cursor.x + gap : cursor.x - gap - panelWidth;
-    const x = clamp(beside, edge, width - panelWidth - edge);
-    const y = clamp(cursor.y - panelHeight / 2, edge, height - panelHeight - edge);
+    // L’objet grandit sur place, autour de son milieu, sans sortir de l’écran.
+    const middle = toScreen({ x: outline.x + outline.width / 2, y: outline.y + outline.height / 2 }, camera);
+    const x = clamp(middle.x - panelWidth / 2, edge, width - panelWidth - edge);
+    const y = clamp(middle.y - panelHeight / 2, edge, height - panelHeight - edge);
     const pixelsWide = Math.round(panelWidth * ratio);
     const pixelsHigh = Math.round(panelHeight * ratio);
     if (preview.width !== pixelsWide) preview.width = pixelsWide;
@@ -3698,6 +3708,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!toolbar) return;
     const { width, height } = dimensions.current;
     const size = selectionToolbarSize.current;
+    if (selectionToolbarChanged.current) {
+      selectionToolbarChanged.current = false;
+      size.width = toolbar.offsetWidth;
+      size.height = toolbar.offsetHeight;
+    }
     const focusRequest = current.current.selectionToolbarFocus;
     function focusStillExpected(request: NonNullable<typeof focusRequest>['current'], toolbarElement: HTMLElement) {
       if (!request) return false;
@@ -4455,6 +4470,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
   }, [Boolean(props.voting)]);
 
+  // À la fin d’une saisie, le canevas se met à jour avant la page : un bouton peut encore s’ajouter à la barre déjà mesurée.
+  // ResizeObserver ne le verrait qu’après le dessin, et la barre passerait une image à côté de sa place.
+  useLayoutEffect(() => { selectionToolbarChanged.current = true; }, [props.selectionToolbar]);
+
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
@@ -4491,6 +4510,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const { offsetWidth: width, offsetHeight: height } = toolbar;
         selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
+        selectionToolbarChanged.current = false;
       }
       if (hasCommentPins) {
         // Sous la barre du bas se rangent les outils d’un petit écran.

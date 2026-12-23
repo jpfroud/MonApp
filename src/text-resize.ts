@@ -1,5 +1,6 @@
 import type { BoardObject, Point } from './model';
 import { textStyle } from './canvas-object-style.ts';
+import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import { shapeRotationDegrees } from '../server/shape-rotation.mjs';
 
 export type TextGrip = 'nw' | 'ne' | 'sw' | 'se' | 'w' | 'e';
@@ -25,8 +26,8 @@ export function resizeText(object: BoardObject, handle: TextGrip, grip: Point, e
   const shiftY = (dy - (corner ? h : 0)) / 2;
   let lower = Math.min(1, 16 / w) - 1, upper = 1e6 / w - 1;
   if (corner) {
-    lower = Math.max(lower, Math.min(1, 16 / h) - 1, Math.min(1, 8 / fontSize) - 1);
-    upper = Math.min(upper, 1e6 / h - 1, Math.max(1, 128 / fontSize) - 1);
+    lower = Math.max(lower, Math.min(1, 16 / h) - 1, Math.min(1, minimumTextSize / fontSize) - 1);
+    upper = Math.min(upper, 1e6 / h - 1, Math.max(1, maximumTextSize / fontSize) - 1);
   }
   for (const [origin, shift] of [[x, shiftX], [y, shiftY]]) {
     if (!shift) continue;
@@ -41,7 +42,7 @@ export function resizeText(object: BoardObject, handle: TextGrip, grip: Point, e
     Math.min(Math.max(max, value), Math.max(Math.min(min, value), value * (1 + delta)));
   return { x: position(x + delta * shiftX), y: position(y + delta * shiftY),
     w: size(w, 16, 1e6), h: corner ? size(h, 16, 1e6) : h,
-    ...(corner && { fontSize: size(fontSize, 8, 128) }) };
+    ...(corner && { fontSize: size(fontSize, minimumTextSize, maximumTextSize) }) };
 }
 
 /** Donne à un texte sa nouvelle hauteur ; son bord supérieur reste en place, même pivoté. */
