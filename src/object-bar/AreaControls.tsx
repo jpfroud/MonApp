@@ -23,9 +23,9 @@ export default function AreaControls({ frame, busy, change, layout }: {
     <BarGroup><FontSizeControl label="Taille du titre" name="titre" maximum={96} value={style.fontSize} busy={busy}
       change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/></BarGroup>
     <BarGroup>
-      <ColorControl id="fill" label="Couleur du fond de la zone" kind="fill" transparent value={canonicalFillColor(style.fill)} busy={busy}
+      <ColorControl id="fill" label="Couleur du fond de la zone" kind="fill" transparent opacity value={canonicalFillColor(style.fill)} busy={busy}
         choose={fill => change({ fill })}/>
-      <ColorControl id="stroke" label="Couleur du contour de la zone" kind="stroke" transparent value={canonicalFillColor(style.stroke)} busy={busy}
+      <ColorControl id="stroke" label="Couleur du contour de la zone" kind="stroke" transparent opacity value={canonicalFillColor(style.stroke)} busy={busy}
         choose={stroke => change({ stroke })}/>
       <WidthControl label="Épaisseur du contour" value={style.strokeWidth} none widths={[1, 2, 4, 8]} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
       <PatternControl label="Style du contour" value={style.linePattern} busy={busy} change={linePattern => change({ linePattern })}/>

@@ -65,6 +65,7 @@ import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './i
 import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { fadeLongText } from './note-overflow';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -423,6 +424,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
+  if (layout.overflows) fadeLongText(context, stickyLabelBox(object), layout.lines.length, layout.leading, objectBodyFill(object));
 }
 
 function drawCursor(context: CanvasRenderingContext2D, point: Vector, name: string, color: string) {
@@ -1647,7 +1649,7 @@ export const privateDrawing: PrivateDrawing = {
   textHeight: object => fittedTextHeight(object),
 };
 
-export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
+export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -3324,14 +3326,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const padding = 12;
     const edge = 12;
     const scale = Math.min(Math.max(1.35, camera.zoom * 1.6),
-      (Math.min(460, width - edge * 2) - padding * 2) / outline.width,
-      (Math.min(360, height - edge * 2) - padding * 2) / outline.height);
+      (width - (edge + padding) * 2) / outline.width,
+      (height - (edge + padding) * 2) / outline.height);
+    // Un objet qui remplit déjà l’écran ne grandirait pas.
+    if (scale <= camera.zoom) {
+      preview.hidden = true;
+      return;
+    }
     const panelWidth = Math.ceil(outline.width * scale) + padding * 2;
     const panelHeight = Math.ceil(outline.height * scale) + padding * 2;
-    const gap = 20;
-    const beside = cursor.x + gap + panelWidth <= width - edge ? cursor.x + gap : cursor.x - gap - panelWidth;
-    const x = clamp(beside, edge, width - panelWidth - edge);
-    const y = clamp(cursor.y - panelHeight / 2, edge, height - panelHeight - edge);
+    // L’objet grandit sur place, autour de son milieu, sans sortir de l’écran.
+    const middle = toScreen({ x: outline.x + outline.width / 2, y: outline.y + outline.height / 2 }, camera);
+    const x = clamp(middle.x - panelWidth / 2, edge, width - panelWidth - edge);
+    const y = clamp(middle.y - panelHeight / 2, edge, height - panelHeight - edge);
     const pixelsWide = Math.round(panelWidth * ratio);
     const pixelsHigh = Math.round(panelHeight * ratio);
     if (preview.width !== pixelsWide) preview.width = pixelsWide;

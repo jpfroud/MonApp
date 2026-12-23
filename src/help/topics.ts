@@ -97,7 +97,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'La molette zoome sous le pointeur. Sur un pavé tactile, pincez, ou faites `Mod` + défilement. Au clavier, `+` et `−`.',
           'Maintenez `Z` et entourez ce que vous voulez voir de près.',
           '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom.',
-          'Maintenez `X` et survolez un objet : une loupe le montre de près, sans changer la vue.',
+          'Maintenez `X` et survolez un objet : il s’agrandit sur place comme sous une loupe, sans changer la vue.',
         ] },
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
@@ -126,7 +126,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Le modifier', lines: [
           'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
-          'La taille du texte s’adapte au papier tant que vous ne la réglez pas.',
+          'La taille du texte s’adapte au papier tant que vous ne la réglez pas. Si le texte choisi plus grand déborde, il s’estompe en bas et « Taille automatique » le remet entier.',
           '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
         ] },
       ],

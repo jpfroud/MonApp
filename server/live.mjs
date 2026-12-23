@@ -245,7 +245,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.reactionBursts && { reactionBursts: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
-      prototypeBranchAnd: true,
+      prototypeBranchAnd: true, largeText: true,
       objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
