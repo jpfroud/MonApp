@@ -108,12 +108,12 @@ test('un cylindre se cherche, se pose, se change en bulle et s’exporte', async
   await button(panel, 'Cylindre').click();
   await expect.poll(async () => (await all())[0]).toMatchObject({ type: 'rect', shape: 'rectangle', figure: 'cylinder', w: 120, h: 136 });
   await button(page, 'Changer de type').click();
-  await button(page.getByRole('group', { name: 'Bulles', exact: true }), 'Bulle ronde, pointe à gauche').click();
+  await button(page.getByRole('group', { name: 'Bulles, flèches et bannières', exact: true }), 'Bulle ronde, pointe à gauche').click();
   await expect.poll(async () => (await all())[0]).toMatchObject({ shape: 'ellipse', figure: 'bubble-round-left' });
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await all())[0]).toMatchObject({ shape: 'rectangle', figure: 'cylinder' });
   await button(page, 'Changer de type').click();
-  await button(page.getByRole('group', { name: 'Formes de base', exact: true }), 'Étoile').click();
+  await button(page.getByRole('group', { name: 'Formes', exact: true }), 'Étoile').click();
   await expect.poll(async () => { const [{ shape, figure }] = await all(); return [shape, figure]; }).toEqual(['star', undefined]);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await all())[0].figure).toBe('cylinder');
@@ -122,4 +122,31 @@ test('un cylindre se cherche, se pose, se change en bulle et s’exporte', async
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const svg = await readFile(await download.path(), 'utf8');
   expect(svg).toMatch(/<polygon[^>]*>[\s\S]*<polyline[^>]*fill="none"/u);
+});
+
+test('les familles de formes sont complètes ; des accolades se posent sans fond et une flèche garde sa pointe', async ({ page }) => {
+  const { all } = await openBoard(page, []);
+  await button(page, 'Formes et connecteurs').click();
+  const panel = page.getByRole('group', { name: 'Formes et connecteurs', exact: true });
+  const search = panel.getByRole('searchbox', { name: 'Rechercher une forme' });
+  await search.fill('accolades');
+  await button(panel, 'Accolades avec texte').click();
+  await expect.poll(async () => (await all())[0]).toMatchObject({ type: 'rect', shape: 'rectangle', figure: 'braces', fill: '#ffffff00' });
+  await button(page, 'Changer de type').click();
+  for (const [family, count] of [['Formes', 12], ['Organigramme', 20], ['Bulles, flèches et bannières', 19]]) {
+    await expect(page.getByRole('group', { name: family, exact: true }).getByRole('button')).toHaveCount(count);
+  }
+  await button(page.getByRole('group', { name: 'Bulles, flèches et bannières', exact: true }), 'Flèche vers la gauche').click();
+  await expect.poll(async () => (await all())[0]).toMatchObject({ shape: 'rectangle', figure: 'arrow-left' });
+  await button(page, 'Changer de type').click();
+  await button(page.getByRole('group', { name: 'Organigramme', exact: true }), 'Documents').click();
+  await expect.poll(async () => (await all())[0].figure).toBe('documents');
+  for (const format of ['SVG', 'PNG', 'PDF']) {
+    await button(page, 'Options du tableau').click();
+    await openExport(page, `Exporter en ${format}`);
+    const [download] = await Promise.all([page.waitForEvent('download'), button(page, `Exporter en ${format}`).click()]);
+    const file = await readFile(await download.path());
+    expect(file.length).toBeGreaterThan(500);
+    if (format === 'SVG') expect(file.toString()).toMatch(/<polygon[^>]*>[\s\S]*<polyline[^>]*fill="none"/u);
+  }
 });

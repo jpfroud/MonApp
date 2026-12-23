@@ -3,6 +3,8 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
+import { iconPaths } from '../../server/icons/library.mjs';
+import { libraryIcon } from '../support/icons.mjs';
 
 // Native Node tests resolve the extensionless Vite imports used by the SVG renderer.
 const hook = registerHooks({
@@ -243,4 +245,16 @@ test('an SVG subset retains the lanes of its reference scene without rendering e
   assert.doesNotMatch(crop, /Trajet-deux/u);
   const independent = await renderBoardSvg([left], { referenceScene: [first, last, left] }).text();
   assert.doesNotMatch(independent, /<path d="[^"]* C /u);
+});
+
+test('SVG draws a placed icon as a vector path and keeps any other image', async () => {
+  const icon = object('image', 'icon', { x: 10, y: 20, w: 240, h: 240, url: libraryIcon('tractor', '#243e52'), imageAlt: 'Un "tracteur"', fill: '#00000000', strokeWidth: 0, opacity: .5 });
+  const { fetch } = globalThis;
+  globalThis.fetch = async () => Response.json({ paths: { tractor: iconPaths.get('tractor') } });
+  try {
+    const svg = await (await renderRichBoardSvg([icon, object('image', 'other', { url: png })])).text();
+    assert.match(svg, /<g opacity="0\.5">/u);
+    assert.ok(svg.includes(`<g transform="translate(10 20) scale(10)" role="img" aria-label="Un &quot;tracteur&quot;"><path d="${iconPaths.get('tractor')}" fill="none" stroke="#243e52" stroke-width="2"`));
+    assert.equal((svg.match(/<image\b/gu) ?? []).length, 1);
+  } finally { globalThis.fetch = fetch; }
 });

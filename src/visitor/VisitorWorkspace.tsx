@@ -1,3 +1,4 @@
+import { focusPanel as focusPanelContent } from '../board-shell/focus-panel';
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
@@ -185,7 +186,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const presenting = stage.shown !== null;
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
-  const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), showView, say });
+  const saving = useRef(false);
+  saving.current = editing.settling;
+  const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), saving: () => saving.current, showView, say });
   const shownView = useRef<BoardView>(undefined);
   const { shareView } = presence;
   const shareShownView = useCallback(() => {
@@ -269,11 +272,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setPanel(id);
   }
   useLayoutEffect(() => {
-    if (!panel || !focusPanel.current) return;
+    const byKeyboard = focusPanel.current;
     focusPanel.current = false;
-    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
-    (panelHost.current?.querySelector<HTMLElement>('.tool-panel__body button:enabled')
-      ?? panelHost.current?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    if (panel) focusPanelContent(panelHost.current, byKeyboard);
   }, [panel]);
 
   // Le clavier agit sur le tableau dès l’ouverture.
@@ -617,7 +618,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
-          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} laserOverlay={stage.laser}
+          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
@@ -667,7 +668,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {following && <FollowFrame color={following.color}/>}
       <div className="board-banners">
         {stage.offered && !stage.offered.dismissed && <div className="board-attention">
-          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente les zones.` : 'Une présentation est en cours.'}</span>
+          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente ce tableau.` : 'Une présentation est en cours.'}</span>
           <button type="button" className="button button-primary" aria-label="Rejoindre la présentation" onClick={joinPresentation}>{compact ? 'Rejoindre' : 'Rejoindre la présentation'}</button>
           <button type="button" className="icon-button" aria-label="Masquer l’invitation à présenter" title="Masquer l’invitation à présenter" onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
         </div>}

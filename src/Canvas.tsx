@@ -53,6 +53,7 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import type { PageIcon } from './icon-library/pdf-icons';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
@@ -105,7 +106,7 @@ import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
-import { figureDetails, isFigure, shownShape } from './figure-shapes';
+import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -148,6 +149,7 @@ import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
 import type { CanvasGesture, DropReason } from './command-queue';
 import { gestureChanges, movedObjects, placeObjects, type HeldGesture } from './held-gestures';
+import { gestureMotion } from './motions/gesture-motion';
 import { useHeldGestures, type ShownGesture } from './use-held-gestures';
 import './canvas.css';
 import './board-rich-text-fonts.css';
@@ -229,6 +231,7 @@ const flatZoom = 0.2;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
 const strokeExtents = new WeakMap<BoardObject, Box>();
 const noPeers: readonly Presence[] = [];
+const noMotions: ReadonlySet<string> = new Set();
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -1365,7 +1368,7 @@ function drawObject(
       }
       if (strokeWidth && (!pictureReady || object.stroke)) {
         if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
-        else {
+        else if (!isShape || !bareFigure(shownShape(object))) {
           if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth));
           context.stroke();
           if (isFrame) context.setLineDash([]);
@@ -1901,6 +1904,9 @@ function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'cr
     x: end.x < start.x ? start.x - side : start.x, y: end.y < start.y ? start.y - side : start.y };
 }
 
+/** Sous ce zoom, un objet à peine posé n’est pas lisible : la vue s’en rapproche. */
+const farZoom = .3;
+const readableZoom = .4;
 const contextDragThreshold = 4;
 const keyboardResizeScale = 1.1;
 const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
@@ -2339,11 +2345,45 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 }
 
 /** Finesse et fond d’une image : pixels par unité au plus, couleur unie ou `null` pour la transparence, encre des textes sur un fond sombre. */
-export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string };
+export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string;
+  /** Rend à part les icônes que rien ne recouvre, pour un format qui sait les tracer. Le choix, noté ici, vaut pour toutes les images d’un même export. */
+  iconsApart?: IconsApart };
+type IconsApart = Map<readonly BoardObject[], Promise<ReadonlyMap<string, PageIcon>>>;
+
+/** Au-delà, les icônes suivantes restent dans l’image de la page. */
+const mostIconsApart = 1_000;
+
+async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, BoardObject>) {
+  await loadPlacedIcons(objects);
+  // Les branches de carte mentale passent sous tout le reste : elles ne recouvrent rien.
+  const ordered = orderObjects([...objects]);
+  const outlines = ordered.map(object => {
+    if (object.opacity === 0) return null;
+    const { x, y, width, height } = paintedObjectBounds(object, indexed);
+    const title = object.type === 'frame' ? (object.fontSize ?? 14) + 8 : 0;
+    return { x, y: y - title, width, height: height + title };
+  });
+  let examined = 0;
+  const apart = new Map<string, PageIcon>();
+  for (const [index, object] of ordered.entries()) {
+    const { id, x, y, w, h } = object;
+    const icon = object.type === 'image' && w > 0 && h > 0 && examined < mostIconsApart ? placedIcon(object.url) : undefined;
+    // Une légende, un fond, un contour ou une transparence se dessine avec l’icône, dans l’image.
+    if (!icon || (object.opacity ?? 1) < 1 || object.text?.trim() || object.fill && !/^#[\da-f]{6}00$/iu.test(object.fill)
+      || object.stroke && object.strokeWidth !== 0) continue;
+    examined += 1;
+    const outline = rotatedShapeBounds(object);
+    const zone = { x: outline.x - 24, y: outline.y - 24, width: outline.w + 48, height: outline.h + 48 };
+    if (outlines.some((other, above) => above > index && other && intersects(other, zone))) continue;
+    const side = Math.min(w, h);
+    apart.set(id, { id, d: icon.tracing.d, color: icon.color, x: x + (w - side) / 2, y: y + (h - side) / 2, side, angle: shapeRotationDegrees(object) });
+  }
+  return apart;
+}
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink }: BoardImageLook = {}) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, iconsApart: separate }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -2360,8 +2400,10 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
       forgetMeasures();
       if (formats?.size) clearRichCanvasLayouts();
     }),
-    loadPlacedIcons(visible),
+    separate ? undefined : loadPlacedIcons(visible),
   ]);
+  if (separate && !separate.has(objects)) separate.set(objects, iconsApart(objects, indexed));
+  const apart = await separate?.get(objects);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -2384,13 +2426,18 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
   const areas = paintedAreas(objects);
   for (const object of orderObjects(visible)) {
+    if (apart?.has(object.id)) continue;
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
   canvas.width = canvas.height = 0;
   if (image?.type !== type) throw new Error('L’export d’image a échoué.');
-  return { image, width, height };
+  return { image, width, height, ...(apart?.size && { icons: visible.flatMap(({ id }) => {
+    const icon = apart.get(id);
+    // Une icône voisine de la page n’entre pas dans le fichier.
+    return icon && intersects({ x: icon.x, y: icon.y, width: icon.side, height: icon.side }, bounds) ? [icon] : [];
+  }) }) };
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
@@ -2401,7 +2448,7 @@ export async function renderBoardImage(objects: BoardObject[], formats?: Readonl
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number }> {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[] }> {
   return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look);
 }
 
@@ -2817,6 +2864,41 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return positions;
   }
 
+  /** Les mêmes places, avec ce que d’autres personnes déplacent en ce moment. Un objet tenu ou écrit ici garde la sienne. */
+  function withMotions(objects: Map<string, BoardObject>) {
+    const overlay = current.current.motions?.overlay;
+    if (!overlay?.active) return { objects, moved: noMotions };
+    const placed = objectsById.current;
+    const mine = new Set(editing.current ? [editing.current.object.id] : []);
+    if (objects !== placed) for (const [id, object] of objects) if (placed.get(id) !== object) mine.add(id);
+    const positions = new Map(objects);
+    reuseConnectionLanes(objects, positions);
+    const moved = overlay.apply(positions, mine);
+    return moved.size ? { objects: positions, moved } : { objects, moved };
+  }
+
+  /** Montre aux autres le geste en cours ; sa place enregistrée reste celle du lâcher. */
+  function announceMotion() {
+    const { motions } = current.current;
+    const action = interaction.current;
+    if (!motions) return;
+    if (!action || !['move', 'resize', 'turn', 'rotate-shape', 'spacing'].includes(action.kind)) return motions.finish();
+    motions.follow(action, () => {
+      if (interaction.current !== action) return undefined;
+      const [before, after] = [objectsById.current, mappedObjects(action)];
+      if (before === after) return undefined;
+      if (action.kind === 'move') {
+        return distance(action.start, action.end) * viewport.current.zoom > 3 ? gestureMotion(before, after, { kind: 'move', ids: action.ids }) : undefined;
+      }
+      if (action.kind === 'resize' && action.selection) {
+        const { objects, handle, frame } = action.selection;
+        return gestureMotion(before, after, { kind: 'scale', ids: objects.map(({ id }) => id), handle, end: action.end, frame });
+      }
+      if (action.kind === 'turn') return gestureMotion(before, after, { kind: 'turn', ids: action.selection.ids, center: action.center, angle: action.angle });
+      return gestureMotion(before, after, { kind: 'places', main: action.kind === 'resize' || action.kind === 'rotate-shape' ? action.object.id : undefined });
+    });
+  }
+
   function labelledLine(id: string) {
     return objectsById.current.get(id) ?? mindMapBranches.current.find(branch => branch.id === id);
   }
@@ -2926,7 +3008,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
-    const objects = mappedObjects(action);
+    const { objects, moved: movedByOthers } = withMotions(mappedObjects(action));
     const areas = paintedAreas(objects.values());
     const sketchMode = current.current.stickySketchMode;
     const sketch = sketchMode && (sketchMode.saving || sketchMode.isCurrent()) ? stickySketchDraft.current : undefined;
@@ -2951,7 +3033,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
-    const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : []]);
+    const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : [], ...movedByOthers]);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300
       // Un texte ou un nœud grandit pendant sa saisie : il sortirait de sa tuile.
@@ -3003,9 +3085,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       settled = paintOverview(context, tiles, view, objects, orderedIndices.current, { zoom: camera.zoom, ratio }, {
-        paint: (target, placed, zoom) => paintObject(target, placed, presentedObject(placed, syncedCopies), zoom, 1),
+        // Un objet que d’autres déplacent sort de sa tuile : il se peint par-dessus.
+        paint: (target, placed, zoom) => { if (!movedByOthers.has(placed.id)) paintObject(target, placed, presentedObject(placed, syncedCopies), zoom, 1); },
         live,
       }, backing, damage?.world);
+      if (movedByOthers.size) for (const { id } of orderedObjects.current) {
+        const placed = movedByOthers.has(id) ? objects.get(id) : undefined;
+        if (placed && objectIsVisible(placed, view, objects, camera.zoom)) paintObject(context, placed, presentedObject(placed, syncedCopies), camera.zoom, 1);
+      }
       if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
         if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
       }
@@ -3019,7 +3106,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           context.restore();
           branchesDrawn = true;
         }
-        const placed = previewingPosition ? objects.get(original.id) ?? original : original;
+        const placed = previewingPosition || movedByOthers.size ? objects.get(original.id) ?? original : original;
         if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
         const draft = sketch?.note === placed ? sketch : undefined;
         const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
@@ -3619,8 +3706,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const context = surface.current?.getContext('2d');
       const requestedPaint = sceneDirty.current;
       sceneDirty.current = null;
+      const motions = current.current.motions?.overlay;
+      if (motions?.active && motions.step(now, (motionPreference.current ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches)) requestDraw();
       if (context) {
-        const damage = !motion && requestedPaint && requestedPaint !== 'full' ? clipPreviousOverview(requestedPaint, camera) : undefined;
+        const damage = !motion && !motions?.active && requestedPaint && requestedPaint !== 'full' ? clipPreviousOverview(requestedPaint, camera) : undefined;
         const tiles = drawScene(context, camera, damage);
         const { gridStyle, background, selectedIds, canEdit } = current.current;
         lastOverviewPaint.current = tiles && stableOverview(camera) ? {
@@ -3634,6 +3723,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
       }
     }
+    announceMotion();
     positionVoteMarks(camera);
     positionObjectLinks(camera);
     positionMindMapTools(camera);
@@ -3735,7 +3825,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     movingImages.current ??= createMovingImages(movingLayer.current, movingControls.current, () => requestDraw());
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
-    const objects = mappedObjects(interaction.current);
+    const objects = withMotions(mappedObjects(interaction.current)).objects;
     // Pendant un geste, les objets bougent sans que la scène change.
     if (interaction.current || movingCovers.current?.scene !== ordered) movingCovers.current = interaction.current ? undefined : { scene: ordered, boxes: new Map() };
     const covered = movingCovers.current?.boxes ?? new Map<string, Box[]>();
@@ -4221,6 +4311,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function centerObject(target: FrameBounds, animate = true) {
+    const camera = centeredView(target, Math.max(1, viewport.current.zoom));
+    if (camera) setCamera(camera, animate ? 'command' : undefined);
+  }
+
+  /** Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. */
+  function approachPlaced(target: FrameBounds) {
+    if (viewport.current.zoom >= farZoom) return;
+    const camera = centeredView(target, readableZoom);
+    if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
+  }
+
+  /** Vue centrée sur un cadre, sans dépasser `limit` ni couper ce qui tient dans la surface libre. */
+  function centeredView(target: FrameBounds, limit: number): Viewport | undefined {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
@@ -4228,12 +4331,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const horizontalSpace = area.framed ? 32 : Math.min(80, width * 0.12);
     const verticalSpace = area.framed ? 32 : Math.min(70, height * 0.12);
     const fitScale = Math.min((area.width - horizontalSpace * 2) / Math.max(1, frame.width), (area.height - verticalSpace * 2) / Math.max(1, frame.height));
-    const zoom = clamp(Math.min(fitScale, Math.max(1, viewport.current.zoom)), MIN_FRAME_ZOOM, MAX_ZOOM);
-    setCamera({
+    const zoom = clamp(Math.min(fitScale, limit), MIN_FRAME_ZOOM, MAX_ZOOM);
+    return {
       x: area.x + area.width / 2 - (frame.x + frame.width / 2) * zoom,
       y: area.y + area.height / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
-    }, animate ? 'command' : undefined);
+    };
   }
 
   function followView(target: BoardView, animate: boolean) {
@@ -4877,6 +4980,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (overlay.repaint === repaint) overlay.repaint = undefined;
     };
   }, [props.typing]);
+
+  useEffect(() => {
+    const overlay = props.motions?.overlay;
+    if (!overlay) return;
+    const repaint = () => requestDraw();
+    overlay.repaint = repaint;
+    repaint();
+    return () => {
+      if (overlay.repaint === repaint) overlay.repaint = undefined;
+      props.motions?.finish();
+    };
+  }, [props.motions]);
 
   useEffect(() => {
     if (props.typing?.overlay.byObject.size) requestDraw();
@@ -6009,8 +6124,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
     const viewed = initialViewEstablished.current;
     initialViewEstablished.current = true;
-    if (create(corner)) manualNavigation();
-    else initialViewEstablished.current = viewed;
+    if (create(corner)) {
+      manualNavigation();
+      approachPlaced({ ...corner, w, h });
+    } else initialViewEstablished.current = viewed;
   }
 
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
@@ -6037,7 +6154,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       manualNavigation();
       onPaletteChoice?.({ text: choice });
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
-      if (onPlaceText(corner, choice)) onToolPanelClose?.();
+      if (onPlaceText(corner, choice)) {
+        onToolPanelClose?.();
+        approachPlaced({ ...corner, w: size.w, h: size.h });
+      }
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
@@ -6096,6 +6216,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
+        approachPlaced({ ...corner, w: choice.w, h: choice.h });
       }
       return;
     }

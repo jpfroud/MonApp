@@ -84,7 +84,7 @@ export function presentationOutlineInput(value, options = {}) {
   if (typedAdd) return { ...command, kind };
   if (action !== 'move') return command;
   const anchor = identifier(anchorId);
-  if (anchor === command.objectId || (side !== 'before' && side !== 'after')) throw invalid('Indiquez un repère distinct pour le déplacement.');
+  if (anchor === command.objectId || (side !== 'before' && side !== 'after')) throw invalid('Indiquez une étape distincte pour le déplacement.');
   return { ...command, anchorId: anchor, side };
 }
 
@@ -139,8 +139,11 @@ const eligiblePin = `
 `;
 const eligibleRoot = `${eligiblePin} AND (${objectType} <> 'frame' OR json_extract(item.payload, '$.frameParentId') IS NULL)`;
 
+// Tout ce qu’une page à jour sait présenter.
+const everyStep = { paragraphs: true, frames: true, nesting: true, objects: true };
+
 const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_object_changed',
-  'Un repère a changé ou ne peut plus faire partie du plan.');
+  'Une étape a changé ou ne peut plus faire partie du plan.');
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
@@ -234,7 +237,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
   function requireStepCapacity(boardId, steps) {
     // Supprimée, une étape masquée garde sa place : rétablie, elle doit retrouver son rideau.
     if (steps.length + covers.deleted(boardId).length >= stepLimit) {
-      throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 repères.');
+      throw new RequestError(409, 'presentation_outline_limit', 'Le plan de présentation accepte jusqu’à 10 000 étapes.');
     }
   }
 
@@ -282,6 +285,8 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       saveOutline(boardId, steps.map(step => step === held ? { ...held, ...heir } : step));
       for (const [metadata, row] of kept) if (row) metadata.keep(boardId, heir, row);
     },
+    /** Étapes que suit une présentation commune, dans l’ordre du plan. */
+    sharedDeck: boardId => transaction(() => currentOutline(boardId, everyStep).steps, 'DEFERRED'),
     covers: covers.list,
     hides: covers.hides,
     curtain: covers.curtain,

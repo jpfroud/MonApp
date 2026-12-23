@@ -212,6 +212,19 @@ export async function openFacilitation(view, section) {
   }
 }
 
+/** Présente, puis fait suivre les personnes présentes : tout se passe dans la barre de présentation. */
+export async function presentTogether(view) {
+  const present = view.getByRole('button', { name: 'Présenter', exact: true });
+  if (await present.isVisible()) await present.click();
+  else {
+    await view.getByRole('button', { name: /^Plus de commandes/u }).click();
+    await view.getByRole('menuitem', { name: 'Présenter', exact: true }).click();
+  }
+  const follow = view.getByRole('button', { name: 'Faire suivre', exact: true });
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+}
+
 /** Entrée « Atelier » du menu du titre : ce que garde une personne qui n’anime pas, et qui n’a pas le menu « Animer ». */
 export async function openWorkshopEntry(view, name) {
   await expect(view.getByRole('button', { name: 'Animer', exact: true })).toHaveCount(0);

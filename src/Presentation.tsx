@@ -40,6 +40,8 @@ interface Props {
   onCanvas?: () => void;
   onVeil?: (veiled: boolean) => void;
   comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
+  /** Proposer aux personnes présentes de suivre, ou cesser. `unavailable` dit pourquoi ce n’est pas possible. */
+  follow?: { active: boolean; unavailable?: string; toggle: () => void };
   quiz?: Omit<PresentationQuizProps, 'frames'>;
   shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; select?: (id: string) => void };
 }
@@ -67,8 +69,8 @@ function Icon({ name }: { name: keyof typeof icons }) {
   return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
 }
 
-function frameLabel(frame: BoardObject, index: number) {
-  return frame.text?.trim().replace(/\s+/g, ' ') || `Zone ${index + 1}`;
+function frameLabel(frame: BoardObject, index: number, noun: string) {
+  return frame.text?.trim().replace(/\s+/g, ' ') || `${noun} ${index + 1}`;
 }
 
 function frameForKey(frames: BoardObject[], current: string, key: string) {
@@ -80,13 +82,14 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
 }
 
 export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, busy = false, onCelebrate, renderInstruction, onDock,
-  startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
+  startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, follow, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
   const notesPanel = useRef<HTMLElement>(null);
+  const followButton = useRef<HTMLButtonElement>(null);
   const lastNotesFocus = useRef<HTMLElement | null>(null);
   const commentsButton = useRef<HTMLButtonElement>(null);
   const commentsPanel = useRef<HTMLElement>(null);
@@ -109,7 +112,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const canNavigate = !shared || controlsShared;
   const veiled = shared?.veiled === true;
   const noun = titles ? 'Étape' : 'Zone';
-  const stepName = (frame: BoardObject, index: number) => titles?.get(frame.id) ?? frameLabel(frame, index);
+  const stepName = (frame: BoardObject, index: number) => titles?.get(frame.id) ?? frameLabel(frame, index, noun);
   // Les notes appartiennent aux zones : une étape du plan peut aussi être un post-it, un texte ou une sous-zone.
   const notable = active && renderNotes && (!titles || (active.type === 'frame' && active.frameParentId == null));
   const commentsKey = !veiled && comments?.available && active ? comments.key : undefined;
@@ -213,7 +216,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   }, [folded, timed]);
 
   useLayoutEffect(() => {
-    if (controlsShared !== previousControl.current) controls.current?.focus({ preventScroll: true });
+    // Qui vient de faire suivre garde le clavier sur ce bouton.
+    if (controlsShared !== previousControl.current && document.activeElement !== followButton.current) controls.current?.focus({ preventScroll: true });
     previousControl.current = controlsShared;
   }, [controlsShared]);
 
@@ -291,14 +295,14 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     } catch { if (controls.current) setFullscreenError(true); }
   }
 
-  // Un participant quitte la présentation d’une autre personne ; la sienne se termine.
-  const exit = !shared ? { label: 'Terminer', name: 'Terminer la présentation' }
-    : shared.select ? { label: 'Arrêter', name: 'Arrêter la présentation commune' } : { label: 'Quitter', name: 'Quitter la présentation' };
+  // Un participant quitte la présentation d’une autre personne ; la sienne se termine, pour tous ceux qui la suivent.
+  const exit = !shared || shared.select ? { label: 'Terminer', name: 'Terminer la présentation' }
+    : { label: 'Quitter', name: 'Quitter la présentation' };
   const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? 'Chargement de la zone…' : 'Tableau entier'}
+        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? `Chargement de ${titles ? 'l’étape' : 'la zone'}…` : 'Tableau entier'}
       </p>
       {!veiled && notesOpen && notable && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
@@ -323,11 +327,13 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
             <select className="presentation__select" ref={selection} value={active.id} aria-label={`${noun} présentée`} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
               {frames.map((frame, index) => {
                 const frameIndex = canNavigate ? index : position;
-                return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
+                return <option key={frame.id} value={frame.id}>{veiled ? `${noun} ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
               })}
             </select>
-          </span> : <span className="presentation__empty">{shared ? 'Aucune zone' : 'Tableau entier'}</span>}
+          </span> : <span className="presentation__empty">{shared ? `Aucune ${noun.toLowerCase()}` : 'Tableau entier'}</span>}
           <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+          {follow && <button ref={followButton} className="presentation__button presentation__follow" type="button" aria-pressed={follow.active} disabled={Boolean(follow.unavailable)}
+            title={follow.unavailable ?? (follow.active ? 'Ne plus faire suivre' : 'Proposer aux personnes présentes de vous suivre')} onClick={follow.toggle}>Faire suivre</button>}
           <span className="presentation__divider" aria-hidden="true"/>
           {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
           {timer}
