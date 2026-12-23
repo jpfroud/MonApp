@@ -2304,6 +2304,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  /** Le contenu de la barre a changé depuis sa dernière mesure. */
+  const selectionToolbarChanged = useRef(false);
   const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
@@ -3625,6 +3627,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!toolbar) return;
     const { width, height } = dimensions.current;
     const size = selectionToolbarSize.current;
+    if (selectionToolbarChanged.current) {
+      selectionToolbarChanged.current = false;
+      size.width = toolbar.offsetWidth;
+      size.height = toolbar.offsetHeight;
+    }
     const focusRequest = current.current.selectionToolbarFocus;
     function focusStillExpected(request: NonNullable<typeof focusRequest>['current'], toolbarElement: HTMLElement) {
       if (!request) return false;
@@ -4365,6 +4372,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
   }, [Boolean(props.voting)]);
 
+  // À la fin d’une saisie, le canevas se met à jour avant la page : un bouton peut encore s’ajouter à la barre déjà mesurée.
+  // ResizeObserver ne le verrait qu’après le dessin, et la barre passerait une image à côté de sa place.
+  useLayoutEffect(() => { selectionToolbarChanged.current = true; }, [props.selectionToolbar]);
+
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
@@ -4401,6 +4412,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const { offsetWidth: width, offsetHeight: height } = toolbar;
         selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
+        selectionToolbarChanged.current = false;
       }
       if (hasCommentPins) {
         // Sous la barre du bas se rangent les outils d’un petit écran.
