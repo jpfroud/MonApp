@@ -5,9 +5,10 @@ import { navigateChoiceGrid } from './grid-navigation';
 import './tool-panel.css';
 import './paste-options.css';
 
-const kinds: readonly ExternalPasteKind[] = ['table', 'cell-notes', 'row-notes', 'paragraphs', 'block'];
+const kinds: readonly ExternalPasteKind[] = ['link-cards', 'table', 'cell-notes', 'row-notes', 'paragraphs', 'block'];
 
 const cards: Record<ExternalPasteKind, { action: string; detail: string }> = {
+  'link-cards': { action: 'Coller en cartes', detail: 'Chaque adresse devient une carte à ouvrir.' },
   table: { action: 'Coller en tableau', detail: 'Garde les lignes et les colonnes.' },
   'cell-notes': { action: 'Un post-it par cellule', detail: 'Chaque cellule remplie devient un post-it.' },
   'row-notes': { action: 'Coller en post-it', detail: 'Chaque ligne devient un post-it.' },
@@ -30,6 +31,11 @@ function Notes({ at, side }: { at: readonly (readonly [number, number])[]; side:
 
 function Drawing({ kind, headers }: { kind: ExternalPasteKind; headers: boolean }) {
   return <svg className="paste-card__art" viewBox="0 0 150 92" aria-hidden="true">
+    {kind === 'link-cards' && <>
+      {[15, 49].map(y => <rect key={y} className="paste-art__sheet" x="33" y={y} width="84" height="27" rx="5"/>)}
+      <Lines className="paste-art__title" at={[[42, 25, 46], [42, 59, 36]]}/>
+      <Lines at={[[42, 33.5, 28], [42, 67.5, 34]]}/>
+    </>}
     {kind === 'table' && <>
       <rect className="paste-art__sheet" x="25" y="12" width="100" height="68" rx="5"/>
       <path className={`paste-art__header${headers ? '' : ' is-neutral'}`} d="M30 12h90a5 5 0 0 1 5 5v12H25V17a5 5 0 0 1 5-5Z"/>

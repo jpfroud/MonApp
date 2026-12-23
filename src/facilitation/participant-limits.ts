@@ -27,7 +27,7 @@ export function creationAllowed(hidden: HiddenTools, object: Parameters<typeof c
   return !creationTools(object).some(id => hidden.includes(id));
 }
 
-const pastedTypes: Record<ExternalPasteKind, BoardObject['type']> = { table: 'table', 'cell-notes': 'sticky', 'row-notes': 'sticky', paragraphs: 'text', block: 'text' };
+const pastedTypes: Record<ExternalPasteKind, BoardObject['type']> = { 'link-cards': 'rect', table: 'table', 'cell-notes': 'sticky', 'row-notes': 'sticky', paragraphs: 'text', block: 'text' };
 
 /** Une forme de collage dont l’outil est retiré garde sa place et dit pourquoi, comme celles que le texte dépasse. */
 export function offeredPaste(hidden: HiddenTools, plan: ExternalBoardPaste): ExternalBoardPaste {

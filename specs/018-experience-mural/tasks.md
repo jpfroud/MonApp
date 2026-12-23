@@ -33,13 +33,13 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | à faire, point 1 en premier |
 | [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | à faire, point 1 en premier |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | points 1, 2, 3 et 5 livrés ; suite en cours |
-| [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | à faire |
-| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | en cours |
+| [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | en cours |
+| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | livré, écarts dans la fiche |
 | [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | en cours |
 | [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | à faire |
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | à faire |
-| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | à faire |
+| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | en cours |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | à faire |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | à faire |
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | à faire |
@@ -103,7 +103,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
 - [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture
 - [ ] T44 Lien de partage avec niveaux d’accès
-- [ ] T45 Adresse collée affichée en carte
+- [x] T45 Adresse collée affichée en carte
 - [ ] T46 Tableaux : tailles et saisie livrées ; restent la mise en forme par cellule et la place de la copie (voir la fiche)
 - [ ] T47 Déplacer, dupliquer, aligner avec repères
 - [ ] T48 Fenêtre Actions

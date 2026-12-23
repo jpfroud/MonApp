@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LinkedText, TextLinks } from './links/ObjectLinks';
 import { errorText } from './error-text';
 
 export type OutlineInstructionTarget = { id: string; generation: number };
@@ -115,10 +116,11 @@ export default function OutlineInstruction({ id, generation, label, written, acc
       <label>Texte de la consigne<textarea ref={editor} rows={5} maxLength={2000} value={draft} disabled={saving}
         readOnly={!save || !record && existing} aria-describedby="outline-instruction-title"
         onChange={event => setDraft(event.currentTarget.value)}/></label>
+      <TextLinks text={draft}/>
       {save && <button type="submit" className="button button-primary" disabled={saving || !record || draft.trim() === (record.instruction.text ?? '')}>
         {saving ? 'Enregistrement…' : 'Enregistrer la consigne'}
       </button>}
-    </form> : record && <p className="presentation-outline-instruction-text">{record.instruction.text ?? 'Aucune consigne.'}</p>}
+    </form> : record && <p className="presentation-outline-instruction-text">{record.instruction.text ? <LinkedText text={record.instruction.text}/> : 'Aucune consigne.'}</p>}
     {failure && <>
       <p className="form-error" role="alert">{failure}</p>
       <div><button type="button" className="button button-secondary" onClick={reloadRecord}>
