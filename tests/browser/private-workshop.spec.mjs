@@ -467,34 +467,75 @@ test('starting a round never takes the text someone is typing', async ({ browser
     const live = await holdMessages(page);
     const shared = async () => (await read(owner)).objects.filter(({ type }) => type === 'sticky').map(object => object.text).sort();
 
-    // Post-it déjà commun : la frappe continue dans le même champ et reste commune.
+    // La même adresse deux fois de suite ne sélectionne rien : on la vide d’abord.
+    const open = async id => {
+      await page.evaluate(() => { location.hash = ''; });
+      await page.evaluate(value => { location.hash = `object=${value}`; }, id);
+      await page.getByTestId('board-canvas').press('Enter');
+    };
+    const own = async () => (await read(member, '/private-workshop')).notes.map(note => note.text);
+    const unseen = async text => { for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toContain(text); };
+
+    // Post-it neuf, encore vide pour les autres : il quitte le tableau avec son texte, mis en forme ou non, et la frappe continue.
     await page.keyboard.press('n');
     await page.mouse.click(700, 560);
-    await page.keyboard.type('Commun, ');
+    await page.keyboard.type('Secret, ');
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type('gras');
     await expect.poll(async () => (await shared()).length).toBe(2);
     await startRound(owner.page);
     await expect(bar(page)).toBeVisible();
-    await expect(editor).toHaveValue('Commun, ');
-    await page.keyboard.type('sans coupure');
+    await expect(editor).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('Secret, gras');
+    await page.keyboard.type(' et la suite');
     await page.keyboard.press('Escape');
-    await expect.poll(shared).toEqual(['Commun, sans coupure', 'Déjà là']);
+    await expect.poll(own).toEqual(['Secret, gras et la suite']);
+    await expect.poll(shared).toEqual(['Déjà là']);
+    await unseen('Secret');
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
+    await expect.poll(shared).toEqual(['Déjà là', 'Secret, gras et la suite']);
 
-    // Texte mis en forme : le mode privé suspend la mise en forme, le brouillon reste à copier.
-    await armTool(page, 'n');
-    await page.mouse.click(960, 560);
-    await page.keyboard.type('Un mot ');
-    await page.keyboard.press('Control+b');
-    await page.keyboard.type('gras');
-    await expect.poll(async () => (await shared()).length).toBe(3);
+    // Post-it déjà lu : il garde son texte, la suite passe dans une note privée posée à côté.
+    const known = (await read(owner)).objects.find(({ text }) => text === 'Déjà là');
+    await open(known.id);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' mais confidentiel');
     await startRound(owner.page);
-    await expect(page.getByText('Le mode privé suspend la mise en forme. Copiez votre brouillon avant de le fermer.', { exact: true })).toBeVisible();
-    await expect(editor).toHaveValue('Un mot gras');
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toHaveValue('mais confidentiel');
+    await expect(page.getByText('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.', { exact: true })).toBeVisible();
+    await page.keyboard.type(', toujours');
     await page.keyboard.press('Escape');
+    await expect.poll(own).toEqual(['mais confidentiel, toujours']);
+    expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
+    await unseen('confidentiel');
+    // Un texte commun ne s’ouvre plus avant la fin.
+    await open(known.id);
+    await expect(page.getByText('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.', { exact: true })).toBeVisible();
     await expect(editor).toHaveCount(0);
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
+
+    // Texte fermé avant que la page apprenne la manche : le serveur le refuse, la page le rend à son auteur.
+    await open(known.id);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' en retard');
+    live.hold();
+    await startRound(owner.page);
+    await page.keyboard.press('Escape');
+    await live.waitFor('text_private_workshop');
+    live.flush();
+    await expect(mine(page)).toHaveCount(1);
+    await expect.poll(own).toEqual(['en retard']);
+    expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
+    await unseen('en retard');
+    await revealAll(owner.page);
+    await expect(bar(page)).toHaveCount(0);
+    const count = (await shared()).length;
 
     // Post-it refusé : la page apprend la manche, puis le refus. La frappe continue dans la note privée.
     live.hold();
@@ -515,8 +556,105 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect.poll(async () => (await read(member, '/private-workshop')).notes.map(note => note.text)).toEqual(['Refusé en route, gardé']);
     // Lu aussitôt : ce message s’efface seul au bout de quelques secondes.
     expect(await page.getByText('Une modification n’a pas pu être enregistrée.').count()).toBe(0);
-    expect(await shared()).toHaveLength(3);
-    for (const view of [owner, reader]) for (const text of await view.received()) expect(text).not.toContain('Refusé');
+    expect(await shared()).toHaveLength(count);
+    await unseen('Refusé');
+  });
+});
+
+test('text added to a shape or to a formatted note when a round starts goes to its author only', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const shape = { id: randomUUID(), type: 'rect', text: 'Étape', x: -460, y: -120, w: 200, h: 120, color: '#ffffff' };
+  const card = { id: randomUUID(), type: 'card', text: 'Tâche', x: 260, y: -120, w: 240, h: 140, color: '#ffffff' };
+  const rich = { id: randomUUID(), type: 'sticky', text: 'Déjà gras', x: 0, y: -120, w: 160, h: 160, color: '#fff2a8' };
+  await withWorkshop(browser, undefined, async ({ owner, member, reader, read }) => {
+    const { page } = member;
+    const live = await holdMessages(page);
+    const editor = page.getByTestId('canvas-text-editor');
+    const own = async () => (await read(member, '/private-workshop')).notes.map(note => note.text);
+    const text = async id => (await read(owner)).objects.find(object => object.id === id).text;
+    const type = async (id, value) => {
+      await page.evaluate(() => { location.hash = ''; });
+      await page.evaluate(value => { location.hash = `object=${value}`; }, id);
+      await page.getByTestId('board-canvas').press('Enter');
+      await expect(editor).toBeFocused();
+      await page.keyboard.press('End');
+      await page.keyboard.type(value);
+    };
+    // Annuler pendant la manche ne change pas un texte commun, et n’en fait pas une note privée.
+    await type(shape.id, ' un');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => text(shape.id)).toBe('Étape un');
+    await startRound(owner.page);
+    await expect(bar(page)).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByText('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.', { exact: true })).toBeVisible();
+    expect(await own()).toEqual([]);
+    await revealAll(owner.page);
+    await expect(bar(page)).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => text(shape.id)).toBe('Étape');
+
+    await type(rich.id, '!');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+b');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => text(rich.id)).toBe('Déjà gras!');
+
+    await type(shape.id, ' discrète');
+    await startRound(owner.page);
+    await expect(field(page)).toHaveValue('discrète');
+    await page.keyboard.press('Escape');
+    await expect.poll(own).toEqual(['discrète']);
+    expect(await text(shape.id)).toBe('Étape');
+    await revealAll(owner.page);
+    await expect(bar(page)).toHaveCount(0);
+
+    await type(rich.id, ' réservé');
+    live.hold();
+    await startRound(owner.page);
+    await page.keyboard.press('Escape');
+    await live.waitFor('text_private_workshop');
+    live.flush();
+    await expect.poll(own).toEqual(['réservé']);
+    expect(await text(rich.id)).toBe('Déjà gras!');
+    // Forme et carte attendent la confirmation du serveur : leur texte refusé revient aussi.
+    for (const [object, before] of [[shape, 'Étape'], [card, 'Tâche']]) {
+      await revealAll(owner.page);
+      await expect(bar(page)).toHaveCount(0);
+      await type(object.id, ' réservée');
+      live.hold();
+      await startRound(owner.page);
+      await page.keyboard.press('Escape');
+      await live.waitFor('text_private_workshop');
+      live.flush();
+      await expect.poll(own).toEqual(['réservée']);
+      expect(await text(object.id)).toBe(before);
+    }
+    for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toMatch(/ réservée?"/u);
+  }, [shape, rich, card]);
+});
+
+test('a note started empty keeps what someone else wrote in it when a round starts', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    const { page } = member;
+    const stickies = async () => (await read(owner)).objects.filter(({ type }) => type === 'sticky');
+    await page.keyboard.press('n');
+    await page.mouse.click(700, 560);
+    await page.keyboard.type('Pour moi');
+    await expect.poll(async () => (await stickies()).length).toBe(2);
+    const { id } = (await stickies()).find(({ text }) => !text);
+    await owner.page.evaluate(value => { location.hash = `object=${value}`; }, id);
+    await owner.page.getByTestId('board-canvas').press('Enter');
+    await expect(owner.page.getByTestId('canvas-text-editor')).toBeFocused();
+    await owner.page.keyboard.type('Écrit par un autre');
+    await owner.page.keyboard.press('Escape');
+    await expect.poll(async () => (await stickies()).find(note => note.id === id).text).toBe('Écrit par un autre');
+    await startRound(owner.page);
+    await expect(field(page)).toHaveValue('Pour moi');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes.map(note => note.text)).toEqual(['Pour moi']);
+    expect((await stickies()).find(note => note.id === id).text).toBe('Écrit par un autre');
   });
 });
 
@@ -538,12 +676,15 @@ test('a table cell and a visitor’s note survive the start of a round while som
     await cell.fill('12 jours');
     await startRound(owner.page);
 
-    // Les propriétés restent ouvertes sur la cellule, qui s’enregistre pendant la manche.
+    // Les propriétés restent ouvertes sur la cellule : pendant la manche, elle ne part pas chez les autres et reste à son auteur.
     await expect(bar(member.page)).toBeVisible();
     await expect(cell).toBeFocused();
     await member.page.keyboard.type(' de travail');
     await button(member.page, 'Enregistrer les cellules').click();
-    await expect.poll(async () => (await texts('table'))[0]).toContain('12 jours de travail');
+    await expect(member.page.getByText('Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.').first()).toBeVisible();
+    await expect(cell).toHaveValue('12 jours de travail');
+    expect((await texts('table'))[0]).not.toContain('12 jours');
+    for (const frame of await owner.received()) expect(frame).not.toContain('12 jours');
 
     // La contribution du visiteur attend la fin : fermer son champ lui laisse le texte à copier.
     await expect(editor).toHaveJSProperty('readOnly', true);
@@ -553,6 +694,9 @@ test('a table cell and a visitor’s note survive the start of a round while som
     await button(visitor.page, 'Fermer le brouillon').tap();
     await revealAll(owner.page);
     await expect(bar(visitor.page)).toHaveCount(0);
+    await expect(bar(member.page)).toHaveCount(0);
+    await button(member.page, 'Enregistrer les cellules').click();
+    await expect.poll(async () => (await texts('table'))[0]).toContain('12 jours de travail');
 
     // Laissé ouvert, il reprend où il en était.
     await write('Pendant ');

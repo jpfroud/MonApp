@@ -71,6 +71,7 @@ import { useVoting } from './facilitation/use-voting';
 import { memberVoting } from './facilitation/voting-api';
 import VotingBar from './facilitation/VotingBar';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
+import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateNoteFrom, privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import { usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
@@ -4686,6 +4687,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     reclaimPrivateNotes(kept.map(object => ({ ...privateNoteFrom(object), text: typed.get(object.id) ?? object.text ?? '' })),
       kept.some(object => typed.get(object.id) !== undefined));
   }, [reclaimPrivateNotes, sync]);
+  /** Texte ajouté à un objet commun et refusé par une manche que cette page ignorait. */
+  const keepRefusedWriting = useRef<(operation: BoardOperation & { kind: 'update' }, reason: string, finish: () => void) => void>(() => {});
   const [refusedText, setRefusedText] = useState<{ texts: string[]; reason: string }>();
   /** Outil retiré entre-temps, hors ligne par exemple : l’objet ne reste pas, le texte saisi revient à son auteur. */
   const returnRefusedText = useCallback((operations: readonly BoardOperation[], reason: string, finish: () => void) => {
@@ -6988,7 +6991,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               keepRefusedStickies([refused], () => finishPending(state, refused.id, undefined, data.message, data.code));
               break;
             }
-            if (data.code === 'workshop_tool_restricted' && refused?.kind === 'create') {
+            if (data.code === 'text_private_workshop' && refused?.kind === 'update' && typeof refused.patch.text === 'string') {
+              keepRefusedWriting.current(refused, data.message, () => finishPending(state, refused.id, undefined, data.message, data.code));
+              break;
+            }
+            // Une adresse refusée n’a plus de champ où attendre la fin de la manche.
+            if (data.code === 'text_private_workshop' && refused?.kind === 'update' && refused.patch.linkUrl && !state.pendingCompletions.get(refused.id)?.reject) {
+              const { linkUrl } = refused.patch;
+              setRefusedText(current => ({ reason: data.message, texts: [...current?.texts ?? [], linkUrl] }));
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              break;
+            }
+            if ((data.code === 'workshop_tool_restricted' || data.code === 'text_private_workshop') && refused?.kind === 'create') {
               returnRefusedText([refused], data.message, () => finishPending(state, refused.id, undefined, data.message, data.code));
               break;
             }
@@ -6998,7 +7012,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
             if (data.opId) finishPending(state, data.opId, undefined, data.message, data.code);
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
-              && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
+              && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
             break;
           case 'batch-error': {
             if (data.code === 'write_scope_changed') {
@@ -7030,7 +7044,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             // Une fenêtre qui attend la réponse garde elle-même ce qui a été saisi.
-            if (data.code === 'workshop_tool_restricted' && refused && !refused.reject) {
+            if ((data.code === 'workshop_tool_restricted' || data.code === 'text_private_workshop') && refused && !refused.reject) {
               returnRefusedText(refused.operations, data.message, () => rejectBatch(state, data.id, data.message, data.code));
               break;
             }
@@ -7789,6 +7803,57 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     selectPrivateNote(note.id, true);
     return true;
   }, [addPrivateNotes, onSelection, selectPrivateNote]);
+  /** La saisie passe dans une note privée. Un post-it neuf, encore vide pour les autres, quitte le tableau ; un texte déjà lu y reste. */
+  const moveWriting = (object: BoardObject, before: string, value: string, typing: boolean) => {
+    const fresh = object.type === 'sticky' && !before.trim() && !object.text?.trim() && !object.locked
+      && undoHistory.some(entry => entry.redo.some(body => body.kind === 'create' && body.object.id === object.id));
+    const note = privateNoteFrom(object);
+    const text = fresh ? value : addedText(before, value);
+    if (!text.trim() && !typing) return;
+    onSelection([]);
+    if (fresh) {
+      const ids = new Set([object.id]);
+      enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false);
+      setUndoHistory(historyWithout(ids));
+      setRedoHistory(historyWithout(ids));
+      reclaimPrivateNotes([{ ...note, text }], typing);
+      return;
+    }
+    const size = object.type === 'sticky' ? {} : { w: 160, h: 160, color: defaultStickyColor, round: false };
+    // Un trait n’a pas de place à lui : celle qu’il occupe à l’écran.
+    const box = canvasPlacement.current?.bounds(object.id) ?? object;
+    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing);
+    setNotice('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.');
+  };
+  const carryPrivateWriting = (object: BoardObject, before: string, value: string) => {
+    // Création encore en route : le serveur la refusera, et la saisie passera alors avec elle dans une note privée.
+    if ([...sync.pendingByObject.get(object.id)?.values() ?? []].some(({ kind }) => kind === 'create')) return false;
+    moveWriting(getProjectedObject(sync, object.id) ?? object, before, value, true);
+    return true;
+  };
+  keepRefusedWriting.current = (operation, reason, finish) => {
+    const { objectId } = operation;
+    const typed = canvasPlacement.current?.takeText(objectId);
+    const wanted = typed ?? getProjectedObject(sync, objectId)?.text ?? '';
+    // La fenêtre qui attend la réponse garde elle-même ce qui a été saisi.
+    const kept = Boolean(sync.pendingCompletions.get(operation.id)?.reject);
+    finish();
+    for (const [id, later] of [...sync.pendingByObject.get(objectId) ?? []]) {
+      if (later.kind !== 'update' || typeof later.patch.text !== 'string' || sync.batchByOperation.has(id)) continue;
+      sync.withoutObject.add(id);
+      finishPending(sync, id);
+    }
+    refresh();
+    const object = getProjectedObject(sync, objectId);
+    if (!object || kept) { setNotice(reason); return; }
+    const before = object.text ?? '';
+    if (!copiedTextTypes.has(object.type)) moveWriting(object, before, wanted, typed !== undefined);
+    else {
+      const text = refusedWriting(object.type, before, wanted);
+      if (text.trim()) setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
+      else setNotice(reason);
+    }
+  };
 
   // Les raccourcis agissent dès l'ouverture du tableau, sans clic préalable.
   const canvasOpen = status === 'live' && Boolean(canvasModule);
@@ -10507,6 +10572,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
+    if (cursorChatPrivate.current && entry.undo.some(writesText)) { setNotice('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.'); return; }
     const unavailable = unavailableGridStep(sync, entry.undo);
     if (unavailable) { setNotice(unavailable); return; }
     const operations = carryGridLines(entry.undo, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
@@ -10621,6 +10687,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'redo'); return; }
+    if (cursorChatPrivate.current && entry.redo.some(writesText)) { setNotice('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.'); return; }
     const unavailable = unavailableGridStep(sync, entry.redo);
     if (unavailable) { setNotice(unavailable); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
@@ -17860,7 +17927,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
           </>}
-          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
+          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
           onOpenCommentPin={boardComments.open} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
           onPlaceComment={boardComments.canPlace ? addComment : undefined}

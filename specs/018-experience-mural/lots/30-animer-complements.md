@@ -21,17 +21,21 @@
 - Aucun curseur pendant le mode privé. Écarté : curseurs gris et anonymes, comme Mural. Un curseur près d’un contour désigne son auteur ; choix du lot 07.
 - « Votent encore » en nombre, jamais en noms. Écarté : la liste. Le vote est anonyme.
 - Des vues retenues se quittent par Échap après un message, et se libèrent si l’animateur perd sa connexion. Écarté : un blocage total.
+- Pendant la manche, le serveur refuse tout texte neuf dans un objet commun (`text_private_workshop`) : texte, description de carte, lien, texte alternatif, champs et cellules de tableau, croquis d’un objet rétabli, suggestion de document. Effacer, ranger, colorer et copier un texte déjà lisible passent. Écarté : refuser le seul post-it.
+- Un texte commun ne s’ouvre plus et ne s’annule plus pendant la manche ; un message le dit. Écarté : laisser écrire, puis refuser.
+- La suite portée dans une note privée perd sa mise en forme. Une cellule de tableau refusée reste dans son champ, à enregistrer après la manche.
+- Une étiquette simple reste permise : règle déjà décidée et testée (`tests/product/board-tags.test.mjs`). Son nom se lit pourtant chez les autres. **À trancher par le responsable**, avec les autres textes laissés hors du refus : commentaires, titre du tableau, consignes de présentation, jalons, dates et estimations de carte.
 
 **Vérifier.** Animateur, éditeur, lecteur, visiteur, une arrivée en cours de route. Point 1 : frappe au moment exact du lancement, note neuve, note commune, cellule de tableau ; aucun texte tapé après ne part chez les autres, lu sur le réseau. Vote : 0, 1 et 200 objets, objet supprimé ou verrouillé pendant le vote. Cinquante personnes qui réagissent vite. Un refus testé côté serveur par commande d’animateur. 390 px, clavier. Relecture par `enterprise-reviewer`, et `enterprise-security-reviewer` pour les points 1, 2, 7 et 8.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat du point 1 (23 décembre 2026).** Fait, gardé en local : la session parente a demandé de ne rien pousser dans `src/` ni `server/` avant le passage du lot 24. Points 2 à 8 non commencés ; T42 reste ouverte.
 
-**Reprise (23 décembre 2026).** Point 1 lu, rien de codé : aucun fichier de l'application n'a changé pour ce lot. Lu dans le code, pas encore reproduit à l'écran. Les numéros de ligne donnés plus haut sont dépassés ; ceux-ci valent sur `ac65519a`.
+- **Note neuve** : elle quitte le tableau et devient privée avec son texte ; la frappe continue. Si quelqu’un d’autre y a écrit, elle reste commune.
+- **Note, forme ou carte commune** : elle garde le texte reçu avant le lancement ; la suite passe dans une note privée à côté.
+- **Page en retard** : le serveur refuse, la page rend le texte à son auteur, en note privée ou à copier.
+- **Reproduit** : l’essai serveur échoue sans la correction. L’ancien essai du navigateur exigeait lui-même la fuite (« Commun, sans coupure »).
+- **Contrôles** : suite produit, 2 603 réussis, 0 échec, 63 ignorés. `private-workshop` : 13 essais, verts sous Chromium et Firefox. Sous WebKit, deux échecs au premier passage à trois moteurs (564, 761), puis verts huit fois de suite ; cause non établie. Sept fichiers voisins, 73 essais, sous Chromium seulement. Vu à 1440 et 390 px.
+- **Relecture de sécurité** : rien de bloquant. Trois points importants corrigés : suggestions de document, texte perdu d’une carte ou d’une forme, texte d’un collègue supprimé. La correction n’a pas été relue.
+- **Restes mineurs** : une réponse courte déjà présente sur le tableau (« Oui ») passe dans un objet neuf ; raccourcir un texte ou trier un tableau est refusé ; « Remplacer » perd le texte proposé s’il est refusé ; coût de la recherche des textes communs non mesuré ; le message couvre un instant le bandeau du mode privé ; à 390 px, la note voisine dépasse à droite.
 
-- **Où la page l'apprend** : messages `private-workshop-changed` et `snapshot` (`src/App.tsx`, 6716 et 6576). La seule suite donnée à une saisie est dans `src/Canvas.tsx`, 3865 : un texte simple continue dans le même champ, donc dans la note commune ; un texte mis en forme s'arrête, à copier.
-- **Texte invisible** : `data-rich-preview` se règle dans `placeTextCaret` (`src/Canvas.tsx`, 5748), à partir de `draftLabel`. À reproduire d'abord : vérifier s'il est bien retiré quand la mise en forme s'arrête.
-- **Serveur** : seule la création d'un post-it est refusée pendant une manche (`server/store.mjs`, 1735, `sticky_private_workshop`). La modification du texte d'un post-it commun passe. Une page qui n'a pas encore reçu l'annonce envoie donc à tous ce qui est tapé dans l'intervalle : corriger la page seule ne suffit pas.
-- **À réutiliser** : `keepRefusedStickies` (`src/App.tsx`, 4675) fait déjà passer une note refusée, sa saisie et son champ dans une note privée, avec `takeText` et `reclaim(notes, true)`.
-- **Piste, à valider** : à l'annonce, garder le texte déjà envoyé dans la note commune et porter la suite dans une note privée voisine ; une note encore en création est retirée du tableau, après l'enregistrement de la note privée pour ne rien perdre. Côté serveur, refuser un texte de post-it envoyé avant que la page ait vu la manche, sans bloquer une page plus ancienne ni la modification voulue d'une note commune.
-- **Essais à changer** : `tests/browser/private-workshop.spec.mjs`, 462, attend aujourd'hui « Commun, sans coupure » sur le tableau et un brouillon mis en forme à copier. Celui de la cellule et du visiteur (523) attend que la cellule s'enregistre pendant la manche : la fiche ne dit pas de le changer.
-- **Ensuite** : relecture par `enterprise-security-reviewer`, puis points 2 à 8 dans l'ordre.
+**Reprise.** Au feu vert : fusionner la branche, rejouer `pnpm check`, la suite produit et `private-workshop` sous trois moteurs, pousser. Puis points 2 à 8 dans l’ordre.
