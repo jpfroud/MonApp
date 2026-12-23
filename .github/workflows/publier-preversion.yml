@@ -1,0 +1,20 @@
+name: Publier une préversion
+# Bouton du propriétaire. Aucune session ne le lance. Guide : docs/operations/bouton-preversion.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version à publier
+        type: choice
+        default: Dernière préversion contrôlée
+        options:
+          - Dernière préversion contrôlée
+          - Dernier état du développement, non contrôlé
+permissions:
+  contents: write
+  actions: read
+jobs:
+  preversion:
+    uses: jpfroud/MonApp/.github/workflows/publication-preversion.yml@codex/canevif-suite-v3
+    with:
+      version: ${{ inputs.version }}
