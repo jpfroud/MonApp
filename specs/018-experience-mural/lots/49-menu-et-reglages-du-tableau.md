@@ -74,7 +74,7 @@
 - La neige passe devant la barre de l’objet sélectionné, qui appartient au canevas ; elle ne prend aucun clic.
 - Le Firefox des essais plante pendant l’analyse axe d’`organization-guest-files` et d’`organization-space-colors` ; même plantage sur la branche sans ce lot.
 - Sans essai propre : réglages dans une organisation sans preuve SSO, dernier auteur pendant et après une manche anonyme, absence des réglages dans l’export, les versions, la recherche et l’API.
-- `board-dock-add` échouait par moments avant ce lot : un document posé à 135 px du centre.
+- `board-dock-add` échouait par moments avant ce lot : un document posé à 135 px du centre. Il passe, une fois joué, depuis la fusion du lot 53, qui a changé cet essai.
 - **Couleur libre du canevas : non faite.** Une contrainte SQLite n’accepte que les fonds de la liste ; à étudier avec le lot 44.
 - La carte d’accueil d’un visiteur montre un animal tant que le tableau n’est pas ouvert, même avec un autre thème.
 - Le nom et la couleur n’ont pas de contrôle de version : entre deux onglets, le dernier enregistrement gagne, comme avant ce lot.
