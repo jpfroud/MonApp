@@ -83,7 +83,7 @@ export function isVisitorBasicShapeType(type) {
 
 export function isVisitorBasicShape(object) {
   return Boolean(object && isVisitorBasicShapeType(object.type) && (object.shape == null || basicShapes.has(object.shape))
-    && object.rotationActive !== true
+    && object.rotationActive !== true && object.turned !== true
     && !Object.hasOwn(object, 'mindMapParentId') && !object.groupId && !object.locked
     && !object.prototypeTargetId && !object.prototypeBranch && !object.prototypeControl && !object.linkUrl);
 }
@@ -100,7 +100,7 @@ export function isVisitorRemovableNote(object) {
 }
 
 export function isVisitorStickyTagTarget(object) {
-  return isVisitorRemovableNote(object) && object.opacity !== 0 && object.rotationActive !== true;
+  return isVisitorRemovableNote(object) && object.opacity !== 0 && object.rotationActive !== true && object.turned !== true;
 }
 
 export function isVisitorStickyTagsValue(value) {

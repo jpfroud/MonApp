@@ -1,3 +1,4 @@
+import { newStickySide, stickyRectangleRatio as rectangleRatio } from '../server/sticky-look.mjs';
 import type { BoardObject } from './model';
 
 export type StickyFormat = 'rectangle' | 'square' | 'round';
@@ -7,9 +8,8 @@ export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape
 export const stickySizeOptions = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Taille par défaut']] satisfies [StickySize, string][];
 
 /** Un post-it naît carré et jaune ; le rectangle garde la même hauteur et s’élargit nettement. */
-export const defaultStickyDimensions = { w: 160, h: 160 };
+export const defaultStickyDimensions = { w: newStickySide, h: newStickySide };
 export const defaultStickyColor = '#fff1a5';
-const rectangleRatio = 5 / 3;
 
 export function nextStickyX(source: BoardObject, objects: readonly BoardObject[]) {
   const gap = 24;

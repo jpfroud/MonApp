@@ -133,7 +133,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       <BarGroup>
         {editing.appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border}
           run={() => update({ strokeWidth: border ? 0 : 2 })}/>}
-        <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => update({ fill })}/>
+        <ColorControl id="fill" label="Couleur du post-it" kind="fill" opacity value={canonicalFillColor(objectBodyFill(note))} choose={fill => update({ fill })}/>
       </BarGroup>
       {editing.appearance && <BarGroup>{noteTags('Étiquettes du post-it')}</BarGroup>}
       <BarGroup>
@@ -159,8 +159,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     </BarGroup>}
     {labelControls(target)}
     <BarGroup>
-      <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent value={canonicalFillColor(objectBodyFill(target))} choose={fill => update({ fill })}/>
-      <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent value={lineInk(target)} choose={stroke => update({ stroke })}/>
+      <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent opacity value={canonicalFillColor(objectBodyFill(target))} choose={fill => update({ fill })}/>
+      <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={lineInk(target)} choose={stroke => update({ stroke })}/>
       <WidthControl label="Épaisseur du contour" none value={target.strokeWidth ?? 1.8} change={strokeWidth => update({ strokeWidth })}/>
     </BarGroup>
     <BarGroup><ShapeControl shape={shapeOf(target)} choices={[]} change={shape => update({ shape })}/></BarGroup>
@@ -249,9 +249,9 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       <BarGroup>
         {notes && editing.appearance && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>}
           pressed={common(stickyBorderEnabled) ?? 'mixed'} run={() => update({ strokeWidth: selection.every(stickyBorderEnabled) ? 0 : 2 })}/>}
-        {filled && <ColorControl id="fill" label={notes ? 'Couleur des post-it' : 'Couleur de remplissage'} kind="fill" value={common(target => canonicalFillColor(objectBodyFill(target)))}
+        {filled && <ColorControl id="fill" label={notes ? 'Couleur des post-it' : 'Couleur de remplissage'} kind="fill" opacity value={common(target => canonicalFillColor(objectBodyFill(target)))}
           choose={fill => update({ fill })}/>}
-        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent value={common(lineInk)} choose={stroke => update({ stroke })}/>}
+        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={common(lineInk)} choose={stroke => update({ stroke })}/>}
         {outlined && <WidthControl label="Épaisseur du contour" none value={common(target => target.strokeWidth ?? 1.8)} change={strokeWidth => update({ strokeWidth })}/>}
         {drawn && <ColorControl id="stroke" label="Couleur du trait" kind="stroke" value={common(lineInk)}
           choose={color => change(() => ({ color, stroke: color }))}/>}

@@ -4,6 +4,7 @@ import { plainCanvasLines } from './plain-text-lines.ts';
 import type { TableContentChange } from './table-structure';
 import { cellFont, cellLook, formatMetrics } from './table-cell-format.ts';
 import { cellKey, followSizes, layoutTable, tableCellPadding, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
+import { hiddenRanks } from './table-view.ts';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 
 export type TableMeasure = (font: string, text: string) => number;
@@ -31,24 +32,35 @@ export function tableSizes(table: BoardObject): TableSizes {
   return { columns: widths, rows: heights };
 }
 
+const hiddenAxes = (rows: TableRows, { hidden }: TableStyle) =>
+  ({ rows: hiddenRanks(hidden?.rows, rows.length), columns: hiddenRanks(hidden?.columns, rows[0].length) });
+const sameRanks = (first: ReadonlySet<number>, second: ReadonlySet<number>) => first.size === second.size && [...first].every(rank => second.has(rank));
+
 /** Ce que demande le contenu : le mot le plus long d’une colonne, la cellule la plus haute d’une ligne. */
 function needs(table: BoardObject, rows: TableRows, style: TableStyle, measure: TableMeasure) {
+  const hidden = hiddenAxes(rows, style);
   const textOf = (row: number, column: number) => {
     const look = cellLook(table, row, style.formats?.get(cellKey(row, column)));
     return { font: cellFont(look), leading: look.size * 1.35 };
   };
   const mergeOf = (row: number, column: number) => style.merges.find(merge => merge.row <= row && row < merge.row + merge.rows
     && merge.column <= column && column < merge.column + merge.columns);
-  const sum = (sizes: readonly number[], start: number, count: number) => sizes.slice(start, start + count).reduce((all, value) => all + value, 0);
-  // Une fusion compte pour son dernier rang, une fois la place des autres déduite.
+  const sum = (sizes: readonly number[], start: number, count: number, masked: ReadonlySet<number>) =>
+    sizes.slice(start, start + count).reduce((all, value, index) => masked.has(start + index) ? all : all + value, 0);
+  // Une fusion compte pour son dernier rang affiché, une fois la place des autres déduite.
+  const last = (start: number, count: number, masked: ReadonlySet<number>) => {
+    let end = start + count - 1;
+    while (end > start && masked.has(end)) end--;
+    return end;
+  };
   function largest(axis: 'row' | 'column', index: number, sizes: readonly number[], ask: (cell: TableRange) => number) {
     let most = 0;
     for (let other = 0; other < (axis === 'row' ? rows[0].length : rows.length); other++) {
       const [row, column] = axis === 'row' ? [index, other] : [other, index];
       const cell = mergeOf(row, column) ?? { row, column, rows: 1, columns: 1 };
-      if (!rows[cell.row][cell.column] || (axis === 'row' ? cell.column !== column || cell.row + cell.rows - 1 !== row
-        : cell.row !== row || cell.column + cell.columns - 1 !== column)) continue;
-      most = Math.max(most, ask(cell) - (axis === 'row' ? sum(sizes, cell.row, cell.rows - 1) : sum(sizes, cell.column, cell.columns - 1)));
+      if (!rows[cell.row][cell.column] || (axis === 'row' ? cell.column !== column || last(cell.row, cell.rows, hidden.rows) !== row
+        : cell.row !== row || last(cell.column, cell.columns, hidden.columns) !== column)) continue;
+      most = Math.max(most, ask(cell) - (axis === 'row' ? sum(sizes, cell.row, row - cell.row, hidden.rows) : sum(sizes, cell.column, column - cell.column, hidden.columns)));
     }
     return most;
   }
@@ -56,7 +68,7 @@ function needs(table: BoardObject, rows: TableRows, style: TableStyle, measure: 
     column: (index: number, sizes: TableSizes) => Math.max(smallestColumn, Math.ceil(largest('column', index, sizes.columns, ({ row, column }) =>
       Math.min(widestWord, Math.max(...rows[row][column].split(/\s+/u).map(word => measure(textOf(row, column).font, word)))) + tableCellPadding * 2 + 1))),
     row: (index: number, sizes: TableSizes) => Math.max(smallestRow, Math.ceil(largest('row', index, sizes.rows, cell => {
-      const width = sum(sizes.columns, cell.column, cell.columns);
+      const width = sum(sizes.columns, cell.column, cell.columns, cell.columns > 1 ? hidden.columns : new Set());
       const inner = width - 2 * Math.min(tableCellPadding, sizes.columns[cell.column] * 0.1);
       const { font, leading } = textOf(cell.row, cell.column);
       return plainCanvasLines(rows[cell.row][cell.column], { width: inner, height: 1e6 }, leading, text => measure(font, text)).length * leading + tableCellPadding * 2;
@@ -85,6 +97,7 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
   const origin = (axis: 'rows' | 'columns', index: number) => order ? order[axis][index] ?? null : index;
   const old: TableSizes = { columns: before.widths, rows: before.heights };
   const start: TableSizes = order ? { columns: followSizes(old.columns, order.columns), rows: followSizes(old.rows, order.rows) } : old;
+  const hidden = hiddenAxes(rows, style);
   const columns = [...asked?.columns ?? start.columns], heights = [...asked?.rows ?? start.rows];
 
   if (!style.fixed) {
@@ -116,16 +129,17 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
   }
 
   const kept = { ...(change.rows && { rows }), ...(order && { order }), ...(change.copied && { copied: change.copied }), ...(look && { look }) };
-  if (!order && columns.every((size, index) => same(size, old.columns[index])) && heights.every((size, index) => same(size, old.rows[index]))) {
+  if (!order && sameRanks(hidden.rows, before.hidden.rows) && sameRanks(hidden.columns, before.hidden.columns) && columns.every((size, index) => same(size, old.columns[index])) && heights.every((size, index) => same(size, old.rows[index]))) {
     return { ...kept, ...(change.style && { style }) };
   }
-  const edge = (sizes: readonly number[], end: number) => sizes.slice(0, end).reduce((sum, size) => sum + size, 0);
+  // Un rang masqué garde sa taille pour son retour, mais ne compte plus dans le cadre.
+  const edge = (sizes: readonly number[], end: number, masked: ReadonlySet<number>) => sizes.slice(0, end).reduce((sum, size, index) => masked.has(index) ? sum : sum + size, 0);
   // Des rangs tous égaux n’ont rien à retenir : le tableau reste celui d’une version plus ancienne.
-  const written = (sizes: readonly number[]) => sizes.every(size => same(size, sizes[0])) ? []
-    : sizes.map((_, index) => Math.round(edge(sizes, index + 1)) - Math.round(edge(sizes, index)));
-  const total = (list: readonly number[], sizes: readonly number[]) => (list.length ? list : sizes).reduce((sum, size) => sum + size, 0);
-  const sizes = { columns: written(columns), rows: written(heights) };
-  const w = total(sizes.columns, columns), h = total(sizes.rows, heights);
+  const written = (sizes: readonly number[], masked: ReadonlySet<number>) => sizes.every(size => same(size, sizes[0])) ? []
+    : sizes.map((size, index) => masked.has(index) ? Math.max(1, Math.round(size)) : Math.round(edge(sizes, index + 1, masked)) - Math.round(edge(sizes, index, masked)));
+  const total = (list: readonly number[], sizes: readonly number[], masked: ReadonlySet<number>) => edge(list.length ? list : sizes, sizes.length, masked);
+  const sizes = { columns: written(columns, hidden.columns), rows: written(heights, hidden.rows) };
+  const w = total(sizes.columns, columns, hidden.columns), h = total(sizes.rows, heights, hidden.rows);
   const { sizes: _, ...rest } = style;
   const next = { ...rest, ...((sizes.columns.length || sizes.rows.length) && { sizes }) };
   const place = heldBox(table, w, h, change.hold);
@@ -140,13 +154,18 @@ export function previewTable(table: BoardObject, settled: SettledTable, points: 
   return { ...table, ...settled.look, ...settled.box, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) };
 }
 
+/** Un tableau mis à cette taille : chaque rang en garde sa part. */
+export function scaledTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w' | 'h'>, hold?: TableContentChange['hold']): TableContentChange {
+  const { columns, rows } = tableSizes(table);
+  return { sizes: { columns: columns.map(size => size * w / table.w), rows: rows.map(size => size * h / table.h) }, ...(hold && { hold }) };
+}
+
 /**
  * Cadre d’un tableau tiré par un coin : chaque rang suit, sans descendre sous ce que demande son texte.
  * Indéfini quand tout tient : le cadre demandé convient alors tel quel, sans toucher aux proportions.
  */
 export function squeezedTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w' | 'h'>, hold?: TableContentChange['hold'], measure?: TableMeasure): TableContentChange | undefined {
-  const { columns, rows } = tableSizes(table);
-  const change: TableContentChange = { sizes: { columns: columns.map(size => size * w / table.w), rows: rows.map(size => size * h / table.h) }, ...(hold && { hold }) };
+  const change = scaledTable(table, { w, h }, hold);
   if (layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style.fixed) return;
   const box = settleTable(table, change, measure).box ?? {};
   return (box.w ?? table.w) > w + 1 || (box.h ?? table.h) > h + 1 ? change : undefined;

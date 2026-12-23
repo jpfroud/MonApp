@@ -90,6 +90,15 @@ test('sounds are recognised by their content', () => {
   const m4a = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypM4A '), Buffer.alloc(4)]);
   assert.equal(inspectAttachment(m4a, 'audio/mp4'), 'valid');
   assert.equal(inspectAttachment(m4a, 'video/mp4'), 'mismatch');
+  // Renommer un fichier ne change pas sa famille.
+  const track = kind => Buffer.concat([Buffer.from([0, 0, 0, 33]), Buffer.from('hdlr'), Buffer.alloc(8), Buffer.from(kind), Buffer.alloc(13)]);
+  assert.equal(inspectAttachment(Buffer.concat([m4a, track('soun')]), 'audio/mp4'), 'valid');
+  assert.equal(inspectAttachment(Buffer.concat([m4a, track('soun'), track('vide')]), 'audio/mp4'), 'mismatch');
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from('ftypM4A '), Buffer.alloc(4), Buffer.from('mp42')]);
+  assert.equal(inspectAttachment(Buffer.concat([mp4, track('soun')]), 'video/mp4'), 'mismatch');
+  assert.equal(inspectAttachment(Buffer.concat([mp4, track('soun'), track('vide')]), 'video/mp4'), 'valid');
+  for (const disguised of ['%PDF-1.4', '\n%PDF-1.7', 'mots %PDF-2.0']) assert.equal(inspectAttachment(Buffer.from(disguised), 'text/plain'), 'mismatch');
+  assert.equal(inspectAttachment(Buffer.from('Un fichier commence par %PDF- puis un numéro.'), 'text/plain'), 'valid');
 });
 
 test('each refusal says why, and what to do', () => {

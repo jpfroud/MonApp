@@ -1,3 +1,4 @@
+import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import type { BoardObject } from './model';
 import type { PowerPointPackage } from './pptx-package';
 import type { PowerPointScene } from './pptx-scene';
@@ -74,7 +75,7 @@ export async function powerPointBoardObjects(scene: PowerPointScene, archive: Po
         x: x + Math.round(item.x * scale), y: y + Math.round(item.y * scale),
         w: Math.max(1, Math.round(item.w * scale)), h: Math.max(1, Math.round(item.h * scale)) };
       if (item.type !== 'image') {
-        const fontSize = Math.max(8, Math.min(128, Math.round((item.fontSize ?? 228_600) * scale)));
+        const fontSize = Math.max(minimumTextSize, Math.min(maximumTextSize, Math.round((item.fontSize ?? 228_600) * scale)));
         const text = { text: item.text, fontSize, ...(item.textColor && { textColor: item.textColor }) };
         if (item.type === 'text') add({ ...area, ...text, type: 'text' });
         else add({ ...area, ...text, type: 'rect', shape: item.shape,

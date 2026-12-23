@@ -53,6 +53,12 @@ function isMp4(data, brands) {
   return false;
 }
 
+/** Une piste déclarée « vide » (image) ou « soun » (son) : ni une vidéo ne se range parmi les sons, ni un son parmi les vidéos. */
+function hasTrack(data, kind) {
+  for (let at = data.indexOf('hdlr'); at >= 0; at = data.indexOf('hdlr', at + 4)) if (latin(data, at + 12, at + 16) === kind) return true;
+  return false;
+}
+
 function isMp3(data) {
   if (data.length < 10) return false;
   if (latin(data, 0, 3) === 'ID3') return data[3] >= 2 && data[3] <= 4 && [6, 7, 8, 9].every(index => data[index] < 0x80);
@@ -118,7 +124,9 @@ function archive(data) {
   return names.includes('[content_types].xml') && names.some(name => macros.test(name)) ? 'macros' : 'valid';
 }
 
+/** Un PDF sans octet binaire se lit comme un texte, même précédé d’autre chose : il garde son type, dont dépendent les fichiers fermés aux invités. */
 function isText(data) {
+  if (/%PDF-\d\.\d/u.test(latin(data, 0, 1024))) return false;
   try { return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(utf8.decode(data)); }
   catch { return false; }
 }
@@ -135,9 +143,9 @@ export function inspectAttachment(data, type) {
     'image/webp': () => startsWith(data, riff) && latin(data, 8, 12) === 'WEBP',
     'audio/wav': () => startsWith(data, riff) && latin(data, 8, 12) === 'WAVE',
     'audio/mpeg': () => isMp3(data),
-    'audio/mp4': () => isMp4(data, audioBrands),
+    'audio/mp4': () => isMp4(data, audioBrands) && !hasTrack(data, 'vide'),
     'video/webm': () => isWebm(data),
-    'video/mp4': () => isMp4(data, videoBrands),
+    'video/mp4': () => isMp4(data, videoBrands) && (hasTrack(data, 'vide') || !hasTrack(data, 'soun')),
   }[type] ?? (() => isText(data));
   return valid() ? 'valid' : 'mismatch';
 }

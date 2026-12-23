@@ -77,6 +77,10 @@ export interface BoardSummary {
   organizationId?: string;
   spaceId?: string;
   hasSyncedCopies?: true;
+  /** Invité de l’espace : ni niveau de classification, ni copie liée. */
+  guest?: true;
+  /** Le serveur propose les couleurs de l’espace du tableau. */
+  spaceColors?: true;
 }
 
 export interface Member {
@@ -166,6 +170,8 @@ export interface BoardObject extends CardFields, CardDetails {
   textAlign?: 'left' | 'center' | 'right';
   rotation?: number;
   rotationActive?: boolean;
+  /** Angle d’un objet que les versions précédentes ne savent pas tourner : voir `shapeRotationDegrees`. */
+  turned?: boolean;
   layer?: number;
   groupId?: string | null;
   locked?: boolean;
@@ -449,7 +455,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -466,6 +472,7 @@ export interface Snapshot {
   /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
   shapeLinkChoices?: boolean;
   labelRotation?: boolean;
+  drawingChoices?: boolean;
   textResize?: boolean;
   presentationOutline?: boolean;
   presentationOutlineOrder?: boolean;
@@ -564,12 +571,14 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     layerStepBatches?: true;
     followControls?: true; reactionBursts?: true;
     stickyClearBatches?: true;
+    stickyClearLook?: true;
+    stickyContentSwap?: true;
     stickyTagBatches?: true;
     commentPlaces?: true;
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
@@ -733,6 +742,8 @@ export interface CanvasProps {
   onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
+  /** Bouton « Réagir » au coin du post-it survolé ; `openId` désigne celui dont la palette est ouverte. */
+  noteReaction?: { openId?: string; open: (id: string, origin: HTMLButtonElement) => void; close: () => void };
   /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */
   stickyReactionNames?: { observedRevision: number; show: (target: StickyReactionHover | null) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
@@ -821,6 +832,8 @@ export interface CanvasProps {
   /** `write` : ouvre aussi son étiquette. */
   onMindMapBranchSelection?: (childId: string, write?: boolean) => void;
   selectedMindMapBranchId?: string;
+  /** Une branche tirée se rattache au nœud où elle est lâchée. */
+  onMindMapAttach?: (nodeId: string, parentId: string) => unknown;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
@@ -839,6 +852,7 @@ export interface CanvasProps {
   /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
   gridOthers?: boolean;
   areaLockedContent?: boolean;
+  tableContents?: boolean;
   onInteractionError?: (message: string) => void;
   /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
   onLockedGesture?: (objectId: string) => void;
@@ -858,14 +872,20 @@ export interface CanvasProps {
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   /** `objects` : tout ce que la copie emporte, à peindre pendant le geste. `at` : où le pointeur lâche. */
   prepareObjectDragCopy?: (ids: string[]) => { objects: BoardObject[]; current: () => boolean; place: (translation: Point, at: Point) => void } | undefined;
+  /** Tourner un groupe, un croquis, une image ou une forme que `shapeRotationDrag` ne prend pas. */
+  turnsSelection?: boolean;
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
   lineEndDrag?: string;
   /** Le libellé de cette ligne, ou de cette liaison de carte mentale, se glisse le long du trait. */
   lineLabelDrag?: LineLabelDrag;
+  /** Ouvre le croquis d’un post-it sans texte ; faux si la saisie de texte doit s’ouvrir à la place. */
+  onEditStickySketch?: (note: BoardObject) => boolean;
   stickySketchMode?: {
     note: BoardObject;
+    /** Le croquis remplacera le texte : il ne se montre plus dès l’ouverture. */
+    replacesText?: boolean;
     saving: boolean;
     isCurrent: () => boolean;
     finish: (strokes?: StickySketch | null) => Promise<void>;
@@ -984,7 +1004,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
     ...(labelPosition != null && { labelPosition }) };
-  if (updated.rotationActive === false) delete updated.rotationActive;
+  if (updated.rotationActive === false || patch.turned !== undefined) delete updated.rotationActive;
+  if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
   if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;

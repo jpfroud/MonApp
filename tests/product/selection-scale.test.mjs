@@ -66,9 +66,9 @@ test('the letters of a text follow the scale and stop the selection at their lim
   const whole = selectionBounds(objects);
   const end = scale => ({ x: whole.w * scale, y: whole.h * scale });
   assert.deepEqual(sizes(scaledSelection(objects, 'se', end(2))), [40, 46, 320]);
-  // La plus petite lettre s’arrête à 8, la plus grande à 128 : tout le reste s’arrête avec elle.
+  // La plus petite lettre s’arrête à 8, la plus grande à 256 : tout le reste s’arrête avec elle.
   assert.deepEqual(sizes(scaledSelection(objects, 'se', end(0.1))).map(size => Number(size.toFixed(6))), [8, 9.2, 64]);
-  assert.equal(scaledSelection(objects, 'se', end(50)).get('plain').fontSize, 128);
+  assert.equal(scaledSelection(objects, 'se', end(50)).get('plain').fontSize, 256);
 });
 
 test('a drawing and a line keep their course, their attachment sides and no smallest size', () => {

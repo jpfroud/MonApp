@@ -82,7 +82,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
     read(boardId, userId, id, principal) {
       return transaction(() => {
         requireReplication(requireBoard(boardId, userId, undefined, principal));
-        requireVideo(boardId, id);
+        requireVideo(boardId, userId, id);
         return { transcript: project(get.get(boardId, id)) };
       }, 'DEFERRED');
     },
@@ -90,7 +90,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
       const payload = JSON.stringify(cues);
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        requireVideo(boardId, id, fileVersion);
+        requireVideo(boardId, userId, id, fileVersion);
         const current = get.get(boardId, id);
         const previous = current?.cues != null ? current.version : null;
         if (previous !== expectedVersion) {
@@ -108,7 +108,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
     remove(boardId, userId, scope, id, fileVersion, expectedVersion, principal) {
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        requireVideo(boardId, id, fileVersion);
+        requireVideo(boardId, userId, id, fileVersion);
         const current = get.get(boardId, id);
         if (!current || current.version !== expectedVersion) throw changed();
         if (current.cues === null) {

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
 import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
-import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
+import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
+import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
 import { toggleCellMark } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
@@ -43,8 +44,10 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }, [object, written?.row, written?.column, written?.text]);
   const table = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
   const chosen = selection && tableRange(table.style, selection.anchor, selection.focus);
-  const cell = selection && table.cells.find(entry => entry.row === tableRange(table.style, selection.anchor).row
-    && entry.column === tableRange(table.style, selection.anchor).column);
+  const cell = selection && (table.cells.find(entry => entry.row === tableRange(table.style, selection.anchor).row
+    && entry.column === tableRange(table.style, selection.anchor).column)
+    // Une ligne entière se choisit même quand sa première colonne est masquée.
+    ?? (selection.axis && chosen ? table.cells.find(entry => rangesMeet(entry, chosen)) : undefined));
   const field = useRef<HTMLTextAreaElement>(null);
   const painted = useRef<BoardObject | null>(null);
   const [, repaint] = useState(0);
@@ -197,14 +200,15 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const planned = usable ? pasteTableRange(object, row, column, usable) : 'La plage à coller est trop grande ou mal formée.';
     if (typeof planned === 'string') { void control.edit(object.id, () => planned); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
+    const ranks = pastedRanks(object, row, column, usable!);
     editSame((current, _, fields) => {
-      if (row + usable!.length > 1 && fields?.slice(column, column + usable![0].length).some(field => field.formula)) {
+      if (row + usable!.length > 1 && ranks.columns.some(rank => fields?.[rank]?.formula)) {
         return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
       }
       return pasteTableRange(current, row, column, usable!);
     }, save());
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
-    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[row + down]?.[column + right] === text)) };
+    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
   }
 
@@ -302,7 +306,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }
 
   return <div className="table-cells" ref={layer} style={{ width: shown.w, height: shown.h }}>
-    <textarea ref={field} key={opened} className="table-cells__field" data-testid="table-cell-editor" spellCheck
+    <textarea ref={field} key={opened} className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
         : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}
@@ -325,11 +329,11 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         if (several && !event.shiftKey) change({ id: object.id, anchor: cell, focus: cell });
       }}
       onDoubleClick={event => event.stopPropagation()}
-      style={{ left: inner.x, top: inner.y, width: inner.width, height: inner.height,
+      style={{ ...({ '--left': `${inner.x}px`, '--top': `${inner.y}px` } as CSSProperties), left: inner.x, top: inner.y, width: inner.width, height: inner.height,
         color: cell.look.color ?? ink, fontFamily: cellFontFamily(cell.look, fontFamily), fontSize: cell.font, fontStyle: cell.look.italic ? 'italic' : 'normal',
         fontWeight: cell.look.weight, textAlign: cell.look.align,
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
-    {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined}
-      style={{ left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
+    {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
+      style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
   </div>;
 }

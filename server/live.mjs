@@ -11,7 +11,7 @@ import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
-import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
+import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
 import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType,
   objectRichFontInput, objectRichFontBatchType } from './mind-map-rich-font.mjs';
 import { mindMapLinkOperationInput } from './mind-map-link.mjs';
@@ -211,7 +211,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, tableContents: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -231,7 +231,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.textResize && { textResize: true }),
-      ...(client.stickyClearBatches && { stickyClearBatches: true }),
+      ...(client.stickyClearBatches && { stickyClearBatches: true, stickyClearLook: true, stickyContentSwap: true }),
       ...(client.stickyStyleBatches && { stickyStyleBatches: true }),
       ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
@@ -245,8 +245,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.reactionBursts && { reactionBursts: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
-      prototypeBranchAnd: true,
-      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true,
+      prototypeBranchAnd: true, largeText: true,
+      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true, drawingChoices: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
@@ -1404,8 +1404,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (richCopyKind === 'create' && (richCopy.textFormats.length || tableTextFormats)) {
         broadcastRichBatch(client.room, commits, richCopy.textFormats, false, false, undefined, tableTextFormats);
       } else if (stickyClearBatch) {
-        broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
-          ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
+        broadcastRichBatch(client.room, commits, stickyClearFormats(stickyClearBatch));
       } else if (mindMapRichFontBatch) {
         broadcastRichBatch(client.room, commits, mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), true);
       } else if (stickyRichFontBatch) {

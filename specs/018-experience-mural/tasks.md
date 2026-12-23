@@ -23,10 +23,12 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
-| [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | extraction et conversion livrées ; import en cours |
-| [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | à faire, première place libre |
+| [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | livré ; premier essai réel par le propriétaire |
+| [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
+| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | à faire, après le 48 |
+| [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | à faire, première place libre |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
-| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | points 1 à 5, 8, 11, 12 livrés ; suite en cours |
+| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
@@ -35,7 +37,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, écarts dans la fiche |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | livré, limites dans la fiche |
-| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré, sauf images et tableaux privés |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré ; images et tableaux privés en cours |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
 | [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | livré, écarts dans la fiche |
@@ -44,14 +46,14 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | livré, écarts dans la fiche |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | livré, écarts dans la fiche |
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
-| [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | points 1 à 8 livrés ; point 9 en cours |
-| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | en cours |
-| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | première tranche livrée ; suite en cours |
+| [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | livré, limites dans la fiche |
+| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | dessin, gomme, recherche et rotation livrés ; liaisons et bulles en cours |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | deux tranches livrées ; fin en cours |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
-| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | à faire |
-| [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | en cours |
-| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | à faire, puis arrêt pour la recette du propriétaire |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | en cours |
+| [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | livré, limites dans la fiche |
+| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | comparaison d’usage et relecture de sécurité en cours |
 
 ## Tranche 1 · Coquille et gestes
 
@@ -92,7 +94,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
-- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs, comptes désactivés (contrat éteint par défaut) ; restent : membres et invités, fichiers, couleurs
+- [x] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs, comptes désactivés, membres et invités (contrat éteint par défaut), propriétaire parti, fichiers fermés aux invités, couleurs de l’espace
 
 ## Tranche 5 · Écarts relevés avec Mural
 
@@ -113,17 +115,19 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T48 Fenêtre Actions
 - [x] T49 Téléphone et tablette
 - [x] T50 Coller et déposer images et textes
-- [ ] T51 Cartes mentales au clavier et à la souris
+- [x] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles
 - [x] T54 Inviter, être prévenu, compte
 - [x] T55 Documents
 - [ ] T56 Objets dans les cellules
-- [ ] T57 Tableau dynamique, planificateur
+- [x] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
 - [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
-- [ ] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
+- [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
+- [ ] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports
+- [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
 
 ## Clôture
 

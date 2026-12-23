@@ -173,7 +173,22 @@ test('a loop of appointments is stopped long before it could empty its own reser
   db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 2000)
     INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
     SELECT printf('20000000-0000-4000-8000-%012d', n), ?, 'organization.member.removed', ?, ? FROM rows`).run(f.organization.id, f.outsider.id, new Date().toISOString());
+  // La relecture a montré qu’un compte malveillant pouvait remplir seul ce plafond et empêcher qu’on l’écarte.
+  assert.equal((await f.call(f.admin, `${f.path}/administrators/${f.member.id}`, 'PUT', { role: 'administrator', expectedRole: 'member' })).status, 200,
+    'le plafond commun laisse à chacun de quoi agir');
+  db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 50)
+    INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
+    SELECT printf('30000000-0000-4000-8000-%012d', n), ?, 'organization.member.removed', ?, ? FROM rows`).run(f.organization.id, f.admin.id, new Date().toISOString());
   assert.equal(code(await f.suspend(f.admin, f.member)), '429 administration_rate_limited', 'plusieurs comptes partagent un plafond');
+  const { token } = await f.ok(f.member, `${f.path}/membership`);
+  assert.equal((await f.call(f.member, `${f.path}/membership`, 'DELETE', { token })).status, 200, 'partir ne se refuse jamais');
+  db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 4)
+    INSERT INTO organization_audit (id, organization_id, type, actor_id, subject_id, created_at)
+    SELECT printf('40000000-0000-4000-8000-%012d', n), ?, 'organization.member.removed', ?, ?, ? FROM rows`).run(f.organization.id, f.member.id, f.member.id, new Date().toISOString());
+  const back = await f.invite();
+  assert.equal(code(await f.redeem(f.member, back)), '429 organization_return_limited', 'entrer et repartir en boucle s’arrête à l’entrée');
+  db.prepare("UPDATE organization_audit SET created_at = '2020-01-01T00:00:00.000Z' WHERE id LIKE '40000000-%'").run();
+  assert.equal((await f.redeem(f.member, back)).status, 200, 'le lien est resté valable');
   assert.equal((await f.suspend(f.owner, f.member)).status, 200, 'le propriétaire n’est arrêté par personne');
 });
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { passwordDigest } from './auth.mjs';
 import { oidcOptions } from './oidc.mjs';
+import { createOwnershipRecovery } from './organization-ownership-recovery.mjs';
 import { createScimDirectory } from './scim-directory.mjs';
 import { scimOptions } from './scim-http.mjs';
 import { emailAddress, personName } from './validation.mjs';
@@ -79,20 +80,55 @@ export async function issuePassword(path, address, { create } = {}) {
   } finally { db.close(); }
 }
 
+/** Propriétaire et candidats d’un espace. Avec `from`, `to` et `ownerGone`, l’espace change de mains. */
+export function recoverOwnership(path, organizationId, { from, to, ownerGone = false } = {}) {
+  const db = openDatabase(path);
+  try {
+    const recovery = createOwnershipRecovery(db, { transaction: inTransaction(db) });
+    if (from === undefined && to === undefined) return recovery.inspect(organizationId);
+    if (!from || !to || !ownerGone) throw new Error('Indiquer --from, --to, et attester le départ du propriétaire avec --owner-gone.');
+    return recovery.assign(organizationId, { from, to });
+  } finally { db.close(); }
+}
+
 const usage = `Usage, sur le serveur, avec la configuration de l’installation :
   node server/manage-accounts.mjs password --email <adresse>                  mot de passe provisoire, sessions fermées
   node server/manage-accounts.mjs password --email <adresse> --create <nom>   nouveau compte local, par exemple de secours
   node server/manage-accounts.mjs directory                                   comptes nés avant l’import de l’annuaire
   node server/manage-accounts.mjs directory --attach-all                      rattacher ceux qui n’ont ni mot de passe local ni espace
   node server/manage-accounts.mjs directory --attach <identifiant> …          rattacher les comptes désignés
+  node server/manage-accounts.mjs owner --organization <identifiant>          propriétaire d’un espace et personnes qui peuvent le recevoir
+  node server/manage-accounts.mjs owner --organization <identifiant> --from <ancien propriétaire> --to <membre> --owner-gone
+                                                                              confier l’espace d’un propriétaire parti pour de bon
 Option commune : --db <base SQLite>, MONAPP_DB par défaut.`;
 
 async function main() {
   const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: {
     db: { type: 'string' }, email: { type: 'string' }, create: { type: 'string' },
     attach: { type: 'string', multiple: true }, 'attach-all': { type: 'boolean' },
+    organization: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, 'owner-gone': { type: 'boolean' },
   } });
   const path = values.db ?? process.env.MONAPP_DB;
+  const given = Object.keys(values).filter(name => name !== 'db');
+  if (command === 'owner' && !rest.length && values.organization && given.every(name => ['organization', 'from', 'to', 'owner-gone'].includes(name))) {
+    const label = ({ id, name, email }) => [id, printable(name), printable(email)].join('\t');
+    const { organization, owner, candidates, from, to } = recoverOwnership(path, values.organization, { from: values.from, to: values.to, ownerGone: values['owner-gone'] });
+    if (to) {
+      console.log(`Espace « ${printable(organization.name)} » confié à : ${label(to)}`);
+      console.log(`Ancien propriétaire, resté simple membre : ${label(from)}`);
+      return;
+    }
+    console.log(`Espace « ${printable(organization.name)} »\nPropriétaire : ${label(owner)}${owner.active ? '' : '\tcompte suspendu par l’annuaire'}\nMembres :`);
+    for (const person of candidates) {
+      console.log([label(person), person.role === 'administrator' && 'administrateur', person.obstacle && `ne peut pas le recevoir : ${person.obstacle}`].filter(Boolean).join('\t'));
+    }
+    return;
+  }
+  if (['organization', 'from', 'to', 'owner-gone'].some(name => given.includes(name))) {
+    console.error(usage);
+    process.exitCode = 2;
+    return;
+  }
   if (command === 'password' && values.email && !rest.length && !values.attach && !values['attach-all']) {
     const { password, created, endedSessions } = await issuePassword(path, values.email, { create: values.create });
     console.log(created ? 'Compte créé.' : `Mot de passe remplacé. Sessions fermées : ${endedSessions}.`);
@@ -105,7 +141,7 @@ async function main() {
     if (values.attach || values['attach-all']) {
       const { attached, kept } = attachDirectoryAccounts(path, directory, { apply: true, accountIds: values.attach });
       console.log(`Comptes rattachés à l’annuaire : ${attached.length}.`);
-      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local ou sont propriétaires d’un espace : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
+      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local sont propriétaires d’un espace ou y sont invités : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
       return;
     }
     const accounts = attachDirectoryAccounts(path, directory);

@@ -98,7 +98,7 @@ test('object actions put editing first and group or ungroup in one reversible st
     await rightAt(canvas, view(), notePoint);
     await expect(action(menu, 'Dupliquer')).toBeVisible();
     await contextCommand(menu, 'Grouper');
-    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Grouper', 'Zoomer sur la sélection']);
+    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Grouper', 'Rotation de la sélection', 'Zoomer sur la sélection']);
     await action(menu, 'Grouper').press('Enter');
     await expect(menu).toHaveCount(0);
     await expect(canvas).toBeFocused();
@@ -109,7 +109,7 @@ test('object actions put editing first and group or ungroup in one reversible st
 
     await rightAt(canvas, view(), notePoint);
     await contextCommand(menu, 'Dissocier');
-    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Dissocier', 'Entrer dans le groupe', 'Zoomer sur la sélection']);
+    await expect(organization).toHaveText(['Mettre au premier plan', 'Mettre à l’arrière-plan', 'Dissocier', 'Rotation de la sélection', 'Entrer dans le groupe', 'Zoomer sur la sélection']);
     await action(menu, 'Dissocier').click();
     await expect.poll(groupIds).toEqual([null, null]);
     const undo = editor.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
@@ -782,7 +782,7 @@ test('the context menu downloads only the selected post-its, including their app
     ]);
     expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Post-it au menu-post-it.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
-    expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes"\r\n')).toBe(true);
+    expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes","Dernier éditeur"\r\n')).toBe(true);
     expect(csv).toContain(`"${first.id}","'=Sujet ""libre""","#35cf87","180","140","https://example.test/guide","Priorité"`);
     expect(csv).toContain(`"${second.id}","","#fff1a5","128","98","",""`);
     expect(csv).not.toContain('Autre note');

@@ -36,7 +36,7 @@ export function underCover(panels: readonly BoardObject[], object: Pick<BoardObj
   });
 }
 
-const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId'] as const;
+const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'shape', 'frameParentId'] as const;
 type Place = { [Field in typeof placeFields[number]]?: BoardObject[Field] | null };
 
 /**

@@ -120,3 +120,29 @@ ul.admin-consequences { padding-left: 19px; list-style: disc; }
 }
 
 .admin-reserved { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+
+.admin-invite-kind { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-invite-kind legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.admin-invite-kind label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-weight: 400; cursor: pointer; }
+.admin-invite-kind input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
+.admin-invite-kind span { display: grid; gap: 2px; }
+.admin-guest-files { display: grid; justify-items: start; gap: 14px; }
+.admin-file-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 16px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-file-kinds legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.admin-file-kinds label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 400; cursor: pointer; }
+.admin-file-kinds input { flex: none; width: 18px; height: 18px; margin: 0; }
+
+.admin-colors { display: grid; justify-items: start; gap: 14px; }
+.admin-color-list { display: grid; width: 100%; max-width: 460px; margin: 0; padding: 0; list-style: none; }
+.admin-color-list > li { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 0; border-block-end: 1px solid var(--border); }
+.admin-color-list > li[data-dragged] { opacity: .5; }
+.admin-color-list > li[data-drop]::after { position: absolute; inset-inline: 0; height: 3px; border-radius: 2px; background: var(--accent-strong); content: ''; }
+.admin-color-list > li[data-drop='before']::after { top: -2px; }
+.admin-color-list > li[data-drop='after']::after { bottom: -2px; }
+.admin-color-grip { display: grid; flex: none; width: 32px; height: 40px; place-items: center; color: var(--muted); cursor: grab; touch-action: none; }
+.admin-color-grip:active { cursor: grabbing; }
+.admin-color-sample { flex: none; width: 28px; height: 28px; border: 1px solid #1d2a3526; border-radius: 50%; background: var(--swatch); }
+.admin-color-list code { flex: 1; min-width: 0; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.admin-color-list .button { display: grid; width: 40px; min-height: 40px; place-items: center; padding: 0; }
+.admin-color-list .button[aria-disabled='true'] { opacity: .45; cursor: default; }
+.admin-color-editor { border: 1px solid var(--border); border-radius: 12px; }

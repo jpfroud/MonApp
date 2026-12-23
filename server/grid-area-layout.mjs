@@ -1,3 +1,4 @@
+import { columnFloor } from './planner.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 const padding = 20;
@@ -29,7 +30,7 @@ export function layoutGridArea(frame, notes, others = []) {
     row.forEach(({ id }, column) => placements.push({ id, x: frame.x + padding + column * (cellWidth + gap), y }));
     y += Math.max(0, ...row.map(note => note.h)) + gap;
   }
-  const h = Math.max(minimumHeight, notes.length ? y - frame.y - gap + padding : minimumHeight,
+  const h = Math.max(minimumHeight, columnFloor(frame), notes.length ? y - frame.y - gap + padding : minimumHeight,
     ...edges(others).map(box => box.y + box.h - frame.y + padding));
   return { w, h, placements, below: y };
 }

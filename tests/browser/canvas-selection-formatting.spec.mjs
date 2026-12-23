@@ -114,6 +114,9 @@ for (const width of [390, 1280]) {
     const last = toolbar.getByRole('button', { name: 'Appliquer la couleur Sapin', exact: true });
     await last.focus();
     await last.press('Tab');
+    const opacity = toolbar.getByRole('slider', { name: 'Opacité', exact: true });
+    await expect(opacity).toBeFocused();
+    await opacity.press('Tab');
     await expect(custom).toBeFocused();
     await custom.press('Tab');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');

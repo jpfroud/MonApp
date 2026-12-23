@@ -97,7 +97,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'La molette zoome sous le pointeur. Sur un pavé tactile, pincez, ou faites `Mod` + défilement. Au clavier, `+` et `−`.',
           'Maintenez `Z` et entourez ce que vous voulez voir de près.',
           '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom.',
-          'Maintenez `X` et survolez un objet : une loupe le montre de près, sans changer la vue.',
+          'Maintenez `X` et survolez un objet : il s’agrandit sur place comme sous une loupe, sans changer la vue.',
         ] },
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
@@ -126,8 +126,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Le modifier', lines: [
           'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
-          'La taille du texte s’adapte au papier tant que vous ne la réglez pas.',
-          '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
+          'La taille du texte s’adapte au papier tant que vous ne la réglez pas. Si le texte choisi plus grand déborde, il s’estompe en bas et « Taille automatique » le remet entier.',
+          '« Passer au croquis », au clic droit, permet de dessiner sur le papier. Le croquis remplace le texte ; « Revenir au texte » fait l’inverse.',
+          '« Vider le contenu », au clic droit, efface aussi la taille et le style choisis. La couleur du papier reste.',
         ] },
       ],
       see: ['style', 'etiquettes', 'reactions'],
@@ -158,7 +159,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
-          'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
+          'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
           '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
@@ -244,7 +245,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['images'],
     },
     {
-      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper entourer colonne partie page diapositive grille',
+      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper entourer colonne partie page diapositive grille planificateur kanban état avancement suivi',
       summary: 'Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec elle.',
       parts: [
         { title: 'En créer une', lines: [
@@ -261,6 +262,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
           'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
+        { title: 'Suivre un travail avec un planificateur', lines: [
+          'Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.',
+          'Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.',
+          'Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.',
+          'Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.',
+        ] },
         { title: 'S’en servir', lines: [
           'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',
           'Elle peut aussi former une étape du plan : au clic droit, « Ajouter à », puis « Plan de présentation ».',
@@ -269,7 +276,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['presentation', 'exporter'],
     },
     {
-      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner',
+      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner figer masquer en-tête lien',
       summary: 'Des lignes, des colonnes et des cellules où l’on écrit.',
       parts: [
         { title: 'En créer un', lines: [
@@ -284,6 +291,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le transformer', lines: [
           '« Lignes et colonnes », dans sa barre, en ajoute. Pour en retirer une, cliquez d’abord une de ses cellules.',
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
+          'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
+          'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
         ] },
       ],
       see: ['importer', 'contenus'],
@@ -354,7 +363,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['selection', 'zones'],
     },
     {
-      id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint',
+      id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint mural migration',
       summary: 'Apportez ce qui existe déjà au lieu de le recopier.',
       parts: [
         { title: 'Dans un tableau', lines: [
@@ -364,6 +373,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Un tableau entier', lines: [
           'Sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer », en crée un depuis un fichier Canevif, PowerPoint, Visio, Draw.io, PDF ou Mermaid.',
+        ] },
+        { title: 'Venir de Mural', lines: [
+          'Au même endroit, « Depuis Mural » reprend vos tableaux à partir du dossier produit par l’outil d’extraction. Demandez ce dossier à la personne qui administre votre espace.',
+          'Post-it, textes, formes, liaisons, zones, images et étiquettes restent modifiables. Commentaires et résultats de vote deviennent des post-it, dans une zone à droite du tableau.',
+          'Les dessins à main levée et les grilles ne sont pas repris ; une icône ou un fichier laisse un cadre à son nom. « Télécharger le compte rendu détaillé » dit ce qui a été simplifié ou perdu, et à quel endroit.',
+          'Le propriétaire d’un espace reprend tous les tableaux d’un coup : dans « Administration », ouvrez « Venir de Mural ».',
         ] },
       ],
       see: ['images', 'lignes-colonnes', 'exporter'],
@@ -407,7 +422,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Tout se règle dans la barre au-dessus de l’objet, pour un seul ou pour toute la sélection.',
       parts: [
         { title: 'Changer l’apparence', lines: [
-          'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres.',
+          'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres ; « Couleurs de l’espace » montre celles que l’administration a choisies.',
           '« Propriétés », au clic droit dans « Informations », donne tous les réglages, avec la taille et la position exactes.',
         ] },
         { title: 'Reprendre un style', lines: [
@@ -559,6 +574,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
         'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
+        'À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.',
       ] }],
       who: 'Le lecteur voit les réactions sans pouvoir en ajouter.',
       see: ['commentaires', 'vote'],

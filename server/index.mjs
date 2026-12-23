@@ -14,6 +14,7 @@ import { createPresentationQuizPublisher } from './presentation-quiz-publisher.m
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
+import { organizationFilePolicyInput } from './organization-file-policy.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -32,6 +33,7 @@ import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyL
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { muralBoardBodyLimit, muralBoardInput, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { areaLayoutInput } from './area-layout-command.mjs';
 import { gridAreaPlanInput, gridAreaRequestLimit } from './grid-area-command.mjs';
@@ -72,6 +74,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { closedOrganizationReport, organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
+import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
@@ -1143,7 +1146,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership|suspensions|reactivation)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1155,6 +1158,34 @@ export function createMonAppServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'mural-import') {
+        if (url.search || method !== 'POST') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        const importer = store.muralBulkImport;
+        importer.authorize(organizationId, principal);
+        if (target === 'plan') {
+          const murals = muralPlanInput(await readJson(request, false, muralPlanBodyLimit));
+          requirePrincipalSession(request, principal);
+          return json(response, 200, importer.plan(organizationId, principal, murals));
+        }
+        if (target === 'boards') {
+          const input = muralBoardInput(await readJson(request, false, muralBoardBodyLimit));
+          requirePrincipalSession(request, principal);
+          const { created, already } = importer.importOne(organizationId, principal, input);
+          return json(response, created ? 201 : 200, { created, already });
+        }
+        if (target === 'undo') {
+          const { passId } = await readJson(request, false, 256);
+          requirePrincipalSession(request, principal);
+          const { removed, kept } = importer.undo(organizationId, principal, passIdentifier(passId));
+          for (const { boardId, recipients } of removed) {
+            live.refreshMembers(boardId);
+            live.publishNotifications(recipients, boardId);
+          }
+          return json(response, 200, { removed: removed.length, kept });
+        }
+        return failNotFound();
       }
       if (section === 'suspensions' || section === 'reactivation') {
         if (url.search) return failNotFound();
@@ -1220,6 +1251,24 @@ export function createMonAppServer({
         const input = organizationActivityAudienceInput(await readJson(request, false, 512));
         requirePrincipalSession(request, principal);
         return json(response, 200, { policy: store.organizationActivityAudience.change(organizationId, principal, input) });
+      }
+      if (section === 'file-policy') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { policy: store.organizationFilePolicy.read(organizationId, principal) });
+        const input = organizationFilePolicyInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const { policy, boardIds } = store.organizationFilePolicy.change(organizationId, principal, input);
+        for (const boardId of boardIds) live.broadcast(boardId, { type: 'attachments-changed' });
+        return json(response, 200, { policy });
+      }
+      if (section === 'color-palette') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { palette: store.organizationColorPalette.read(organizationId, principal) });
+        const input = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        return json(response, 200, { palette: store.organizationColorPalette.change(organizationId, principal, input) });
       }
       if (section === 'visitor-link-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -1411,11 +1460,12 @@ export function createMonAppServer({
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash, { pinRequired: store.administrationInstalled() });
-        await readJson(request, true, 1024);
+        const { role = 'member' } = await readJson(request, true, 1024) ?? {};
+        if (role !== 'member' && role !== 'guest') throw invalid('Type d’invitation invalide.');
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
         const expiry = Date.now() + inviteLifetime;
-        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal);
+        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal, role);
         return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
       }
       return failNotFound();
@@ -1621,6 +1671,7 @@ export function createMonAppServer({
       if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) throw nativeArchiveBatchForbidden();
       const boardIds = nativeArchiveBatchInput(await readJson(request, false, 2048));
       requirePrincipalSession(request, principal);
+      if (boardIds.some(id => store.organizations.isBoardGuest(id, user.id))) throw guestForbidden();
       if (request.aborted || response.destroyed) return;
       if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
         throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
@@ -1656,10 +1707,11 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements|space-colors)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
+    if (store.organizations.isBoardGuest(boardId, user.id) && !guestMay(method, section, itemId)) throw guestForbidden();
 
     switch (section) {
       case 'image-crops': {
@@ -2092,6 +2144,12 @@ export function createMonAppServer({
         const { access, catalog } = store.changeGroupGrant(boardId, user.id, groupId, role, expectedRole, principal);
         if (access) publishGroupAccess(access);
         return json(response, 200, catalog);
+      }
+      case 'space-colors': {
+        if (itemId || url.search || method !== 'GET') break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        requireBoardAccount(principal, user.id);
+        return json(response, 200, { colors: store.organizationColorPalette.forBoard(boardId, user.id, principal) });
       }
       case 'general-access': {
         if (itemId || url.search) break;

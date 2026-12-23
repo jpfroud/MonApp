@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
+import { guestForbidden } from './organization-guests.mjs';
 import { organizationInviteId } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
@@ -62,7 +63,7 @@ const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
 const spaceBoardLimit = 100;
-export const organizationLimits = { members: organizationMemberLimit, boards: organizationBoardLimit, invites: organizationInviteLimit, rooms: spaceLimit };
+export const organizationLimits = { owned: organizationLimit, members: organizationMemberLimit, boards: organizationBoardLimit, invites: organizationInviteLimit, rooms: spaceLimit };
 
 const missingOrganization = () => new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
 const missingSpace = () => new RequestError(404, 'space_not_found', 'Salon introuvable.');
@@ -151,6 +152,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     clearDirectRole: 'DELETE FROM organization_board_grants WHERE board_id = ? AND user_id = ?',
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
+  const guests = new Map();
+  /** Requêtes sur les tables du contrat facultatif : à n’appeler que s’il est installé. */
+  const guestSql = sql => {
+    if (!guests.has(sql)) guests.set(sql, db.prepare(sql));
+    return guests.get(sql);
+  };
   const { administers } = administrators;
   const roleOf = (organizationId, userId) => {
     const member = statement.member.get(organizationId, userId);
@@ -158,6 +165,18 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
   };
   /** Rôle réel de chacun : propriétaire, administrateur ou membre. */
   const withRole = (organization, userId) => ({ ...organization, role: administrators.roleOf(organization.id, userId, organization.role) });
+
+  /** Un invité ne crée, ne reçoit et ne range aucun tableau dans l’espace. */
+  function refuseGuest(role) { if (role === 'guest') throw guestForbidden(); }
+
+  const guestInvites = organizationId => administrators.installed()
+    ? guestSql('SELECT token_hash, expires_at FROM organization_guest_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now()) : [];
+
+  function findInvite(tokenHash) {
+    const invite = statement.invite.get(tokenHash, Date.now());
+    return invite ?? (administrators.installed()
+      && guestSql('SELECT organization_id, invited_by FROM organization_guest_invites WHERE token_hash = ? AND expires_at > ?').get(tokenHash, Date.now()));
+  }
 
   /** `level` : `administrator` pour qui administre l’espace, `owner` pour les seuls gestes gardés à son propriétaire. */
   function requireOrganization(id, userId, level = null) {
@@ -259,6 +278,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     const organizationId = statement.spaceOrganization.get(spaceId)?.organization_id;
     if (!organizationId || (board.organization_id && organizationId !== board.organization_id)) throw missingSpace();
     const space = requireSpace(spaceId, userId);
+    refuseGuest(space.organization_role);
     if (!space.administered && space.role !== 'editor') throw forbidden();
     return { id: space.id, name: space.name };
   }
@@ -324,6 +344,35 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     organizationForAdministeredSpace(spaceId, userId, principal) { return requireAdministeredSpaceWithSso(spaceId, userId, principal).organization_id; },
     roleOf,
     administers(organizationId, userId) { return administers(roleOf(organizationId, userId)); },
+    /** Tableaux actifs ou archives récupérables. */
+    ownsBoards(organizationId, userId) {
+      return statement.organizationBoards.all(userId, organizationId).some(({ owner_id }) => owner_id === userId)
+        || Boolean(statement.recoverableArchive.get(organizationId, userId, now() - archiveRecoveryWindow));
+    },
+    /** Un invité qui n’ouvre pas le tableau garde la réponse d’un tableau inexistant : le refus propre aux invités dirait qu’il existe. */
+    isBoardGuest(boardId, userId) {
+      if (!administrators.installed() || !guestSql('SELECT 1 FROM board_members WHERE board_id = ? AND user_id = ?').get(boardId, userId)) return false;
+      const scope = statement.boardScope.get(boardId);
+      return Boolean(scope) && roleOf(scope.organization_id, userId) === 'guest';
+    },
+    /** L’espace de ce tableau, si cette personne y est invitée. */
+    guestSpaceOf(boardId, userId) {
+      if (!administrators.installed()) return null;
+      const scope = statement.boardScope.get(boardId);
+      return scope && roleOf(scope.organization_id, userId) === 'guest' ? scope.organization_id : null;
+    },
+    /** À relire dans la transaction : une conversion peut arriver entre le contrôle de l’adresse et l’écriture. */
+    refuseBoardGuest(boardId, userId) {
+      const scope = statement.boardScope.get(boardId);
+      if (scope) refuseGuest(roleOf(scope.organization_id, userId));
+    },
+    refuseGuestTransfer(boardId, userId) {
+      const scope = statement.boardScope.get(boardId);
+      if (scope && roleOf(scope.organization_id, userId) === 'guest') {
+        throw new RequestError(409, 'board_owner_guest', 'Cette personne est invitée dans l’espace : elle ne peut pas y posséder de tableau.');
+      }
+    },
+    guestInvites,
     canOwnAnother(userId) { return statement.organizationCount.get(userId).count < organizationLimit; },
     applyGroupMemberships(boardIds, userIds, spaceIds = []) {
       const changes = [];
@@ -392,20 +441,26 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         return { ...change, changed: true };
       });
     },
-    createInvite(organizationId, userId, tokenHash, expiresAt, principal) {
+    createInvite(organizationId, userId, tokenHash, expiresAt, principal, role = 'member') {
       return transaction(() => {
         requireOrganizationWithSso(organizationId, userId, principal, 'administrator');
+        const installed = administrators.installed();
+        if (role === 'guest' && !installed) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
         statement.deleteExpiredInvites.run(Date.now());
-        if (statement.inviteCount.get(organizationId).count >= organizationInviteLimit) {
+        if (installed) guestSql('DELETE FROM organization_guest_invites WHERE expires_at <= ?').run(Date.now());
+        if (statement.inviteCount.get(organizationId).count + guestInvites(organizationId).length >= organizationInviteLimit) {
           throw limited('Cette organisation a déjà atteint sa limite d’invitations actives.');
         }
-        statement.createInvite.run(tokenHash, organizationId, expiresAt);
-        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role: 'member' });
+        // Jamais dans la table ordinaire : une image antérieure y verrait une invitation de membre.
+        if (role === 'guest') guestSql('INSERT INTO organization_guest_invites (token_hash, organization_id, invited_by, expires_at) VALUES (?, ?, ?, ?)')
+          .run(tokenHash, organizationId, userId, expiresAt);
+        else statement.createInvite.run(tokenHash, organizationId, expiresAt);
+        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role });
       });
     },
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {
-        const invite = statement.invite.get(tokenHash, Date.now());
+        const invite = findInvite(tokenHash);
         if (!invite) throw badInvite();
         const { organization_id } = invite;
         requireOrganizationSso(organization_id, userId, principal);
@@ -415,11 +470,15 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
         if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
         if (!membership) {
+          audit.admitReturn(organization_id, userId);
           enrollMember(organization_id, userId);
+          if (invite.invited_by) guestSql('INSERT INTO organization_guests (organization_id, user_id, invited_by, joined_at) VALUES (?, ?, ?, ?)')
+            .run(organization_id, userId, invite.invited_by, now());
           change = refreshMember(statement.organizationBoards.all(userId, organization_id), userId, { onlyEffectiveChanges: true });
         }
-        statement.consumeInvite.run(tokenHash);
-        const organization = membership ?? statement.organization.get(organization_id, userId);
+        if (invite.invited_by) guestSql('DELETE FROM organization_guest_invites WHERE token_hash = ?').run(tokenHash);
+        else statement.consumeInvite.run(tokenHash);
+        const organization = membership ?? withRole(statement.organization.get(organization_id, userId), userId);
         audit.record(organization_id, {
           type: 'organization.invite.redeemed', actorId: userId, subjectId: userId, previousRole: membership?.role, role: organization.role,
         });
@@ -474,12 +533,13 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     boardPlacement(spaceId, userId) {
       const space = requireSpace(spaceId, userId);
+      refuseGuest(space.organization_role);
       if (!space.administered && space.role !== 'editor') throw forbidden();
       return { organizationId: space.organization_id, spaceId };
     },
     boardMoveDestinations(board, userId, principal) {
       const scopes = board.organization_id ? [requireOrganization(board.organization_id, userId)] : listOrganizations(userId, principal);
-      const destinations = scopes.flatMap(organization => statement.spaces.all(organization.id)
+      const destinations = scopes.filter(({ role }) => role !== 'guest').flatMap(organization => statement.spaces.all(organization.id)
         .filter(space => space.id !== board.space_id
           && (administers(organization.role) || spaceGroupGrants.effectiveRole(space.id, userId) === 'editor'))
         .map(({ id, name }) => ({ id, name, ...(!board.organization_id && { organizationName: organization.name }) })));
@@ -533,7 +593,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return { revokedUserIds, notifications };
     },
     attachBoard(boardId, { organizationId, spaceId = null }, ownerId) {
-      requireOrganization(organizationId, ownerId);
+      refuseGuest(requireOrganization(organizationId, ownerId).role);
       validateBoardCapacity(organizationId, spaceId);
       statement.attachBoard.run(boardId, organizationId, spaceId);
       if (spaceId) {
@@ -548,7 +608,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     prepareRestore(boardId, ownerId, announcedSpaceId) {
       const scope = statement.boardScope.get(boardId);
       if (!scope) return null;
-      requireOrganization(scope.organization_id, ownerId);
+      refuseGuest(requireOrganization(scope.organization_id, ownerId).role);
       validateBoardCapacity(scope.organization_id, null);
       statement.clearBoardGrants.run(boardId);
       boardGroupGrants.clearBoard(boardId);
@@ -563,6 +623,11 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       for (const { userId, role } of spaceGroupGrants.roster(spaceId)) {
         if (userId !== ownerId) projectMember(boardId, userId, role);
       }
+    },
+    /** Entrée ouverte à tout l’espace : un invité n’entre que là où quelqu’un l’a mis. */
+    canJoinFreely(boardId, userId) {
+      const scope = statement.boardScope.get(boardId);
+      return !scope || ![null, 'guest'].includes(roleOf(scope.organization_id, userId));
     },
     canJoinBoard(boardId, userId) {
       const scope = statement.boardScope.get(boardId);

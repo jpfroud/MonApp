@@ -69,6 +69,7 @@ test('the title reads on the fill of its area', () => {
   assert.equal(frameTitleColor({ ...fresh, fill: '#17242b' }), '#ffffff');
   assert.equal(frameTitleColor({ ...fresh, fill: '#ffd166' }), '#29263d');
   assert.equal(frameTitleColor({ ...fresh, fill: '#00000000' }), '#676581', 'sans fond, il est sur celui du tableau');
+  assert.equal(frameTitleColor({ ...fresh, fill: '#17242bf2' }), '#ffffff', 'presque opaque, le fond porte encore le titre');
 });
 
 test('a title too long for its area ends with an ellipsis, on the board as in an export', async () => {

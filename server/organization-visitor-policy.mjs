@@ -156,7 +156,7 @@ export function organizationVisitorPolicyInput(value) {
 
 export function createOrganizationVisitorPolicy(db, {
   enabled, contributionEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification,
-  publishedLabels, recordEvent,
+  publishedLabels, recordEvent, ownedByGuest = () => false,
 }) {
   const policy = db.prepare('SELECT mode, version, allowed_label_ids FROM organization_visitor_link_policies WHERE organization_id = ?');
   const writePolicy = db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids)
@@ -202,7 +202,8 @@ export function createOrganizationVisitorPolicy(db, {
   function basis(boardId, ownerId, role) {
     if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return null;
     const location = eligibleBoard.get({ boardId, ownerId });
-    if (!location) return null;
+    // Une image antérieure a pu laisser un invité posséder et partager un tableau de l’espace.
+    if (!location || ownedByGuest(boardId, ownerId)) return null;
     const { organization_id: organizationId, space_id: spaceId } = location;
     const current = policy.get(organizationId);
     if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return null;

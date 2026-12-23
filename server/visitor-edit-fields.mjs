@@ -36,7 +36,7 @@ const creationExtras = {
   image: ['url', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity'],
 };
 export const visitorCreationFields = new Map([...visitorEditableFields].map(([type, fields]) => [type, new Set([...fields, 'id', 'type',
-  'frameParentId', 'groupId', 'rotation', 'rotationActive', 'opacity', ...(creationExtras[type] ?? [])])]));
+  'frameParentId', 'groupId', 'rotation', 'rotationActive', 'turned', 'opacity', ...(creationExtras[type] ?? [])])]));
 
 export const visitorRemovableFields = new Set(['layer', ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth', 'points', 'fromId', 'toId',
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'imageAlt', 'frameTitleHidden']);

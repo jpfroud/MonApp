@@ -30,11 +30,11 @@ export const organizationAuditSchema = `
 export const eventTypes = new Set([
   'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.administrator.added', 'organization.administrator.removed',
-  'organization.member.suspended', 'organization.member.reactivated', 'organization.reactivation.declined',
-  'organization.ownership.offered', 'organization.ownership.declined', 'organization.ownership.transferred',
+  'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted', 'organization.reactivation.declined',
+  'organization.ownership.offered', 'organization.ownership.declined', 'organization.ownership.transferred', 'organization.ownership.assigned',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
-  'organization.visitor_links.changed',
+  'organization.visitor_links.changed', 'organization.file_policy.changed', 'organization.color_palette.changed',
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
@@ -46,23 +46,27 @@ export const eventTypes = new Set([
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.general_access.changed', 'board.general_access.joined', 'board.member.role_changed', 'board.group.role_changed',
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
-const roles = new Set(['owner', 'administrator', 'member', 'editor', 'commenter', 'viewer', null]);
+const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
  * Sept réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
-const reversibleEvents = ['organization.administrator.added', 'organization.administrator.removed', 'organization.member.suspended', 'organization.member.reactivated'];
+const reversibleEvents = ['organization.administrator.added', 'organization.administrator.removed', 'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted'];
 /** Un second compte peut entrer et ressortir en boucle : les retraits ne chassent pas les cessions, et sont comptés eux aussi. */
 const removalEvents = ['organization.member.removed'];
-/** Seuls le propriétaire et la personne qu’il choisit écrivent ici. */
+/** Seuls le propriétaire, la personne qu’il choisit et l’exploitant écrivent ici. */
 const ownershipEvents = [...eventTypes].filter(type => type.startsWith('organization.ownership.'));
 const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents];
 const countedEvents = [...removalEvents, ...reversibleEvents];
 /** Par personne, puis pour tous sauf le propriétaire : un espace compte 200 membres au plus. */
 const countedPerDay = 500;
 const countedPerDayTogether = 2_000;
+/** Ce que chacun garde quand d’autres ont épuisé le plafond commun : de quoi écarter celui qui l’a rempli. */
+const ownReserve = 50;
+/** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
+const departuresPerDay = 5;
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
 const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
@@ -208,7 +212,9 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
     recentCounted: `SELECT coalesce(sum(a.actor_id = @actorId), 0) AS own, coalesce(sum(m.role IS NOT 'owner'), 0) AS together,
         EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
-      WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')})`,
+      WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')}) AND a.subject_id IS NOT a.actor_id`,
+    recentDepartures: `SELECT count(*) AS count FROM organization_audit
+      WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
     insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
     before: 'SELECT ordinal, type FROM organization_audit WHERE organization_id = ? AND id = ?',
@@ -307,8 +313,15 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { own, together, owner } = statement.recentCounted.get({ organizationId, actorId, since });
       // Le propriétaire n’est jamais arrêté par ce que font ses administrateurs.
-      if (own + count > countedPerDay || !owner && together + count > countedPerDayTogether) {
+      if (own + count > countedPerDay || !owner && own + count > ownReserve && together + count > countedPerDayTogether) {
         throw new RequestError(429, 'administration_rate_limited', 'Trop de rôles ou d’accès ont changé aujourd’hui dans cet espace. Réessayez demain.');
+      }
+    },
+    /** Entrer et repartir en boucle viderait la réserve des retraits. */
+    admitReturn(organizationId, userId) {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      if (statement.recentDepartures.get(organizationId, userId, since).count >= departuresPerDay) {
+        throw new RequestError(429, 'organization_return_limited', 'Vous avez quitté cet espace plusieurs fois aujourd’hui. Réessayez demain avec le même lien.');
       }
     },
     exportCsv(organizationId, userId, filters, principal) {

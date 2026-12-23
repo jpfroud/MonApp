@@ -2,12 +2,12 @@ import type { BoardSummary } from '../model';
 
 export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'spaces' | 'organization';
 export type RoomRole = 'viewer' | 'commenter' | 'editor';
-export type SpaceRole = 'owner' | 'administrator' | 'member';
+export type SpaceRole = 'owner' | 'administrator' | 'member' | 'guest';
 /** `administrators` : l’installation a activé l’administration à plusieurs. */
 export type Organization = { id: string; name: string; role: SpaceRole; administrators?: true };
 /** Un espace où ce compte est désactivé, et l’état de sa demande d’y revenir. */
 export type SuspendedSpace = { id: string; name: string; request: 'none' | 'pending' | 'declined' };
-export const spaceRoleLabels: Record<SpaceRole, string> = { owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre' };
+export const spaceRoleLabels: Record<SpaceRole, string> = { owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre', guest: 'Invité' };
 /** Seul endroit de l’interface qui décide qui administre un espace ; le serveur le vérifie à chaque demande. */
 export const administers = (organization: Pick<Organization, 'role'> | undefined) => organization?.role === 'owner' || organization?.role === 'administrator';
 export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null };

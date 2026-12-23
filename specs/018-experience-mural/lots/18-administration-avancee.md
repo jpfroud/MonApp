@@ -405,3 +405,206 @@ Restent, dans l’ordre, **7, 9 et 10**. Leurs tables existent déjà : ne pas t
 - **Point 7, invités.** Ne jamais écrire une invitation d’invité dans `organization_invites` : une image antérieure en ferait un membre. Refuser par défaut. L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50. La désactivation garde et rend déjà le type invité (`access.guest`) : l’essayer dès que les invités existent.
 - **Point 9, fichiers.** Rien de commencé.
 - **Point 10, couleurs.** S’accorder d’abord avec la session du lot 40, qui tient les sélecteurs de couleur. Aucun échange n’a eu lieu.
+
+## Quatrième session, 23 décembre 2026
+
+### Propriétaire parti pour de bon : matrice des droits, écrite avant le code
+
+Une commande lancée sur le serveur, avec le compte de service. Aucune route, aucun bouton.
+
+| Geste | Exploitant, sur le serveur | Propriétaire, administrateur, membre, invité, extérieur, visiteur |
+|---|---|---|
+| Voir le propriétaire et les personnes qui peuvent recevoir l’espace | oui, sans rien écrire | aucune commande |
+| Confier l’espace à un membre ou un administrateur actif | oui, en nommant l’ancien et le nouveau propriétaire et en attestant le départ | aucune commande |
+| Le confier à une personne extérieure, désactivée, suspendue par l’annuaire ou invitée | refusé | aucune commande |
+| Le confier à qui possède déjà 20 espaces, ou n’est pas lié au fournisseur d’une connexion obligatoire | refusé | aucune commande |
+| Lire la trace | par la base | propriétaire et administrateurs, dans le journal |
+
+L’ancien propriétaire devient simple membre, sans administration, et garde ses tableaux : c’est le retrait qui les transmet ensuite.
+
+### Matrice des droits du point 7, écrite avant le code
+
+Mêmes conditions que pour le point 6. Sans le contrat : 404 pour convertir ou inviter un invité. « Invité » : personne entrée par une invitation d’invité, ou convertie.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur |
+|---|---|---|---|---|---|
+| Créer une invitation d’invité, la voir, la révoquer | oui | oui | 403 | 403 | 404 |
+| Convertir un membre ou un administrateur en invité | oui | oui, sauf soi (403) | 403 | 403 | 404 |
+| Convertir un compte de l’annuaire, ou une personne qui possède un tableau de l’espace | 409 | 409 | 403 | 403 | 404 |
+| Convertir un invité en membre | oui | oui | 403 | 403 | 404 |
+| Nommer un invité administrateur, lui proposer l’espace, lui transmettre des tableaux | 409 | 409 | 403 | 403 | 404 |
+| Voir ses salons, en sortir, quitter l’espace | selon son rôle | selon son rôle | selon son rôle | oui | 404 |
+| Lire, commenter, écrire dans un tableau | selon ses accès | selon ses accès | selon ses accès | selon ses accès | 404 |
+| Entrer dans un tableau par l’accès général de l’espace | oui | oui | oui | 404 | 404 |
+| Demander l’accès à un tableau | oui | oui | oui | oui, son propriétaire décide | 404 |
+| Créer, dupliquer, ranger, restaurer ou recevoir un tableau dans l’espace | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Inviter, partager, créer un lien visiteur, une page intégrée ou un jeton de lecture | propriétaire du tableau | propriétaire du tableau | propriétaire du tableau | 403 | 404 |
+| Télécharger l’archive réimportable d’un tableau | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Changer le niveau de classification, poser une copie liée (ajouté après la relecture) | selon ses accès | selon ses accès | selon ses accès | 403 | 404 |
+| Copier un contenu, le garder dans sa bibliothèque (ajouté après la relecture) | selon ses accès | selon ses accès | selon ses accès | oui, sauf restriction de copie | 404 |
+
+Deux barrières indépendantes. Un invité ne devient jamais propriétaire d’un tableau de l’espace : c’est vérifié dans la transaction qui l’écrirait. Et chaque adresse d’un tableau est refusée à un invité, sauf celles d’une liste ; un essai échoue si une adresse nouvelle n’est rangée ni d’un côté ni de l’autre.
+
+### Livré
+
+- **Propriétaire parti pour de bon** : `node server/manage-accounts.mjs owner`, avec ou sans le contrat. [Guide](../../../docs/operations/administration-avancee.md#remplacer-un-propriétaire-parti-pour-de-bon). Essai `organization-ownership-recovery`, espace fermé sous connexion obligatoire compris.
+- **Point 7, invités** : invitation « Membre » ou « Invité », conversion dans les deux sens, filtre, onglet Invitations, journal. `server/organization-guests.mjs` tient la liste de ce qu’un invité peut demander. Essai `organization-guests`, côté serveur et navigateur ; écrans regardés à 1440 et 390 px.
+- **Plafond du journal** : défaut trouvé en relisant la troisième session, corrigé. Un administrateur malveillant pouvait remplir le plafond commun, ce qui bloquait les autres et les départs volontaires. Chacun garde maintenant 50 gestes, et partir n’est plus refusé.
+
+### Décisions prises en autonomie
+
+- **À valider par le propriétaire.** L’ancien propriétaire reste simple membre au lieu d’être retiré d’office : la commande ne touche à aucun tableau.
+- Le journal écrit « exploitation » comme auteur, sur deux lignes : l’ancien propriétaire, puis le nouveau. Il ne dit pas qui a lancé la commande.
+- Pas de sauvegarde imposée : la commande se défait en échangeant les deux personnes.
+- L’invitation ne préremplit pas le type : c’est un lien à copier, sans adresse, donc sans domaine à lire.
+- Un invité ne change pas la classification et ne pose pas de copie liée, même s’il écrit dans le tableau. Il peut copier un contenu : l’empêcher seulement dans la bibliothèque ne protégerait rien.
+- Quitter puis revenir : cinq départs par jour et par personne, puis attendre le lendemain. Ces règles de plafond valent aussi sans le contrat, car les retraits y étaient déjà comptés.
+
+### Relectures
+
+`enterprise-security-reviewer`, deux fois, en lecture seule.
+
+- Les quatre corrections de la troisième session : restriction de copie, accès direct effacé et retrait d’une personne désactivée tiennent ; le plafond du journal avait le défaut ci-dessus.
+- Cette session : aucun bloquant, deux importants corrigés. Un invité pouvait distinguer un tableau fermé d’un tableau inexistant ; après un passage par une image antérieure, un invité devenu propriétaire d’un tableau pouvait y approuver un accès. Corrigés aussi : conversion pendant une requête, compte invité pris par l’annuaire, rôle inexact dans le journal. Ces corrections n’ont pas été relues à leur tour.
+
+### Limites
+
+- Les deux gestes refusés à un invité éditeur, classification et copie liée, restent visibles à l’écran : le serveur répond par une phrase claire.
+- Un essai du plafond dans la durée manque : à 2 000 gestes par jour, la réserve des retraits se renouvelle en cinq jours. De nombreux comptes complices pourraient aussi la vider par des départs.
+- L’essai de la restriction de copie passe par une option injectée : aucun essai ne couvre son branchement réel dans `server/store.mjs`.
+- L’aperçu de la classification automatique annonce des baisses de niveau qui seront refusées.
+- Des propositions de cession répétées par le propriétaire peuvent chasser les plus anciennes du journal.
+- Le contrôle de connexion obligatoire ne compte pas les invitations d’invité en attente.
+- Passage par l’image `43a657c5` avec des invités : lu dans le code, pas essayé. De même pour une conversion pendant une requête et pour une page ouverte pendant une conversion.
+
+### Contrôles
+
+Sur la branche fusionnée, Node 24 : `pnpm check`, `pnpm build` ; 380 essais serveur des fichiers touchés et voisins, aucun échec, 6 ignorés ; `organization-guests`, `organization-suspensions`, `administrators`, `admin-invitations`, `home` et `workspace` sous trois moteurs. Avant la fusion : `administration`, `my-spaces` et `home-departures` sous trois moteurs, avec le seul échec déjà connu, l’analyse axe qui plante le Firefox du conteneur. Suite produit entière : laissée à la CI.
+
+### Reprise
+
+Restent **9, puis 10**. Leurs tables existent déjà : ne pas toucher au contrat. Écrire la matrice des droits avant le code.
+
+- **Point 9, fichiers.** Rien de commencé. `organization_file_policies` porte `mode` (`all`, `none`, `except`, `only`), `kinds` et `revision`. La règle vise les visiteurs et les invités ; `organizations.isBoardGuest` les reconnaît. Voies à fermer : `attachments`, `attachment-pages`, `attachment-previews`, `attachment-transcripts`, `document-export`, lecture des visiteurs, versions, pages intégrées. L’archive est déjà refusée à un invité.
+- **Point 10, couleurs.** Accord obtenu du lot 40 (`session_01MM9mMYBKpeJ9ogPHGUBaYW`) : **attendre son push**, qui ajoute l’opacité, puis poser la ligne « Couleurs de l’espace » dans `src/object-bar/ColorPanel.tsx`, juste avant le bloc `color-panel__own`, en passant par `choose`, qui remet l’opacité. Ne passent pas par ce panneau : `src/StickyPalette.tsx`, `src/SelectionColorSwatches.tsx`, `src/board-shell/DrawBar.tsx`, `src/board-shell/IconsPanel.tsx` et quatre champs du volet Propriétés. `ColorPanel` sert aussi aux visiteurs : la matrice dit que seules les personnes qui écrivent dans le tableau lisent la palette ; décider pour un visiteur qui contribue.
+
+## Cinquième session, 23 décembre 2026
+
+### Matrice des droits du point 9, écrite avant le code
+
+Sans le contrat : 404 sur le réglage, et aucun fichier n’est restreint. La règle est lue dans la transaction qui rend le fichier.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur |
+|---|---|---|---|---|---|
+| Lire le réglage | oui | oui | 403 | 403 | 404 |
+| Bloquer davantage de types | oui | oui | 403 | 403 | 404 |
+| Autoriser un type bloqué | oui | 403 | 403 | 403 | 404 |
+
+Sur un tableau de l’espace, pour un fichier d’un type bloqué :
+
+| Voie | Propriétaire, administrateur, membre | Invité | Visiteur par lien, page intégrée |
+|---|---|---|---|
+| Nom, type et taille dans la liste | selon ses accès | oui, marqué « bloqué » | jamais |
+| Télécharger, lire, `HEAD` | selon ses accès | 403 | jamais |
+| Vignette, la lire ou la poser | selon ses accès | 403 | jamais |
+| Pages d’un PDF, les extraire | selon ses accès | 403 | jamais |
+| Sous-titres et transcription d’une vidéo | selon ses accès | 403 | jamais |
+| Retirer ou rétablir | selon ses accès | 403 | jamais |
+| Ajouter un fichier | selon ses accès | selon ses accès | jamais |
+
+- « Jamais » : ces voies ne portent aucun fichier aujourd’hui, avec ou sans règle. Un essai le garde vrai.
+- Versions, parcours, copies liées, bibliothèque personnelle et export du tableau perdent déjà le lien vers le fichier. Ce qui est posé sur le tableau, pages extraites comprises, est du contenu : la classification le protège, pas cette règle.
+- La règle vaut aussi pour les fichiers que l’invité a lui-même ajoutés : un membre converti ne garde pas ses anciens fichiers.
+- Le type jugé est celui que le serveur a vérifié dans le contenu à l’envoi, jamais le nom.
+
+### Livré
+
+- « Fichiers ouverts aux invités », dans Partage et visiteurs : tous, aucun, tous sauf certains types, certains types seulement. Un tableau déjà ouvert suit le changement sans être rechargé.
+- Un invité ne voit plus la classification comme modifiable ni « Insérer une copie liée » ; le serveur refusait déjà les deux.
+- Retour vers `43a657c5` essayé avec des invités : cette image les prend pour des membres tant qu’elle sert, puis ils redeviennent invités.
+
+### Décisions prises en autonomie
+
+- Un administrateur ferme des types, seul le propriétaire en rouvre. Il peut toutefois convertir un invité en membre, ce que le journal garde. À confirmer par le propriétaire.
+- L’ajout d’un fichier reste permis à l’invité, même d’un type qu’il ne pourra pas relire.
+- Le bouton « Placer X sur le tableau » s’annonce « Placer sur le tableau X » : son nom doit commencer par le texte affiché.
+
+### Relecture de sécurité
+
+Aucun bloquant, trois importants corrigés, chacun avec son essai :
+
+1. Une vidéo renommée en `.m4a`, ou un PDF précédé d’autre chose et renommé en `.txt`, changeait de famille : refusés à l’envoi.
+2. La page d’exploitation disait « tout continue » pour l’image qui connaît les invités sans connaître cette règle : elle leur rouvre les fichiers.
+3. Un invité resté propriétaire d’un tableau à cause d’une image antérieure gardait ses partages : lien d’invitation, lien visiteur, jeton de lecture et audience sont refusés tant qu’il est invité.
+
+Corrections de la session précédente : un tableau fermé et un tableau inexistant donnent la même réponse ; un invité propriétaire n’approuve aucun accès. Les deux tiennent, le point 3 complétant la seconde.
+
+### Limites
+
+- Une couverture de tableau prise sur un PDF en montre la première page à un invité.
+- Une archive ZIP peut contenir n’importe quel document : la fermer aussi.
+- Un texte dont le début contient l’en-tête d’un PDF est refusé, même sans le contrat.
+- Un fichier envoyé avant ces contrôles garde le type reçu à l’envoi.
+- Un invité suspendu peut être rattaché par l’annuaire ; un compte géré, pas encore dans l’espace, peut utiliser un lien d’invité. Aucun des deux n’y gagne de droit.
+- L’import d’une archive native ne relit pas le rôle d’invité dans sa transaction.
+
+### Matrice des droits du point 10, écrite avant le code
+
+Sans le contrat : 404 sur les deux adresses, et aucun sélecteur ne change.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur, sans compte |
+|---|---|---|---|---|---|
+| Lire la palette dans l’administration | oui | oui | 403 | 403 | 404, 401 |
+| Ajouter, modifier, retirer, ranger | oui | oui | 403 | 403 | 404, 401 |
+
+| Depuis un tableau | Écrit dans le tableau, invité compris | Lit seulement | Aucun accès | Visiteur par lien, même contributeur |
+|---|---|---|---|---|
+| Lire les couleurs de l’espace du tableau | oui | 403 | 404 | jamais |
+
+- L’adresse du tableau ne nomme pas d’espace : le serveur prend celui du tableau, dans la même transaction. Un tableau personnel rend une palette vide.
+- La connexion d’organisation exigée par le tableau l’est aussi pour ses couleurs.
+- La réponse au tableau porte les couleurs seules, sans révision ni auteur.
+- Un visiteur ne les reçoit pas : son lien ouvre un tableau, pas les réglages de l’espace. Les couleurs déjà posées restent visibles.
+
+### Livré, point 10
+
+- Rubrique « Couleurs » de l’administration : jusqu’à 24 couleurs, ajoutées, modifiées, retirées et rangées en les glissant ou avec ↑ et ↓, puis enregistrées en une fois.
+- « Couleurs de l’espace » avant « Mes couleurs » dans le sélecteur commun et la palette des post-it ; aussi dans l’outil Dessiner et le panneau Icônes. Les quatre champs natifs du volet Propriétés les proposent dans le sélecteur du navigateur.
+- Elles sont relues à chaque ouverture : une couleur ajoutée arrive sans recharger le tableau. Un tableau personnel n’en montre pas et ne les demande pas.
+
+### Décisions prises en autonomie, point 10
+
+- Un visiteur par lien ne reçoit pas les couleurs, même s’il contribue.
+- Les couleurs n’ont pas de nom : la table prévue n’en garde pas, et le code hexadécimal les annonce.
+- Un administrateur dispose des mêmes droits que le propriétaire sur les couleurs : rien ici ne donne un accès.
+
+### Limites, point 10
+
+- Les thèmes de Mural, jeux de couleurs nommés, ne sont pas repris.
+- Dans le volet Propriétés, l’affichage des couleurs proposées dépend du navigateur.
+- Le champ « Taille du texte » de la barre d’objet porte `aria-expanded`, refusé par axe sur un champ numérique. Défaut antérieur à ce point, laissé au lot 40.
+- Une ligne au journal par enregistrement, sans plafond : comme le renommage d’un salon, elle use la réserve des gestes d’administration.
+- Après un déplacement sur un serveur sans ce contrat, une seule demande de couleurs reçoit 404.
+
+### Relecture de sécurité, point 10
+
+Aucun bloquant, trois importants corrigés avec leur essai :
+
+1. « Réessayer » effaçait les couleurs non enregistrées après une panne : la saisie reste.
+2. Un tableau personnel déplacé dans un salon, sans rechargement, ne montrait pas les couleurs.
+3. Fichiers : un son renommé en `.mp4` passait pour une vidéo. Refusé. Un `.mp4` qui ne contient que du son l’est donc aussi : le renommer en `.m4a`.
+
+Corrigés aussi : une teinte en cours de réglage quand la liste change ailleurs, une demande inutile pour un lecteur, la table de retour en arrière.
+
+Notés, non corrigés :
+
+- Un WebM sans image reste rangé parmi les vidéos ; un `.m4a` à images de chapitres est refusé.
+- Un MP3 suivi d’un PDF, ou un en-tête de PDF sans numéro de version, garde sa famille déclarée.
+- L’essai des partages d’un invité propriétaire ne couvre pas l’audience d’une activité ni le retour au statut de membre.
+
+### Contrôles de la cinquième session
+
+- `pnpm check` et `pnpm build` passent après fusion. Essais serveur des fichiers touchés : passent. Suites entières laissées à la CI.
+- Parcours des fichiers et des couleurs sous Chromium et WebKit : passent. Sous Firefox, l’analyse axe fait tomber la page du conteneur ; les mêmes parcours sans cette analyse passent. À confirmer par la CI.
+- Écrans regardés à 1440 et 390 px : réglage des fichiers, liste d’un invité, rubrique Couleurs, sélecteur, palette des post-it, outil Dessiner. Pas de capture du panneau Icônes ni du volet Propriétés avec ces couleurs.
+- Aucune table modifiée, contrat éteint par défaut. Rien n’est déployé.

@@ -125,6 +125,48 @@ test('running processes observe the activation, in any order with the other opti
   });
 });
 
+/** Première image qui connaît le contrat, publiée avant les invités et les fichiers fermés. */
+const beforeGuests = '43a657c5';
+test(`${beforeGuests} takes guests for members while it serves, and gives them back`, { skip: known(beforeGuests) ? false : `Historique Git sans ${beforeGuests}` }, async t => {
+  const previous = await previousStore(beforeGuests);
+  const f = await fixture(t);
+  await migrateWorkspaceAdministration(f.path, f.path + '.avant', consent);
+  const { organization, owner, member: person } = f;
+  const principal = account => ({ kind: 'member', accountId: account.id, sessionHash: account.id.replaceAll('-', '').padEnd(64, '0') });
+  for (const account of [owner, person]) f.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(principal(account).sessionHash, account.id, Date.now() + 3_600_000);
+  f.db.prepare('INSERT INTO organization_guests VALUES (?, ?, ?, 1)').run(organization.id, person.id, owner.id);
+  f.db.prepare('INSERT INTO organization_guest_invites VALUES (?, ?, ?, ?)').run('e'.repeat(64), organization.id, owner.id, Date.now() + 60_000);
+  const now = f.open();
+  now.organizationFilePolicy.change(organization.id, principal(owner), { mode: 'none', kinds: [], expectedRevision: 0 });
+  const space = now.organizations.createSpace(organization.id, owner.id, 'Recherche', principal(owner));
+  now.organizations.changeSpaceMember(space.id, owner.id, person.id, 'editor', principal(owner), null);
+  const shared = now.createBoard(owner.id, 'Partagé', space.id, principal(owner));
+  const refused = { code: 'guest_forbidden' };
+  assert.throws(() => now.createBoard(person.id, 'Refusé', space.id, principal(person)), refused);
+  assert.equal(now.organizationFilePolicy.blockedFor(shared.id, person.id)('application/pdf'), true);
+  f.close(now);
+  const installed = schemaOf(f.db);
+
+  for (const rolling of [false, true]) {
+    const old = f.open(previous, { rolling });
+    assert.equal(old.isDatabaseReady(), true);
+    assert.deepEqual(f.roles(old).find(([name]) => name === 'Luc'), ['Luc', 'member']);
+    assert.throws(() => old.organizations.redeemInvite('e'.repeat(64), old.createUser('Zoé', `zoe-${rolling}@example.test`, 'fixture-unused').id), { status: 404 });
+    if (rolling) old.createBoard(person.id, 'Créé entre-temps', space.id, principal(person));
+    f.close(old);
+  }
+  assert.deepEqual(schemaOf(f.db), installed);
+
+  const back = f.open();
+  assert.deepEqual(f.roles(back).find(([name]) => name === 'Luc'), ['Luc', 'guest']);
+  assert.equal(back.organizationFilePolicy.read(organization.id, principal(owner)).mode, 'none');
+  assert.equal(back.organizationFilePolicy.blockedFor(shared.id, person.id)('application/pdf'), true);
+  assert.throws(() => back.createBoard(person.id, 'Refusé', space.id, principal(person)), refused);
+  const kept = f.db.prepare("SELECT id FROM boards WHERE name = 'Créé entre-temps' AND owner_id = ?").get(person.id);
+  assert.equal(back.organizations.isBoardGuest(kept.id, person.id), true, 'il garde son tableau, sans pouvoir le partager');
+  assert.equal(f.db.prepare('PRAGMA foreign_key_check').get(), undefined);
+});
+
 for (const commit of previousReleases) {
   test(`${commit} opens the database with and without the contract, then the current version returns`, { skip: known(commit) ? false : `Historique Git sans ${commit}` }, async t => {
     const previous = await previousStore(commit);
