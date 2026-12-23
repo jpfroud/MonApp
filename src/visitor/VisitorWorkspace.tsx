@@ -1,11 +1,12 @@
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
-  Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
+  MousePointer2, Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
 import { acceptsVote } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { boardTagList, tagColorsOf } from '../board-tags';
 import { AreaRemovalDialog } from '../board-shell/AreaRemovalDialog';
 import BarButton from '../board-shell/BarButton';
@@ -24,7 +25,7 @@ import { useVoting } from '../facilitation/use-voting';
 import { visitorVoting } from '../facilitation/voting-api';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
-import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
+import type { BoardObject, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
 import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
@@ -36,15 +37,17 @@ import { Mark } from '../ui';
 import { useCompactBoard } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
 import type { VisitorSnapshot } from '../visitor-board-api';
-import { VisitorAvatar, visitorName, type VisitorIdentity } from './identity';
+import { visitorAbility, VisitorAvatar, visitorName, type VisitorIdentity } from './identity';
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
+import { useVisitorPresence } from './use-visitor-presence';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
+import VisitorPeople from './VisitorPeople';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
@@ -57,7 +60,6 @@ const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObj
 const lens = new Map<Tool, string>([['frame', 'Zone libre'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
 const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
-const noAction = () => {};
 
 /** Note que cet invité peut commenter, d’après la dernière lecture faite par la liaison en cours. */
 export function currentCommentTarget(snapshot: VisitorSnapshot | null, connection: VisitorVisit['connection'], read: VisitorVisit['snapshotRead'],
@@ -112,8 +114,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget>();
   const [touch, setTouch] = useState(false);
   const [placing, setPlacing] = useState<BoardObject>();
+  const [peopleOpen, setPeopleOpen] = useState(false);
+  const [showCursors, setShowCursors] = useState(true);
   const canvasArea = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const keepSurface = useCallback((element: HTMLDivElement | null) => {
+    canvasArea.current = element;
+    setSurface(element);
+  }, []);
   const header = useRef<HTMLElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -123,6 +131,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const placement = useRef<CanvasPlacementSurface>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const sideColumn = useRef<HTMLDivElement>(null);
   const viewCenter = useRef<Point>({ x: 0, y: 0 });
   const commentRetryUntil = useRef(0);
 
@@ -130,7 +139,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
   const center = useCallback(() => viewCenter.current, []);
-  const command = useCallback((action: CameraCommand['action'], extra?: Partial<CameraCommand>) =>
+  const moveCamera = useCallback((action: CameraCommand['action'], extra?: Partial<CameraCommand>) =>
     setCameraCommand(previous => ({ action, ...extra, token: (previous?.token ?? 0) + 1 })), [setCameraCommand]);
 
   // Le vote garde sa portée pendant une coupure : le lien n’a pas changé.
@@ -143,6 +152,19 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
     return counts;
   }, [voting.joined, voting.closed, voting.mine]);
+
+  const showView = useCallback((view: BoardView) => moveCamera('follow', { view }), [moveCamera]);
+  const paused = Boolean(contributionLink && connection && !connection.writable);
+  const presence = useVisitorPresence({ connection, identity, silent: voting.joined, suspended: paused || Boolean(voting.round), showView, say });
+  const { following, follow } = presence;
+  const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
+    : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
+  /** Commande de navigation d’une personne : elle reprend sa vue, sauf si quelqu’un guide le groupe. */
+  const command: typeof moveCamera = (action, extra) => {
+    if (following?.held) { say(followBlocked!); return; }
+    presence.navigate();
+    moveCamera(action, extra);
+  };
 
   const contributes = tools !== undefined;
   const canEdit = editing.scope !== null && !voting.joined;
@@ -289,7 +311,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (restoreFocus) focusCanvas();
   }, [focusCanvas]);
 
-  const shortcut = useRef<(event: KeyboardEvent) => void>(noAction);
+  const shortcut = useRef<(event: KeyboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     shortcut.current = event => {
       const { key, code, altKey, shiftKey, repeat, target } = event;
@@ -355,7 +377,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return () => window.removeEventListener('keydown', listen);
   }, []);
 
-  const clipboard = useRef<(event: ClipboardEvent) => void>(noAction);
+  const clipboard = useRef<(event: ClipboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
@@ -384,10 +406,31 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
   ];
   const ownName = visitorName(identity);
-  const own: PresencePerson = { id: 'visitor', name: ownName, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true,
-    avatar: <VisitorAvatar identity={identity}/>, actions: visitorActions };
+  const own: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true, actions: [
+    ...(presence.available ? [
+      { label: 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !presence.cursorHidden, checkType: 'checkbox' as const, run: presence.toggleCursor },
+      { label: 'Afficher les curseurs', icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox' as const, run: () => setShowCursors(shown => !shown) }] : []),
+    ...visitorActions] };
+  const others = presence.people.map((person): PresencePerson => {
+    const followed = following?.id === person.id;
+    const blocked = Boolean(followBlocked) && !(followed && !following.held);
+    const toggle = () => follow(followed ? null : person);
+    return { ...person, role: person.animal ? visitorAbility.title : 'Membre', following: followed, toggleFollow: blocked ? undefined : toggle, actions: [
+      { label: followed ? `Arrêter de suivre ${person.name}` : `Suivre ${person.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: toggle }] };
+  });
+  const showPeople = (open: boolean) => {
+    // Au téléphone, un seul volet à la fois ; en mode concentration, le volet serait caché.
+    if (open && compact) setPanel(null);
+    if (open) setFocusMode(false);
+    setPeopleOpen(open);
+  };
+  const togglePeople = () => showPeople(!peopleOpen);
+  const closePeople = () => {
+    setPeopleOpen(false);
+    focusCanvas();
+  };
+  const peopleShown = peopleOpen && presence.available;
   const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
-  const paused = Boolean(contributionLink && connection && !connection.writable);
   const focused = focusMode && !paused;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
@@ -429,16 +472,18 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         </>}
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
+        {!compact && presence.available && <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
         {!compact && <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
-        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar identity={identity}/>}
+        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
           popup="menu" expanded={barMenu?.id === 'visitor'} onClick={openBarMenu('visitor')}/>
       </div>
       {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? 'Aide' : 'Votre visite'}
-        actions={barMenu.id === 'help' ? helpActions : compact ? [...visitorActions, ...helpActions] : visitorActions}
+        actions={barMenu.id === 'help' ? helpActions : compact ? [...(presence.available ? [{ label: 'Personnes', icon: <UsersRound size={16}/>, run: togglePeople }] : []),
+          ...visitorActions, ...helpActions] : visitorActions}
         close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
     </header>
     <main className="work-area" aria-label={`Tableau ${snapshot.board.name}`}>
-      <div className="canvas-area" ref={element => { canvasArea.current = element; setSurface(element); }} data-dark={'ink' in boardBackgrounds[background] || undefined}
+      <div className="canvas-area" ref={keepSurface} data-dark={'ink' in boardBackgrounds[background] || undefined}
         onPointerDownCapture={event => {
           setTouch(event.pointerType === 'touch');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
@@ -448,7 +493,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
-          selectedIds={selection.map(({ id }) => id)} peers={[]} canEdit={canEdit} tool={shownTool} shape={shape}
+          selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
           brushPresets={brushes} assistedDrawing={assistedDrawing} areaBatches={canEdit}
@@ -471,6 +516,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
                 <BookOpen size={17} aria-hidden="true"/>{readingLabels[selected.type].open}</button></BarGroup></ObjectBar> : undefined}
           selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
           selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={compact ? toolbar : bottom} selectionToolbarSideBoundary={compact ? undefined : toolbar}
+          selectionToolbarRightBoundary={compact ? undefined : sideColumn}
           wheelMode="auto" touchPans={compact} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
             if (action === 'line') gestures.insert(point, 'line');
@@ -482,16 +528,17 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
-          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={point => { viewCenter.current = point; }}
-          gridStyle={grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={false} showMinimap={minimap}
-          onContextMenu={voting.joined ? undefined : openContext} onInteractionError={say} onPresence={noAction}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; presence.shareView({ ...point, zoom: level }); }}
+          onManualNavigate={presence.navigate} viewLocked={following?.held}
+          gridStyle={grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors} cursorOverlay={presence.overlay} showMinimap={minimap}
+          onContextMenu={voting.joined ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={read} onDocumentRequest={read} onChartRequest={read}/>
         {armed && <div className="board-lens" role="status">{armed}
           <span>{shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
+        {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
+          <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
+            : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
       </div>
-      {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
-        <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
-          : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
       <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
@@ -504,8 +551,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo }}
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
-        <PresenceBar people={[own]} total={Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}>
-          {connection && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
+        <PresenceBar people={[own, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
+          showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}>
+          {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
           setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
@@ -519,6 +567,15 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             say('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
             focusCanvas();
           } }}/>
+      </div>
+      {following && <FollowFrame color={following.color}/>}
+      <div className="board-banners">
+        <FollowBar offer={presence.offer} dismiss={() => { presence.dismissOffer(); focusCanvas(); }} accept={() => { follow(presence.offer ?? null); focusCanvas(); }}
+          followed={following ?? undefined} stop={() => { presence.navigate(); focusCanvas(); }} followers={presence.followers} count={presence.followerCount} holding={false}
+          release={() => { presence.release(); focusCanvas(); }} showPeople={() => showPeople(true)}/>
+      </div>
+      <div className="side-panel-column" ref={sideColumn}>
+        {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}
       </div>
       {paused ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
         : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}

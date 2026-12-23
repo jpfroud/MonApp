@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { followEndedNotice } from '../board-panels/follow-state';
+import { useFollowedView } from '../board-panels/use-followed-view';
+import type { BoardView, CursorOverlay, Point } from '../model';
+import { holdsBoardFocus } from '../typing/typed-keys';
+import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
+import type { VisitorIdentity } from './identity';
+import type { VisitorPerson, VisitorPresenceMessage } from './presence-messages';
+
+type Followed = Pick<VisitorPerson, 'id' | 'name' | 'animal'>;
+/** `ownColor` : la couleur sous laquelle les autres voient cette personne. */
+type Room = { people: readonly VisitorPerson[]; ownColor?: string; total: number; followers: readonly VisitorPerson[]; followerCount: number };
+const alone: Room = { people: [], total: 1, followers: [], followerCount: 0 };
+
+/** Au plus un envoi par intervalle ; le dernier état d’un geste part toujours. */
+function createPace(interval: number) {
+  let timer = 0;
+  let sentAt = -Infinity;
+  function send(channel: VisitorPresenceChannel, message: object, immediate = false) {
+    window.clearTimeout(timer);
+    const wait = channel.busy() ? interval : interval - (performance.now() - sentAt);
+    if (!immediate && wait > 0) {
+      timer = window.setTimeout(send, Math.ceil(wait), channel, message);
+      return;
+    }
+    sentAt = performance.now();
+    channel.send(message);
+  }
+  return { send, cancel: () => window.clearTimeout(timer) };
+}
+
+/** Qui est là, qui suit qui, et ce que cette page montre de soi : son nom, son curseur et sa vue. */
+export function useVisitorPresence({ connection, identity, silent, suspended, showView, say }: {
+  connection: VisitorLiveConnection | null;
+  identity: VisitorIdentity;
+  /** Pendant son vote, une personne ne montre ni son curseur ni sa vue. */
+  silent: boolean;
+  /** Un vote ou une manche privée arrête le suivi. */
+  suspended: boolean;
+  showView: (view: BoardView) => void;
+  say: (text: string) => void;
+}) {
+  const channel = connection?.presence;
+  /** Vrai dès la première liaison : une coupure vide la liste des personnes sans fermer leur volet. */
+  const [available, setAvailable] = useState(false);
+  if (channel && !available) setAvailable(true);
+  /** La liaison où cette page s’est présentée : le serveur refuse tout message avant. */
+  const live = useRef<VisitorPresenceChannel>(undefined);
+  const [cursorPace] = useState(() => createPace(42));
+  const [viewPace] = useState(() => createPace(125));
+  const overlay = useRef<CursorOverlay>({ peers: [] });
+  const [room, setRoom] = useState(alone);
+  const [following, setFollowing] = useState<Followed | null>(null);
+  const [offer, setOffer] = useState<Followed | null>(null);
+  // Une proposition ne survit pas à une activité qui arrête le suivi.
+  if (offer && suspended) setOffer(null);
+  const [heldBy, setHeldBy] = useState<string | null>(null);
+  const [cursorHidden, setCursorHidden] = useState(false);
+  const followingRef = useRef<Followed | null>(null);
+  const held = Boolean(following && heldBy === following.id);
+  const heldRef = useRef(held);
+  const quiet = useRef({ cursor: false, view: false });
+  const view = useRef<BoardView>(undefined);
+  const navigatedAt = useRef(-Infinity);
+  const followedView = useFollowedView(Boolean(following), showView);
+  useEffect(() => { heldRef.current = held; }, [held]);
+
+  const settle = useCallback((person: Followed | null) => {
+    followingRef.current = person;
+    followedView.current = null;
+    setFollowing(person);
+    setHeldBy(null);
+    setOffer(null);
+  }, [followedView]);
+  const follow = useCallback((person: Followed | null) => {
+    if (followingRef.current?.id === person?.id || person && !live.current) return;
+    settle(person);
+    live.current?.send({ type: 'visitor-follow', id: person?.id ?? null });
+  }, [settle]);
+
+  const receive = useRef<(message: VisitorPresenceMessage) => void>(undefined);
+  useEffect(() => {
+    receive.current = message => {
+      const followed = followingRef.current;
+      switch (message.type) {
+        case 'visitor-followers': return setRoom(current => ({ ...current, followers: message.people, followerCount: message.count }));
+        case 'visitor-follow-hold': return setHeldBy(message.active ? message.id : null);
+        case 'visitor-follow-view':
+          if (followed?.id !== message.id) return;
+          followedView.current = message.view;
+          return showView(message.view);
+        case 'visitor-follow-ended':
+          if (followed?.id !== message.id) return;
+          // La demande repart : une reprise du suivi, partie pendant que ce message arrivait, ne reste pas en cours côté serveur.
+          follow(null);
+          return say(followEndedNotice(followed, message.reason));
+        case 'visitor-focus-request': {
+          const { id, name, mode } = message;
+          if (followed?.id === id) return;
+          // Qui écrit, lit un dialogue ou vient de bouger garde sa vue : l’invitation attend sa réponse.
+          const busy = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !holdsBoardFocus(document.activeElement)
+            || document.querySelector('dialog[open]') || performance.now() - navigatedAt.current < 800;
+          return mode === 'ask' || busy ? setOffer({ id, name }) : follow({ id, name });
+        }
+      }
+    };
+  }, [follow, followedView, say, settle, showView]);
+
+  useEffect(() => {
+    if (!channel) return;
+    const cursorLayer = overlay.current;
+    let self = '';
+    let people: VisitorPerson[] = [];
+    let cursors: [string, number, number][] = [];
+    const paint = () => {
+      const known = new Map(people.map(person => [person.id, person]));
+      cursorLayer.peers = cursors.flatMap(([id, x, y]) => {
+        const person = id === self ? undefined : known.get(id);
+        return person ? { userId: id, name: person.name, color: person.color, animal: person.animal, x, y, active: true } : [];
+      });
+      cursorLayer.repaint?.();
+    };
+    const stop = channel.observe(message => {
+      if (message.type === 'visitor-self') {
+        self = message.id;
+        setRoom(current => ({ ...current, ownColor: message.color }));
+      } else if (message.type === 'visitor-people') {
+        people = message.people;
+        paint();
+        setRoom(current => ({ ...current, people: people.filter(({ id }) => id !== self), total: message.total }));
+        setOffer(current => current && people.some(({ id }) => id === current.id) ? current : null);
+      } else if (message.type === 'visitor-cursors') {
+        cursors = message.cursors;
+        paint();
+      } else receive.current?.(message);
+    });
+    return () => {
+      stop();
+      live.current = undefined;
+      cursorPace.cancel();
+      viewPace.cancel();
+      cursors = [];
+      paint();
+      settle(null);
+      setRoom(alone);
+    };
+  }, [channel, cursorPace, settle, viewPace]);
+
+  const shareView = useCallback((next: BoardView, immediate = false) => {
+    view.current = next;
+    if (live.current && !quiet.current.view) viewPace.send(live.current, { type: 'visitor-view', ...next }, immediate);
+  }, [viewPace]);
+  const sharePointer = useCallback((point: Point | null) => {
+    if (!live.current || point && quiet.current.cursor) return;
+    cursorPace.send(live.current, point ? { type: 'visitor-cursor', x: point.x, y: point.y } : { type: 'visitor-cursor' }, !point);
+  }, [cursorPace]);
+
+  // Se présenter vient avant tout autre message, et se refait à chaque liaison et à chaque changement de nom.
+  useEffect(() => {
+    if (!channel) return;
+    channel.send({ type: 'visitor-identity', name: identity.name, animal: identity.animal });
+    live.current = channel;
+    if (view.current) shareView(view.current, true);
+  }, [channel, identity, shareView]);
+
+  useEffect(() => {
+    quiet.current = { cursor: silent || cursorHidden, view: silent };
+    if (quiet.current.cursor) sharePointer(null);
+    if (!silent && view.current) shareView(view.current);
+  }, [silent, cursorHidden, sharePointer, shareView]);
+
+  /** Un geste de navigation rend sa vue à la personne, sauf si quelqu’un guide le groupe. */
+  const navigate = useCallback(() => {
+    if (heldRef.current) return;
+    navigatedAt.current = performance.now();
+    follow(null);
+  }, [follow]);
+
+  /** La liste dit le nom, la couleur et l’animal du moment. */
+  const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
+  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, following: following && { ...following, ...present(following), held },
+    offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, shareView, sharePointer,
+    release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
+}
+export type VisitorPresence = ReturnType<typeof useVisitorPresence>;

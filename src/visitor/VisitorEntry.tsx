@@ -46,7 +46,7 @@ export default function VisitorEntry({ visit, contributes, identity, rename, chi
     <p>{contributes ? 'Contribuez sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
     <form className="visitor-redeem" autoComplete="off" onSubmit={enter}>
       <div className="visitor-identity">
-        <VisitorAvatar identity={{ ...identity, name: cleanVisitorName(name) }} large/>
+        <VisitorAvatar animal={identity.animal} size="large"/>
         <label>Votre nom (facultatif)
           <input value={name} maxLength={visitorNameLimit} autoComplete="off" disabled={busy} placeholder={visitorName({ ...identity, name: '' })}
             onChange={event => setName(event.currentTarget.value)}/>

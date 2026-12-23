@@ -4,6 +4,7 @@ import { requireCanonicalOrigin } from './public-ingress.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
+import { isVisitorPresence } from './visitor-presence.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const projectionTokenPattern = /^[a-f0-9]{64}$/u;
@@ -47,7 +48,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, places = maximumConnections }) {
+  visitorComments, canWatchComments, presence, places = maximumConnections }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -68,6 +69,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     if (!clients.delete(client)) return;
     clearTimeout(client.joinTimer);
     visitorComments?.forget(client);
+    presence?.detach(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
       client.projection = null;
@@ -91,6 +93,13 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       forget(client);
       return false;
     }
+    socket.send(message);
+    return true;
+  }
+
+  /** Un curseur ou une liste de présents peut attendre : rien ne part tant que l’envoi précédent n’est pas fini. */
+  function offer({ socket }, message) {
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount || !fits(socket, message)) return false;
     socket.send(message);
     return true;
   }
@@ -175,6 +184,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       client.messages = 0;
     }
     if (++client.messages > joinedMessageLimit) return end(client);
+    if (presence && isVisitorPresence(message)) {
+      try { presence.receive(client, message); } catch { end(client); }
+      return;
+    }
     if (!visitorComments || !isVisitorCommentWatch(message)) return receiveProjection(client, message);
 
     function resolveTopic(anchor) {
@@ -288,6 +301,9 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const previous = client.lastNotice;
       const ready = previous === undefined;
       if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
+      // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents.
+      if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
+        offer: message => offer(client, message), tell: message => send(client, JSON.stringify(message)) });
       if (ready && offersProjection) {
         const channel = projectionToken();
         client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };
@@ -302,7 +318,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         client.lastNotice = { revision, writable, participants };
         const type = ready ? 'ready' : 'board-changed';
         send(client, JSON.stringify({ type, ...client.lastNotice, ...(ready && { scope }),
-          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }) }));
+          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }) }));
       }
     }
     if (admitted.length) schedule(false, Math.max(1, delay));
