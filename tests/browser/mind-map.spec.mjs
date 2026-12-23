@@ -372,7 +372,9 @@ test('readers fold branches locally and reveal the updated descendant through it
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await openBoardSearch(reader);
-    await expect(row(reader, /Suivi distinct/)).toBeVisible();
+    await expect(row(reader, /Exemple chiffré/)).toBeVisible();
+    // Le repli de cette personne se retrouve au chargement suivant.
+    await expect(row(reader, /Suivi distinct/)).toHaveCount(0);
   } finally { await readerContext.close(); }
 });
 
@@ -451,13 +453,14 @@ test('keyboard group movement preserves a partial selection and moves the folded
   }
 
   await canvas.press('Shift+ArrowRight');
-  const partialMove = [branch.x + 10, leaf.x, other.x, companion.x, guardedCompanion.x];
+  // Le nœud emporte son descendant replié ; celui qui est verrouillé reste, comme le reste du groupe.
+  const partialMove = [branch.x + 10, leaf.x + 10, other.x, companion.x, guardedCompanion.x];
   await expect.poll(positions).toEqual(partialMove);
   await canvas.press('Control+a');
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
   await canvas.press('Shift+ArrowRight');
-  await expect.poll(positions).toEqual([branch.x + 20, leaf.x + 10, other.x, companion.x + 10, guardedCompanion.x]);
+  await expect.poll(positions).toEqual([branch.x + 20, leaf.x + 20, other.x, companion.x + 10, guardedCompanion.x]);
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
