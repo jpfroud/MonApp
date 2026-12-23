@@ -18,7 +18,7 @@
 
 ## Résultat
 
-Points 1 à 5 livrés le 23 décembre 2026. Point 7 livré, sauf le retrait de la tuile « Zone en grille ». Points 6, 8 et 9 à faire : voir « Reprise ».
+Les neuf points sont livrés, le 23 décembre 2026.
 
 | Point | Livré |
 |---|---|
@@ -27,7 +27,10 @@ Points 1 à 5 livrés le 23 décembre 2026. Point 7 livré, sauf le retrait de l
 | 3. Images | Une recherche, onglets Tout, Émojis et Images. |
 | 4. Formes | 26 formes d’organigramme ; 19 bulles, flèches et bannières. |
 | 5. Infrastructure | 28 symboles neutres, dans le panneau Formes. |
-| 7. Tableaux et zones | Dessin, nom et phrase, dans l’ordre de Mural ; « Zone en grille » vient en dernier. |
+| 6. Changer de type | Vers les 51 formes, dans une grille, pour un objet ou une sélection ; une seule annulation, connecteurs gardés. |
+| 7. Tableaux et zones | Dessin, nom et phrase, dans l’ordre de Mural. Une seule « Zone » ; la grille se choisit dans sa barre, par le clic droit ou par « Actions ». |
+| 8. Gestes | Taille affichée pendant tout redimensionnement. Six thèmes de couleurs et dernier éditeur pour plusieurs post-it. Clic droit sur une pastille : résoudre, non lu, lien, suivre, masquer (Maj+C). « Cadrer le contenu » quand la vue ne montre rien. Le nom au survol et la recherche active existaient déjà. |
+| 9. Concentration et clic droit | Maj+F, barre réduite, message à l’entrée et à la sortie. Clic droit sur le fond dans l’ordre de Mural, aussi pour un invité. |
 
 | Contrôle | Résultat |
 |---|---|
@@ -35,11 +38,16 @@ Points 1 à 5 livrés le 23 décembre 2026. Point 7 livré, sauf le retrait de l
 | Émoji à 600 px, densité 2, trois moteurs | net ; sans son dessin, l’image de 144 px sert |
 | 713 émojis comparés entre Chromium et WebKit, 297 entre les trois moteurs | au plus 1,42 % de pixels différents ; une image est tenue pour retouchée à partir de 3 % |
 | Tableau de 38 silhouettes et un émoji, ouvert sous `e45dd7c`, puis ici | objets identiques, formes de repli affichées |
-| Exports SVG, PNG et PDF d’une forme neuve | fichiers produits sur trois moteurs ; tracé vérifié dans le SVG seulement |
-| Premiers fichiers de la page, compressés | 82,2 Ko, contre 81,4 sous `e45dd7c`, autres lots compris. Le code du tableau, chargé ensuite, n’a pas été mesuré |
-| Écrans regardés | 1440 px pour tous les panneaux ; 390 px pour les images et les émojis seulement |
+| Exports SVG, PNG et PDF d’une forme neuve | fichiers produits sur trois moteurs ; PNG et PDF des 38 silhouettes ouverts et regardés, conformes |
+| Premiers fichiers de la page, compressés | 82,2 Ko, contre 81,4 sous `e45dd7c`, autres lots compris. Le code du tableau, chargé ensuite, fait 566,6 Ko, contre 555,3 sous `30d154d1`, autres lots compris ; sous `e45dd7c`, non mesuré |
+| Conversion annulée après un passage par `63cd2828` et `e45dd7c` | l’ancienne version montre la forme de repli et refuse de défaire à moitié ; la version courante défait exactement |
+| Changer de type, concentration, clic droit, gestes, zones | verts sur Chromium, Firefox et WebKit, fichier par fichier ; `canvas-context-menu` en entier sur Chromium seulement |
+| Échecs présents aussi sous `30d154d1` | `canvas-sticky-appearance-selection:116` ; `touch-tools:41`, un tableau neuf de 720 px sur un écran de 390 ; `canvas-comment-pins:165`, par intermittence |
+| Écrans regardés | 1440 et 390 px pour tous les panneaux et la grille des types ; pour le point 8, « Cadrer le contenu » seul à 390 px |
 
 **Relecture** par `enterprise-security-reviewer` : rien de bloquant. Deux constats importants corrigés : décodage sans borne d’images marquées comme émojis, identifiant forgé qui privait ses voisins de leur dessin. Mineurs corrigés aussi, ainsi que le coût de compression de `/api/emojis`. Reste noté pour les icônes du lot 47 : après une coupure, un tableau immobile ne redemande pas leurs tracés.
+
+**Relecture de tout le lot** par `enterprise-reviewer` : rien de bloquant. Trois constats importants corrigés, avec un essai chacun : une conversion devenue impossible, ou qu’un serveur revenu en arrière ne sait plus défaire, bloquait toute l’annulation ; une forme reliée par un invité pouvait devenir un texte, que sa page ne relie pas. Mineurs corrigés : disponibilité de Maj+F, Maj+F pour l’invité, bulle de taille d’une sélection, fils lus dans deux onglets, « Cadrer le contenu » à 390 px. Notés : ce bouton reste absent du mode concentration, comme les autres commandes de vue ; la conversion groupée n’a pas d’essai propre avec un verrou, un vote, un atelier privé ou des étiquettes.
 
 ## Décisions prises en autonomie
 
@@ -52,13 +60,17 @@ Points 1 à 5 livrés le 23 décembre 2026. Point 7 livré, sauf le retrait de l
 | Une pose attend le dessin, deux secondes au plus | Poser tout de suite avec la police | Un émoji posé trop vite serait resté flou | `emojiWaits` |
 | Recherche active à l’ouverture, sauf au toucher | Partout | Le clavier du téléphone cacherait le panneau | `focus-panel.ts` |
 | Flèches gauche, haut, bas et double : repli en rectangle | Une flèche vers la droite | Elle dirait le contraire | `server/drawing-looks.mjs` |
+| Maj+F pour le mode concentration | Aucun raccourci | Celui de Mural n’est pas documenté | `src/help/shortcuts.ts` |
+| Un champ facultatif porte la forme voulue ; une ancienne version refuse l’annulation | La laisser défaire à moitié | Aucune perte, sans changer le schéma | `server/board-object-conversion.mjs` |
+| « Verrouiller des objets… » réservé aux animateurs | Tout membre | Le verrou par type leur appartient déjà | `src/App.tsx` |
+| Les créations du clic droit sous « Ajouter du contenu » | À plat | Le menu de Mural est court | `src/App.tsx`, `VisitorWorkspace.tsx` |
+| La taille s’affiche toujours ; son réglage disparaît | Le garder | Mural n’en a pas | `src/Canvas.tsx` |
+| L’état « non lu » reste dans le navigateur ; ce qui précède la première ouverture est lu | Une table au serveur | Aucun changement du schéma | `comment-reads.ts` |
+| Masquer les commentaires vaut jusqu’au rechargement ; en ouvrir ou en écrire un les remontre | Le retenir | On ne perd pas un fil sans le savoir | `use-board-comments.ts` |
+| Thèmes originaux ; les post-it de même couleur restent ensemble | Couleurs de Mural | Rien n’est copié | `sticky-themes.ts` |
+| La tuile « Zone en grille » reste face à un serveur sans `areaLayouts` | La retirer partout | La barre ne proposerait pas la grille | `tablePanelOffers`, `src/App.tsx` |
 | « Trapèze » passe dans Organigramme | Le garder dans Formes | Mural montre 12 formes | `shape-options.ts` |
 
 **Pour la recette du propriétaire.** GIF et photos : service extérieur à choisir, rien n’est demandé ni montré. Logos Amazon, Azure et Google : conditions à accepter par l’organisation. Réactions : le serveur garde sa liste fermée, les émojis du panneau n’y sont pas.
 
-## Reprise
-
-1. **Point 6, changer de type.** La conversion d’un texte ou d’un post-it passe par `server/board-object-conversion.mjs` et `convertBoardObject` (`server/store.mjs`), qui ne connaissent que `rect` et `ellipse`. Piste : un champ facultatif `look` (`shape`, `figure`) dans la demande, appliqué dans `formatAsShape`, annoncé par un drapeau comme `noteConversionReleases`. L’annulation (`previousId`) doit accepter une forme autre que rectangle et ellipse, que `isConvertibleBoardObject` refuse. Côté écran, la grille existe : `ShapeControl` (`src/object-bar/SelectionControls.tsx`). Pour une sélection : une seule annulation pour tous les objets.
-2. **Point 7.** Retirer la tuile « Zone en grille » et nommer « Zone » la zone libre : la barre propose déjà « Disposition de la zone ». Adapter les essais qui créent une grille par cette tuile (chercher « Zone en grille » dans `tests/browser`) ; la palette d’actions et le clic droit la créent encore. Garder la tuile si le serveur n’annonce pas `areaLayouts`.
-3. **Point 9**, puis **point 8** : rien n’est commencé, sauf la recherche active à l’ouverture. Prévenir les lots 49 et 55.
-4. Regarder à 390 px les formes, l’infrastructure et les cartes ; ouvrir un PNG et un PDF des formes neuves ; mesurer le code du tableau.
+**Limites.** Un objet groupé ou rangé dans une grille, un texte ou un post-it tourné ne changent pas de type ; la commande se cache si la sélection contient un objet verrouillé. Les marques « non lu » ne suivent pas la personne sur un autre appareil. Le dernier éditeur ne vaut que pour les post-it.
