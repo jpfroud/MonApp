@@ -48,9 +48,9 @@ Une préversion sert à la recette du propriétaire : la publier souvent, avec s
 
 ## Pause du quota
 
-Consigne du propriétaire, 22 décembre 2026 : à 95 % du quota de la semaine, mettre le travail en pause proprement, sans rien perdre. Il fait lui-même la réinitialisation.
+Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quota de la semaine (95 % auparavant), puis mettre le travail en pause proprement, sans rien perdre. Le quota a été réinitialisé ce jour-là vers 2 h 35 UTC ; la prochaine remise à zéro est le dimanche 27 décembre à 22 h UTC.
 
-1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 93 %, avec `priority: "now"`. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
+1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 97 %, avec `priority: "now"`. La première pause a pris treize minutes pour neuf sessions, pour moins d’un point de quota. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
 2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/plans/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
 3. La session parente vérifie sur GitHub que tout est arrivé et que plus rien ne tourne, puis prévient le propriétaire.
 4. À « REPRISE » : repartir de la branche à jour, appliquer le correctif, le supprimer dans le même commit, continuer. Sept sessions au plus, les plus proches de la fin d’abord.
@@ -59,7 +59,14 @@ Consigne du propriétaire, 22 décembre 2026 : à 95 % du quota de la semaine, m
 
 Règle du propriétaire (22 décembre 2026) : la session parente décide de l’effort de chaque lot. Elle ne laisse jamais le réglage par défaut faute d’avoir choisi. Elle inscrit son choix dans la colonne « Effort » de `tasks.md` avant d’ouvrir la sous-session, et le dit au propriétaire.
 
-**Exception en cours, demandée par le propriétaire le 22 décembre 2026 : `max` pour toutes les sous-sessions, jusqu’à nouvel ordre de sa part.** La colonne « Effort » garde le choix qui s’appliquera ensuite.
+**Consigne en vigueur, propriétaire, 23 décembre 2026 : économiser le quota pour finir avec celui de la semaine. `medium` pour toutes les nouvelles sous-sessions, jamais `max`.** Elle prévaut sur la liste ci-dessous.
+
+Pour consommer moins :
+
+- cinq sous-sessions actives au plus, et un relais vers 150 000 jetons ;
+- essais ciblés en local ; la CI joue les suites entières ;
+- une relecture par lot, corrections bloquantes et importantes seulement, le reste dans la fiche ; relecture de sécurité dès que les droits, le contenu privé ou les visiteurs sont touchés ;
+- pas de session d’intégration permanente : la session parente lit la CI et ouvre une session courte en cas d’échec.
 
 - `max` : une erreur coûte cher et se voit mal. Confidentialité, droits d’accès, sécurité, clôture. Fixé avec le propriétaire pour les lots 07, 12 et 14.
 - `high` : cause à établir, règles côté serveur, publication d’une préversion.

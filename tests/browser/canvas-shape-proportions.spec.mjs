@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { choosePaletteCommand, grantByApi, registerByApi, showObjectProperties, writeAs } from './support.mjs';
+import { choosePaletteCommand, grantByApi, redoReady, registerByApi, showObjectProperties, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -332,6 +332,15 @@ test('an image corner shows the resize cursor, keeps its proportions and Shift f
   const freed = await read();
   expect(freed).toMatchObject({ x: image.x, y: image.y });
   expect(freed.h).toBeCloseTo(image.h + 12, 0);
+
+  // Sans bouger la souris, le curseur suit la taille : le coin la quitte, puis revient sous elle.
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+  await undoReady(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(canvas).toHaveCSS('cursor', 'default');
+  await redoReady(page);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
 });
 
 test('Shift resizes a freeform frame without moving its note, which leaves the zone once it sticks out, in one undo step', async ({ page }) => {

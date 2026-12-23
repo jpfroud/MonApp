@@ -995,6 +995,37 @@ test.describe('quand le réseau tombe', () => {
     await expect.poll(() => textsOf(page, id)).toEqual(['Une seule fois', 'Une seule fois']);
   });
 
+  test('un enregistrement repris annonce toujours ce que le plan masquait au premier essai', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const area = { id: randomUUID(), type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Décision' };
+    const secret = note('Montant réservé', { frameParentId: area.id });
+    const board = await plannedBoard(page, [area, secret], [secret]);
+    await board.cover('hide', secret);
+    let losses = 1;
+    await page.route(url => url.pathname.startsWith('/api/content-library/'), async route => {
+      if (route.request().method() !== 'PUT' || losses === 0) return route.continue();
+      losses -= 1;
+      expect((await route.fetch()).status()).toBe(201);
+      return route.abort();
+    });
+    await open(page, board.id);
+    await addAll(page);
+    const left = naming(page).getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true });
+    await expect(left).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(naming(page).getByRole('alert')).toBeVisible();
+    // L’étape s’ouvre entre-temps, mais le même envoi repart : il ne contient toujours pas ce qu’elle cachait.
+    await board.cover('reveal', secret);
+    await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(0);
+    await expect(left).toBeVisible();
+    await button(naming(page), 'Enregistrer').press('Enter');
+    await expect(naming(page)).toHaveCount(0);
+    const [{ id }, ...others] = await kept(page);
+    expect(others).toEqual([]);
+    const { scene } = await (await page.request.get(`/api/content-library/${id}`, { headers: await headersOf(page) })).json();
+    expect(scene.objects.map(({ text }) => text)).toEqual(['Décision']);
+  });
+
   test('renoncer à l’enregistrement ne laisse rien dans la bibliothèque, même après une réponse perdue', async ({ page }) => {
     await registerByApi(page, 'Anne Contenu');
     const id = await boardWith(page, 'Origine', [note('Une idée', { x: -500 })]);

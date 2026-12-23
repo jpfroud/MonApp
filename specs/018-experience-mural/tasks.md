@@ -2,59 +2,59 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 attend la bibliothèque de contenu (lot 19). Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 et T34 le sont sur la [passe des trois moteurs](https://github.com/jpfroud/MonApp/actions/runs/51223295954) de `00f76c4e`. Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
 | [01 Zones](lots/01-zones.md) | T25 | | – | livré, écarts dans la fiche |
-| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | livré, sauf T04 |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | livré |
 | [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, écarts dans la fiche |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | livré, préversion `f71e6d6` remise |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | – | livré, écarts dans la fiche |
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | en cours |
-| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | en cours |
+| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `medium` | livré, écarts dans la fiche |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
-| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `high` | en cours |
+| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `medium` | en cours |
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | livré, écarts dans la fiche |
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | livré, écarts dans la fiche |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
-| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `max` | à faire |
-| [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `max` | en cours |
-| [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `high` | en cours |
+| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | à faire |
+| [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
+| [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
-| [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `max` | en cours, fiche écrite par le lot |
+| [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | en cours, fiche écrite par le lot |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
-| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `high` | points 1 à 4 livrés ; 6 et 7 en correctif, 5 et 8 à faire |
-| [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `max` | point 1 livré ; suite à reprendre, versions après le 09 |
-| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `max` | à faire, point 1 en premier |
-| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `max` | à faire, point 1 en premier |
-| [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `max` | à faire |
-| [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `max` | à faire |
-| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `high` | à faire |
-| [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `high` | à faire |
-| [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `high` | à faire |
+| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | points 1 à 4 livrés ; 6 et 7 en correctif, 5 et 8 à faire |
+| [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | point 1 livré ; suite à reprendre, versions après le 09 |
+| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | à faire, point 1 en premier |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | à faire, point 1 en premier |
+| [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | à faire |
+| [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | à faire |
+| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | à faire |
+| [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | à faire |
+| [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | à faire |
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | à faire |
-| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `high` | à faire |
-| [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `high` | à faire |
-| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `high` | à faire |
-| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `high` | à faire |
-| [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `max` | à faire |
-| [37 Documents](lots/37-documents.md) | T55 | 25 | `high` | à faire |
-| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `high` | à faire |
+| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | à faire |
+| [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | à faire |
+| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | à faire |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | à faire |
+| [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | à faire |
+| [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | à faire |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | à faire |
 | [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | à faire |
-| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `max` | à faire, puis arrêt pour la recette du propriétaire |
+| [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
 
 - [x] T01 Barre du titre : accueil, renommage sur place, menu du tableau, classification, annuler, rétablir, Actions
 - [x] T02 Barre d’actions : Animer, Plan, Présenter, Commentaires, Personnes, Partager, Aide, compte
 - [x] T03 Barre d’outils en deux blocs, « Plus d’outils », repli compact en bas
-- [ ] T04 Panneaux d’outils : notes, texte, formes et connecteurs, icônes, images, carte mentale, tableaux et zones, bibliothèque, importer
+- [x] T04 Panneaux d’outils : notes, texte, formes et connecteurs, icônes, images, carte mentale, tableaux et zones, bibliothèque, importer
 - [x] T05 Présence en bas au centre, navigation en bas à droite, mode concentration
 - [x] T06 Volets flottants, sans onglets ni ouverture automatique
 - [x] T07 Post-it carré jaune, `Échap` conserve le texte, `Tab` enchaîne
@@ -92,8 +92,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 ## Tranche 5 · Écarts relevés avec Mural
 
-- [ ] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
-- [ ] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
+- [x] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
+- [x] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent
 - [ ] T38 Guide de démarrage, aide, mini-carte

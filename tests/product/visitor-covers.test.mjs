@@ -115,6 +115,38 @@ test('a guest leaves what a hidden step covers in place, and takes the step else
   assert.deepEqual([(await current(zone.id)).x, (await current(secret.id)).x, (await current(caption.id)).x], [2000, 2040, 2300]);
 });
 
+test('the guests of one board share what reading it may cost, and never make those of another board wait', { timeout: 30_000 }, async t => {
+  const { server, owner, guest, zone, secret, caption, update } = await hiddenZone(t);
+  const curtain = frame(0, 0);
+  const crowd = Array.from({ length: 4_999 }, (_, rank) => ({ id: randomUUID(), type: 'rect', x: 1_000 + rank * 30, y: 0, w: 20, h: 20 }));
+  const boardId = await server.board(owner, 'Grand tableau', [curtain, ...crowd]);
+  const cover = covers({ server, owner, boardId });
+  await cover.pin(curtain);
+  await cover.turn('hide', curtain);
+  const link = await server.link(owner, boardId);
+  const visits = [await server.guest(link), await server.guest(link)];
+  const createdRevision = await visits[0].generation(curtain.id);
+  // Poussée jusque-là, l’étape couvrirait des formes visibles : chaque essai est refusé après lecture du tableau entier.
+  const push = visit => visit.edit([{ kind: 'update', objectId: curtain.id, createdRevision, expected: { x: 0 }, patch: { x: 900 } }]);
+  const elsewhere = [await update(zone, { x: 2000 }), await update(secret, { x: 2040 }), await update(caption, { x: 2300 })];
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const codes = [];
+  for (let time = 0; time < 10; time += 1) codes.push((await push(visits[time % 2])).data.code);
+  assert.deepEqual(codes, [...Array(8).fill('presentation_outline_step_hidden'), 'rate_limited', 'rate_limited']);
+  await accepted(guest.edit(elsewhere));
+
+  // Faute de crédit, une annulation attend : elle n’est pas perdue.
+  t.mock.timers.tick(1_000);
+  const moved = randomUUID();
+  await accepted(visits[0].edit([{ kind: 'update', objectId: curtain.id, createdRevision, expected: { x: 0 }, patch: { x: -700 } }], moved));
+  const again = () => visits[1].edit([{ kind: 'update', objectId: curtain.id, createdRevision, expected: { x: -700 }, patch: { x: 900 } }]);
+  for (let time = 0; time < 7; time += 1) await refused(again());
+  const early = await visits[0].history('undo', moved);
+  assert.deepEqual([early.status, early.data.code], [429, 'rate_limited']);
+  t.mock.timers.tick(1_000);
+  await accepted(visits[0].history('undo', moved));
+});
+
 test('undoing never lifts a curtain: neither a move made before it, nor a deletion under it', { timeout: 15_000 }, async t => {
   const zone = frame(1000, 0);
   const moved = sticky(0, 0, { text: 'Déplacée avant' });

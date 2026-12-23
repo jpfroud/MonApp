@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, presentInWindow, registerByApi } from './support.mjs';
+import { enterVisit, visitorTool } from './visitor-board.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -514,9 +515,8 @@ test('a visitor who may contribute never meets the guide', async ({ browser }) =
     const visitor = await (await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' })).newPage();
     try {
       await asPerson(visitor.context());
-      await visitor.goto(`/visiteur#visiteur=${token}&contribution=1`);
-      await button(visitor, 'Ouvrir pour contribuer').click();
-      await expect(button(visitor, 'Post-it')).toBeEnabled();
+      await enterVisit(visitor, `/visiteur#visiteur=${token}&contribution=1`);
+      await expect(visitorTool(visitor, 'sticky')).toBeEnabled();
       await expectNoGuide(visitor, { decided: false });
     } finally { await visitor.context().close(); }
   } finally {
