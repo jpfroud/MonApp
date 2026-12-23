@@ -33,16 +33,17 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
     CROSS JOIN board_objects item ON item.board_id = outline.board_id AND item.id = json_extract(rank.value, '$.id')
       AND item.created_revision = json_extract(rank.value, '$.generation') AND item.deleted = ${deleted}
     WHERE outline.board_id = ? AND instr(outline.steps, '"hidden":true') ORDER BY rank.key`);
-  const liveCovers = hiddenSteps('item.payload', 0);
+  const liveCovers = hiddenSteps('1 AS hidden', 0);
+  // Sans l’image d’une étape, qui pèse jusqu’à 750 Ko : seul son contour compte ici.
+  const coverObjects = hiddenSteps(`json_remove(item.payload, '$.url') AS payload`, 0);
   const deletedCovers = hiddenSteps(`json_extract(rank.value, '$.kind') AS kind, 1 AS hidden`, 1);
   const oneObject = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
   const allObjects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0');
   const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   const restored = new Set();
   const credits = new Map();
-  const live = boardId => withoutLinkedCopies(boardId, liveCovers.all(boardId));
-  const list = boardId => live(boardId).map(({ id, generation }) => ({ id, generation }));
-  const readSteps = boardId => live(boardId).map(({ payload }) => JSON.parse(payload));
+  const list = boardId => withoutLinkedCopies(boardId, liveCovers.all(boardId)).map(({ id, generation }) => ({ id, generation }));
+  const readSteps = boardId => withoutLinkedCopies(boardId, coverObjects.all(boardId)).map(({ payload }) => JSON.parse(payload));
   const reader = boardId => id => {
     const row = oneObject.get(boardId, id);
     return row && JSON.parse(row.payload);
@@ -65,7 +66,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
   }
 
   function requireRoom(boardId, message) {
-    if (live(boardId).length >= hiddenStepLimit) {
+    if (list(boardId).length >= hiddenStepLimit) {
       throw new RequestError(409, 'presentation_outline_hidden_limit', `Le plan masque déjà ${hiddenStepLimit} étapes. ${message}`);
     }
   }
@@ -83,31 +84,43 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
     guard(boardId, userId, patch) {
       if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
-      const steps = readSteps(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
       const former = new Map();
+      let steps;
+      let before;
       const formerly = readNow => drawCurtains(steps, id => former.has(id) ? former.get(id) : readNow(id));
-      const before = formerly(read);
       return {
         watch(object, next) {
           if (object && next && placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
           const { id } = object ?? next;
           if (!former.has(id)) former.set(id, object);
+          if (!object) return;
+          // Les étapes se lisent au premier objet qui change de place ou disparaît, avant son écriture : un texte seul n’en a pas besoin.
+          if (!steps) {
+            steps = readSteps(boardId);
+            before = formerly(read);
+          }
           if (next) return;
           if (before.has(id)) throw revealFirst('Cette étape est masquée.');
           if (former.get(id) && before.hides(former.get(id))) throw revealFirst('Cet objet est sous une étape masquée.');
         },
         check() {
-          const touched = new Map([...former].filter(([, object]) => object));
-          // Une étape masquée qui a bougé, ou une zone cachée que l’on a détachée, peut changer l’état de tout le tableau.
-          const spreads = [...touched].some(([id, object]) => before.has(id) || object.type === 'frame'
-            && (object.frameParentId ?? null) !== (read(id)?.frameParentId ?? null) && before.hides(object));
+          if (!steps) return;
+          const touched = [...former].flatMap(([id, object]) => object ? [{ object, current: read(id) }] : []);
+          const after = drawCurtains(steps, read);
+          // Ce qui change l’état d’objets que l’on n’a pas touchés : une étape masquée qui a bougé, une zone cachée que l’on a détachée,
+          // ou une liaison qui passe sous un rideau ou en sort en restant cachée par son bout, avec d’autres attachées à elle.
+          const spreads = touched.some(({ object, current }) => before.has(object.id) || before.hides(object)
+            && (object.type === 'frame' && (object.frameParentId ?? null) !== (current?.frameParentId ?? null)
+              || current && after.hides(current) && before.covers(object) !== after.covers(current)));
           const scene = spreads && readBoard(boardId, userId);
           const readNow = scene ? id => scene.get(id) : read;
-          const [then, now] = scene ? [formerly(readNow), drawCurtains(steps.flatMap(step => scene.get(step.id) ?? []), readNow)] : [before, drawCurtains(steps, read)];
-          const compared = scene ? [...scene.values()].flatMap(object => former.has(object.id) ? touched.get(object.id) ?? [] : object) : touched.values();
-          for (const object of compared) {
-            const current = readNow(object.id);
+          const [then, now] = scene ? [formerly(readNow), drawCurtains(steps.flatMap(step => scene.get(step.id) ?? []), readNow)] : [before, after];
+          const compared = scene ? [...scene.values()].flatMap(current => {
+            const object = former.has(current.id) ? former.get(current.id) : current;
+            return object ? [{ object, current }] : [];
+          }) : touched;
+          for (const { object, current } of compared) {
             if (!current) continue;
             const hidden = then.hides(object);
             if (now.hides(current) === hidden) continue;

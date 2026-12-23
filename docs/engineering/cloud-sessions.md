@@ -59,7 +59,14 @@ Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quot
 
 Règle du propriétaire (22 décembre 2026) : la session parente décide de l’effort de chaque lot. Elle ne laisse jamais le réglage par défaut faute d’avoir choisi. Elle inscrit son choix dans la colonne « Effort » de `tasks.md` avant d’ouvrir la sous-session, et le dit au propriétaire.
 
-**Exception en cours, demandée par le propriétaire le 22 décembre 2026 : `max` pour toutes les sous-sessions, jusqu’à nouvel ordre de sa part.** La colonne « Effort » garde le choix qui s’appliquera ensuite.
+**Consigne en vigueur, propriétaire, 23 décembre 2026 : économiser le quota pour finir avec celui de la semaine. `medium` pour toutes les nouvelles sous-sessions, jamais `max`.** Elle prévaut sur la liste ci-dessous.
+
+Pour consommer moins :
+
+- cinq sous-sessions actives au plus, et un relais vers 150 000 jetons ;
+- essais ciblés en local ; la CI joue les suites entières ;
+- une relecture par lot, corrections bloquantes et importantes seulement, le reste dans la fiche ; relecture de sécurité dès que les droits, le contenu privé ou les visiteurs sont touchés ;
+- pas de session d’intégration permanente : la session parente lit la CI et ouvre une session courte en cas d’échec.
 
 - `max` : une erreur coûte cher et se voit mal. Confidentialité, droits d’accès, sécurité, clôture. Fixé avec le propriétaire pour les lots 07, 12 et 14.
 - `high` : cause à établir, règles côté serveur, publication d’une préversion.
