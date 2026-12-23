@@ -2,6 +2,10 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 
 **[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-@C7@/GUIDE-ESSAI-BASCULE.md)**
 
+## Pourquoi mettre à jour
+
+Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécurité corrigés ici** : une personne connectée peut y ralentir le serveur pour tous, une image piégée peut ralentir les pages, et une image peut se montrer à tous pendant un mode privé. Mettre à jour dès que possible. En attendant, **pas de mode privé sensible, et pas de lien visiteur qui permet d’écrire**. Détail dans le guide.
+
 ## À savoir avant un atelier
 
 - **Le texte de chacun se voit pendant qu’il l’écrit**, avec son nom, sauf en mode privé.
@@ -12,8 +16,8 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 
 ## Changements depuis e45dd7c
 
-- **Mode privé, faille corrigée** : dans `e45dd7c` et `21e63d8`, une image envoyée pendant la manche par une page en retard, ou modifiée exprès, se montrait à tous. **Ne pas y lancer de mode privé sensible**, ni avant la mise à jour, ni après un retour.
 - **Partager** : une fenêtre plus courte, et un seul lien à copier.
+- **Liaisons et formes** : bouts variés, courbe à tirer, cylindre, nuage et bulles.
 - **Lire de loin** : les textes restent visibles quand on dézoome, puis deviennent des traits. Au-delà de quelques milliers d’objets, le tableau est un peu moins fluide.
 - **Encre lisible** : le texte passe en blanc sur un papier foncé, aussi sur les objets déjà créés.
 - **À plusieurs** : réactions en direct, vote annoncé à chacun, vues retenues par l’animateur.
@@ -26,7 +30,6 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 ## Défauts connus
 
 - **Page rechargée pendant une saisie** : le navigateur demande de confirmer ; si l’on confirme, le texte en cours de frappe est perdu.
-- **Mode privé** : une image gardée pour la fin se pose deux fois sur un double-clic, et peut se perdre si le tableau la refuse. Une page en retard, ou modifiée exprès, peut encore montrer un tableau vide ou la copie d’un tableau déjà commun, mais aucun texte nouveau. Corrections prévues dans la préversion suivante.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
