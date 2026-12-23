@@ -127,7 +127,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le modifier', lines: [
           'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
           'La taille du texte s’adapte au papier tant que vous ne la réglez pas. Si le texte choisi plus grand déborde, il s’estompe en bas et « Taille automatique » le remet entier.',
-          '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
+          '« Passer au croquis », au clic droit, permet de dessiner sur le papier. Le croquis remplace le texte ; « Revenir au texte » fait l’inverse.',
+          '« Vider le contenu », au clic droit, efface aussi la taille et le style choisis. La couleur du papier reste.',
         ] },
       ],
       see: ['style', 'etiquettes', 'reactions'],
@@ -158,7 +159,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
-          'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
+          'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
           '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
@@ -275,7 +276,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['presentation', 'exporter'],
     },
     {
-      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner',
+      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner figer masquer en-tête lien',
       summary: 'Des lignes, des colonnes et des cellules où l’on écrit.',
       parts: [
         { title: 'En créer un', lines: [
@@ -290,6 +291,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le transformer', lines: [
           '« Lignes et colonnes », dans sa barre, en ajoute. Pour en retirer une, cliquez d’abord une de ses cellules.',
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
+          'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
+          'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
         ] },
       ],
       see: ['importer', 'contenus'],
@@ -419,7 +422,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Tout se règle dans la barre au-dessus de l’objet, pour un seul ou pour toute la sélection.',
       parts: [
         { title: 'Changer l’apparence', lines: [
-          'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres.',
+          'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres ; « Couleurs de l’espace » montre celles que l’administration a choisies.',
           '« Propriétés », au clic droit dans « Informations », donne tous les réglages, avec la taille et la position exactes.',
         ] },
         { title: 'Reprendre un style', lines: [
@@ -571,6 +574,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
         'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
+        'À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.',
       ] }],
       who: 'Le lecteur voit les réactions sans pouvoir en ajouter.',
       see: ['commentaires', 'vote'],

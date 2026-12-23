@@ -8,7 +8,7 @@ const button = (where, name) => where.getByRole('button', { name, exact: true })
 test('draws and erases on a rotated sticky with explicit confirmation and cancellation', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Croquis direct');
-  const source = { id: randomUUID(), type: 'sticky', text: 'Noter les décisions', x: 65, y: -86, w: 240, h: 164,
+  const source = { id: randomUUID(), type: 'sticky', text: '', x: 65, y: -86, w: 240, h: 164,
     color: '#f4d284', textColor: '#3e332e', fontWeight: 'bold', rotation: 35, rotationActive: true };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Croquis sur la note', objects: [source] } });
   expect(imported.status()).toBe(201);
@@ -51,10 +51,10 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
       y: box.y + box.height / 2 + (world.y - view.y) * view.zoom };
   }
 
-  async function openSketch() {
+  async function openSketch(command = 'Modifier le croquis') {
     const center = await position(500, 500);
     await page.mouse.click(center.x, center.y, { button: 'right' });
-    const action = await contextCommand(menu, 'Passer au croquis');
+    const action = await contextCommand(menu, command);
     await expect(action).toBeVisible();
     await action.click();
     await expect(tools).toBeVisible();
@@ -99,7 +99,7 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   }
 
   // Le texte ajusté remplit la note et passe devant le trait : les traits suivent les marges.
-  await openSketch();
+  await openSketch('Passer au croquis');
   await draw([200, 90], [720, 90]);
   await expect.poll(() => hasInk(460, 90)).toBe(true);
   await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);

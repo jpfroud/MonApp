@@ -12,8 +12,26 @@ export function isShapeRotationTarget(object) {
     && !Object.hasOwn(object, 'mindMapParentId'));
 }
 
+/**
+ * Deux façons d’écrire un angle. `rotationActive` : post-it, texte, rectangle ou ellipse seul, comme avant.
+ * `turned` : tout le reste, groupes compris. Une version qui ne connaît pas `turned` montre l’objet droit et le laisse modifier.
+ */
 export function shapeRotationDegrees(object) {
-  return object.rotationActive === true && Number.isFinite(object.rotation) ? object.rotation : 0;
+  return (object.rotationActive === true || object.turned === true) && Number.isFinite(object.rotation) ? object.rotation : 0;
+}
+
+const turnedTypes = new Set(['rect', 'ellipse', 'sticky', 'text', 'image']);
+
+/** Un trait et une liaison tournent par leurs points : ils n’ont pas d’angle. */
+export function canHoldTurn(object) {
+  return Boolean(object && turnedTypes.has(object.type) && object.w > 0 && object.h > 0
+    && object.prototypeTargetId == null && object.prototypeBranch == null && object.prototypeControl === undefined
+    && !Object.hasOwn(object, 'mindMapParentId'));
+}
+
+export function isValidTurn(object) {
+  return canHoldTurn(object) && object.rotationActive !== true && Number.isFinite(object.rotation)
+    && object.rotation !== 0 && Math.abs(object.rotation) <= 180;
 }
 
 export function rotateShapePoint(object, point, inverse = false) {

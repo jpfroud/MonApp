@@ -30,7 +30,7 @@ const referenced = () => new RequestError(409, 'scene_placement_referenced',
 const invalidRemoval = () => invalid('La demande de retrait est invalide.');
 
 /** Ce que la page peut déclarer remis à sa valeur par défaut : une apparence ou une place, jamais ce que quelqu’un a écrit. */
-const looks = new Set(['color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation',
+const looks = new Set(['color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation', 'turned',
   'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition']);
 /** État d’une carte qui n’en porte pas. */
 const cardDefaults = { cardStatus: 'todo', cardPriority: 'normal' };

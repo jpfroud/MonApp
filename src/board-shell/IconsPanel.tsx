@@ -4,6 +4,7 @@ import { namesItsIcon, pictogramColor, recolorPictogram } from '../../server/ico
 import type Browser from '../icon-library/IconBrowser';
 import type { IconList, PictogramChoice } from '../icon-library/IconBrowser';
 import ColorControl from '../object-bar/ColorControl';
+import { useSpaceColors } from '../SpaceColors';
 import type { PlaceChoice } from '../use-placement-drag';
 import PanelSearch from './PanelSearch';
 import ToolPanel from './ToolPanel';
@@ -18,6 +19,7 @@ const swatches = [
 
 function Swatches({ color, change }: { color: string; change: (value: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const spaceColors = useSpaceColors();
   useLayoutEffect(() => {
     const field = input.current!;
     if (document.activeElement !== field) field.value = color;
@@ -26,7 +28,7 @@ function Swatches({ color, change }: { color: string; change: (value: string) =>
     field.addEventListener('change', commit);
     return () => field.removeEventListener('change', commit);
   }, [change, color]);
-  return <div className="pictogram-colors" role="group" aria-label="Couleur du pictogramme">
+  return <><div className="pictogram-colors" role="group" aria-label="Couleur du pictogramme">
     {swatches.map(([label, value]) => <button key={value} type="button" aria-label={'Couleur ' + label} title={label}
       aria-pressed={value === color} style={{ '--pigment': value } as CSSProperties} onClick={() => change(value)}/>)}
     <label title="Couleur personnalisée" style={{ '--pigment': color } as CSSProperties}
@@ -34,7 +36,12 @@ function Swatches({ color, change }: { color: string; change: (value: string) =>
       <Pipette aria-hidden="true" size={16}/>
       <input type="color" ref={input} aria-label="Couleur personnalisée du pictogramme" defaultValue={color}/>
     </label>
-  </div>;
+  </div>
+  {spaceColors.length > 0 && <div className="pictogram-colors pictogram-colors--space" role="group" aria-label="Couleurs de l’espace">
+    <strong>Couleurs de l’espace</strong>
+    {spaceColors.map(value => <button key={value} type="button" aria-label={`Couleur de l’espace ${value}`} title={value}
+      aria-pressed={value === color} style={{ '--pigment': value } as CSSProperties} onClick={() => change(value)}/>)}
+  </div>}</>;
 }
 
 /** Couleur d’une icône posée. `library` : le serveur connaît toute la bibliothèque, et pas seulement les 81 premières icônes. */

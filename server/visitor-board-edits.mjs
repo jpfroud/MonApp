@@ -186,7 +186,7 @@ export function isVisitorEditable(object) {
 
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
-  areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, coverGuard, requireCovered }) {
+  areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
@@ -318,6 +318,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const { id: boardId } = session;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
+    if (plannerManaged(boardId, operation)) throw gridAreaManaged();
     const write = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
       captureForRecovery: false, coverGuard: session.curtain, ...options });
     try {

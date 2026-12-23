@@ -23,8 +23,10 @@ const fills = ['#f1f3f9', '#e8f0fe', '#e7f6ec', '#fdf1dc', '#f5ebfb', '#fdeaea']
 const mark = object => object?.type === 'frame' ? object.points?.[0] : undefined;
 export const isPlanner = object => mark(object)?.x === zoneMark && !object.gridArea;
 export const isPlannerColumn = object => mark(object)?.x === columnMark && Boolean(object.gridArea);
+/** Hauteur demandée, bornée : elle vient d’une page. */
+const heightOf = ({ y }) => Math.min(Math.max(y, minimumHeight), 20_000);
 /** Hauteur sous laquelle une colonne ne se resserre pas. Lue par le rangement des grilles, qui ne reçoit parfois que cette place. */
-export const columnFloor = ({ points }) => points?.[0]?.x === columnMark ? points[0].y : 0;
+export const columnFloor = ({ points }) => points?.[0]?.x === columnMark ? heightOf(points[0]) : 0;
 export const columnPoints = height => [{ x: columnMark, y: height }];
 const zonePoints = height => [{ x: zoneMark, y: height }];
 
@@ -58,7 +60,7 @@ export function nextColumn(zone, columns, id, text) {
   const last = columns.at(-1);
   const { top } = rooms(zone, columns.length ? columns : [{ ...columnStyle(0), gridArea: {} }]);
   const w = last?.w ?? columnWidth;
-  const h = last?.h ?? mark(zone).y;
+  const h = last?.h ?? heightOf(mark(zone));
   return { id, type: 'frame', text, ...columnStyle(columns.length), points: columnPoints(h),
     x: last ? last.x + w + gap : zone.x + margin, y: last?.y ?? zone.y + top, w, h };
 }
@@ -108,7 +110,7 @@ export function arrangePlanner({ zone, columns }, before, layout) {
   const kept = columns.find(column => column !== only) ?? columns[0];
   const chosen = wasZone && Math.abs(wasZone.w - zone.w) > 1e-6 ? (zone.w - spacing) / columns.length
     : formerly && formerly.w !== only.w ? only.w : kept.w;
-  const base = Math.max(minimumHeight, wasZone && Math.abs(wasZone.h - zone.h) > 1e-6 ? zone.h - extra : mark(zone).y);
+  const base = Math.max(minimumHeight, wasZone && Math.abs(wasZone.h - zone.h) > 1e-6 ? zone.h - extra : heightOf(mark(zone)));
   // Une colonne ne coupe pas son plus grand post-it : toutes prennent sa largeur.
   const w = Math.max(minimumHeight, ...columns.map(column => layout(column, { ...column, w: Math.max(1, chosen), points: undefined }).w));
   const moved = only && (!formerly || formerly.x !== only.x) ? only.id : undefined;

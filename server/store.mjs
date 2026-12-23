@@ -21,6 +21,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
+import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
@@ -72,10 +73,11 @@ import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } 
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
-import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
-import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
+import { checkStickyClearContent, stickyClearChanged, stickyClearFormats, stickyClearUnavailable } from './sticky-clear.mjs';
+import { stickyLookStyles } from './sticky-look.mjs';
 import { createStickyReactionCompensation, stickyClearReactionContentHash, stickyReactionCompensationChanged,
   stickyReactionCompensationFull, stickyReactionCompensationUnavailable } from './sticky-clear-reactions.mjs';
 import { createObjectActivityReader } from './object-activity.mjs';
@@ -987,6 +989,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
     plannerWrites = createPlannerWrites(db, {
       readMembers: (boardId, column) => frameHierarchy.gridContents(boardId, column.id), withPermits: gridAreas.withPermits,
+      isLocked(boardId, { id, locked }) {
+        if (locked) return true;
+        try { facilitatorLocks.requireMutable(boardId, id); return false; }
+        catch (error) { if (error instanceof RequestError) return true; throw error; }
+      },
     });
     if (rolling) db.exec('PRAGMA query_only = OFF');
   } catch (error) {
@@ -1808,6 +1815,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
+    stickyContentReset = false,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1967,12 +1975,25 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (current.created_revision > shapeRotation.observedRevision || shapeRotation.observedRevision > previousBoardRevision) throw objectReplaced();
         if (object.w !== shapeRotation.w || object.h !== shapeRotation.h || object.type !== shapeRotation.type || (object.shape ?? null) !== shapeRotation.shape
           || (object.rotation ?? 0) !== shapeRotation.rotation || (object.rotationActive === true) !== shapeRotation.active) throw frameLayoutChanged();
-        if (!isShapeRotationTarget(object) || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
+        if (!isShapeRotationTarget(object) || object.turned || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
           || (operation.patch.rotationActive && boardCanvasBounds.read(boardId).bounds)
           || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
           || (operation.patch.rotationActive && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
           throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
         }
+      } else if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')) {
+        // Entrer dans un groupe change l’écriture d’un angle sans tourner l’objet.
+        const turns = operation.patch.turned && operation.patch.rotation !== shapeRotationDegrees(object);
+        if (managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
+          || turns && boardCanvasBounds.read(boardId).bounds
+          || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
+          || operation.patch.turned && !isValidTurn({ ...object, ...operation.patch, rotationActive: undefined })
+          || turns && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision)) {
+          throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
+        }
+      } else if (operation.kind === 'update' && object.turned === true && (Object.hasOwn(operation.patch, 'rotation')
+        || !isValidTurn({ ...object, ...operation.patch }))) {
+        throw invalid('Remettez l’objet à zéro degré avant de changer sa nature.');
       } else if (object.rotationActive === true && operation.kind === 'update') {
         const next = { ...object, ...operation.patch };
         if (!isShapeRotationTarget(next) || next.rotation !== object.rotation
@@ -2090,7 +2111,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (documentTextPatch && !comparesText) throw invalid('Indiquez la version actuelle du document pour le modifier.');
         if (chartTextPatch && !comparesText) throw invalid('Indiquez les données actuelles du graphique pour le modifier.');
         if (tableTextPatch && !comparesText) throw invalid('Indiquez les cellules actuelles du tableau pour les modifier.');
-        if (object.locked && !followsArea && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
+        if (object.locked && !followsArea && (requireUnlocked || Object.hasOwn(operation.patch, 'turned') || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
           || assignsFrame || linksPrototype || editsPrototypeControl || changesNoteFontSize || Object.hasOwn(operation.patch, 'linkUrl'))) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
@@ -2167,7 +2188,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           omitDefaultFrameAppearance(next);
-          if (next.rotationActive === false) delete next.rotationActive;
+          if (next.rotationActive === false || Object.hasOwn(operation.patch, 'turned')) delete next.rotationActive;
+          if (next.turned === false) delete next.turned;
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
@@ -2177,6 +2199,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
+          if (stickyContentReset) for (const field of [...stickyLookStyles, 'stickySketch']) if (storedPatch[field] === null) delete next[field];
           if (stickyStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (mindMapStyle && storedPatch[mindMapStyle.field] === null) delete next[mindMapStyle.field];
           if (branchStyle && storedPatch.mindMapBranchStyle === null) delete next.mindMapBranchStyle;
@@ -2273,6 +2296,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
       let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
+        || operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')
         || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape')
         || movesBetweenAreas(operation));
       if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
@@ -2372,7 +2396,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.type !== 'frame' || object.frameParentId != null || object.groupId != null
           || object.gridArea?.version !== 1 || !Array.isArray(object.gridArea.noteIds)) throw gridAreaChanged();
         editable(row, object);
-        if (signature(gridAreaState(object)) !== signature(expected)) throw gridAreaChanged();
+        // La hauteur d’une colonne de planificateur suit les autres colonnes : elle ne dit rien de ce que la page visait ici.
+        const now = gridAreaState(object);
+        if (signature(isPlannerColumn(object) ? { ...now, h: expected.h } : now) !== signature(expected)) throw gridAreaChanged();
         const { notes: members, others } = gridMembers(frameHierarchy.gridContents(boardId, id));
         const expectedIds = new Set(expected.noteIds);
         if (members.length !== expectedIds.size || members.some(member => !expectedIds.has(member.id))) throw gridAreaChanged();
@@ -2780,6 +2806,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
+    if (plannerWrites.refusesVisitor(session.id, operation)) throw gridAreaManaged();
     const write = () => {
       try {
         writeSceneOperation(session.id, null, operation, revision, time, {
@@ -3966,7 +3993,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       facilitatorLocks.requireMutable(boardId, object.id);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       if (object.gridArea) throw gridAreaManaged();
-      if (object.rotationActive) throw noteClusterChanged();
+      if (shapeRotationDegrees(object)) throw noteClusterChanged();
       if (boardSyncedCopies.isLinked(boardId, object.id, generation)) throw syncedCopyReadOnly();
       if (object.type === 'frame' && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
     }
@@ -4149,6 +4176,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const organizationFilePolicy = createOrganizationFilePolicy(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
+  });
+  const organizationColorPalette = createOrganizationColorPalette(db, {
+    transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
@@ -5364,7 +5394,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
-    areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
+    areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
     coverGuard: presentationOutline.coverGuard,
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });
@@ -5994,7 +6024,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     checkLayerStepOrder(statement.layerRanks.all(board.id, Number(frames)), batch);
   }
 
-  function checkStickyClearBatch(board, { direction, observedRevision, items }) {
+  function checkStickyClearBatch(board, batch) {
+    const { direction, observedRevision, items, operations } = batch;
+    const formats = stickyClearFormats(batch);
     const boardId = board.id;
     const ids = JSON.stringify(items.map(item => item.objectId));
     if (observedRevision > board.revision || statement.objectsChangedSince.get({ boardId, revision: observedRevision, ids })) {
@@ -6003,8 +6035,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const bounds = boardCanvasBounds.read(boardId).bounds;
     const objects = [];
     const clear = direction === 'clear';
-    const targets = items.map(item => {
+    const targets = items.map((item, index) => {
       const { objectId } = item;
+      const { patch } = operations[index];
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted || row.created_revision > observedRevision) throw stickyClearChanged();
       const object = JSON.parse(row.payload);
@@ -6016,8 +6049,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       objects.push(object);
       const current = boardRichText.read(boardId, objectId, row.created_revision);
-      const guards = checkStickyClearContent(object, current, item, clear);
-      return { guards, generation: row.created_revision, format: clear ? null : item.textFormat, formatChanged: item.textFormat !== null };
+      const guards = checkStickyClearContent(object, current, item, clear, patch);
+      // Un post-it sorti du tableau ne pourrait plus être rétabli.
+      if (item.look && !centeredOnCanvas(bounds, { ...object, ...patch })) throw stickyClearChanged();
+      return { guards, generation: row.created_revision, format: formats[index].format,
+        formatChanged: item.before ? signature(item.before.textFormat) !== signature(item.after.textFormat) : item.textFormat !== null };
     });
     requireIndependentCopyGroups(boardId, objects, stickyClearChanged);
     return targets;
@@ -6281,7 +6317,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const guarded = target ? { ...operation, ...target.guards } : operation;
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
           usedTools,
-          ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
+          ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged, stickyContentReset: Boolean(stickyClearBatch) }),
           requireUnlocked: true, followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
@@ -6367,7 +6403,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6796,6 +6832,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
+    organizationColorPalette,
     organizationFilePolicy,
     commitActivityRequests,
     attachments: {
@@ -7701,7 +7738,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const original = statement.objectById.get(sourceBoardId, sourceObjectId);
           if (!original || original.deleted || boardSyncedCopies.isLinked(sourceBoardId, sourceObjectId, original.created_revision)
-            || JSON.parse(original.payload).rotationActive === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
+            || JSON.parse(original.payload).rotationActive === true || JSON.parse(original.payload).turned === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
           if (statement.objectById.get(boardId, id)) throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
           if (boardSyncedCopies.activeCount(boardId) >= maximumSyncedCopies) {
             throw new RequestError(409, 'synced_copy_limit', 'Ce tableau contient déjà 200 copies liées.');
@@ -8233,7 +8270,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        if (replicationRestricted(board)) {
+        if (batch.direction !== 'swap' && replicationRestricted(board)) {
           throw new RequestError(403, 'board_replication_restricted', 'La classification réserve le vidage des post-it au propriétaire du tableau.');
         }
         return writeOperationBatch(board, userId, batch.operations, id, scope, { stickyClearBatch: batch, liveWorkshop });

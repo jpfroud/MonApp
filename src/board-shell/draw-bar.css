@@ -6,6 +6,7 @@
 .draw-popover input[type='range'] { width: 100%; min-height: 32px; accent-color: var(--selection); }
 .draw-popover__sample { display: grid; min-height: 40px; place-items: center; border-radius: 8px; background: var(--board-surface); }
 .draw-popover__sample > span { width: 62%; border-radius: 99px; }
+.draw-popover__space { display: block; margin: 12px 0 7px; font-size: 13px; }
 .draw-popover__custom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 13px; }
 .draw-popover__custom input { width: 44px; height: 30px; padding: 2px; border: 1px solid #cbd6df; border-radius: 7px; background: #fff; }
 .draw-popover .checkbox-field { margin-bottom: 12px; font-size: 13px; }

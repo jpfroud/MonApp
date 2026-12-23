@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { personalColorLimit, useAccountColorPalette } from '../AccountColorPalette';
+import { useSpaceColors } from '../SpaceColors';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import { colorContrast, plainAreaFill } from '../canvas-object-style';
 import { colorGrid } from '../color-grid';
@@ -71,7 +72,7 @@ function Swatch({ value, label, active, disabled, choose, manage }: {
 }
 
 /**
- * Palette commune à toutes les couleurs du tableau : une grille unique, puis les couleurs du compte.
+ * Palette commune à toutes les couleurs du tableau : une grille unique, les couleurs de l’espace, puis celles du compte.
  * Le bouton « + » mémorise une nuance libre ; un clic droit la modifie ou la retire.
  */
 export default function ColorPanel({ value: shown, transparent, opacity, automatic, disabled, choose: apply, fade }: {
@@ -94,6 +95,7 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
   const choose = (next: string) => apply(opacity && shown ? keptOpacity(next, shown) : next);
   const { available, palette, busy, message, save } = useAccountColorPalette(!disabled);
   const colors = palette?.colors ?? [];
+  const spaceColors = useSpaceColors(!disabled);
   const [managing, setManaging] = useState(false);
   const [managed, setManaged] = useState<string>();
   const [editing, setEditing] = useState<{ color?: string }>();
@@ -146,6 +148,13 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
     {automatic && <div className="color-panel__special">
       <button type="button" aria-pressed={automatic.active} disabled={disabled} onClick={automatic.choose}>
         <span className={`color-swatch color-swatch--${automatic.none ? 'clear' : 'auto'}`} aria-hidden="true">{!automatic.none && 'A'}</span>{automatic.label}</button>
+    </div>}
+    {spaceColors.length > 0 && <div className="color-panel__own" role="group" aria-label="Couleurs de l’espace">
+      <div className="color-panel__heading"><strong>Couleurs de l’espace</strong></div>
+      <div className="color-panel__grid" onKeyDown={navigateChoiceGrid}>
+        {spaceColors.map(color => <Swatch key={color} value={color} label={`Appliquer la couleur de l’espace ${color}`} active={value === color}
+          disabled={disabled} choose={() => choose(color)}/>)}
+      </div>
     </div>}
     <div className="color-panel__own" role="group" aria-label={available ? 'Mes couleurs' : 'Autre couleur'}>
       <div className="color-panel__heading">

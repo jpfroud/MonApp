@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, presentInWindow, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, presentInWindow, privateModeRead, registerByApi } from './support.mjs';
 import { enterVisit, visitorTool } from './visitor-board.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
@@ -378,6 +378,7 @@ test('the guide waits for the end of a private round, even until the next visit 
   try {
     const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
     await asPerson(guest.context());
+    await acknowledgePrivateMode(guest.context());
     await registerByApi(owner, 'Camille Martin');
     const email = await registerByApi(guest, 'Noa Édition');
     const board = await createBoardByApi(owner, 'Atelier produit');
@@ -392,6 +393,8 @@ test('the guide waits for the end of a private round, even until the next visit 
     await expect(round(guest)).toBeVisible();
     await expect.poll(() => records(guest)).toEqual([['due'], []]);
     await expect(guest.locator('.first-steps')).toHaveCount(0);
+    // La fenêtre d’explication de la manche couvre le tableau : la personne la valide avant d’aller plus loin.
+    await privateModeRead(guest);
     await button(guest, 'Aide').click();
     await expect(helpMenu(guest).getByRole('menuitem', { name: 'Guide de démarrage', exact: true })).toBeDisabled();
     await guest.goto('/');

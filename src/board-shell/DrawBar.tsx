@@ -1,6 +1,7 @@
 import { Brush, Eraser, Highlighter, PenLine, Redo2, Settings, Undo2 } from 'lucide-react';
 import { useCallback, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { brushWidth, defaultBrushPresets, resolveBrushPreset, type BrushPreset, type BrushTool } from '../brush-settings';
+import { useSpaceColors } from '../SpaceColors';
 import { colorInput, inkSwatches } from '../canvas-object-style';
 import { eraserSizes, type EraserSettings } from '../drawing/eraser-settings';
 import type { DrawingTool } from '../drawing/use-drawing-tools';
@@ -42,6 +43,7 @@ export default function DrawBar({ tool, choose, pens, erases = true, brush, chan
   }, [open]);
   const brushTool: BrushTool = tool === 'eraser' ? 'pen' : tool;
   const { strokeWidth, color, opacity } = resolveBrushPreset(brushTool, brush);
+  const spaceColors = useSpaceColors(open?.settings === 'color');
   const widthText = `${widthFormat.format(strokeWidth)} px`;
   const settings = (id: Settings, label: string, icon: ReactNode) => <BarButton label={label} icon={icon} popup="dialog"
     expanded={open?.settings === id} onClick={event => setOpen(open?.settings === id ? undefined : { settings: id, anchor: event.currentTarget })}/>;
@@ -79,6 +81,14 @@ export default function DrawBar({ tool, choose, pens, erases = true, brush, chan
           className={`swatch${color === value ? ' is-active' : ''}`} style={{ '--swatch': value } as CSSProperties}
           onClick={() => { change({ ...brush, color: value }); close(true); }}/>)}
       </div>
+      {spaceColors.length > 0 && <div role="group" aria-label="Couleurs de l’espace">
+        <strong className="draw-popover__space">Couleurs de l’espace</strong>
+        <div className="swatch-grid">
+          {spaceColors.map(value => <button key={value} type="button" aria-label={`Couleur de l’espace ${value}`} title={value} aria-pressed={color === value}
+            className={`swatch${color === value ? ' is-active' : ''}`} style={{ '--swatch': value } as CSSProperties}
+            onClick={() => { change({ ...brush, color: value }); close(true); }}/>)}
+        </div>
+      </div>}
       <label className="draw-popover__custom">Autre couleur
         <input type="color" value={colorInput(color, '#33404b')} onChange={event => change({ ...brush, color: event.currentTarget.value })}/>
       </label>
