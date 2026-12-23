@@ -67,7 +67,7 @@
   box-shadow: 0 12px 32px #1f344b38, 0 2px 6px #1f344b24;
 }
 
-.canvas-vote-marks { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.canvas-vote-marks { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .canvas-vote-mark {
   position: absolute;
   inset: 0 auto auto 0;

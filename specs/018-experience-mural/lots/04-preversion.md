@@ -8,6 +8,38 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Quatrième préversion : en préparation, commit pas encore choisi
+
+**Lecture de la passe `51322142261` (`f4b14aca`).** Deux rouges sur trois moteurs, deux essais en retard sur un choix du produit, aucun défaut :
+
+- `sticky-quick-actions:77` attendait la teinte d’avant `2e63a6ad`, qui garde le texte lisible sur une note que la zone va prendre ;
+- `canvas-sticky-appearance-selection:116` refusait la poignée d’une sélection mêlée, que `d8330074` a voulue. L’essai la tire maintenant : la note libre bouge, la verrouillée reste, la page le dit.
+
+`area-in-place:104` et `board-dock-add` passent sur trois moteurs, déjà accordés par le lot 49. Restent les deux arrêts de Firefox, suivis ailleurs, et la fausse alerte de secret.
+
+**Lecture de la passe `51339017534` (`4a2350e7`), WebKit pas fini.** Rouges nouveaux, rejoués :
+
+- *Défaut du produit, corrigé.* `canvas-sticky-toolbar-placement:114` : la ligne « Surligner » poussait « Plus de couleurs » hors de vue au téléphone. Le bouton suit maintenant les encres, à 360 et à 390 px.
+- *Essais en retard.* `board-synced-copies:95` ne reprenait pas l’en-tête du surlignage. `card-drop-position:111` ignorait le geste vu en direct : il le vérifie, puis vérifie que le serveur n’a rien reçu. `touch-tools:41` choisissait le tableau dynamique, ajouté avant « Tableau » dans le panneau. `canvas-comment-pins:165` mesurait le dessin avant la fin du mouvement. `actions-demand:205` ne validait pas l’explication du mode privé, comme `b3d83e26`.
+- *Pas expliqué.* `canvas-text-highlight:71`, rouge une fois sur Chromium : après « Rétablir », deux passages dont on retire le surlignage l’ont gardé. Jamais revu en huit essais, dont un avec 250 ms de retard. À surveiller.
+
+**Séance d’usage à deux personnes**, 23 décembre 2026, Chromium, code `ac1b78ed`.
+
+- *Corrigé.* La phrase de « Tableau dynamique » décrivait un autre tableau. Le plan et le journal le nommaient par ses en-têtes : ils disent son nom, s’il en a un à lui. La relecture a trouvé que la vignette d’une étape placée dans une zone masquée en montrait le contenu : elle montre le rideau.
+- *Au lot 53.* Un post-it glissé sur la vue Colonnes passe derrière et disparaît, puis arrive dans « Sans choix » quelle que soit la colonne visée. Au téléphone, avec deux vues, sa barre sort à droite, et la question de départ dépasse de quelques points. `Entrée` dans une cellule ajoute une ligne de texte au lieu de valider. L’en-tête est plus haut que ses icônes.
+- *Au lot 51.* Un « Paragraphe » neuf paraît aussi gras qu’un « Titre » quand la police manque (graisse 550, `src/canvas-object-style.ts`).
+- *Au lot 50.* Le menu des espaces dit « Personnel » alors que « Tous les espaces » est coché, et « Créer une organisation ».
+- *Mineurs.* Le journal dit « Grille » pour un tableau. L’historique ne montre ni nom ni types d’un tableau dynamique. La couleur d’un visiteur change entre l’accueil, le tableau et un changement de droit.
+- *Demandés par le pilotage, corrigés.* Un tableau dynamique neuf mesurait 720 de large au téléphone : il se pose à la largeur de l’écran. Un modèle qui dépasse la vue se montre entier dès qu’il est posé (`src/templates/template-view.ts`) ; la vue ne bouge pas s’il tient, ni si la personne regarde déjà ailleurs.
+- *Regardés aussi*, après fusion des modèles : les trois modèles posés à 1440, « Partager » et ses réglages avancés, « Personnes » et la page d’une personne, à 1440 et 390 px. Un détail, au lot 50 : au téléphone, la case à cocher touche l’avatar.
+- *Pas essayé à la main.* Neige, exports, formes d’infrastructure, icônes de près, vote, mode privé, tableau de 100 lignes, Firefox et WebKit, et ce que la branche a reçu après `ac1b78ed`.
+
+**Décisions prises en autonomie.**
+
+- Les brouillons vivent dans `docs/operations/*-preversion-suivante.md`. Le bouton lit les fichiers sans suffixe, qui décrivent `63cd2828` : ils ne bougent pas avant le feu vert. « [à confirmer] » marque ce que seule l’image prouvera.
+- Une fois commencé au téléphone, un tableau dynamique garde des colonnes d’au moins 160 : à la largeur de l’écran, quatre colonnes cachaient leurs titres sous leurs commandes. On le parcourt donc de côté.
+- Le nom « Tableau », donné à la naissance, ne sert pas de titre : plusieurs étapes du plan se ressembleraient.
+
 ## Troisième préversion : `63cd2828`, 23 décembre 2026
 
 - *Pourquoi ce commit.* Il corrige des défauts de sécurité que portent aussi `e45dd7c`, `21e63d8` et `856a63a` ; le guide le dit et conseille la mise à jour.

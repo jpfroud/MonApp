@@ -8,8 +8,8 @@ export type TablesPanelChoice = 'table' | 'dynamic' | 'free' | 'grid' | 'planner
 /** Dans l’ordre de Mural ; la grille se choisit dans la barre de la zone et n’a de tuile que si le serveur ne sait pas changer une disposition. */
 const choices = [
   { kind: 'free', label: 'Zone', use: 'Réunissez du contenu et déplacez-le d’un bloc.' },
-  { kind: 'dynamic', label: 'Tableau dynamique', use: 'Rangez post-it et images dans des cases qui s’agrandissent.' },
-  { kind: 'table', label: 'Tableau', use: 'Écrivez dans des lignes et des colonnes.' },
+  { kind: 'dynamic', label: 'Tableau dynamique', use: 'Suivez des tâches, des idées ou des décisions.' },
+  { kind: 'table', label: 'Tableau', use: 'Écrivez dans des cases, ou rangez-y post-it et images.' },
   { kind: 'planner', label: 'Planificateur', use: 'Suivez l’avancement, colonne par colonne.' },
   { kind: 'grid', label: 'Zone en grille', use: 'Les post-it s’y rangent tout seuls.' },
 ] as const satisfies readonly { kind: TablesPanelChoice; label: string; use: string }[];

@@ -30,17 +30,16 @@
 - Types choix, case, date et personne gardés dans `points`. Écarté : étendre les types de la fenêtre de données, que la version précédente refuserait de relire. Conséquence : les types de cette fenêtre (texte, décimal, date) et ceux du canevas ne se répondent pas encore.
 - Trier range les lignes pour tout le monde et s’annule. Écarté : un tri propre à chacun, qui séparerait les numéros de ligne et les objets posés.
 - Un post-it déjà sur le tableau et glissé sur un tableau dynamique devient une ligne et disparaît, comme un post-it neuf. Celui d’une bibliothèque ou d’une copie garde son original. Un lot dont le milieu tombe sur le tableau entre en entier.
-- Un post-it vide, verrouillé, relié, dessiné, mis en forme, avec une étiquette ou un lien reste posé : une cellule perdrait ce qu’il porte. Un message le dit.
+- Un post-it vide, verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé : une cellule perdrait ce qu’il porte. Un message le dit.
 - Une personne est un nom écrit, pas un compte : personne n’est prévenu. Un visiteur ne reçoit pas la liste des membres.
 - La vue Colonnes n’est pas montrée dans la vidéo : elle suit la documentation publique.
 
 **Limites.**
-- 24 lignes, en-tête compris, et 10 colonnes : la borne de tous les tableaux. Les 200 lignes demandées par « Vérifier » attendent le point 6 du lot 38. Un dépôt trop grand est refusé en entier, avec un message.
-- Nom, numéros, types et vue Colonnes ne paraissent pas dans les images ni le PDF : ils montrent le tableau ordinaire.
+- 100 lignes, en-tête compris, et 26 colonnes, et non les 200 lignes demandées par « Vérifier ». Un dépôt trop grand est refusé en entier, avec un message.
+- Dans les images et le PDF, les numéros de ligne et l’ordre du tri ne sont pas dessinés. L’aperçu d’un tableau dans l’accueil et le PowerPoint modifiable montrent le tableau ordinaire.
 - Un objet posé devant le tableau passe derrière la vue Colonnes. Un petit tableau y prend au moins 240 unités de haut.
 - Un post-it créé vide sur le tableau, puis écrit, reste un post-it.
 - Pendant un mode privé, le tableau ne change pas ; un message le dit.
-- Un post-it posé depuis la bibliothèque passe par un autre envoi et ne semble pas devenir une ligne ; à confirmer dans le navigateur.
 - Une page de visiteur ouverte avant la mise à jour et qui change un fond retire nom, types et vues : `keepDynamicTable` ne couvre que les membres.
 - Les fils de discussion d’un post-it rangé n’ont pas été examinés.
 
@@ -50,3 +49,12 @@
 - *Bloquants.* La carte glissée garde le contenu vu à l’appui : elle suit sa ligne si quelqu’un trie, et se refuse si quelqu’un l’a déjà classée. Un post-it n’est retiré que si son texte est celui qui entre dans la ligne : le serveur compare (`expectedText` sur une suppression).
 - *Importants.* Annuler un dépôt pendant un mode privé ne se relance plus sans fin ; lignes et colonne masquées évitées ; étiquettes et liens gardés ; rideau du plan devant le calque ; Échap abandonne la date ; valeur refusée si sa ligne n’est plus reconnue ; lecture et tris faits une fois par changement du tableau.
 - *Mineurs corrigés* : le clavier suit la carte, les flèches changent d’onglet, agrandir un post-it resté posé ne le range pas. Les essais ajoutés ont aussi montré que le texte des cartes se sélectionnait et empêchait le glisser suivant : corrigé. Sous WebKit, un second appui rapide sur une case était refusé : corrigé. La relecture n’a pas été refaite sur ces corrections.
+
+**Suite, 23 décembre 2026.**
+- *Bibliothèque.* Un contenu fait seulement de post-it simples devient des lignes, glissé ou posé d’un clic au milieu de la vue. Un contenu mêlé se pose entier : le découper en perdrait une partie.
+- *Exports.* PNG, SVG, PDF, PowerPoint et présentation portent le nom et le type des colonnes. La vue Colonnes s’exporte si c’est celle que la personne regarde ; écarté : une question de plus dans la fenêtre d’export. Des colonnes trop larges sont réduites à la largeur du tableau, sans rien couper. `src/dynamic-table/exported-table.ts`, `table-lanes.ts`.
+- *Vote.* Une voix ne passait pas dans la vue Colonnes, qui recouvrait le canevas : corrigé.
+- *Relecture*, `enterprise-reviewer`, corrections du 53 comprises. Importants corrigés : ranger un post-it effaçait ses réactions, il reste maintenant posé, et le serveur refuse aussi un post-it étiqueté, relié à une adresse ou mis en forme pendant le geste ; un export en Colonnes montrait les objets que la vue couvre à l’écran. Mineurs corrigés : une voix passe aussi sur le bas d’une vue plus haute que le tableau, une colonne calculée dit pourquoi elle ne change pas, le clavier ne suit plus une carte dont le déplacement a été refusé. Ces corrections n’ont pas été relues une seconde fois.
+- *Limite.* Quand deux personnes déposent en même temps, la première ne peut plus annuler son dépôt : le tableau a changé depuis, comme pour toute écriture dans un tableau.
+- *Téléphone.* Un tableau dynamique neuf garde sa largeur de 720 px sur ordinateur et se réduit pour tenir dans l’écran sur téléphone (`touch-tools:41`, échec signalé par le lot 51).
+- *Essais de la suite.* Suite produit après fusion : 3 234 réussis, 0 échec, 67 ignorés. Parcours touchés sous Chromium, Firefox et WebKit : tous réussis. Réseau lent (250 ms) : `dynamic-table` et `connector-cells`, 19 réussis sous Chromium. Non regardé : une liaison vers une cellule à 390 px.

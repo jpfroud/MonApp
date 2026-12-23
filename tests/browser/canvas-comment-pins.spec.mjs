@@ -195,8 +195,9 @@ test('une pastille suit le post-it après un déplacement distant et reste ancr�
       const current = await trigger.boundingBox();
       return current && { x: Math.round(current.x - before.x), y: Math.round(current.y - before.y) };
     }).toEqual(shift);
-    const paintedAfter = await paintedBounds(canvas, first.fill);
-    expect(paintedAfter).toEqual({ ...paintedBefore, x: paintedBefore.x + shift.x, y: paintedBefore.y + shift.y });
+    // Le déplacement arrive en mouvement : le dessin finit sa course un instant après la pastille.
+    const paintedAfter = { ...paintedBefore, x: paintedBefore.x + shift.x, y: paintedBefore.y + shift.y };
+    await expect.poll(() => paintedBounds(canvas, first.fill)).toEqual(paintedAfter);
 
     const zoom = reader.getByRole('button', { name: /^Niveau de zoom/ });
     await zoom.click();

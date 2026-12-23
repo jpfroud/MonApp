@@ -75,6 +75,8 @@ async function assertDropPosition({ page, browser, baseURL }, type) {
     await page.mouse.down();
     await page.mouse.move(to.x, to.y, { steps: 5 });
     await expect.poll(() => position(canvas)).toEqual([false, true]);
+    // L’autre personne voit le geste en direct, sans que rien ne soit enregistré.
+    await expect.poll(() => position(readerCanvas)).toEqual([false, true]);
 
     // Sample complete canvas paints from pointerup while the server still has the old position.
     await canvas.evaluate((element, points) => {
@@ -99,10 +101,15 @@ async function assertDropPosition({ page, browser, baseURL }, type) {
     expect(frames.map(frame => frame.map(color)), 'position de l’objet à chaque image après relâchement')
       .toEqual(Array.from({ length: 8 }, () => [false, true]));
     await expect.poll(() => patches).toEqual([{ x: 120, y: 0 }]);
-    expect(await position(readerCanvas)).toEqual([true, false]);
+    // Le serveur, lui, n’a encore rien reçu.
+    const stored = async () => (await (await page.request.get(path)).json()).objects.find(({ id }) => id === object.id);
+    expect(await stored()).toMatchObject({ x: object.x, y: object.y });
+    // Sans écriture reçue, le geste vu en direct s’efface et la carte revient à sa place chez l’autre personne.
+    await expect.poll(() => position(readerCanvas)).toEqual([true, false]);
 
     transmit();
     await expect(status).toHaveText('En direct');
+    await expect.poll(stored).toMatchObject({ x: patches[0].x, y: patches[0].y });
     await expect.poll(() => position(readerCanvas)).toEqual([false, true]);
     await expect.poll(() => position(canvas)).toEqual([false, true]);
   } finally { await readerContext.close(); }

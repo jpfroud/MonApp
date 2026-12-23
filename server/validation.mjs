@@ -11,7 +11,7 @@ import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { isTableContentField } from './table-content-patch.mjs';
-import { isLargeTableText, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
+import { isLargeTableText, lacksLargeSpaces, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
 import { isChosenTextSize } from './text-size.mjs';
 import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
@@ -614,6 +614,8 @@ export function boardObjectInput(input) {
   }
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être sa propre zone parente.');
   const validated = validateObjectFields(fields);
+  // Importé ou créé sans ses espaces, un grand tableau les reçoit ici.
+  if (type === 'table' && lacksLargeSpaces(validated.text)) validated.text = validated.text.padEnd(ordinaryTable.text + 1);
   validateLargeText(type, validated.text);
   if (Object.hasOwn(validated, 'mindMapBranchStyle') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
     throw invalid('Le style de liaison doit viser un nœud de carte mentale.');

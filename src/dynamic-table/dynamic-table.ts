@@ -8,8 +8,15 @@ import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } f
 
 export const kindLabels: Record<ColumnKind, string> = { text: 'Texte', choice: 'Choix', check: 'Case à cocher', date: 'Date', person: 'Personne' };
 export const checkedCell = '☑';
+export const calculatedColumn = 'Cette colonne est calculée : modifiez sa formule dans les propriétés.';
 const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
-const columnWidth = 240, rowHeight = 56, startRows = 5;
+const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;
+
+/** Nom choisi pour ce tableau. Celui qu’il porte en naissant ne distingue rien : il ne compte pas. */
+export function chosenTableName(table: Pick<BoardObject, 'type' | 'points'>) {
+  const name = dynamicStyleOf(table)?.name;
+  return name === templates.skip.name ? undefined : name;
+}
 
 export const dynamicStyleOf = (table: Pick<BoardObject, 'type' | 'points'> | undefined): DynamicStyle | undefined =>
   table?.type === 'table' && table.points?.length ? readTableStyle(table.points).dynamic : undefined;
@@ -24,7 +31,8 @@ const templates: Record<TableStart, Template> = {
   skip: { name: 'Tableau', heads: ['Nom'], columns: [] },
 };
 
-const sized = (columns: number) => ({ columns: Array.from({ length: columns }, () => columnWidth), rows: Array.from({ length: startRows + 1 }, () => rowHeight) });
+/** Posé étroit, au téléphone, le tableau resserre ses colonnes, sans que leur titre passe sous ses deux commandes. */
+const sized = (columns: number, room: number) => ({ columns: Array.from({ length: columns }, () => room < dynamicTableSize.w ? Math.max(narrowColumn, room / columns) : columnWidth), rows: Array.from({ length: startRows + 1 }, () => rowHeight) });
 export const dynamicTableSize = { w: columnWidth * 3, h: rowHeight * (startRows + 1) };
 
 /** Tableau tel qu’il arrive sur le canevas, sa question de départ encore posée. */
@@ -42,7 +50,7 @@ export function startDynamicTable(table: BoardObject, rows: TableRows, start: Ta
   const { dynamic } = style;
   return { rows: [heads, ...Array.from({ length: startRows }, () => heads.map(() => ''))],
     order: { rows: Array.from({ length: startRows + 1 }, (_, row) => row < rows.length ? row : null), columns: heads.map((_, column) => column ? null : 0) },
-    sizes: sized(heads.length),
+    sizes: sized(heads.length, table.w),
     style: { ...emptyTableStyle, dynamic: { name: dynamic.name === templates.skip.name ? name : dynamic.name, columns, ...(group !== undefined && { group }) } } };
 }
 
@@ -117,7 +125,8 @@ export function sortDirection(table: BoardObject, column: number): 1 | -1 | unde
 }
 
 /** Valeur choisie d’un geste, sans saisie ouverte : elle suit sa ligne si le tableau a bougé, et se refuse si quelqu’un l’a déjà changée. `before` : valeur attendue, si la personne vient elle-même de la changer. */
-export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string): TableContentChange | string {
+export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
+  if (fields?.[column]?.formula) return calculatedColumn;
   const seen = parseTableText(base).map((cells, index) => index === row && before !== undefined ? cells.map((cell, at) => at === column ? before : cell) : cells);
   const place = followCell(seen, rows, { row, column });
   // Des lignes en plus ou en moins : la place déduite ne vaut que si la ligne est restée la même.

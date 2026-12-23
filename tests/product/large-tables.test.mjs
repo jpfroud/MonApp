@@ -100,6 +100,9 @@ test('le serveur écrit un grand tableau, refuse un grand texte ailleurs et une 
   assert.equal((await page.operate(update({ text: changed }, { expectedText: text }))).code, undefined, 'le texte attendu dépasse aussi 8 192 caractères');
   assert.ok((await page.operate({ kind: 'update', objectId: note.id, patch: { text }, expectedText: 'Note' })).code);
   assert.ok((await page.operate({ kind: 'create', object: { ...note, id: randomUUID(), text } })).code);
+  const bare = { ...table(grid(2, 2)), text: `monapp-table/1\n${JSON.stringify(grid(30, 1, 'a'))}` };
+  assert.equal((await page.operate({ kind: 'create', object: bare })).code, undefined);
+  assert.equal((await objects(id)).find(object => object.id === bare.id).text, serializeTableText(grid(30, 1, 'a')), 'créé sans ses espaces, un grand tableau les reçoit');
   assert.ok((await page.operate({ kind: 'create', object: { ...table(grid(2, 2)), text: `monapp-table/1\n${'x'.repeat(9000)}` } })).code);
   assert.ok((await page.operate(update({ text: `monapp-table/1\n${JSON.stringify(grid(30, 1, 'a'))}` }, { expectedText: changed }))).code, 'sans ses espaces, une version plus ancienne pourrait l’écraser');
   const earlier = await live(id, [['tableViews', '1'], ['dynamicTables', '1']]);

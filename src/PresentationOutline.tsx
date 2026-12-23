@@ -444,9 +444,9 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
             </button>}
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               {...stepButton}>
-              {covered ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
+              {covered || concealed(id) ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
                 : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} strokes={drawings?.get(id)} widthLimit={panel ? 88 : undefined}/>}
-              {(title || covered || note.type === 'frame' || (outlineObjectKinds.has(note.type) && !readableText(note))) && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
+              {(title || covered || concealed(id) || note.type === 'frame' || (outlineObjectKinds.has(note.type) && !readableText(note))) && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
               : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}

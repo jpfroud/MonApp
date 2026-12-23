@@ -171,9 +171,9 @@ for (const mode of ['passage', 'libellé']) {
         end: label.length, underline: true, ...(partial && { color: '#aabbcc' }) }] } };
       await expect.poll(() => formats.at(-1)).toEqual(expected);
       // Sans passage choisi, la couleur reste sur l’objet.
-      const stored = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0];
-      if (partial) expect(stored).not.toHaveProperty('textColor');
-      else expect(stored.textColor).toBe('#aabbcc');
+      const stored = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0];
+      if (partial) expect(await stored()).not.toHaveProperty('textColor');
+      else await expect.poll(async () => (await stored()).textColor).toBe('#aabbcc');
       await expect.poll(() => readPaintedInk(reader, '#aabbcc')).toBe((partial ? 'guide' : label).replace(/\s/gu, ''));
       const paletteResponse = await page.request.get('/api/account/color-palette', { headers: { 'X-MonApp-Account': user.id } });
       expect((await paletteResponse.json()).colors).toEqual([ink, '#aabbcc']);

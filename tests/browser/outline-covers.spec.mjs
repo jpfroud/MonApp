@@ -109,6 +109,25 @@ test('whoever facilitates hides a step for everyone, from the first image, until
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('the tile of a step inside a hidden area shows the curtain, not its content', async ({ browser, baseURL, page: owner }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(reader, 'Ari Lecture')]);
+    const { area, inside } = scene();
+    const board = await plannedBoard(owner, [area, inside], [area, inside]);
+    await grantByApi(owner, board.id, readerEmail, 'viewer');
+    const [ownerPlan, readerPlan] = await Promise.all([openPlan(owner, board.id), openPlan(reader, board.id)]);
+    for (const plan of [ownerPlan, readerPlan]) await button(plan, 'Tuiles').click();
+    const tile = plan => plan.locator('.presentation-outline-tile').last();
+    await expect(tile(readerPlan)).toContainText(inside.text);
+    await button(ownerPlan, 'Masquer Décision').click();
+    await expect(tile(readerPlan).locator('.outline-tile-cover')).toBeVisible();
+    await expect(tile(readerPlan)).toHaveText('Étape masquée');
+    await expect(tile(ownerPlan), 'qui anime garde sa vignette').toContainText(inside.text);
+  } finally { await context.close(); }
+});
+
 test('copies leave out what the plan hides, and an area that hides something cannot be cut', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Lou Animation');

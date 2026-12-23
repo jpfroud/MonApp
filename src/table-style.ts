@@ -320,7 +320,7 @@ function edges(sizes: readonly number[], start: number, total: number, equal: bo
   return found;
 }
 
-const layouts = new WeakMap<BoardObject, { rows: TableRows; style: TableStyle }>();
+const layouts = new WeakMap<BoardObject, { rows: TableRows; style: TableStyle; placed: Map<string, ReturnType<typeof placeTable>> }>();
 
 /** Cellules visibles d’un tableau et traits à tracer entre elles, communs au canevas et aux exports. */
 export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffffff') {
@@ -329,10 +329,20 @@ export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffff
     const rows = parseTableText(object.text);
     const style = readTableStyle(object.points);
     const inside = (range: TableRange) => range.row + range.rows <= rows.length && range.column + range.columns <= rows[0].length;
-    content = { rows, style: { ...style, merges: style.merges.filter(inside) } };
+    content = { rows, style: { ...style, merges: style.merges.filter(inside) }, placed: new Map() };
     layouts.set(object, content);
   }
-  const { rows, style } = content;
+  // Un grand tableau a 2 600 cellules, demandées plusieurs fois par image et à chaque mouvement du pointeur.
+  const key = `${box.x} ${box.y} ${box.width} ${box.height} ${surface}`;
+  let layout = content.placed.get(key);
+  if (!layout) {
+    if (content.placed.size >= 4) content.placed.clear();
+    content.placed.set(key, layout = placeTable(object, content.rows, content.style, box, surface));
+  }
+  return layout;
+}
+
+function placeTable(object: BoardObject, rows: TableRows, style: TableStyle, box: TableBox, surface: string) {
   const columns = rows[0].length;
   const hidden = { rows: hiddenRanks(style.hidden?.rows, rows.length), columns: hiddenRanks(style.hidden?.columns, columns) };
   const frozen = { rows: frozenRanks(style.frozen?.rows, rows.length, style.merges.map(({ row, rows }) => ({ start: row, size: rows }))),

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { facilitateByApi, grantByApi, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, facilitateByApi, grantByApi, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -203,6 +203,7 @@ test('chacun ne voit que ce qu’il peut faire', async ({ page, browser }) => {
 });
 
 test('en mode privé, les objets demandés restent à leur auteur', async ({ page }) => {
+  await acknowledgePrivateMode(page.context());
   const { id } = await openBoard(page);
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
