@@ -545,6 +545,11 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (!space.administered && space.role !== 'editor') throw forbidden();
       return { organizationId: space.organization_id, spaceId };
     },
+    /** Dans l’espace, hors de tout salon : l’appartenance se vérifie avant la preuve d’identité, qui ne doit pas révéler l’espace. */
+    boardPlacementWithoutSpace(organizationId, userId, principal) {
+      refuseGuest(requireOrganizationWithSso(organizationId, userId, principal).role);
+      return { organizationId };
+    },
     boardMoveDestinations(board, userId, principal) {
       const scopes = board.organization_id ? [requireOrganization(board.organization_id, userId)] : listOrganizations(userId, principal);
       const destinations = scopes.filter(({ role }) => role !== 'guest').flatMap(organization => statement.spaces.all(organization.id)

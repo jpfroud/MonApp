@@ -7235,8 +7235,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return favorite;
       });
     },
-    createBoard: (userId, name, spaceId, principal) => transaction(() => {
-      const placement = authorizeBoardPlacement(spaceId, userId, principal);
+    /** Dans un salon, dans un espace sans salon (`organizationId`), ou personnel. Hors d’un salon, seule la personne qui crée y a accès. */
+    createBoard: (userId, name, spaceId, principal, organizationId) => transaction(() => {
+      if (spaceId && organizationId) throw invalid('Choisissez un salon ou un espace de travail.');
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
       const board = createBoardRows(userId, name, { placement });
       if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
       return boardSummary(board);

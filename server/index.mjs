@@ -1138,10 +1138,12 @@ export function createMonAppServer({
     if (path === '/api/organizations') {
       if (method === 'GET') {
         const organizations = store.organizations.list(user.id, libraryPrincipal(request, user, hash));
-        if (!store.administrationInstalled()) return json(response, 200, { organizations });
+        // `boardsInSpace` : un tableau peut naître dans un espace sans salon. Un serveur plus ancien le rangerait dans les tableaux personnels.
+        const boardsInSpace = true;
+        if (!store.administrationInstalled()) return json(response, 200, { organizations, boardsInSpace });
         // Liste à part : une page plus ancienne ne prend pas un espace fermé pour un espace ouvert.
         const suspended = store.organizationSuspensions.mine(libraryPrincipal(request, user, hash));
-        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), ...(suspended.length && { suspended }) });
+        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), boardsInSpace, ...(suspended.length && { suspended }) });
       }
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
@@ -1729,10 +1731,11 @@ export function createMonAppServer({
     if (path === '/api/boards') {
       if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
       if (method === 'POST') {
-        const { name, spaceId } = await readJson(request);
+        const { name, spaceId, organizationId } = await readJson(request);
         auth.requireSession(request);
         const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
-          spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
+          spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash),
+          organizationId == null ? undefined : identifier(organizationId));
         return json(response, 201, { board });
       }
       return failNotFound();

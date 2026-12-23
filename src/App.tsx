@@ -262,7 +262,10 @@ import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
-import { addressHeld, adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import { accountSections, type AccountSection } from './account/account-place';
+import AccountPage from './account/AccountPage';
+import AccountSidebar from './account/AccountSidebar';
+import { addressHeld, adminSections, pageFromUrl, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
@@ -1264,7 +1267,7 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
 }
 
-type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection };
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection };
 type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
 /** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
 let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
@@ -1328,15 +1331,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const compact = useCompactBoard();
   const [place, setPlace] = useState<HomePlace>(() => {
     if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
-    const administration = adminFromUrl();
-    return administration ? { view: 'organization', ...administration }
+    const page = pageFromUrl();
+    return page ? { organizationId: '', ...page }
       : lastHomePlace?.accountId === user.id ? lastHomePlace.place : readHomePlace(user.id);
   });
   const [preferences] = useState(() => readHomePreferences(user.id));
   const [openings] = useState(() => readOpenings(user.id));
   const listed = useRef(false);
   const loadFailed = useRef(false);
-  const { organizations, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom } = useWorkspaces(user.id);
+  const { organizations, boardSpaces, rooms: allRooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom } = useWorkspaces(user.id);
   const organization = organizations.items?.find(item => item.id === place.organizationId);
   const suspendedSpaces = (organizations.answer?.suspended ?? []) as SuspendedSpace[];
   // Relu en quittant un salon : la liste ne bouge pas sous la souris.
@@ -1381,7 +1384,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [inboxOpen, setInboxOpen] = useState(false);
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
   const [identityVerificationTrigger, setIdentityVerificationTrigger] = useState<HTMLButtonElement | null>(null);
-  const [profileTrigger, setProfileTrigger] = useState<HTMLButtonElement | null>(null);
+
   const [sessionsTrigger, setSessionsTrigger] = useState<HTMLButtonElement | null>(null);
   const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState('');
@@ -1827,7 +1830,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     ...(identity?.enabled ? [identity.linked
       ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
       : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
-    { label: 'Mon profil', icon: <UserRound size={16}/>, run: () => setProfileTrigger(homeMenu.trigger) },
+    { label: 'Réglages du compte', icon: <UserRound size={16}/>, run: () => go('account', { accountSection: 'profil' }) },
     { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
     ...(compact ? [{ label: 'Aide (nouvel onglet)', icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
@@ -1853,7 +1856,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }
 
   const administration = adminSections.find(({ id }) => id === place.section) ?? adminSections[0];
-  const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces',
+  const accountPage = accountSections.find(({ id }) => id === (place.view === 'spaces' ? 'espaces' : place.accountSection)) ?? accountSections[0];
+  const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces', account: accountPage.label,
     room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
   const hints: Partial<Record<HomeView, string>> = {
     recent: 'Tableaux ouverts depuis ce navigateur.',
@@ -1861,7 +1865,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     favorites: 'Les tableaux marqués d’une étoile.',
     spaces: 'Les espaces de travail dont vous êtes membre.',
     room: selectedSpace && `${selectedSpace.organizationName} · ${countBoards(inSpace.length)}`,
-    organization: administration.hint,
+    organization: administration.hint, account: accountPage.hint,
   };
   const shownRooms = filterRooms(rooms ?? [], roomFilter);
   const RoomAdministration = workspaceModule?.RoomAdministration;
@@ -1870,9 +1874,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     : <p className="muted" role="status">Chargement des réglages…</p>;
   const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
   const welcoming = welcome && place.view === 'home' && organizations.items?.length === 0 && boards?.length === 0;
-  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'organization';
+  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'account' && place.view !== 'organization';
+  const inAccount = place.view === 'account' || place.view === 'spaces';
 
-  return <HomeShell place={[place.view, place.roomId, place.section].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && createButtons}
+  return <HomeShell place={[place.view, place.roomId, place.section, place.accountSection].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && !inAccount && createButtons}
     onKeyDown={event => {
     const target = event.target;
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selectingBoards
@@ -1896,8 +1901,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
         <Avatar name={user.name} decorative/></button>
     </>}
-    navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
-    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} colors={Boolean(organization?.administrators)} section={administration.id}
+    navigation={place.view === 'organization' ? 'Navigation de l’administration' : inAccount ? 'Réglages du compte' : undefined}
+    sidebar={close => inAccount ? <AccountSidebar user={user} section={accountPage.id} leave={() => { close(); go('home'); }} close={close}/> : place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} colors={Boolean(organization?.administrators)} section={administration.id}
       menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }}
         choose={id => { close(); if (administers(organizations.items?.find(item => item.id === id))) go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
         create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
@@ -1991,8 +1996,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
       {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
       {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
+      {place.view === 'account' && <AccountPage user={user} request={request} section={accountPage.id} onUser={inbox.onUser}/>}
       {place.view === 'spaces' && (organizations.items ? <SpacesView organizations={organizations.items} suspended={suspendedSpaces} accountId={user.id} verifyIdentity={verifyIdentity}
-        open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
+        create={trigger => setCreation({ kind: 'organization', trigger })} open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
         leave={(target, trigger) => setDeparture({ kind: 'leave-space', organization: target, trigger })} changed={refreshOrganizations}/>
         : !organizations.error && <p className="muted" role="status">Chargement de vos espaces…</p>)}
       {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">Chargement des salons…</p>
@@ -2041,7 +2047,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} userName={user.name} organizations={organizations.items} organizationId={place.organizationId}
       restoreFocus={creation.trigger} close={() => setCreation(null)} spaceCreated={addOrganization} created={room => {
         addRoom(room);
-        go('room', { organizationId: place.organizationId && room.organizationId, roomId: room.id });
+        // Un espace créé avec son salon devient l’espace choisi : le prochain tableau y va.
+        const madeSpace = !organizations.items?.some(item => administers(item) && item.id !== room.organizationId);
+        go('room', { organizationId: place.organizationId || madeSpace ? room.organizationId : '', roomId: room.id });
       }}/>}
     {creation?.kind === 'organization' && <CreateOrganizationDialog accountId={user.id} restoreFocus={creation.trigger} close={() => setCreation(null)} created={created => {
       organizations.update(items => [...items, created]);
@@ -2069,7 +2077,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       setNotice(`Vous avez quitté « ${leaveTarget.board.name} ».`);
       setLoadAttempt(value => value + 1);
     }}/>}
-    {createOpen && <CreateBoardDialog request={request} accountId={user.id} rooms={allRooms ?? (organizations.error ? [] : null)}
+    {createOpen && <CreateBoardDialog request={request} accountId={user.id} spaces={boardSpaces} rooms={allRooms ?? (organizations.error ? [] : null)}
       roomId={place.view === 'room' ? place.roomId : undefined} organizationId={place.organizationId} close={() => setCreateOpen(false)} openBoard={id => openBoard(id)}/>}
     {copyTarget && <CreateBoardDialog request={request} accountId={user.id} rooms={allRooms ?? (organizations.error ? [] : null)} roomId={copyTarget.board.spaceId}
       copyOf={copyTarget.board} restoreFocus={copyTarget.trigger} close={() => setCardAction(null)} openBoard={(_, copy) => { if (copy) cardCopied(copy); }}/>}
@@ -2132,7 +2140,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && canRedirectForIdentity()}
         onCancel={() => setIdentityVerificationTrigger(null)}/>
     </Dialog>}
-    {profileTrigger && <AccountProfile user={user} request={request} restoreFocus={profileTrigger} onUser={inbox.onUser} close={() => setProfileTrigger(null)}/>}
+
     {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
       <AccountSessions request={request} accountId={user.id}/>
     </Dialog>}

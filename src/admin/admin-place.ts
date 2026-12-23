@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { accountFromUrl, accountHref, type AccountSection } from '../account/account-place';
 import type { HomeView } from '../home/home-data';
 
 /** Rubriques de la page Administration, dans l’ordre de sa colonne. */
@@ -32,8 +33,20 @@ function write(hash: string, replace = false) {
   if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
 }
 
+type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection };
+
+/** Page de l’accueil qui a sa propre adresse : l’administration d’un espace ou les réglages du compte. */
+export function pageFromUrl(): Partial<Place> & Pick<Place, 'view'> | null {
+  const administration = adminFromUrl();
+  if (administration) return { view: 'organization', ...administration };
+  const account = accountFromUrl();
+  return account && (account === 'espaces' ? { view: 'spaces' } : { view: 'account', accountSection: account });
+}
+const pageHref = ({ view, organizationId, section, accountSection }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
+  : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection) : '';
+
 /** Une adresse refusée est remplacée dans l’historique. */
-export function forgetAdminAddress() { if (adminFromUrl()) write('', true); }
+export function forgetAdminAddress() { if (pageFromUrl()) write('', true); }
 
 let held = '';
 export const addressHeld = () => held !== '';
@@ -47,30 +60,28 @@ export function useHeldAddress(saving: boolean) {
   }, [saving]);
 }
 
-type Place = { view: HomeView; organizationId: string; section?: AdminSection };
-
 /**
- * Accorde l’adresse et la rubrique ouverte. Quitter l’administration par « Précédent » rend la page d’où l’on venait.
+ * Accorde l’adresse et la page ouverte. Quitter l’administration ou le compte par « Précédent » rend la page d’où l’on venait.
  * `refused` : l’espace que le serveur vient de refuser ; « Précédent » n’y ramène pas.
  */
 export function useAdminAddress<P extends Place>(place: P, go: (view: HomeView, change: Partial<P>) => void, refused = '') {
-  const hash = place.view === 'organization' ? adminHref(place.organizationId, place.section) : '';
+  const hash = pageHref(place);
   const latest = useRef({ hash, go, refused });
   latest.current = { hash, go, refused };
   const origin = useRef<P | null>(null);
-  useEffect(() => { if (place.view !== 'organization') origin.current = place; }, [place]);
-  useEffect(() => { if (hash || adminFromUrl()) write(hash); }, [hash]);
+  useEffect(() => { if (!pageHref(place)) origin.current = place; }, [place]);
+  useEffect(() => { if (hash || pageFromUrl()) write(hash); }, [hash]);
   useEffect(() => {
     function follow() {
       if (held) {
         if (window.location.href !== held) window.history.pushState(null, '', held);
         return;
       }
-      const target = adminFromUrl();
+      const target = pageFromUrl();
       const { hash, go, refused } = latest.current;
-      if (target && target.organizationId === refused) forgetAdminAddress();
+      if (target?.organizationId && target.organizationId === refused) forgetAdminAddress();
       else if (target) {
-        if (adminHref(target.organizationId, target.section) !== hash) go('organization', target as Partial<P>);
+        if (pageHref(target) !== hash) go(target.view, target as Partial<P>);
       } else if (hash) go(origin.current?.view ?? 'home', origin.current ?? {});
     }
     window.addEventListener('popstate', follow);

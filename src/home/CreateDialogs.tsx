@@ -8,7 +8,8 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Un
 
 type CreateBoardProps = {
   request: ApiRequest; accountId: string; rooms: readonly Room[] | null; roomId?: string; restoreFocus?: HTMLElement | null;
-  /** Espace choisi dans la colonne : le premier salon où l’on y crée est proposé. */ organizationId?: string;
+  /** Espace choisi dans la colonne : le premier salon où l’on y crée est proposé, ou l’espace lui-même. */ organizationId?: string;
+  /** Espaces où un tableau peut naître sans salon ; absent si le serveur ne le propose pas. */ spaces?: readonly Organization[];
   /** Tableau à dupliquer : même fenêtre, avec son nom et son salon proposés. */ copyOf?: Pick<BoardSummary, 'id' | 'name' | 'organizationId'>;
   /** Ce qui empêche de quitter le tableau ouvert. */ obstacle?: () => string | undefined; close: () => void; /** Rend `false` si l’ouverture est refusée. */ openBoard: (id: string, board?: BoardSummary) => boolean | void;
 };
@@ -20,8 +21,17 @@ export function RoomOptions({ rooms }: { rooms: readonly { id: string; name: str
   return names.length > 1 ? names.map(name => <optgroup key={name} label={name}>{list(name)}</optgroup>) : <>{list(names[0])}</>;
 }
 
+/** Chaque espace, d’abord sans salon, puis ses salons ; un salon d’un espace où l’on est invité garde le sien. */
+function PlaceOptions({ spaces, rooms }: { spaces: readonly Organization[]; rooms: readonly Room[] }) {
+  return <>
+    {spaces.map(({ id, name }) => <optgroup key={id} label={name}><option value={id}>{name}, sans salon</option>
+      {rooms.filter(room => room.organizationId === id).map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</optgroup>)}
+    <RoomOptions rooms={rooms.filter(room => !spaces.some(space => space.id === room.organizationId))}/>
+  </>;
+}
+
 /** Création, ou copie, par nom et emplacement. */
-export function CreateBoardDialog({ request, accountId, rooms, roomId, organizationId, copyOf, restoreFocus, obstacle, close, openBoard }: CreateBoardProps) {
+export function CreateBoardDialog({ request, accountId, rooms, roomId, organizationId, spaces, copyOf, restoreFocus, obstacle, close, openBoard }: CreateBoardProps) {
   const name = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -31,8 +41,13 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // La copie d’un tableau d’organisation reste dans cette organisation.
   const available = rooms?.filter(room => room.canCreate && (!copyOf?.organizationId || room.organizationId === copyOf.organizationId)) ?? [];
-  const wanted = chosen ?? roomId ?? (organizationId && available.find(room => room.organizationId === organizationId)?.id) ?? '';
-  const place = available.some(room => room.id === wanted) ? wanted : '';
+  // Une copie suit les règles de sa propre commande : « Sans salon » y désigne déjà l’espace du tableau.
+  const open = copyOf ? [] : spaces?.filter(space => space.role !== 'guest') ?? [];
+  const chosenSpace = organizationId ? available.find(room => room.organizationId === organizationId)?.id
+    ?? open.find(space => space.id === organizationId)?.id : undefined;
+  const wanted = chosen ?? roomId ?? chosenSpace ?? '';
+  const space = open.find(({ id }) => id === wanted);
+  const place = space || available.some(room => room.id === wanted) ? wanted : '';
   // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
   const missing = Boolean(wanted) && rooms !== null && !place;
   const noun = copyOf ? 'Dupliquer le tableau' : 'Nouveau tableau';
@@ -49,7 +64,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
       const { board } = await (copyOf
         ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { ...(title && { name: title }), spaceId: place || null },
           AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
-        : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(place && { spaceId: place }) },
+        : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(space ? { organizationId: space.id } : place && { spaceId: place }) },
           AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
       if (!mounted.current) return;
       if (openBoard(board.id, board) === false) setCreated(board.id);
@@ -69,9 +84,9 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
       <label>Emplacement<select value={missing ? 'missing' : place} disabled={!rooms || busy} onChange={event => setChosen(event.currentTarget.value)}>
         {missing && <option value="missing" disabled>Choisir un emplacement</option>}
         <option value="">{copyOf?.organizationId ? 'Sans salon' : 'Tableaux personnels'}</option>
-        <RoomOptions rooms={available}/>
+        {open.length ? <PlaceOptions spaces={open} rooms={available}/> : <RoomOptions rooms={available}/>}
       </select></label>
-      <p className="field-hint">{missing ? copyOf ? 'Vous ne pouvez pas créer dans le salon de ce tableau. Choisissez où ranger la copie.' : 'Le salon actuel n’est pas disponible pour créer un tableau.' : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
+      <p className="field-hint">{missing ? copyOf ? 'Vous ne pouvez pas créer dans le salon de ce tableau. Choisissez où ranger la copie.' : 'Le salon actuel n’est pas disponible pour créer un tableau.' : space ? `Il sera rangé dans ${space.name}. Vous seul y aurez accès, jusqu’à ce que vous le partagiez.` : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
         <button className="button button-primary" disabled={busy || !rooms || missing}>{busy ? copyOf ? 'Copie…' : 'Création…' : copyOf ? 'Dupliquer' : 'Créer le tableau'}</button></div>
@@ -80,9 +95,9 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
 }
 
 /** La même création depuis un tableau ouvert, qui ne connaît pas encore les salons. */
-export default function StandaloneCreateBoard(props: Omit<CreateBoardProps, 'rooms'>) {
-  const { rooms, organizations } = useWorkspaces(props.accountId);
-  return <CreateBoardDialog {...props} rooms={rooms ?? (organizations.error ? [] : null)}/>;
+export default function StandaloneCreateBoard(props: Omit<CreateBoardProps, 'rooms' | 'spaces'>) {
+  const { rooms, organizations, boardSpaces } = useWorkspaces(props.accountId);
+  return <CreateBoardDialog {...props} spaces={boardSpaces} rooms={rooms ?? (organizations.error ? [] : null)}/>;
 }
 
 function useCreation(close: () => void) {
