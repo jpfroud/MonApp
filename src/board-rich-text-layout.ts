@@ -1,3 +1,4 @@
+import { isAutomaticInk } from './canvas-object-style.ts';
 import type { BoardRichTextDefaults, BoardRichTextFamily, BoardRichTextLabel, BoardRichTextListLine, BoardRichTextRun } from '../server/board-rich-text.mjs';
 
 type FontStyle = 'normal' | 'italic';
@@ -10,6 +11,8 @@ export type BoardRichTextLineBase = {
   normalWeight: number;
   fontStyle: FontStyle;
   textColor: string;
+  /** Encre d’un passage remis en « Automatique » ; absente, c’est celle du libellé. */
+  automaticColor?: string;
 };
 
 export type BoardRichTextSegmentStyle = {
@@ -78,7 +81,7 @@ function inheritedStyle(base: BoardRichTextLineBase, defaults?: BoardRichTextDef
     fontSize: base.fontSize,
     fontWeight: run?.bold === undefined ? base.fontWeight : run.bold ? 700 : base.normalWeight,
     fontStyle: run?.italic === undefined ? base.fontStyle : run.italic ? 'italic' : 'normal',
-    color: run?.color ?? base.textColor,
+    color: !run?.color ? base.textColor : isAutomaticInk(run.color) ? base.automaticColor ?? run.color : run.color,
     underline: run?.underline ?? defaults?.underline ?? false,
     strikethrough: run?.strikethrough ?? defaults?.strikethrough ?? false,
     ...(run?.link !== undefined && { link: run.link }),

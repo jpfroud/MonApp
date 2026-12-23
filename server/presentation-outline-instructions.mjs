@@ -74,6 +74,8 @@ export function createOutlineInstructions(db) {
   return {
     read,
     discard(boardId, objectId, generation) { discard.run(boardId, objectId, generation); },
+    saved: (boardId, objectId, generation) => get.get(boardId, objectId, generation),
+    keep(boardId, { id, generation }, { version, text }) { put.run(boardId, id, generation, version, text); },
     list(boardId, outline) {
       const byId = new Map(previews.all(boardId).map(row => [row.id, row]));
       return { ...outline, instructionsSupported: true, steps: outline.steps.map(step => {

@@ -59,13 +59,38 @@
 - Le curseur s’arrête à 5 % ; « Transparent » reste un choix à part.
 - La transparence d’origine d’une zone sans couleur choisie ne passe pas à la couleur suivante (`plainAreaFill`).
 
-**Limites (deuxième tranche).** Pas de dégradé sur un papier translucide, ni dans les exports. Pas de curseur d’opacité pour un trait ou une cellule, ni pour des objets de teintes différentes (chacun garde la sienne quand on change la teinte). Une note verrouillée se zoome par le clic droit ou Alt+2, pas par la barre. Le CSV nomme l’éditeur des post-it, textes, rectangles et ellipses, seuls types suivis ; il ne nomme personne pendant une manche privée, un sous-groupe ou une présentation partagée, et c’est la page qui s’en abstient : le serveur ne refuse pas cette lecture, déjà utilisée par la recherche. Le contrôle d’accessibilité ne mesure pas le contraste d’une forme translucide. Au-dessus de 60 % d’opacité, le titre d’une zone choisit son encre d’après la teinte ; en dessous, d’après le tableau.
+**Limites (deuxième tranche).** Pas de dégradé sur un papier translucide, ni dans les exports. Pas de curseur d’opacité pour un trait ou une cellule, ni pour des objets de teintes différentes (chacun garde la sienne quand on change la teinte). Une note verrouillée se zoome par le clic droit ou Alt+2, pas par la barre. Le CSV nomme l’éditeur des post-it, textes, rectangles et ellipses, seuls types suivis ; il ne nomme personne pendant une manche privée, un sous-groupe ou une présentation partagée, et c’est la page qui s’en abstient : le serveur ne refuse pas cette lecture, déjà utilisée par la recherche. Le contrôle d’accessibilité ne mesure pas le contraste d’une forme translucide.
 
 **Barre décalée d’une image, corrigé.** À la fermeture d’une saisie, le canevas se met à jour avant la page : « Lien du texte » manquait encore quand la barre était mesurée, et elle se plaçait 18 px à côté pendant une image. Le placement relit maintenant la taille dès que le contenu de la barre a changé. `object-bar-creation:70` sous Chromium : 3 échecs sur 8 avant ; après, un échec au premier essai, dont le journal est perdu et la cause inconnue, puis 152 réussites de suite.
 
+**Résultat (troisième tranche, points 3, 4 et réaction au survol).**
+
+- **Vider** rend aussi au post-it sa taille et son style d’origine, en une annulation. Drapeau `stickyClearLook` ; sans lui, seul le contenu s’efface.
+- **Croquis ou texte.** « Passer au croquis » remplace le texte, « Revenir au texte » remplace le croquis, en une commande et une annulation. Drapeau `stickyContentSwap`. Un avertissement paraît une fois par compte et par sens.
+- **Réagir au survol.** Un bouton au coin du post-it survolé ouvre les réactions sans le choisir ; la palette se place au-dessus de la note. Absent pour un lecteur, sur une note choisie et sous 56 px à l’écran.
+- Essais : `sticky-clear-batch.test.mjs`, `sticky-clear`, `sticky-content-swap`, `note-reaction-hover`, `canvas-sticky-sketch` et `canvas-sticky-sketch-inline`.
+
+**Décisions prises en autonomie (troisième tranche).**
+- La taille revient depuis le coin haut gauche ; papier, contour et forme restent. Une note d’une zone en grille, ou qui sortirait du canevas, garde sa taille.
+- Changer de contenu garde les étiquettes et le lien. Une ancienne note qui porte texte et croquis garde les deux.
+
+**Limites (troisième tranche).** Taper sur un post-it choisi qui porte un croquis mêle encore texte et croquis. `sticky-clear:168` échoue parfois sous WebKit (1 fois sur 12), et 1 fois sur 15 sans ces changements.
+
+**L’encre suit le papier** (demande du propriétaire, 23 décembre). Un post-it bleu nuit s’écrivait en violet foncé.
+
+- Tant que personne n’a choisi la couleur du texte, l’encre est celle d’origine, sinon blanche, sinon noire : au moins 4,5 de contraste sur tout papier. Vaut pour post-it, forme, carte, nœud, titre de zone, cellule et trait de croquis, à l’écran, en saisie et dans les exports. Calcul : `textStyle` et `inkOnFill` (`src/canvas-object-style.ts`).
+- Un papier translucide et un texte posé sur le tableau comptent aussi les zones qui se trouvent dessous (`paperUnder`).
+- Le sélecteur propose « Automatique ».
+- Aucun champ ni schéma nouveau. `#29263d`, absent ou écrit, veut dire « automatique » ; les objets existants en profitent. La version précédente lit les mêmes données et montre, comme avant, une encre foncée sur un papier sombre.
+- Essais : `automatic-ink.test.mjs` (tous les papiers, tous les fonds), `automatic-ink.spec.mjs`.
+- Relecture (`enterprise-reviewer`) : sept points importants, tous corrigés ; ces corrections n’ont pas été relues à leur tour.
+
+**Décisions prises en autonomie (encre).**
+- Les encres que l’application écrivait elle-même (fiches de lien, schémas importés, annulation sur fond sombre) comptent comme automatiques. Qui choisirait exactement une de ces teintes la verrait suivre le papier.
+- « Ardoise », dans le format du texte, vaut maintenant `#33404b`, comme dans la palette : un choix explicite, qui reste.
+
+**Limites (encre).** Un texte posé sur un post-it, une forme ou une image ne tient pas compte de cet objet. L’encre des zones se lit au centre de l’objet. L’opacité d’un objet entier et une couleur écrite en toutes lettres (`navy`) ne sont pas calculées. La mini-carte ne compte que le fond du tableau.
+
 **Reprise.** Dans cet ordre :
 - **Point 7, surlignage** : non commencé, et la fiche se trompe sur un point. Un champ de plus dans `runStyleKeys` s’écrit dans `board_rich_text.format`, et la version précédente valide ces plages strictement (`normalizeRuns`) : après un retour, un texte surligné s’afficherait mais ne pourrait plus être modifié. Piste : ranger les plages surlignées hors du format, dans une ligne masquée de `board_objects` comme `:tags`, et les réunir à la lecture ; la version précédente les ignore. À trancher avant d’écrire.
-- **Point 8, icône de réaction au survol** : non commencé. `paintedReactionAt` et `stickyReactionAction` (`src/Canvas.tsx`) ne connaissent que les réactions déjà peintes ; il faut une cible de plus sur la note survolée, qui ouvre `setStickyReactionTarget`.
-- **Point 3** : `openCanvasStickySketch` et `saveStickySketch` (`src/App.tsx`). Texte et croquis passent par deux commandes différentes ; les effacer ensemble en une annulation demande une commande commune.
-- **Point 4** : `server/sticky-clear.mjs` exige exactement trois champs par opération et cinq par post-it. Ajouter un champ facultatif `look` à chaque post-it (dimensions, `fontSize`, `fontWeight`, `fontStyle`, `textAlign`, `textColor`), gardé pour la restauration, et un drapeau. Garder la couleur du papier et la forme. Une note d’une zone en grille garde sa taille ; une note que sa taille d’origine ferait sortir du tableau aussi. Vérifier le passage de `w` et `h` par les contrôles de zone de `writeOperationBatch`.
 - **Point 2** : commande du serveur à écrire. Faire relire en même temps, par `enterprise-security-reviewer`, les corrections de verrou de la première tranche. Prévenir la session du lot 32.

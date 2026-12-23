@@ -98,7 +98,8 @@ test('paragraph text color uses the visible implicit ink, opens a compact palett
     await trigger.press('Enter');
     const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
     await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(48);
-    await expect(button(palette, 'Appliquer la couleur Blanc')).toBeFocused();
+    // Personne n’a choisi de couleur : le panneau s’ouvre sur le réglage en cours.
+    await expect(button(palette, 'Automatique')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(palette).toHaveCount(0);

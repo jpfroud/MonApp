@@ -1,5 +1,6 @@
 import { bpmnObjectGeometry, isBpmnShape } from './bpmn-shape.ts';
-import type { BoardObject } from './model.ts';
+import { figureTextAreas, figureVertices, shownShape } from './figure-shapes.ts';
+import type { BoardObject, Figure } from './model.ts';
 import { plainCanvasLines } from './plain-text-lines.ts';
 
 export type PolygonShapeKind = 'triangle' | 'diamond' | 'hexagon' | 'star'
@@ -11,8 +12,9 @@ export type NormalizedLabelArea = readonly [x: number, y: number, width: number,
 type RectangularShape = 'rectangle' | 'rounded-rectangle';
 type PolygonVertices = readonly NormalizedPoint[];
 
-export const shapeVertices: Readonly<Record<PolygonShapeKind, PolygonVertices>
+export const shapeVertices: Readonly<Record<PolygonShapeKind | Figure, PolygonVertices>
   & Partial<Record<RectangularShape | 'ellipse', PolygonVertices>>> = {
+  ...figureVertices,
   triangle: [[0.5, 0], [1, 1], [0, 1]],
   diamond: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
   hexagon: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]],
@@ -28,8 +30,9 @@ export const shapeVertices: Readonly<Record<PolygonShapeKind, PolygonVertices>
 type LabelBox = { x: number; y: number; w: number; h: number };
 
 // Base label areas in each shape's coordinate space, before renderer-specific text padding.
-export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', NormalizedLabelArea>
+export const shapeTextAreas: Readonly<Record<PolygonShapeKind | Figure | 'ellipse', NormalizedLabelArea>
   & Partial<Record<RectangularShape, NormalizedLabelArea>>> = {
+  ...figureTextAreas,
   ellipse: [0.16, 0.16, 0.68, 0.68],
   triangle: [0.29, 0.45, 0.42, 0.49],
   diamond: [0.2, 0.3, 0.6, 0.4],
@@ -99,7 +102,8 @@ export function shapeLabelInset(area: ReturnType<typeof shapeLabelArea>, padding
 /** `margined` : la bande d’un symbole BPMN compte déjà ses marges, les ajouter deux fois masquerait une ligne. */
 export function shapeLabelArea(object: BoardObject, bpmn?: LabelBox): { box: LabelBox; bounded: boolean; margined?: boolean } {
   if (bpmn) return { box: centersShapeLabel(object) ? bpmn : outsideLabelBox(object, bpmn), bounded: true, margined: true };
-  const { x, y, w, h, shape } = object;
+  const { x, y, w, h } = object;
+  const shape = shownShape(object);
   const area = (object.type === 'rect' || object.type === 'ellipse') && shape && !isBpmnShape(shape)
     ? shapeTextAreas[shape] : undefined;
   const box = area ? { x: x + area[0] * w, y: y + area[1] * h, w: area[2] * w, h: area[3] * h } : { x, y, w, h };

@@ -43,5 +43,7 @@ export function createOutlineTitles(db) {
       return true;
     },
     discard(boardId, objectId, generation) { discard.run(boardId, objectId, generation); },
+    saved: (boardId, objectId, generation) => read.get(boardId, objectId, generation),
+    keep(boardId, { id, generation }, { version, text }) { put.run(boardId, id, generation, version, text); },
   };
 }

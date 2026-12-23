@@ -1,3 +1,4 @@
+import { canvasInk, inkOnFill, objectBodyFill, overlaidColor } from './canvas-object-style.ts';
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
@@ -289,7 +290,7 @@ export function insertIndex(length: number, index: number): (number | null)[] {
   return order;
 }
 
-export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; font: number; look: CellLook; padding: number }
+export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; /** Couleur pleine sous le texte. */ paper: string; font: number; look: CellLook; padding: number }
 export const tableCellPadding = 8;
 type TableBox = { x: number; y: number; width: number; height: number };
 
@@ -314,7 +315,7 @@ function edges(sizes: readonly number[], start: number, total: number, equal: bo
 const layouts = new WeakMap<BoardObject, { rows: TableRows; style: TableStyle }>();
 
 /** Cellules visibles d’un tableau et traits à tracer entre elles, communs au canevas et aux exports. */
-export function layoutTable(object: BoardObject, box: TableBox) {
+export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffffff') {
   let content = layouts.get(object);
   if (!content) {
     const rows = parseTableText(object.text);
@@ -332,13 +333,18 @@ export function layoutTable(object: BoardObject, box: TableBox) {
   const xs = edges(widths, box.x, box.width, !style.sizes?.columns.length, hidden.columns), ys = edges(heights, box.y, box.height, !style.sizes?.rows.length, hidden.rows);
   const paddingOf = (row: number, column: number) => Math.min(tableCellPadding, heights[row] * 0.17, widths[column] * 0.1);
   const grid = { row: 0, column: 0, rows: rows.length, columns };
+  const body = overlaidColor(objectBodyFill(object), surface) ?? '#ffffff';
   // `all` compte aussi les cellules masquées : on peut encore y écrire, sans les voir.
   const all: TableCellBox[] = visibleCells(style, grid).map(({ row, column }) => {
     const range = style.merges.find(merge => merge.row === row && merge.column === column) ?? { row, column, rows: 1, columns: 1 };
     const padding = paddingOf(row, column);
-    const look = cellLook(object, row, style.formats?.get(cellKey(row, column)));
+    const written = cellLook(object, row, style.formats?.get(cellKey(row, column)));
+    const fill = style.fills.get(cellKey(row, column));
+    const paper = fill && overlaidColor(fill, body) || body;
+    const ink = written.color ?? inkOnFill(paper);
+    const look = ink === canvasInk ? written : { ...written, color: ink };
     return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
-      text: rows[row][column], fill: style.fills.get(cellKey(row, column)), padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
+      text: rows[row][column], fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
   const cells = hidden.rows.size || hidden.columns.size ? all.filter(({ row, column, rows, columns }) => ys[row + rows] > ys[row] && xs[column + columns] > xs[column]) : all;
   const maxFont = Math.max(...cells.map(({ font }) => font));

@@ -1,3 +1,4 @@
+import { shownFigure } from '../server/drawing-looks.mjs';
 import { connectionStyle } from './connection-line.ts';
 import { boardDiagramLimit, type MermaidEdge, type MermaidNode } from './mermaid-flowchart.ts';
 import { mermaidFlowchartObjects } from './mermaid-layout.ts';
@@ -119,7 +120,7 @@ export function boardSelectionOrgChartCsv(selection: readonly BoardObject[]): st
       connectors.push(object);
     } else {
       if (object.type !== 'rect' || object.mindMapParentId !== undefined
-        || object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle') {
+        || shownFigure(object) || object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle') {
         throw new Error('Sélectionnez des rectangles et leurs connecteurs pour exporter l’organigramme.');
       }
       nodes.push(object);

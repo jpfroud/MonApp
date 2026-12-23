@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { drawingLookFields } from './drawing-looks.mjs';
 import { shownFrame } from './frame-appearance.mjs';
 import { boardObjectInput, invalid, RequestError, requireRecord } from './validation.mjs';
 import { embedParentOrigin, versionEmbedId } from './version-embeds.mjs';
@@ -17,7 +18,7 @@ const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);
 const renderFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text', 'color', 'fill', 'stroke', 'shape', 'strokeWidth',
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'opacity', 'fontSize', 'textColor',
-  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'turned', 'layer', 'points', 'frameTitleHidden'];
+  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'turned', 'layer', 'points', 'frameTitleHidden', ...drawingLookFields];
 
 export const liveBoardEmbedSchema = `
   CREATE TABLE IF NOT EXISTS board_live_embeds (

@@ -100,6 +100,22 @@ test('texts, shapes, lines and drawings stay with their author, then appear toge
   } finally { await close(); }
 });
 
+test('a private text is typed and kept in a readable ink on a dark board', async ({ browser, baseURL }) => {
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    const id = new URL(host.url()).searchParams.get('board');
+    const { draftScope } = await read(host);
+    expect((await host.request.patch(`/api/boards/${id}/appearance`, { data: { background: 'night', draftScope } })).status()).toBe(200);
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await armTool(member, 't');
+    await member.mouse.click(420, 300);
+    const field = member.getByRole('textbox', { name: 'Texte privé', exact: true });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS('color', 'rgb(242, 246, 252)');
+  } finally { await close(); }
+});
+
 test('a private shape and line are moved, recoloured, removed and restored like any object', async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
