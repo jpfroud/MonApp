@@ -1975,8 +1975,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const cardPatch = hasCardFields(operation.patch);
         if (cardPatch && object.type !== 'card') throw invalid('Ces propriétés sont réservées aux cartes.');
         const tagPatch = Object.hasOwn(operation.patch, 'tags');
-        const restoresEmptyTags = objectTypeConversion && operation.patch.type === 'sticky' && operation.patch.tags?.length === 0;
-        if (tagPatch && object.type !== 'sticky' && !restoresEmptyTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+        const restoresTags = objectTypeConversion && operation.patch.type === 'sticky';
+        if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
@@ -4115,22 +4115,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
 
-  function requirePortableNoteForConversion(boardId, userId, object, generation) {
+  function requirePortableNoteForConversion(boardId, userId, object, generation, releases = []) {
     const reject = message => { throw new RequestError(409, 'object_conversion_note_dependencies', message); };
     const { id: objectId } = object;
     if (object.stickySketch !== undefined) reject('Retirez le croquis avant de convertir ce post-it.');
-    if (object.tags?.length) reject('Retirez les étiquettes avant de convertir ce post-it.');
+    if (object.tags?.length && !releases.includes('tags')) reject('Retirez les étiquettes avant de convertir ce post-it.');
     if (visitorComments.has(boardId, objectId, generation)) reject('Ce post-it contient une conversation avec des invités.');
-    if (stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) reject('Ce post-it contient des réactions.');
     if (noteLastEditor.hasObjectBadge(boardId, objectId, generation)) reject('Masquez le badge de dernier éditeur avant de convertir ce post-it.');
     if (activeManagedNote(boardId, objectId, generation)) reject('Ce post-it est géré par un jeton de notes actif.');
     if (visitorConnectorAnchorInUse.get({ boardId, objectId })) reject('Ce post-it sert d’extrémité à un connecteur créé par un invité.');
+    // En dernier : la page ne demande de perdre les réactions que si rien d’autre n’empêche la conversion.
+    if (!releases.includes('reactions') && stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) {
+      if (!releases.length) reject('Ce post-it contient des réactions.');
+      throw new RequestError(409, 'object_conversion_note_reactions', 'Ce post-it porte des réactions, que le nouveau type ne garde pas.');
+    }
   }
 
   function convertBoardObject(boardId, userId, objectId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId } = input;
+      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = input;
       const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
       if (privateWorkshop.isActive(boardId)) {
         throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
@@ -4158,7 +4162,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = boardRichText.read(boardId, objectId, row.created_revision);
       if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
         || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
-      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision);
+      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
 
       const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
       if (shapeConversion) {

@@ -288,6 +288,7 @@ import { canonicalFillColor, canvasInk, colorInput, creationInk, frameTitleColor
 import { areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
+import { ReactionLossDialog } from './board-shell/ReactionLossDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlaces, areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
@@ -2276,7 +2277,9 @@ interface HistoryEntry {
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
-type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] };
+type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'];
+  /** La personne accepte de perdre les réactions du post-it. */
+  dropReactions?: boolean };
 /** Refus définitifs d’une étape de verrou : l’objet ou son verrou n’est plus celui de l’étape. */
 const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock_target_unavailable', 'facilitator_lock_v3_target_unavailable',
   'sticky_lock_changed', 'object_locked']);
@@ -2575,6 +2578,7 @@ interface SyncState {
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
   objectShapeParagraphs: boolean;
+  noteConversionReleases: boolean;
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
   frameObjectDrops: boolean;
@@ -4636,7 +4640,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false,
+    objectShapeParagraphs: false, noteConversionReleases: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
@@ -5761,6 +5765,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
       state.objectShapeParagraphs = false;
+      state.noteConversionReleases = false;
       state.shapeRotation = false;
       state.labelRotation = false;
       state.textResize = false;
@@ -5862,7 +5867,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
         mindMapRichFontBatches: '1', stickyRichFontBatches: '1', objectRichFontBatches: '1', connectionStyleBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
-        objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
+        objectShapeConversionTargets: '1', objectShapeParagraphs: '1', noteConversionReleases: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
         outlineCovers: '1',
@@ -6144,6 +6149,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
         state.objectShapeParagraphs = false;
+        state.noteConversionReleases = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
@@ -6508,6 +6514,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
+            state.noteConversionReleases = data.noteConversionReleases === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
             if (!state.tableLookEdits) {
@@ -10203,6 +10210,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return sendWorkshopCopy({ order: ++sync.historyOrder, origin: commands.origin, sourceIds, input, redo });
   }, [commands, sendWorkshopCopy, sync]);
 
+  const [reactionLoss, setReactionLoss] = useState<{ note: ConversionObject; destination: ConversionObject['type'] }>();
   const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], options: ConversionOptions) => {
     const { direction, history, destination } = options;
     const saved = history?.objectConversion;
@@ -10250,7 +10258,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       attempt = { order: ++sync.historyOrder, options, input: { requestId: crypto.randomUUID(), draftScope: scope,
         observedRevision: sync.revision, currentObject, currentFormat: sync.richTextFormats.get(objectId) ?? null,
-        target, ...(saved && { previousId: saved.requestId }) } };
+        target, ...(saved && { previousId: saved.requestId }),
+        ...(sync.noteConversionReleases && currentObject.type === 'sticky' && direction !== 'undo'
+          && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) } };
     }
     const { input, order } = attempt;
     const flight = new AbortController();
@@ -10281,6 +10291,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } else {
             setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
+            const tags = input.currentObject.type === 'sticky' ? input.currentObject.tags?.length ?? 0 : 0;
+            if (tags) setNotice(`${tags === 1 ? 'L’étiquette est retirée' : 'Les étiquettes sont retirées'}. Annuler ${tags === 1 ? 'la rend' : 'les rend'}${options.dropReactions ? ', mais pas les réactions' : ''}.`);
           }
           return;
         } catch (error) {
@@ -10294,6 +10306,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               return;
             }
             conversionAttempt.current = undefined;
+            if (code === 'object_conversion_note_reactions' && !history && destination) {
+              setReactionLoss({ note: input.currentObject, destination });
+              return;
+            }
             // Sans cela, une étape refusée resterait en haut de la pile et bloquerait les précédentes.
             if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable' || code === 'workshop_tool_restricted')) {
               moveFrom(entries => entries.filter(item => item !== history));
@@ -17394,7 +17410,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (canToggleLock && wholeSelection) {
       const locked = allLocked;
       const interrupted = reportLockInterruption;
-      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
+      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', () => toggleSelectedLock(), { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
         menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true, interrupted }),
         menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true, interrupted }),
@@ -17681,7 +17697,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     enqueueOperations(operations, true, {});
   }
 
-  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock() : undefined;
+  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock('member') : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
   // La première taille d’un texte se compare à ses dimensions confirmées : toute écriture en cours la fait attendre.
@@ -17744,9 +17760,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
   function reportLockInterruption() { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); }
   const toggleSelectedLock = useQueued(commands, toggleLockNow, () => untouchedRule());
-  function toggleLockNow() {
+  /** Le cadenas reprend le dernier niveau employé ; Ctrl+Maj+L, annoncé « Tout membre », garde le sien. */
+  function toggleLockNow(level?: 'member') {
     if (!lockTarget && !groupSelection) return false;
-    if (!allLocked && chooseLockLevelNow && lastLockLevel(user.id) === 'facilitator') return chooseLockLevelNow('facilitator');
+    if (!allLocked && level) rememberLockLevel(user.id, level);
+    else if (!allLocked && chooseLockLevelNow && lastLockLevel(user.id) === 'facilitator') return chooseLockLevelNow('facilitator');
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -19840,6 +19858,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </button>
       </div>
     </Dialog>}
+    {reactionLoss && canEdit && !accessLost && !loggingOut && <ReactionLossDialog tags={reactionLoss.note.tags?.length ?? 0} close={() => closeToBoard(() => setReactionLoss(undefined))} convert={() => {
+      const { note, destination } = reactionLoss;
+      setReactionLoss(undefined);
+      focusBoardSurface();
+      void convertSelectedObject(note.id, note.type, { destination, dropReactions: true });
+    }}/>}
     {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
       <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}
