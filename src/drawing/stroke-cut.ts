@@ -73,6 +73,12 @@ export function cutStroke(points: Stroke, from: Point, to: Point, radius: number
   return pieces.filter(visible);
 }
 
+/** Le tracé n’a pas changé : une coupe calculée sur `source` vaut encore pour `latest`. */
+export function sameTrace(source: BoardObject, latest: BoardObject) {
+  return source.x === latest.x && source.y === latest.y
+    && (source.points === latest.points || JSON.stringify(source.points) === JSON.stringify(latest.points));
+}
+
 /** Place et tracé d’un morceau, comme si on venait de le dessiner. `origin` est la place du trait d’origine. */
 export function pieceGeometry(piece: Stroke, origin: Point): Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'points'> {
   const left = Math.min(...piece.map(({ x }) => x));

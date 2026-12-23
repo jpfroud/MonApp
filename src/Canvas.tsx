@@ -21,7 +21,7 @@ import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { defaultEraser } from './drawing/eraser-settings';
-import { cutStroke, pieceGeometry } from './drawing/stroke-cut';
+import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
 import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
@@ -5299,7 +5299,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         written = next;
         cuts.set(id, pieces as Point[][]);
       }
-      action.hits.set(id, object);
+      // Le premier état touché reste la référence : une coupe calculée sur lui ne vaut plus si une autre personne change le tracé pendant le passage.
+      if (!action.hits.has(id)) action.hits.set(id, object);
       changed = true;
     }
     if (changed) requestDraw();
@@ -8673,9 +8674,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action.kind === 'erase') {
       const ids = Array.from(action.hits).filter(([id, object]) => {
         const stroke = objectsById.current.get(id);
-        return stroke && stillPlaced(object, stroke, released.since) && canErase(stroke);
+        return stroke && stillPlaced(object, stroke, released.since) && canErase(stroke)
+          && (!action.cuts?.get(id)?.length || sameTrace(object, stroke));
       }).map(([id]) => id);
-      if (ids.length) return current.current.onEraseStrokes?.(ids, action.cuts);
+      if (ids.length) return current.current.onEraseStrokes?.(ids, action.cuts, action.hits);
       if (action.hits.size) return false;
       if (!action.dragged) {
         const target = hitTest(action.start, false, true);

@@ -257,7 +257,7 @@ import ArchivedBoardView, { type ArchivedScene } from './ArchivedBoard';
 import { readHomePlace, readHomePreferences, rememberHome } from './home/home-place';
 import { organizeLibraryBoards, type BoardLibraryOwnership, type BoardLibrarySort } from './board-library-results';
 import { joinSketch } from './drawing/sketch';
-import { strokePieces } from './drawing/stroke-cut';
+import { sameTrace, strokePieces } from './drawing/stroke-cut';
 import { useDrawingTools } from './drawing/use-drawing-tools';
 import { useSketch } from './drawing/use-sketch';
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
@@ -12714,7 +12714,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       lost: () => shownDialog.current && shownDialog.current !== opened ? 'context' : undefined };
   });
 
-  const eraseStrokes = useCallback<NonNullable<CanvasProps['onEraseStrokes']>>((ids, cuts) => {
+  const eraseStrokes = useCallback<NonNullable<CanvasProps['onEraseStrokes']>>((ids, cuts, from) => {
     if (!canEdit || ids.length > 200) return false;
     const scene = projectObjects(sync);
     const strokes = ids.map(id => getProjectedObject(sync, id))
@@ -12723,6 +12723,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const lockedGroups = new Set(groups.size ? scene.flatMap(object =>
       object.locked && object.groupId && groups.has(object.groupId) ? [object.groupId] : []) : []);
     const added: BoardObject[] = [];
+    // L’état reçu peut devancer l’écran : une coupe calculée sur l’ancien tracé rendrait ce qu’une autre personne vient d’effacer.
+    const outdated = strokes.some(stroke => cuts?.get(stroke.id)?.length && from?.has(stroke.id) && !sameTrace(from.get(stroke.id)!, stroke));
+    if (outdated) { setNotice('Une autre personne vient de changer ce dessin. Reprenez la gomme.'); return false; }
     const closed = closedAreas(scene);
     const free = strokes.filter(stroke => !stroke.groupId || !lockedGroups.has(stroke.groupId));
     const erasable = free.filter(stroke => !closed(stroke.frameParentId, (cuts?.get(stroke.id)?.length ?? 0) - 1));

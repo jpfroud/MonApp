@@ -854,7 +854,7 @@ export interface CanvasProps {
   prototypeLink?: PrototypeCanvasLink;
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
   /** `cuts` donne ce qui reste de chaque trait raccourci, dans ses coordonnées ; un trait absent disparaît entier. */
-  onEraseStrokes?: (ids: string[], cuts?: ReadonlyMap<string, Point[][]>) => void | boolean;
+  onEraseStrokes?: (ids: string[], cuts?: ReadonlyMap<string, Point[][]>, from?: ReadonlyMap<string, BoardObject>) => void | boolean;
   canLaser?: boolean;
   keyboardLaser?: 'board' | 'presentation';
   onTemporaryLaser?: (active: boolean) => void;

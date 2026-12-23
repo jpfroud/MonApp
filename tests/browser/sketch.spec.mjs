@@ -183,6 +183,34 @@ test('two people erasing the same stroke never duplicate what is left', async ({
   } finally { await context.close(); }
 });
 
+test('a stroke cut by someone during the pass is never doubled by an outdated cut', async ({ page, browser, baseURL }) => {
+  await register(page, 'Karim Premier');
+  const id = await imported(page, [stroke(0)]);
+  const read = reader(page, id);
+  const context = await browser.newContext({ baseURL });
+  try {
+    const other = await context.newPage();
+    await grantByApi(page, id, await register(other, 'Lina Seconde'), 'editor');
+    await openAtStartView(other, id, undefined, page);
+    const [first, second] = await Promise.all([page, other].map(pencil));
+    for (const view of [page, other]) { await startDrawing(view); await tool(view, 'Gomme').click(); }
+    await second.move(-100, -20);
+    await other.mouse.down();
+    await second.move(-100, 20, { steps: 4 });
+    // La première coupe arrive chez la seconde personne, gomme encore appuyée, qui continue son geste.
+    await first.drag([100, -20], [100, 20]);
+    await expect.poll(async () => (await read()).length).toBe(2);
+    await other.waitForTimeout(500);
+    await second.move(-100, -20, { steps: 4 });
+    await other.mouse.up();
+    await other.waitForTimeout(500);
+    expect((await read()).map(({ w }) => Math.round(w)).sort((a, b) => a - b)).toEqual([91, 291]);
+    // Le geste suivant part du tracé à jour.
+    await second.drag([-100, -20], [-100, 20]);
+    await expect.poll(async () => (await read()).map(({ w }) => Math.round(w)).sort((a, b) => a - b)).toEqual([91, 91, 182]);
+  } finally { await context.close(); }
+});
+
 test('the last nib and the eraser come back after a reload', async ({ page }) => {
   await register(page, 'Fanny Marqueur');
   const read = reader(page, await makeBoard(page, 'Pointes'));
