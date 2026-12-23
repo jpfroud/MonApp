@@ -9,7 +9,14 @@ export type FrameAppearance = {
   frameTitleHidden: boolean;
 };
 export const frameAppearanceProperties: readonly (keyof FrameAppearance)[];
-export const newFrameTitle: { readonly fontSize: 24; readonly fontWeight: 'bold' };
+type FrameLook = Pick<BoardObject, 'type' | 'shape' | 'gridArea' | 'frameTitleHidden' | 'fontSize'>;
+type FrameRectangle = { x: number; y: number; w: number; h: number };
+export const newFrameStyle: { readonly shape: 'rectangle'; readonly fill: '#ffffff'; readonly fontSize: 36; readonly fontWeight: 'bold' };
+export const newFrameTitleRoom: number;
+export function frameTitleInside(object: Pick<BoardObject, 'type' | 'shape'>): boolean;
+export function gridTitleBand(object: FrameLook): number;
+export function frameBox(object: Partial<FrameLook> & FrameRectangle): FrameRectangle;
+export function shownFrame<T extends FrameLook & FrameRectangle>(object: T): T;
 export function frameAppearance(object: BoardObject): FrameAppearance;
 export function frameOutlineDash(pattern: LinePattern, strokeWidth: number): number[];
 export function frameTitleBox(object: BoardObject, fontSize: number): { x: number; y: number; width: number; height: number };

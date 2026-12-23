@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { frameBox } from '../server/frame-appearance.mjs';
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
 import { isBoardBackground, type BoardBackground } from './board-background';
 import { defaultBrushPresets } from './brush-settings';
@@ -237,7 +238,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     window.clearTimeout(advanceTimer.current);
     setPlayback({ index, playing: play && index < frames.length - 1 && !document.hidden });
     setSelected([]);
-    setCamera(previous => ({ action: 'focus', token: (previous?.token ?? 0) + 1, bounds: { x: frame.x, y: frame.y, w: frame.w, h: frame.h } }));
+    setCamera(previous => ({ action: 'focus', token: (previous?.token ?? 0) + 1, bounds: frameBox(frame) }));
   }, [frames]);
 
   const clearPreview = useCallback(() => {

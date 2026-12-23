@@ -1,7 +1,7 @@
 import { copyClipboardScene, detachExternalLinks, type ClipboardScene } from './clipboard.ts';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import { frameContentSelection } from './frame-layout.ts';
-import { staticGridArea } from './grid-area.ts';
+import { freedGridArea } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
 
 type Extents = { left: number; top: number; right: number; bottom: number };
@@ -82,7 +82,7 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
     const guidance = allowed < 2 ? 'Allégez le contenu de la zone avant de le copier.' : `Choisissez au plus ${allowed} groupes pour cette zone.`;
     throw new Error(`La création de groupes accepte au plus ${maxObjects} objets, zones comprises. ${guidance}`);
   }
-  const detached = detachExternalLinks(branch, id => indexed.get(id));
+  const detached = detachExternalLinks(branch, id => indexed.get(id)).map(freedGridArea);
   if (detached.some(object => object.w > dimensionLimit || object.h > dimensionLimit)) {
     throw new Error('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues de la zone.');
   }
@@ -94,7 +94,7 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const copiedFormats: ClipboardScene['textFormats'] = [];
   const copiedTables: NonNullable<ClipboardScene['tables']> = [];
   const frameIds: string[] = [];
-  const portable = { objects: detached.map(staticGridArea), textFormats, tables };
+  const portable = { objects: detached, textFormats, tables };
   for (const [index, placement] of placements.entries()) {
     const copies = copyClipboardScene(portable, { x: placement.x + origin.x, y: placement.y + origin.y }, { shapeLabels });
     const frame = copies.objects.find(object => object.type === 'frame' && object.frameParentId == null)!;

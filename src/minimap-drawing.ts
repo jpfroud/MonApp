@@ -1,4 +1,4 @@
-import { frameAppearance } from '../server/frame-appearance.mjs';
+import { frameAppearance, shownFrame } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { chartStyle } from './board-chart-geometry';
 import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background';
@@ -37,7 +37,7 @@ export function miniatureArea(objects: readonly BoardObject[], limits?: Limits):
     bottom = Math.max(bottom, y, y + h);
   };
   if (limits) include(limits);
-  for (const object of objects) if (!followsObjects(object)) include(rotatedShapeBounds(object));
+  for (const object of objects) if (!followsObjects(object)) include(rotatedShapeBounds(shownFrame(object)));
   if (![left, top, right, bottom].every(Number.isFinite)) return undefined;
   return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
@@ -151,10 +151,11 @@ export function drawMiniature(context: CanvasRenderingContext2D, objects: readon
     }
     if (object.type === 'text') drawWords(context, object, 'ink' in paper ? paper.ink : undefined, thin);
     else {
-      const w = Math.max(object.w, least);
-      const h = Math.max(object.h, least);
+      const box = shownFrame(object);
+      const w = Math.max(box.w, least);
+      const h = Math.max(box.h, least);
       const { fill, stroke } = body(object);
-      outline(context, object, { x: object.x + (object.w - w) / 2, y: object.y + (object.h - h) / 2, w, h });
+      outline(context, object, { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h });
       context.fillStyle = fill;
       context.fill();
       if (stroke && object.strokeWidth !== 0 && Math.min(w, h) > 1.5 * least) {

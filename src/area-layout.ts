@@ -1,4 +1,5 @@
 import type { BoardObject } from './model';
+import { frameBox, gridTitleBand } from '../server/frame-appearance.mjs';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import { canOrganizeGridNote, isGridArea } from './grid-area';
 
@@ -36,6 +37,9 @@ export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observ
   }
   const expected: AreaLayout = { x: area.x, y: area.y, w: area.w, h: area.h, parentId: area.frameParentId ?? null,
     noteIds: grid ? area.gridArea.noteIds : null, notes: notes.map(({ id, x, y }) => ({ id, x, y })) };
-  return { observedRevision, areaId, expected,
-    next: { ...expected, parentId: null, noteIds: grid ? null : readingOrder(notes).map(note => note.id) } };
+  if (grid) return { observedRevision, areaId, expected, next: { ...expected, ...frameBox(area), parentId: null, noteIds: null } };
+  // Le haut de la zone ne bouge pas à l’écran : les post-it de la grille commencent sous le titre.
+  const noteIds = readingOrder(notes).map(note => note.id);
+  const y = area.y + gridTitleBand({ ...area, gridArea: { version: 1, noteIds } });
+  return { observedRevision, areaId, expected, next: { ...expected, y, parentId: null, noteIds } };
 }

@@ -1,3 +1,4 @@
+import { shownFrame } from '../server/frame-appearance.mjs';
 import { canBePrototypeHotspot } from '../server/prototype-targets.mjs';
 import { isPrototypeBranch, normalizePrototypeLabel, prototypeCheckboxLabel } from '../server/validation.mjs';
 import type { BoardObject } from './model';
@@ -41,8 +42,9 @@ function overlaps(first: Box, second: Box) {
   return first.left < second.right && first.top < second.bottom && first.right > second.left && first.bottom > second.top;
 }
 
-function screenBounds(frame: BoardObject): Screen | undefined {
-  if (frame.type !== 'frame') return undefined;
+function screenBounds(object: BoardObject): Screen | undefined {
+  if (object.type !== 'frame') return undefined;
+  const frame = shownFrame(object);
   const box = bounds(frame);
   const area = frame.w * frame.h;
   return box && Number.isFinite(area) ? { frame, box, area } : undefined;
@@ -62,7 +64,7 @@ function hotspotLabel(object: BoardObject, target?: BoardObject) {
 }
 
 export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] {
-  return objects.filter(object => screenBounds(object));
+  return objects.flatMap(object => screenBounds(object)?.frame ?? []);
 }
 
 function visibleBounds(object: BoardObject) {

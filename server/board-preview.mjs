@@ -1,6 +1,6 @@
 import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
-import { frameAppearance } from './frame-appearance.mjs';
+import { frameAppearance, shownFrame } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
 import { parseTableText, serializeTableText, tableColumnLimit, tableRowLimit } from './table-text.mjs';
@@ -202,8 +202,9 @@ function visibleDetails(objects, { size }) {
  * devient un aplat, puis disparaît. Les images trop lourdes ensemble cèdent aussi la place à un aplat. `lines` compte les
  * lignes d’un texte illisible.
  */
-export function boardPreviewObjects(objects) {
-  if (!objects.length) return [];
+export function boardPreviewObjects(content) {
+  if (!content.length) return [];
+  const objects = content.map(shownFrame);
   const index = new Map(objects.map(object => [object.id, object]));
   const measures = measure(objects, index);
   const { scale, size } = measures;

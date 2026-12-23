@@ -4,6 +4,7 @@ import type { BoardBackground } from './board-background';
 import { readTagColors, type BoardTag } from './board-tags';
 import { defaultBrushPresets } from './brush-settings';
 import type { BoardObject, CameraCommand, Presence } from './model';
+import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
 
@@ -119,7 +120,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
     });
   }, [board]);
   const frame = board?.frameId ? frames[0] : navigation.index === null ? undefined : frames[navigation.index];
-  const camera = useMemo<CameraCommand>(() => frame ? { action: 'focus', bounds: frame, token: navigation.token }
+  const camera = useMemo<CameraCommand>(() => frame ? { action: 'focus', bounds: frameBox(frame), token: navigation.token }
     : { action: 'fit', token: navigation.token }, [frame, navigation.token]);
 
   function go(index: number | null) {

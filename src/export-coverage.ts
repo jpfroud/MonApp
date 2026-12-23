@@ -3,7 +3,7 @@ import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import type { PageArea } from './pdf-page-tiles.ts';
 import { withOutsideLabel } from './shape-geometry.ts';
-import { frameTitleBox } from '../server/frame-appearance.mjs';
+import { frameBox, frameTitleBox, shownFrame } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
 // Un contour ou un arrondi peut dépasser d’une unité sans que rien ne manque au lecteur.
@@ -16,17 +16,18 @@ const visible = (object: BoardObject) => object.opacity !== 0;
 /** Espace occupé à l’écran, titre d’une zone et texte sorti d’une forme compris. */
 function shownBox(object: BoardObject, indexed: ReadonlyMap<string, BoardObject>): PageArea {
   if (isConnectionLine(object)) return connectionLineBounds(object, indexed);
-  const box = withOutsideLabel(object, rotatedShapeBounds(object));
+  const box = withOutsideLabel(object, rotatedShapeBounds(shownFrame(object)));
   if (object.type !== 'frame' || object.frameTitleHidden || !object.text?.trim()) return box;
   const top = Math.min(box.y, frameTitleBox(object, object.fontSize ?? 14).y);
   return { ...box, y: top, h: box.y + box.h - top };
 }
 
 /** Objets qu’un export par zone ne montre pas en entier : posés à côté, à cheval sur un bord, ou dans une zone écartée. */
-export function objectsOutsidePages(objects: readonly BoardObject[], pages: readonly (PageArea & { id?: string })[]): BoardObject[] {
+export function objectsOutsidePages(objects: readonly BoardObject[], frames: readonly (PageArea & { id?: string })[]): BoardObject[] {
   const indexed = new Map(objects.map(object => [object.id, object]));
   // Le titre d’une zone exportée se lit dans le signet de sa page.
-  const exported = new Set(pages.map(page => page.id));
+  const exported = new Set(frames.map(frame => frame.id));
+  const pages = frames.map(frame => frameBox(frame));
   return objects.filter(object => {
     if (!visible(object) || exported.has(object.id)) return false;
     const box = shownBox(object, indexed);
@@ -53,10 +54,11 @@ export function objectsOutsideBranches(objects: readonly BoardObject[], frames: 
 export function objectsLaidOver(objects: readonly BoardObject[], frames: readonly BoardObject[]): BoardObject[] {
   const indexed = new Map(objects.map(object => [object.id, object]));
   const content = new Set(frameContentSelection(objects, frames.map(frame => frame.id)).map(object => object.id));
+  const pages = frames.map(frame => frameBox(frame));
   return objects.filter(object => {
     if (!visible(object) || object.type === 'frame' || content.has(object.id)) return false;
     const box = shownBox(object, indexed);
-    return frames.some(frame => box.x < frame.x + frame.w && frame.x < box.x + box.w && box.y < frame.y + frame.h && frame.y < box.y + box.h);
+    return pages.some(page => box.x < page.x + page.w && page.x < box.x + box.w && box.y < page.y + page.h && page.y < box.y + box.h);
   });
 }
 

@@ -1,6 +1,7 @@
 import type { BoardObject } from './model';
 import type { boardBackgrounds } from './board-background';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
+import { frameTitleInside } from '../server/frame-appearance.mjs';
 
 export const canvasInk = '#29263d';
 
@@ -36,6 +37,19 @@ export function colorInput(value: string | undefined, fallback: string) {
   return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
 }
 
+const frameTitleInk = '#676581';
+
+/** Le titre se lit sur le fond de sa zone, et non sur celui du tableau. */
+export function titleOnFill(object: BoardObject) {
+  return frameTitleInside(object) && luminance(objectBodyFill(object)) !== undefined;
+}
+
+export function frameTitleColor(object: BoardObject) {
+  if (!titleOnFill(object)) return frameTitleInk;
+  const fill = objectBodyFill(object);
+  return (colorContrast(frameTitleInk, fill) ?? 0) >= 4.5 ? frameTitleInk : textBackgroundInk(fill);
+}
+
 export function textStyle(object: BoardObject, bpmn = false) {
   const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
   // Headings start bold at 30, paragraphs at 23. Never grow the original two-unit inset.
@@ -47,7 +61,7 @@ export function textStyle(object: BoardObject, bpmn = false) {
   const fontWeight = object.fontWeight === 'bold' ? 700 : object.type === 'frame' ? 650 : 550;
   const fontStyle = object.fontStyle ?? 'normal';
   const textAlign = object.textAlign ?? (bpmn || object.type === 'sticky' ? 'center' : 'left');
-  const textColor = object.textColor ?? (object.type === 'text' ? object.color ?? canvasInk : object.type === 'frame' ? '#676581' : canvasInk);
+  const textColor = object.textColor ?? (object.type === 'text' ? object.color ?? canvasInk : object.type === 'frame' ? frameTitleColor(object) : canvasInk);
   return { fontSize, padding, fontWeight, fontStyle, textAlign, textColor };
 }
 
