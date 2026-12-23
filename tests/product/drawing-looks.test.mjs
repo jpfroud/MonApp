@@ -20,6 +20,7 @@ const hook = registerHooks({
   },
 });
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { buildEditablePowerPointScene } = await import('../../src/board-pptx-editable-scene.ts');
 const { bendGrip, draggedBend } = await import('../../src/line-bend.ts');
 const { dashOf, dashPatch, endOf, endPatch } = await import('../../src/object-bar/line-choices.ts');
 hook.deregister();
@@ -153,6 +154,10 @@ test('les exports dessinent la silhouette et le bout, ou refusent de les perdre'
     assert.throws(() => write([...nodes, { ...link, endTip: 'circle' }]));
     assert.throws(() => write([{ ...nodes[0], ...shapeCreation('cloud') }, nodes[1], link]));
   }
+  const zone = { id: 'zone', type: 'frame', x: -10, y: -10, w: 400, h: 300, text: 'Zone' };
+  const inside = { ...rect, frameParentId: 'zone', fill: '#ffffff' };
+  assert.equal(buildEditablePowerPointScene([zone, inside], undefined, new Set())[0].shapes.length, 1);
+  assert.throws(() => buildEditablePowerPointScene([zone, { ...inside, ...shapeCreation('cylinder') }], undefined, new Set()), /n’est pas une forme compatible/u);
   // Prolonger une forme garde sa silhouette.
   const [next] = connectedShapePair({ ...rect, ...shapeCreation('cloud') }, 'right', 'next', 'link');
   assert.deepEqual([next.shape, next.figure], ['ellipse', 'cloud']);

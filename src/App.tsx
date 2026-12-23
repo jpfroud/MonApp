@@ -6587,9 +6587,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPresentationSequence(current => current && ({ ...current, frames: current.frames.filter(frame => frame.id !== operation.objectId) }));
             setSequenceRefresh(value => value + 1);
           }
-          if (outlineGenerations.current && operation.kind === 'update'
+          // Un autre trait du croquis a pu reprendre son étape.
+          const drawn = operation.kind === 'delete' ? state.objects.get(operation.objectId) : undefined;
+          if (outlineGenerations.current && (drawn?.type === 'pen' && drawn.groupId || operation.kind === 'update'
             && ['type', 'frameParentId', 'groupId', 'opacity', 'gridArea', 'prototypeTargetId', 'prototypeControl', 'prototypeBranch']
-              .some(field => Object.hasOwn(operation.patch, field))) {
+              .some(field => Object.hasOwn(operation.patch, field)))) {
             outlineInvalidation.current++;
             setOutlineRefresh(value => value + 1);
           }

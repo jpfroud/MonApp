@@ -175,6 +175,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     INSERT INTO board_presentation_outlines (board_id, steps) VALUES (?, ?)
     ON CONFLICT(board_id) DO UPDATE SET steps = excluded.steps
   `);
+  const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   const clear = db.prepare('DELETE FROM board_presentation_outlines WHERE board_id = ?');
   const grantWrite = db.prepare('INSERT INTO board_presentation_outline_paragraph_writes (board_id) VALUES (?)');
   const endWrite = db.prepare('DELETE FROM board_presentation_outline_paragraph_writes WHERE board_id = ?');
@@ -265,6 +266,21 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           saveOutline(boardId, [...live, frame]);
         },
       };
+    },
+    /** Le trait qui tient l’étape d’un croquis disparaît : un autre la reprend, avec son titre et sa consigne. Une étape masquée garde les règles des rideaux. */
+    handOver(boardId, stroke, generation) {
+      const stored = storedSteps.get(boardId)?.steps;
+      if (!stored?.includes(stroke.id)) return;
+      const steps = JSON.parse(stored);
+      const held = steps.find(step => step.id === stroke.id && step.generation === generation);
+      if (!held || held.hidden) return;
+      const others = sketches.others(boardId, stroke);
+      if (others.some(other => steps.some(step => step.id === other.id && step.generation === other.generation))) return;
+      const heir = others.find(other => !linkedCopy(boardId, other.id, other.generation));
+      if (!heir) return;
+      const kept = [titles, instructions].map(metadata => [metadata, metadata.saved(boardId, stroke.id, generation)]);
+      saveOutline(boardId, steps.map(step => step === held ? { ...held, ...heir } : step));
+      for (const [metadata, row] of kept) if (row) metadata.keep(boardId, heir, row);
     },
     covers: covers.list,
     hides: covers.hides,

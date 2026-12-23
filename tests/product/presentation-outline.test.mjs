@@ -569,7 +569,7 @@ test('malformed frame chains never promote a descendant or expose an invalid par
   await status(f.instruction(f.pins.steps[2]), 409, 'presentation_outline_object_changed');
 });
 
-test('a sketch makes one step, held by its strokes, and never hides only one of them', async t => {
+test('a sketch makes one step that cannot be hidden, and an already hidden stroke stays there to be revealed', async t => {
   const f = await fixture(t);
   const headers = { ...frames, 'X-MonApp-Outline-Objects': '1' };
   const stroke = (groupId, x) => object('pen', '', { x, groupId, points: [{ x: 0, y: 0 }, { x: 70, y: 50 }] });
@@ -601,6 +601,47 @@ test('a sketch makes one step, held by its strokes, and never hides only one of 
   for (const source of [first, second]) await f.write(client, { kind: 'update', objectId: source.id, patch: { groupId: sketch } });
   assert.deepEqual(await steps(), [first.id]);
   await status(cover('reveal'), 200);
+  // Masqué seul puis regroupé, le second trait passe devant : son étape reste la seule façon de le révéler.
+  for (const source of [first, second]) await f.write(client, { kind: 'update', objectId: source.id, patch: { groupId: null } });
+  const { generation } = (await list()).steps.find(step => step.id === second.id);
+  const coverSecond = async action => f.call(f.owner, `${outlinePath(id)}/covers`, 'PATCH', { action, objectId: second.id, generation, draftScope: (await f.scene(id)).draftScope });
+  await status(coverSecond('hide'), 200);
+  for (const source of [first, second]) await f.write(client, { kind: 'update', objectId: source.id, patch: { groupId: sketch } });
+  assert.deepEqual(await steps(), [second.id]);
+  await status(coverSecond('reveal'), 200);
+  assert.deepEqual(await steps(), [first.id]);
   await status(change(first, 'remove'), 200);
   assert.deepEqual(await steps(), [second.id]);
+});
+
+test('erasing the stroke that holds a sketch in the plan hands its step, title and instruction to another', async t => {
+  const f = await fixture(t);
+  const headers = { ...frames, 'X-MonApp-Outline-Objects': '1', 'X-MonApp-Outline-Instructions': '1', 'X-MonApp-Outline-Titles': '1' };
+  const groupId = randomUUID();
+  const [note, ...strokes] = [object('sticky', 'Avant'), ...[0, 90, 180].map(x => object('pen', '', { x, groupId, points: [{ x: 0, y: 0 }, { x: 70, y: 50 }] }))];
+  const id = await f.importBoard([note, ...strokes]);
+  const list = async () => (await status(f.call(f.owner, outlinePath(id), 'GET', undefined, f.owner.id, headers), 200)).outline;
+  for (const source of [strokes[0], note]) await status(f.patch(id, f.owner, { ...command(await list(), await f.scene(id), source), kind: source.type }, headers), 200);
+  const [step] = (await list()).steps;
+  await status(f.patch(id, f.owner, { ...command(await list(), await f.scene(id), strokes[0], 'rename'), generation: step.generation, expectedTitleVersion: null, text: 'La maison' }, headers), 200);
+  const outline = await list();
+  await status(f.call(f.owner, `${outlinePath(id)}/instructions`, 'PATCH', { objectId: step.id, generation: step.generation, text: 'Montrer le toit', expectedVersion: null,
+    expectedOutlineVersion: outline.version, observedRevision: (await f.scene(id)).revision, draftScope: (await f.scene(id)).draftScope }, f.owner.id, headers), 200);
+
+  const client = await f.open(id);
+  await f.write(client, { kind: 'delete', objectId: strokes[0].id });
+  const kept = (await list()).steps;
+  assert.deepEqual(kept.map(({ id, title, instructionPreview }) => [id, title, instructionPreview]),
+    [[strokes[1].id, 'La maison', 'Montrer le toit'], [note.id, undefined, undefined]]);
+  await f.write(client, { kind: 'create', object: strokes[0] });
+  assert.deepEqual((await list()).steps, kept, 'annuler ne double pas l’étape');
+  // Le dernier trait est un dessin ordinaire ; sans aucun trait, l’étape part.
+  await f.write(client, { kind: 'delete', objectId: strokes[0].id });
+  await f.write(client, { kind: 'delete', objectId: strokes[1].id });
+  const last = (await list()).steps[0];
+  assert.equal(last.id, strokes[2].id);
+  await status(f.call(f.owner, `${outlinePath(id)}/covers`, 'PATCH', { action: 'hide', objectId: last.id, generation: last.generation, draftScope: (await f.scene(id)).draftScope }), 200);
+  await status(f.call(f.owner, `${outlinePath(id)}/covers`, 'PATCH', { action: 'reveal', objectId: last.id, generation: last.generation, draftScope: (await f.scene(id)).draftScope }), 200);
+  await f.write(client, { kind: 'delete', objectId: strokes[2].id });
+  assert.deepEqual((await list()).steps.map(({ id }) => id), [note.id]);
 });
