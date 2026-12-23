@@ -520,6 +520,8 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     const access = links.getByRole('combobox');
     const sharing = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
     const capacity = sharing.getByRole('combobox', { name: 'Capacité du lien', exact: true });
+    // La capacité se choisit avant de créer le lien ; ensuite, ses réglages la rappellent.
+    const current = sharing.getByText(/invités au plus/);
     const opening = target => target.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
     const board = target => target.getByRole('heading', { name, exact: true });
     async function share() {
@@ -537,11 +539,11 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
     await expect(link).toBeVisible();
     const address = await link.inputValue();
-    await expect(capacity).toHaveValue('120');
+    await expect(current).toHaveText('120 invités au plus. Un nouveau lien permet de le changer.');
 
     await owner.reload();
     await share();
-    await expect(capacity).toHaveValue('120');
+    await expect(current).toHaveText('120 invités au plus. Un nouveau lien permet de le changer.');
     await admitted.goto(address);
     await admitted.bringToFront();
     const grant = admitted.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.ok());

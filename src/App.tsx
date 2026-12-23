@@ -19216,10 +19216,10 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>Réessayer</button></div>}
     {page?.notifications.length === 0 && !page.accessRequests && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
     <div className="inbox-groups">
-    {page?.accessRequests && <AccessNoticeList notices={page.accessRequests} accountId={accountId} request={request} changed={refresh} openBoard={boardId => {
+    <AccessNoticeList notices={page?.accessRequests} accountId={accountId} request={request} changed={refresh} openBoard={boardId => {
       if (inbox.openBoard(boardId)) close();
       else setError('Attendez la fin de la synchronisation du tableau ouvert.');
-    }}/>}
+    }}/>
     {page && byPeriod(page.notifications).map(group => <section key={group.title} aria-label={group.title}><h3 className="inbox-period">{group.title}</h3><ul className="inbox-list">{group.items.map(item => <li key={item.id} className={item.read ? '' : 'inbox-unread'}>
       <button type="button" className="inbox-entry" disabled={saving !== null} onClick={() => open(item)}>
         <strong>{item.boardName}</strong>

@@ -6,9 +6,11 @@ import { formatMoment } from './inbox-periods';
 
 const wishes = { viewer: 'voir', commenter: 'commenter', editor: 'modifier' };
 
-/** Demandes d’accès dans la cloche : celles à trancher, et les siennes quand elles sont acceptées. */
-export function AccessNotices({ notices, accountId, request, openBoard, changed }: {
-  notices: Notices; accountId: string; request: ApiRequest; openBoard: (boardId: string) => void; changed: () => void;
+const none: Notices = { received: [], accepted: [] };
+
+/** Demandes d’accès dans la cloche : celles à trancher, et les siennes quand elles sont acceptées. Reste montée sans demande : la dernière réponse s’y annonce. */
+export function AccessNotices({ notices = none, accountId, request, openBoard, changed }: {
+  notices?: Notices; accountId: string; request: ApiRequest; openBoard: (boardId: string) => void; changed: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');

@@ -99,6 +99,7 @@ export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) 
     <h3 id={heading}>Réglages du lien visiteur</h3>
     {link && !renewing && <>
       <CurrentLinkSettings key={link.id} visitor={visitor} link={link} disabled={disabled}/>
+      {(visitor.largeWorkshopAvailable || link.noteComments) && <p className="field-hint">{link.maxSessions ?? 50} invités au plus.{link.noteComments ? ' Commentaires visiteurs autorisés.' : ''} Un nouveau lien permet de le changer.</p>}
       <button type="button" className="text-button" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>
       <p className="field-hint">L’adresse actuelle cessera alors de fonctionner.{link.protected ? ' Il faut un nouveau lien pour retirer la phrase secrète.' : ''}</p>
     </>}
