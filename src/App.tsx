@@ -21526,7 +21526,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'template-publish' && canPublishTemplate && <PublishTemplate accountId={user.id} settled={pendingCount === 0 && processingFiles === 0} restoreFocus={boardOptionsButton.current}
       board={{ id: board.id, name: board.name, description: board.description ?? undefined, organizationId: board.organizationId, canEdit: editorRole, owned: boardOwner }}
       published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.'); }}/>}
-    {libraryChoice && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={libraryChoice.suggestion}
+    {libraryChoice && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={libraryChoice.suggestion} contents={libraryChoice.saved.map(({ id }) => id).join()}
       omitted={libraryChoice.omitted} covered={libraryChoice.covered} capture={() => captureScene(() => libraryContent(libraryChoice.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}

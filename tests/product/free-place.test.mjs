@@ -90,6 +90,8 @@ test('un contenu plus grand qu’une zone se pose à côté d’elle au lieu de 
   const wide = box(-360, -170, 720, 340);
   assert.ok(!overlaps({ ...wide, ...unaimedPlace([zone], wide, { view: box(-400, -400, 800, 800) }) }, zone));
   assert.deepEqual(unaimedPlace([zone], box(-50, -50), {}), { x: -50, y: -50 });
+  // Même quand la vue se trouve tout entière dans la zone.
+  assert.ok(!overlaps({ ...wide, ...unaimedPlace([zone], wide, { view: box(-100, -100, 200, 200) }) }, zone));
   // La zone d’atelier imposée contient forcément l’ajout, même trop grand pour elle.
   assert.deepEqual(unaimedPlace([zone], wide, { limit: zone }), unaimedPlace([], wide, { limit: zone, view: undefined }));
 });

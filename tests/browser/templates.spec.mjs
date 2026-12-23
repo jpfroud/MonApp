@@ -182,6 +182,23 @@ test('à 390 px, les rayons défilent et le choix reste entier', async ({ page }
   expect(await templates(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await card(page, 'Semaine de l’équipe').locator('[data-template]').click();
   await expect.poll(async () => (await objectsOf(page, id)).length).toBeGreaterThan(5);
-  // Plus large que l’écran, il arrive en entier : la vue s’éloigne d’elle-même.
-  await expect.poll(async () => Number.parseInt(await page.getByRole('button', { name: /^Niveau de zoom/ }).textContent(), 10)).toBeLessThan(60);
+});
+
+for (const zoom of [1, .28]) test(`à 390 px et ${Math.round(zoom * 100)} % de zoom, un modèle plus large que l’écran arrive en entier`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Anne Coquille');
+  const id = await boardWith(page, 'Atelier', []);
+  await api(page, `/api/boards/${id}/start-view`, 'PUT', { x: 0, y: 0, zoom });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const level = async () => Number.parseInt(await page.getByRole('button', { name: /^Niveau de zoom/ }).textContent(), 10) / 100;
+  await expect.poll(level).toBe(zoom);
+  await choosePaletteCommand(page, 'Modèles');
+  await card(page, 'Des idées à l’essai').locator('[data-template]').click();
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBeGreaterThan(5);
+  const objects = await objectsOf(page, id);
+  const width = Math.max(...objects.map(({ x, w }) => x + w)) - Math.min(...objects.map(({ x }) => x));
+  expect(width * zoom).toBeGreaterThan(390);
+  await expect.poll(async () => width * await level()).toBeLessThanOrEqual(390);
 });

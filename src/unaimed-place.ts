@@ -33,7 +33,7 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
       continue;
     }
     if (object.type === 'frame' && limit && holds(place, limit) || gathers && object.type === 'sticky') continue;
-    if (apart && (open || object.type === 'table' || isGridArea(object))) {
+    if (open && cramped && !zones || apart && (open || object.type === 'table' || isGridArea(object))) {
       taken.push(place);
       continue;
     }

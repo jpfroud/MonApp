@@ -1036,6 +1036,22 @@ test.describe('quand le réseau tombe', () => {
     expect(scene.objects.map(({ text }) => text)).toEqual(['Décision']);
   });
 
+  test('l’aperçu suit ce que le plan masque pendant que la fenêtre est ouverte', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const area = { id: randomUUID(), type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Décision' };
+    const secret = note('Montant réservé', { frameParentId: area.id });
+    const board = await plannedBoard(page, [area, secret], [secret]);
+    await open(page, board.id);
+    await addAll(page);
+    const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
+    await expect(preview).toBeVisible();
+    expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.01);
+    await board.cover('hide', secret);
+    await expect(naming(page).getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
+    await expect(preview).toBeVisible();
+    await expect.poll(() => share(preview, [0xff, 0xf2, 0xa8])).toBeLessThan(0.001);
+  });
+
   test('renoncer à l’enregistrement ne laisse rien dans la bibliothèque, même après une réponse perdue', async ({ page }) => {
     await registerByApi(page, 'Anne Contenu');
     const id = await boardWith(page, 'Origine', [note('Une idée', { x: -500 })]);
