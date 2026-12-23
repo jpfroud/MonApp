@@ -65,6 +65,8 @@ export function createTypingPreviews() {
     update(client, input, time) {
       const { id: userId } = client.session.user;
       let stream = streams.get(userId);
+      // Changer de cellule ou d’onglet n’accélère pas les envois.
+      const publishedAt = stream?.publishedAt ?? -Infinity;
       const { objectId, cell, text } = input;
       if (text === undefined) {
         if (stream?.client !== client) return;
@@ -83,7 +85,7 @@ export function createTypingPreviews() {
       }
       if (!stream) {
         if (streams.size >= typingStreamLimit) return;
-        streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', publishedAt: -Infinity, published: false, dirty: true });
+        streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', publishedAt, published: false, dirty: true });
       }
       length += text.length - stream.text.length;
       stream.dirty ||= stream.text !== text;

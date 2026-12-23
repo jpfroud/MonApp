@@ -170,6 +170,43 @@ test('une manche privée lancée en pleine frappe efface l’aperçu, et la suit
   } finally { await context.close(); }
 });
 
+test('une cellule écrite pendant une manche privée ne se montre pas en la reprenant après, puis se montre de nouveau', async ({ page, browser }) => {
+  const { context, id, updates, seen } = await together(page, browser, { type: 'table', text: cells([['Un', 'Deux'], ['Trois', 'Quatre']]), w: 400, h: 200, x: -200 });
+  const editor = page.getByTestId('table-cell-editor');
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  const open = async () => {
+    await page.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+    await expect(editor).toBeFocused();
+    await page.keyboard.press('End');
+  };
+  try {
+    await open();
+    const started = await page.request.post(`/api/boards/${id}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    await expect(page.getByText('Mode privé', { exact: false }).first()).toBeVisible();
+    await page.keyboard.type(' secret');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(700);
+    const { round } = await started.json();
+    const closed = await page.request.post(`/api/boards/${id}/private-workshop`, { data: { action: 'close', roundId: round.id } });
+    expect(closed.status()).toBe(200);
+    await page.waitForTimeout(700);
+    // Refusé pendant la manche, le texte est revenu dans sa cellule.
+    await expect(editor).toHaveValue('Un secret');
+    await editor.focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' repris');
+    await expect(editor).toHaveValue('Un secret repris');
+    await page.waitForTimeout(700);
+    expect(updates().filter(({ text }) => /secret|repris/u.test(text))).toEqual([]);
+    await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 300);
+    await expect(editor).toHaveCount(0);
+    await open();
+    await page.keyboard.type(' ouvert');
+    await seen('ouvert');
+  } finally { await context.close(); }
+});
+
 test('le réseau coupé efface l’aperçu chez l’autre, et le retour le montre avec tout le texte', async ({ page, browser }) => {
   let down = false;
   let live;

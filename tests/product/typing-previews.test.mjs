@@ -70,6 +70,16 @@ async function fixture(t, objects) {
 const quiet = () => new Promise(resolve => { setTimeout(resolve, 450); });
 const nowhere = (lives, text) => { for (const live of lives) assert.ok(!live.wire.includes(text), `« ${text} » est parti sur le réseau`); };
 
+test('switching cells does not publish faster than typing in one', () => {
+  const previews = createTypingPreviews();
+  const client = { session: { user: { id: 'jo', name: 'Jo' } }, presence: { color: '#123456' } };
+  const at = (row, time) => {
+    previews.update(client, { objectId: 'table', cell: { row, column: 0 }, text: `ligne ${row}` }, time);
+    return previews.flush(time, () => true)?.updates.length ?? 0;
+  };
+  assert.deepEqual([at(0, 1000), at(1, 1100), at(2, 1200)], [1, 0, 1]);
+});
+
 test('typing reaches live readers without ever becoming a change, and stops with the field, the right or the connection', { timeout: 30_000 }, async t => {
   const note = object('sticky', 'Avant');
   const f = await fixture(t, [note]);
@@ -190,6 +200,17 @@ test('nothing typed under a hidden step, on a locked or on a missing object leav
   nowhere(everyone, 'Fausse cellule');
   writer.type(table, 'Dans la cellule', { cell: { row: 1, column: 0 } });
   assert.deepEqual((await reader.sees('Dans la cellule')).cell, { row: 1, column: 0 });
+
+  // Une étape déjà masquée que l’on déplace cache aussitôt ce qu’elle recouvre.
+  await f.cover('hide', area);
+  writer.type(outside, 'Pas encore couvert');
+  const uncovered = await reader.sees('Pas encore couvert');
+  host.send({ type: 'op', op: { id: randomUUID(), kind: 'update', objectId: area.id, patch: { x: 1900 } } });
+  await reader.loses(uncovered);
+  writer.type(outside, 'Désormais couvert');
+  await quiet();
+  nowhere(everyone, 'Désormais couvert');
+  await f.cover('reveal', area);
 
   writer.type(outside, 'Bientôt supprimé');
   const last = await reader.sees('Bientôt supprimé');

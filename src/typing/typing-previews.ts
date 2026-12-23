@@ -49,9 +49,11 @@ export function createTypingOverlay() {
         previews.set(preview.id, preview);
       }
       if (gone.length) {
+        // Un aperçu revenu entre-temps n’est plus celui qui s’effaçait.
+        const leaving = gone.map(id => previews.get(id));
         const timer = window.setTimeout(() => {
           timers.delete(timer);
-          for (const id of gone) previews.delete(id);
+          for (const preview of leaving) if (preview && previews.get(preview.id) === preview) previews.delete(preview.id);
           paint();
         }, settleDelay);
         timers.add(timer);
@@ -71,6 +73,8 @@ export function writtenObject(source: BoardObject, preview: TypingPreview, write
   return object;
 }
 
+const placeKey = ({ objectId, cell }: TypingPlace) => JSON.stringify([objectId, cell?.row, cell?.column]);
+
 /** Envoie ce que cette personne tape, sans jamais retarder ni remplacer l’enregistrement. */
 export function createTypingSender({ connection, hidden, awaits }: {
   connection: () => WebSocket | null;
@@ -81,8 +85,11 @@ export function createTypingSender({ connection, hidden, awaits }: {
 }) {
   let epoch: string | null = null;
   let place: TypingPlace | undefined;
-  /** Champ ouvert pendant une manche privée : ce qu’il contient ne se montre plus, même après elle. */
-  let barred = false;
+  /**
+   * Champs où cette personne a écrit pendant une manche privée. Leur texte ne se montre plus, même repris après elle : refusé pendant la
+   * manche, il revient dans son champ. Il se montre de nouveau une fois le champ fermé hors d’une manche.
+   */
+  const sealed = new Set<string>();
   let privateRound = false;
   let shown = false;
   let sentAt = -Infinity;
@@ -96,6 +103,8 @@ export function createTypingSender({ connection, hidden, awaits }: {
   };
   function stop() {
     window.clearTimeout(sendTimer);
+    // Un champ déjà fermé n’attendait plus que la réponse du serveur : il ne se montrera plus.
+    if (finishTimer) place = undefined;
     window.clearTimeout(finishTimer);
     window.clearInterval(signalTimer);
     sendTimer = finishTimer = signalTimer = 0;
@@ -105,7 +114,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
   function send() {
     sendTimer = 0;
     const socket = open();
-    if (!place || barred || !socket || hidden()) return;
+    if (!place || sealed.has(placeKey(place)) || !socket || hidden()) return;
     const pause = place.text.length > longText ? longInterval : interval;
     const wait = socket.bufferedAmount > busyBytes ? pause : pause - (performance.now() - sentAt);
     if (wait > 0) {
@@ -124,13 +133,11 @@ export function createTypingSender({ connection, hidden, awaits }: {
   }
   return {
     write(next: TypingPlace) {
-      if (finishTimer) {
-        window.clearTimeout(finishTimer);
-        finishTimer = 0;
-      }
-      if (place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
-      if (place?.objectId !== next.objectId) barred = false;
-      barred ||= privateRound;
+      const reopened = finishTimer !== 0;
+      window.clearTimeout(finishTimer);
+      finishTimer = 0;
+      if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
+      if (privateRound) sealed.add(placeKey(next));
       place = next;
       if (!sendTimer) send();
     },
@@ -138,6 +145,8 @@ export function createTypingSender({ connection, hidden, awaits }: {
     finish() {
       if (!place) return;
       const { objectId } = place;
+      const key = placeKey(place);
+      const released = !privateRound;
       const since = performance.now();
       if (sendTimer) {
         // Les dernières lettres partent avec l’enregistrement.
@@ -153,7 +162,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
         }
         finishTimer = 0;
         place = undefined;
-        barred = false;
+        if (released) sealed.delete(key);
         stop();
       };
       window.clearTimeout(finishTimer);
@@ -173,7 +182,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
     setPrivate(active: boolean) {
       privateRound = active;
       if (!active) return;
-      barred = Boolean(place);
+      if (place) sealed.add(placeKey(place));
       stop();
     },
     /** La personne vient de masquer ou de montrer son curseur. */

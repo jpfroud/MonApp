@@ -3771,17 +3771,27 @@ function replaysText(state: SyncState, [operation, ...others]: readonly BoardOpe
 const strandedTextNotice = 'Texte non enregistré : votre droit de modifier ce tableau a changé pendant que la page était fermée.';
 const strandedUnreadableNotice = 'Des modifications faites hors ligne sont perdues : votre droit de modifier ce tableau a changé, et leur clé de protection avec lui.';
 
-/** Derniers textes de brouillons que plus aucun droit ne peut envoyer. Le contenu d’un tableau ou d’un graphique ne se relit pas comme un texte. */
-function strandedTexts(state: SyncState, entries: readonly DraftEntry[]) {
-  const texts = new Map<string, string>();
+const strandedNotice = 'Des modifications faites hors ligne n’ont pas été enregistrées : votre droit de modifier ce tableau a changé pendant que la page était fermée.';
+
+/** Derniers textes de brouillons que plus aucun droit ne peut envoyer. D’un tableau reviennent les cellules changées ; un graphique ne se relit pas comme un texte. */
+function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: readonly DraftEntry[]) {
+  const texts = new Map<string, { type?: BoardObject['type']; before: string; text: string }>();
   for (const operation of entries.flatMap(({ operations }) => operations)) {
     if (operation.kind === 'delete') continue;
     const id = operationObjectId(operation);
     const text = operation.kind === 'create' ? operation.object.text : operation.patch.text;
-    const type = operation.kind === 'create' ? operation.object.type : state.objects.get(id)?.type;
-    if (typeof text === 'string' && !(type ? copiedTextTypes.has(type) : text.startsWith('monapp-'))) texts.set(id, text);
+    if (typeof text !== 'string') continue;
+    // Un objet supprimé depuis ne dit plus son type : son contenu codé le dit encore.
+    const type = operation.kind === 'create' ? operation.object.type : objects.get(id)?.type
+      ?? (['table', 'chart', 'document'] as const).find(name => text.startsWith(`monapp-${name}/`));
+    const before = texts.get(id)?.before ?? (operation.kind === 'update' && operation.expectedText || '');
+    texts.set(id, { type, before, text });
   }
-  return [...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []);
+  return [...texts].flatMap(([id, { type, before, text }]) => {
+    if (text === objects.get(id)?.text) return [];
+    const readable = type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
+    return readable.trim() ? [readable] : [];
+  });
 }
 
 /** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
@@ -5684,6 +5694,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       invalidateProjection(state);
     }
 
+    /** Brouillons déjà rendus par cette page : un retour du réseau ne les montre pas deux fois. */
+    const givenBack = new Set<string>();
+    /** La file de ce droit n’a jamais pu être relue. */
+    const draftsUnread = () => Boolean(state.draftScope && !state.outbox && !state.writeAllowed && globalThis.indexedDB);
+    /** Des textes écrits sous un droit perdu depuis reviennent à leur auteur ; ils quittent l’appareil quand il ferme la fenêtre. */
+    async function giveBackStranded(currentScope: string | null, objects: ReadonlyMap<string, BoardObject> = state.objects) {
+      if (!globalThis.indexedDB || !globalThis.crypto?.subtle) return;
+      const known = new Set(state.pending.keys());
+      try {
+        const { entries, unreadable, forget } = await readStrandedDrafts(user.id, initialBoard.id, currentScope, id => known.has(id) || givenBack.has(id));
+        if (!alive || !entries.length && !unreadable) return;
+        const texts = strandedTexts(objects, entries);
+        for (const text of texts) returnTypedText(text, strandedTextNotice);
+        for (const { id } of entries) givenBack.add(id);
+        if (unreadable) setNotice(strandedUnreadableNotice);
+        else if (!texts.length) setNotice(strandedNotice);
+        if (texts.length) forgetReturned.current.push(forget);
+        else await forget();
+      } catch { /* Sans clé ou sans stockage, ces textes restent sur l’appareil : la prochaine ouverture les rendra. */ }
+    }
+
     function clearPresence() {
       state.peers = emptyPeerRoster;
       const overlay = cursorOverlay.current;
@@ -5692,6 +5723,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     function loseAccess(revoked: boolean) {
+      const recovering = draftsUnread();
       clearPresence();
       setPeers(emptyPeerRoster);
       closeDiagram();
@@ -5773,11 +5805,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       pendingGridStickyFollowers.current.clear();
       // Session expirée : les brouillons gardés sur l’appareil repartiront. Accès supprimé : ils s’effacent, et le texte revient d’abord à son auteur.
       if (revoked) for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
+      if (revoked && recovering) void giveBackStranded(null, new Map(state.objects));
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
       if (revoked) {
-        discardDrafts();
+        discardDrafts(recovering);
         forgetCommentDrafts(user.id, initialBoard.id);
       } else {
         invalidateRichTextScope();
@@ -5902,20 +5935,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         livePresentationCanComment.current = allowed;
       }
 
-      /** Des textes écrits sous un droit perdu depuis reviennent à leur auteur ; ils quittent l’appareil quand il ferme la fenêtre. */
-      async function giveBackStranded(currentScope: string | null, known: ReadonlySet<string>) {
-        if (!globalThis.indexedDB || !globalThis.crypto?.subtle) return;
-        try {
-          const { entries, unreadable, forget } = await readStrandedDrafts(user.id, initialBoard.id, currentScope, id => known.has(id));
-          if (!alive || !entries.length && !unreadable) return;
-          const texts = strandedTexts(state, entries);
-          for (const text of texts) returnTypedText(text, strandedTextNotice);
-          if (unreadable) setNotice(strandedUnreadableNotice);
-          if (texts.length) forgetReturned.current.push(forget);
-          else await forget();
-        } catch { /* Sans clé ou sans stockage, ces textes restent sur l’appareil : la prochaine ouverture les rendra. */ }
-      }
-
       function applyRole(role: Role, scope?: string) {
         const wasEditor = state.editorUnlockNeedsCommit;
         state.editorUnlockNeedsCommit = role === 'editor';
@@ -5942,8 +5961,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         seenProtectedOutbox = protectedOutbox;
         const revision = ++roleRevision;
         window.clearTimeout(recoveryTimer);
-        const recovering = Boolean(state.draftScope && !state.outbox && !state.writeAllowed && globalThis.indexedDB);
-        if (firstRole || recovering && state.draftScope !== nextScope) void giveBackStranded(nextScope, new Set(state.pending.keys()));
+        const recovering = draftsUnread();
+        if (firstRole || recovering && state.draftScope !== nextScope) void giveBackStranded(nextScope);
         if (state.draftScope && state.draftScope !== nextScope) {
           discardDrafts(recovering);
           setUndoHistory([]);

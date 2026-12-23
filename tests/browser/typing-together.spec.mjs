@@ -28,6 +28,16 @@ async function network(page, { hold = () => false, refuse = () => false } = {}) 
   }, restore: () => { down = false; } };
 }
 
+/** Modifications gardées sur l’appareil. */
+const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
+  const opening = indexedDB.open('monapp-drafts');
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const counting = opening.result.transaction('operations').objectStore('operations').count();
+    counting.onsuccess = () => { opening.result.close(); resolve(counting.result); };
+  };
+}));
+
 /** Anne et Bruno, éditeurs du même tableau, chacun dans son navigateur, devant un seul objet au centre. */
 async function together(page, browser, object, prepare) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
@@ -186,14 +196,6 @@ for (const [right, roles] of [['retiré', ['viewer']], ['retiré puis rendu', ['
   let link;
   const { bruno, context, id, other, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
     async view => { link = await network(view); });
-  const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
-    const opening = indexedDB.open('monapp-drafts');
-    opening.onerror = () => reject(opening.error);
-    opening.onsuccess = () => {
-      const counting = opening.result.transaction('operations').objectStore('operations').count();
-      counting.onsuccess = () => { opening.result.close(); resolve(counting.result); };
-    };
-  }));
   try {
     await link.cut();
     await write(other);
@@ -232,6 +234,56 @@ for (const [right, roles] of [['retiré', ['viewer']], ['retiré puis rendu', ['
       await reopened.close();
     }
     expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+test('cellule envoyée sans réponse, page fermée, droit retiré avant la réouverture : son texte revient à son auteur', async ({ page, browser }) => {
+  const { bruno, context, id, other } = await together(page, browser,
+    { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 }, view => network(view, { hold: ({ type }) => ['op', 'batch', 'ops'].includes(type) }));
+  try {
+    const box = await other.getByTestId('board-canvas').boundingBox();
+    await other.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+    await expect(other.getByTestId('table-cell-editor')).toBeFocused();
+    await other.keyboard.press('End');
+    await other.keyboard.type(' et mes mots');
+    await other.keyboard.press('Tab');
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    await grantByApi(page, id, bruno, 'viewer');
+    const reopened = await context.newPage();
+    await openAtStartView(reopened, id, undefined, page);
+    await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots');
+  } finally { await context.close(); }
+});
+
+test('accès supprimé avant que la page ait pu relire un texte fini hors ligne : il revient à son auteur', async ({ page, browser }) => {
+  let link;
+  const { context, id, other, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    async view => { link = await network(view); });
+  try {
+    await link.cut();
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    await finish(other);
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    const reopened = await context.newPage();
+    let blocked = true;
+    let refusals = 0;
+    await reopened.route('**/api/auth/draft-key', route => {
+      if (!blocked) return route.continue();
+      refusals++;
+      return route.fulfill({ status: 503, json: { error: 'Indisponible.' } });
+    });
+    await reopened.goto(`/?board=${id}`);
+    await expect.poll(() => refusals, { timeout: 15_000 }).toBeGreaterThan(3);
+    blocked = false;
+    const { user } = await (await reopened.request.get('/api/auth/me')).json();
+    expect((await reopened.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(reopened.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
+    await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
   } finally { await context.close(); }
 });
 
