@@ -873,6 +873,8 @@ export interface CanvasProps {
   wheelMode?: CanvasWheelMode;
   /** Glisser sur le fond, à la souris puis au doigt, déplace la vue au lieu de tracer un cadre. */
   dragPans?: boolean;
+  /** Au doigt, chaque toucher ajoute l’objet à la sélection ou l’en retire. */
+  tapToggles?: boolean;
   touchPans?: boolean;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;

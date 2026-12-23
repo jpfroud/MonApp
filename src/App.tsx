@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, Trash2 } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, SquareMousePointer, Trash2 } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -40,6 +40,8 @@ import BoardMenu, { type BoardMenuSection } from './board-shell/BoardMenu';
 import BoardTitle from './board-shell/BoardTitle';
 import BoardToolbar, { type BoardTool } from './board-shell/BoardToolbar';
 import DrawBar from './board-shell/DrawBar';
+import MultiSelectBar from './board-shell/MultiSelectBar';
+import { useTapSelection } from './board-shell/use-tap-selection';
 import { emojiImage } from './board-shell/emojis';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
 import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
@@ -12733,7 +12735,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if ((!desktopOutlineOpen || canvasFocused) && !isPlacementControl(event.target)) removeSelected();
         return;
       }
-      if (event.key === 'Escape') { resumeNavigation(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
+      if (event.key === 'Escape') { tapSelection.stop(); resumeNavigation(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
       if (event.key === '?') {
         event.preventDefault();
         if (panel !== 'shortcuts' || canvasOnlyActive) { openShortcuts(); return; }
@@ -14625,6 +14627,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const canvasFree = contentReady && !accessLost && !loggingOut && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
   const contextMenuEnabled = canvasFree && !dialog;
+  const tapSelection = useTapSelection(contextMenuEnabled && canvasTouchInput && tool === 'select' && !voting.joined);
   const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
@@ -14875,7 +14878,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id), [placingNote, canPlaceNote, nativeMoveTarget, linkedCopyIds, sync]);
   const notePlacement = placingNote && !boardContext && tool === 'select' && selected === placingNote.painted
     && liveNotePlacement(placingNote.painted) ? placingNote.painted : undefined;
-  const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
+  const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0 && !tapSelection.active
     && !notePlacement && !menu && !(compactBoard && (showBoardPanel || chosenToolPanel));
   const canExportCanvasSelection = canReplicateContent && !presenting && !presentationOpen && !sharedPresentation && !presentationOffer
     && !privateRoundActive && !navigationFrame;
@@ -15787,7 +15790,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         data.setData('text/plain', await navigator.clipboard.readText());
       }
     } catch {
-      if (stillCurrent()) setNotice('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
+      if (stillCurrent()) setNotice(canvasTouchInput ? 'Autorisez votre navigateur à coller, puis réessayez.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
       return;
     }
     if (!stillCurrent()) return;
@@ -16484,6 +16487,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } });
 
     return [
+      ...choosingActions(),
       ...menuFolder('Repères', 'Informations', 'document', information),
       ...(single ? [menuItem('Repères', 'Copier le lien', 'link', () => void copyContextObjectLink(single.id))] : []),
       ...menuFolder('Contenu', 'Ajouter du contenu', 'plus', content),
@@ -16500,8 +16504,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ];
   }
 
+  /** Ce que la souris obtient avec Maj ou un cadre se demande ici au doigt. */
+  function choosingActions(): BoardContextAction[] {
+    return canvasTouchInput && !tapSelection.active && !voting.joined
+      ? [{ group: 'Choix', label: 'Choisir plusieurs', icon: <SquareMousePointer size={16}/>, run: () => { setTool('select'); setPanel(null); tapSelection.start(); } }] : [];
+  }
+
   function canvasContextActions(context: BoardContext): BoardContextAction[] {
-    const actions: BoardContextAction[] = [];
+    const actions = choosingActions();
     if (context.leaveContainer) actions.push(menuItem('Position', 'Sortir du conteneur', 'keyboard', context.leaveContainer));
     const comment = boardComments.canPlace
       ? [menuItem('Ajout', 'Ajouter un commentaire', 'comment', () => addComment({ position: commentPoint(context.point) }))] : [];
@@ -16517,6 +16527,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }
       }
       actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+      if (canvasTouchInput) actions.push({ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: redoBlocked, run: performRedo });
     }
     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
       { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
@@ -16735,6 +16746,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else setSelectionLevel({ ids: selectedIds, level, change: { ids: lockSelection.map(object => object.id), order: sync.historyOrder } });
     } : undefined;
   const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
+  const redoBlocked = !(privateRoundActive && privateMode.canRedo) && (historyBusy || lockLevelBusy || !redoHistory.length);
   useLayoutEffect(() => { lockLevelChanging.current = lockLevelBusy; });
   const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
@@ -17791,7 +17803,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
 
-  return <OpenLinkContext value={followLinkClick}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
+  return <OpenLinkContext value={followLinkClick}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header" ref={headerBars}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
@@ -17813,7 +17825,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <span className="board-bar__divider"/>
         {canEdit && <>
           <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={performUndo} disabled={!(privateRoundActive && privateMode.canUndo) && (historyBusy || lockLevelBusy || !undoHistory.length)}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} disabled={!(privateRoundActive && privateMode.canRedo) && (historyBusy || lockLevelBusy || !redoHistory.length)}/>
+          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={performRedo} disabled={redoBlocked}/>
         </>}
         <BarButton label="Actions (Ctrl+/)" className="bar-wide" icon={<Zap size={19} aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('commands')}/>
       </div>
@@ -17885,7 +17897,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {
           if (!(event.target instanceof HTMLCanvasElement)) return;
-          setCanvasTouchInput(event.pointerType === 'touch');
+          setCanvasTouchInput(event.pointerType !== 'mouse');
           setToolPanel(null);
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
@@ -17997,7 +18009,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           selectionToolbarBottomBoundary={presentationBoundary ?? bottomBars}
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
-          wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
+          wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard} tapToggles={tapSelection.active}
           keyboardPan={boardKeys && !dialog}
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
@@ -18175,6 +18187,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" groups={moreToolGroups()} close={leaveToolPanel}/>}
         </div>
       </div>}
+      {tapSelection.active && <MultiSelectBar count={selectedIds.length} done={() => { tapSelection.stop(); focusBoardSurface(); }}/>}
       {drawing && <DrawBar tool={tool as 'pen' | 'highlight' | 'eraser'} choose={setTool} pens={workshopDrawingAllowed} brush={brushPresets[brushTool]} change={updateBrush}
         assisted={workshopShapesAllowed ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
         history={{ undo: performUndo, redo: performRedo, canUndo: !historyBusy && !lockLevelBusy && undoHistory.length > 0, canRedo: !historyBusy && !lockLevelBusy && redoHistory.length > 0 }}

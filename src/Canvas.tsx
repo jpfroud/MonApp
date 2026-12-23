@@ -173,6 +173,7 @@ const OVERVIEW_ZOOM = 0.35;
 const reactionCountMinimumZoom = 0.55;
 const voteDragThreshold = 5;
 const voteHoldDelay = 500;
+const menuHoldDelay = 500;
 const maximumReactionNotesInView = 120;
 const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, emoji]));
 const OVERVIEW_TILE_SIZE = 1024;
@@ -1559,7 +1560,7 @@ type KeyboardContainer = { kind: 'frame'; id: string }
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
@@ -2303,6 +2304,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const inspectKey = useRef<string | null>(null);
   const connectorKey = useRef<{ code: string; released?: boolean; used?: boolean } | null>(null);
   const commentTap = useRef(false);
+  /** Doigt ou stylet immobile : après un délai, l’appui ouvre le menu à la place du geste commencé. */
+  const menuHold = useRef<{ pointerId: number; screen: Vector; timer: number; opened?: true }>(undefined);
   const [suggestion, setSuggestion] = useState<ConnectorSuggestion>();
   const pendingSuggestion = useRef<ConnectorSuggestion>(undefined);
   const closeSuggestion = useCallback(() => setSuggestion(undefined), []);
@@ -4543,6 +4546,45 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return connector?.epoch === gesture.epoch
       && connector.anchor(gesture.from.objectId)?.createdRevision === gesture.from.createdRevision
       && (!gesture.to || connector.anchor(gesture.to.objectId)?.createdRevision === gesture.to.createdRevision);
+  }
+
+  useEffect(() => () => window.clearTimeout(menuHold.current?.timer), []);
+
+  function endMenuHold() {
+    window.clearTimeout(menuHold.current?.timer);
+    menuHold.current = undefined;
+  }
+
+  function startMenuHold(canvas: HTMLCanvasElement, pointerId: number, screen: Vector) {
+    const hold = { pointerId, screen, timer: window.setTimeout(() => {
+      const action = interaction.current;
+      if (menuHold.current !== hold || activePointer.current !== pointerId || touchGesture.current.navigating || editing.current || reactionPress.current
+        || !current.current.onContextMenu || action && action.kind !== 'move' && action.kind !== 'pan' && action.kind !== 'marquee') return;
+      if (action?.kind === 'pan') viewport.current = action.origin;
+      resetCameraGesture(canvas);
+      touchGesture.current.suppressDoubleClick = true;
+      textLinkPress.current = null;
+      caretPress.current = null;
+      mindMapBranchPress.current = null;
+      backgroundClick.current = false;
+      menuHold.current = { ...hold, opened: true };
+      requestDraw();
+      openContextMenuAt(canvas, screen);
+    }, menuHoldDelay) };
+    menuHold.current = hold;
+  }
+
+  function openContextMenuAt(canvas: HTMLCanvasElement, screen: Vector) {
+    const point = toWorld(screen, viewport.current);
+    const target = hitTest(point);
+    const cell = canWriteCells(target) ? tableCellAt(target, point, viewport.current.zoom) : undefined;
+    if (cell) {
+      const { selection } = current.current.tableCells!;
+      const inside = selection?.id === target!.id && selectedRanges(layoutTable(target!, bounds(target!)).style, selection)
+        .some(range => rangesMeet(range, { ...cell, rows: 1, columns: 1 }));
+      if (!inside) openTableCell(target!, cell, 'choose');
+    }
+    showContextMenu(canvas, screen, point, (target ?? areaAt(point))?.id);
   }
 
   function showContextMenu(canvas: HTMLCanvasElement, screen: Vector, point: Vector, objectId?: string, announceSelection?: () => void) {
@@ -7064,6 +7106,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    endMenuHold();
     wasChosenTable.current = undefined;
     mindMapBranchPress.current = null;
     caretPress.current = null;
@@ -7189,7 +7232,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (!pointInCanvas(start)) return;
+    // Au doigt, « Choisir plusieurs » donne à chaque toucher l’effet de Maj+clic.
+    const tapping = event.pointerType !== 'mouse' && tool === 'select' && current.current.tapToggles === true;
     const notePlacement = current.current.notePlacement;
+    if (tool === 'select' && event.isPrimary && event.pointerType !== 'mouse' && event.button === 0 && current.current.onContextMenu
+      && !tapping && !notePlacement && !current.current.prototypeLink && !editing.current) startMenuHold(canvas, event.pointerId, screen);
     if (notePlacement && canEdit && event.isPrimary && event.button === 0) {
       if (objectsById.current.get(notePlacement.id) !== notePlacement || !canMove(notePlacement)) {
         current.current.onNotePlacementDone?.(notePlacement);
@@ -7298,7 +7345,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    const resizeTarget = selectedResizeTarget(start, event.shiftKey);
+    const resizeTarget = tapping ? undefined : selectedResizeTarget(start, event.shiftKey);
     if (resizeTarget) {
       if (resizeTarget.textRevision !== undefined && current.current.textResizeBusy) {
         resetCameraGesture(canvas);
@@ -7313,7 +7360,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
     }
-    const spacingTarget = event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? spacingTargetAt(start) : undefined;
+    const spacingTarget = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? spacingTargetAt(start) : undefined;
     if (spacingTarget) {
       interaction.current = { kind: 'spacing', ...spacingTarget, start, end: start };
       canvas.style.cursor = spacingCursor[spacingTarget.axis];
@@ -7321,7 +7368,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+    if (!tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       const reaction = stickyReactionAt(screen);
       if (reaction) {
         reactionPress.current = { ...reaction, screen, dragged: false };
@@ -7331,10 +7378,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const under = hitTest(start);
-    const grip = event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    const grip = !tapping && event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && (!under || selectionBackdrop(under)) ? selectionGripAt(start) : undefined;
     const target = grip ? undefined : under;
-    if ((!target || target.type === 'frame') && pointInCanvas(start) && canEdit && tool === 'select' && event.isPrimary && event.button === 0
+    if (!tapping && (!target || target.type === 'frame') && pointInCanvas(start) && canEdit && tool === 'select' && event.isPrimary && event.button === 0
       && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && current.current.onMindMapBranchSelection) {
       const branch = [...mindMapBranches.current].reverse().find(line => hitObject(line, start, viewport.current.zoom, objectsById.current));
       if (branch?.toId) {
@@ -7382,7 +7429,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (target) {
       const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
       const rangeStart = current.current.tableCells?.selection;
-      wasChosenTable.current = selectedIds.length === 1 && selectedIds[0] === target.id && target.type === 'table' ? target.id : undefined;
+      wasChosenTable.current = !tapping && selectedIds.length === 1 && selectedIds[0] === target.id && target.type === 'table' ? target.id : undefined;
       if ((event.shiftKey || extend) && !event.altKey && event.button === 0 && canWriteCells(target)
         && (rangeStart?.id === target.id || extend && !event.shiftKey && wasChosenTable.current)) {
         const cell = tableCellAt(target, start, viewport.current.zoom);
@@ -7392,24 +7439,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           return;
         }
       }
-      const clickedIds = selectTarget(target, selectedIds, event.shiftKey || extend);
+      const clickedIds = selectTarget(target, selectedIds, tapping || event.shiftKey || extend);
       // A modifier click toggles membership. A drag moves only the grabbed object or the existing selection.
       const deferToggle = !touching && canEdit && canMove(target)
         && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
-      const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
-      if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !pressTextLink(target, ids)
+      const ids = tapping ? [...new Set([...selectedIds, ...selectTarget(target, [], false)])]
+        : deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
+      if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !tapping && !pressTextLink(target, ids)
         && event.pointerType === 'mouse' && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
-      if (touching) touch.selection = ids;
-      else if (!deferToggle) onSelection(ids);
+      if (touching) touch.selection = tapping ? clickedIds : ids;
+      else if (!deferToggle) onSelection(tapping ? clickedIds : ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
         prepareMove(target, ids, start, spacing, {
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
-          ...(deferToggle && ids !== selectedIds && { dragSelection: ids }),
+          ...((tapping || deferToggle && ids !== selectedIds) && { dragSelection: ids }),
         });
       }
     } else {
-      const add = event.shiftKey || extend;
-      const area = !add && tool === 'select' && event.isPrimary && event.button === 0 && !event.altKey ? areaAt(start) : undefined;
+      const add = tapping || event.shiftKey || extend;
+      const area = (!add || tapping) && tool === 'select' && event.isPrimary && event.button === 0 && !event.altKey ? areaAt(start) : undefined;
       if (grip) {
         // Sans mouvement, le clic garde son effet : la sélection s’en va, ou passe à l’objet ou à la zone placés dessous.
         const beneath = under ?? area;
@@ -7419,12 +7467,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         requestDraw();
         return;
       }
-      if (!add && (touching ? current.current.touchPans : current.current.dragPans)) {
-        interaction.current = { kind: 'pan', screen, origin: viewport.current, background: true, areaId: area?.id };
+      if ((!add || tapping) && (touching ? current.current.touchPans : current.current.dragPans)) {
+        interaction.current = { kind: 'pan', screen, origin: viewport.current, background: true, areaId: area?.id, ...(tapping && { add: true }) };
         canvas.style.cursor = 'grabbing';
         return;
       }
-      if (area) {
+      if (area && !add) {
         const ids = selectTarget(area, selectedIds, false);
         if (touching) touch.selection = ids;
         else onSelection(ids);
@@ -7451,6 +7499,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (dragging && action.dragSelection) {
       current.current.onSelection(action.dragSelection);
       action.dragSelection = undefined;
+      // Déplacée, la sélection reste ce qu’elle est : le toucher ne retire plus l’objet pris.
+      touchGesture.current.selection = null;
     }
     const { x, y } = action.start;
     if (!shift || !action.lockMoveAxis) action.axis = undefined;
@@ -7584,6 +7634,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.pointerType === 'touch' && !trackedTouch && laserKey.current?.touchId !== event.pointerId) return;
     if (activePointer.current !== null && activePointer.current !== event.pointerId) return;
     const screen = localPoint(event, canvas);
+    if (menuHold.current && !menuHold.current.opened && distance(menuHold.current.screen, screen) > voteDragThreshold) endMenuHold();
     if (laserKey.current && laserKey.current.timer === undefined) {
       if (laserKey.current.touchId !== undefined && laserKey.current.touchId !== event.pointerId) return;
       if (event.pointerType === 'mouse') hoverResize.current = { screen, shift: event.shiftKey };
@@ -7729,6 +7780,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const canvas = surface.current;
     if (!canvas) return;
     const { pointerId } = event;
+    if (menuHold.current?.pointerId === pointerId && !menuHold.current.opened) endMenuHold();
     const held = laserKey.current;
     if (held?.touchId === pointerId) {
       if (!save) { endLaserKey(canvas); return; }
@@ -7826,16 +7878,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'context-menu') {
       const { width, height } = dimensions.current;
       if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
-        const point = toWorld(action.screen, viewport.current);
-        const target = hitTest(point);
-        const cell = canWriteCells(target) ? tableCellAt(target, point, viewport.current.zoom) : undefined;
-        if (cell) {
-          const { selection } = current.current.tableCells!;
-          const inside = selection?.id === target!.id && selectedRanges(layoutTable(target!, bounds(target!)).style, selection)
-            .some(range => rangesMeet(range, { ...cell, rows: 1, columns: 1 }));
-          if (!inside) openTableCell(target!, cell, 'choose');
-        }
-        showContextMenu(canvas, action.screen, point, (target ?? areaAt(point))?.id);
+        openContextMenuAt(canvas, action.screen);
       }
       return;
     }
@@ -7921,7 +7964,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (save && action?.kind === 'pan' && action.background && distance(action.screen, localPoint(event, canvas)) <= 3) {
       backgroundClick.current = true;
       const area = action.areaId ? objectsById.current.get(action.areaId) : undefined;
-      current.current.onSelection(area ? selectTarget(area, [], false) : []);
+      if (!action.add) current.current.onSelection(area ? selectTarget(area, [], false) : []);
+      else if (area) current.current.onSelection(selectTarget(area, current.current.selectedIds, true));
     }
     if (!save || !action || action.kind === 'pan') return;
     const { canEdit, selectedIds, shape, onOperation, onSelection, onToolChange } = current.current;
@@ -8694,8 +8738,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}
         onTouchEnd={event => {
           // Le clic de ce toucher tomberait sur la carte qui vient de s’ouvrir.
-          if (commentTap.current) event.preventDefault();
+          if (commentTap.current || menuHold.current?.opened) event.preventDefault();
           commentTap.current = false;
+          if (menuHold.current?.opened) endMenuHold();
         }}
         onContextMenu={event => {
           textLinkPress.current = null;
@@ -8735,7 +8780,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           doubleClickStartedOnStickySketch.current = false;
           if (usedTemporaryTool || usedReaction || usedZoom || usedSketch) return;
           const { tool, canEdit, prototypeLink, onSelection } = current.current;
-          if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
+          if (touchGesture.current.suppressDoubleClick || current.current.tapToggles || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           if (!pointInCanvas(point)) return;
           const object = hitTest(point);
