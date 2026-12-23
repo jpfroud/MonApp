@@ -215,9 +215,10 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile.',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule.',
+          'Double-cliquez-la pour la voir en grand.',
           '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
-          'Double-cliquez-la pour en choisir une autre : elle garde sa place et sa taille.',
+          'Au clic droit, « Ajouter du contenu » puis « Remplacer l’image » en choisit une autre : elle garde sa place et sa taille.',
         ] },
       ],
       see: ['icones', 'importer', 'accessibilite'],
@@ -243,7 +244,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez des objets : au clic droit, « Ajouter à » puis « Zone » les entoure.',
           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
-          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez son titre.',
+          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez-la.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
@@ -377,7 +378,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
-          'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
+          'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
           'Au clic droit, « Copier le lien » donne une adresse qui ouvre le tableau sur cet objet.',

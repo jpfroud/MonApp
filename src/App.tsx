@@ -23,6 +23,8 @@ import TagControl from './object-bar/TagControl';
 import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from './image-caption';
+import ImageCropper, { CropBar } from './images/ImageCropper';
+import ImageViewer, { canViewImage } from './images/ImageViewer';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
 import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
@@ -161,8 +163,7 @@ import { availableWireframes, wireframeObjects, type WireframeKind } from './wir
 import LiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
 import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, localImageBatchNotice, placeImageDropBatch } from './board-files';
 import { localImageAccept, localImageType, vectorFromText } from './image-formats';
-import { ImageCropDialog, type ImageCropRect } from './ImageCropDialog';
-import { isImageCropRect } from './image-crop-geometry';
+import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
 import { boardSelectionMermaid } from './board-mermaid-export';
@@ -190,7 +191,7 @@ import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { copyOperationId, copySourceId, type ParticipantToolId } from '../server/participant-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionObject } from '../server/board-object-conversion.mjs';
-import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
+import { noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
@@ -2146,7 +2147,7 @@ type ObjectActivityTarget = { id: string; observedRevision: number; connection: 
 type StickyInformation = { revision: number; note: { id: string; type: 'sticky' | NativeInformationType; text: string }; editor: NoteEditor | null };
 type NativeObjectInformation = { scope: 'native-object-information-v1'; revision: number; object: { id: string; type: NativeInformationType; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
-type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController; trigger?: HTMLElement };
+type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController };
 type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null };
 type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
@@ -10168,6 +10169,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [imageCropSource, setImageCropSource] = useState<ImageCropSource>();
   const [imageCropError, setImageCropError] = useState('');
   const [imageCropWriting, setImageCropWriting] = useState(false);
+  const [cropBarHost, setCropBarHost] = useState<HTMLDivElement | null>(null);
   const imageCropRead = useRef<ImageCropTarget | undefined>(undefined);
   const imageCropFlight = useRef<AbortController | undefined>(undefined);
   const imageCropAttempt = useRef<{ key: string; scope: string; id: string } | undefined>(undefined);
@@ -11679,14 +11681,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { content, partial: content.length < whole.length };
   }, [coveredSteps, sync]);
 
-  const duplicateSelection = useCallback(() => {
-    const selection = getSelection();
+  /** Double ces objets à côté d’eux, ou là où Alt+glisser les lâche : `by` est le trajet, `at` la place du pointeur. */
+  const duplicateObjects = useCallback((selection: BoardObject[], drop?: { by: Point; at: Point }) => {
     if (!canEdit || !selection.length) return;
     const { content, partial } = copiedContent(selection);
     if (content.some(object => object.type === 'table')) {
       const onlyTables = content.length === selection.length && selection.every(object => object.type === 'table');
       // Des tableaux libres passent par le serveur, qui les relit lui-même ; avec d’autres objets ou dans une zone, la page décrit tout.
-      const direct = onlyTables && (!sync.tableLayouts || selection.length <= 16 && tableCopyScope() !== null
+      const direct = !drop && onlyTables && (!sync.tableLayouts || selection.length <= 16 && tableCopyScope() !== null
         && (selection.length === 1 || sync.tableIndependentCopyBatches) && selection.every(object => !object.locked && object.frameParentId == null
           && object.groupId == null && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)));
       if (direct) {
@@ -11705,7 +11707,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('Confirmez d’abord la commande précédente.');
       return;
     }
-    if (!workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
+    if (drop && !sync.facilitation && content.some(({ type }) => !workshopCreationAllowed(type))) {
+      setNotice(workshopToolUnavailable);
+      return;
+    }
+    if (!drop && !workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
       const mixed = selection.some(({ type }) => type === 'sticky' || type === 'text');
       const obstacle = mixed && !sync.workshopShapeBatchMixed ? 'La duplication d’une sélection mixte demande une version du serveur compatible.'
         : mixed && selection.some(object => object.type === 'text' && sync.textBackgrounds.has(object.id))
@@ -11728,19 +11734,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
-      const duplicate = copyClipboardScene(portable, undefined, { shapeLabels: supportsShapeLabels(sync) });
-      const ranged = sync.gridNoteEdits && areaGestures.current && !duplicate.gridAreas?.length
-        ? duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync)) : undefined;
+      const center = drop && clipboardSelectionCenter(portable.objects);
+      const duplicate = copyClipboardScene(portable, drop && center && { x: center.x + drop.by.x, y: center.y + drop.by.y },
+        { shapeLabels: supportsShapeLabels(sync) });
+      const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length ? undefined
+        : drop ? pasteIntoGrid(duplicate.objects, projectObjects(sync), [], drop.at, drop.at)
+          : duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync));
       createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
       if (partial) setNotice('Zone dupliquée sans le contenu que le plan masque.');
     }
     catch (error) { setNotice(errorText(error)); }
-  }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
-    selectionReplicationAccess, sync, tableCopyScope, workshopToolAllowed]);
+  }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
+    selectionReplicationAccess, sync, tableCopyScope, workshopCreationAllowed, workshopToolAllowed]);
+  const duplicateSelection = useCallback(() => duplicateObjects(getSelection()), [duplicateObjects, getSelection]);
 
   // Un texte de cellule s’enregistre d’abord : la copie part ensuite, avec la commande à jour.
   const duplicateLatest = useRef(duplicateSelection);
   useLayoutEffect(() => { duplicateLatest.current = duplicateSelection; }, [duplicateSelection]);
+  // Une copie tirée se fait au lâcher, avec ce que le plan masque à ce moment-là et non à l’appui.
+  const dropLatest = useRef(duplicateObjects);
+  useLayoutEffect(() => { dropLatest.current = duplicateObjects; }, [duplicateObjects]);
 
   function duplicateFrameShell(frame: BoardObject, point?: Point) {
     if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
@@ -11776,36 +11789,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }
 
-  function prepareObjectDragCopy(sources: BoardObject[]) {
+  /** Alt+glisser : la copie de Ctrl+D, posée où on la lâche. Une écriture en attente, une manche privée ou un changement de droits l’arrête. */
+  function prepareObjectDragCopy(ids: string[]) {
     const observed = selectionReplicationAccess();
-    const selection = selectionContext.current;
     const connection = socket.current;
     const epoch = privateRoundEpoch.current;
-    const observedRevision = sync.revision;
-    const formats = sources.map(source => sync.richTextFormats.get(source.id));
+    const sources = ids.flatMap(id => sync.objects.get(id) ?? []);
+    const waits = (objects: readonly BoardObject[]) => objects.some(({ id }) => sync.pendingByObject.has(id) || sync.richTextAttempt?.op.objectId === id);
     const current = () => {
       const access = selectionReplicationAccess();
       return Boolean(observed && access?.scope === observed.scope && access.epoch === observed.epoch
-        && socket.current === connection && privateRoundEpoch.current === epoch && selectionContext.current === selection
+        && socket.current === connection && privateRoundEpoch.current === epoch
         && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
-        && !diagramPresentation.current.offerId && sync.noteDragCopies
-        && sources.every((source, index) => isDragCopySource(source, sync.objectDragCopies) && (sync.facilitation || workshopCreationAllowed(source.type))
-          && sync.objects.get(source.id) === source
-          && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
-          && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
+        && !diagramPresentation.current.offerId && !waits(sources) && sources.every(source => sync.objects.get(source.id) === source));
     };
-    if (!sources.length || sources.length > 200 || !current()) return;
-    return { current, place: (translation: Point) => {
-      if (!current()) return;
-      try {
-        const { x, y } = clipboardSelectionCenter(sources);
-        const portable = selectionWithTextFormats(sources, sync);
-        const copy = copyClipboardScene(portable, {
-          x: x + translation.x, y: y + translation.y,
-        }, { shapeLabels: supportsShapeLabels(sync) });
-        createObjects(copy.objects, copy.textFormats, undefined, { observedRevision, sources: sources.map(source => source.id) }, copy.sources);
-      } catch (error) { setNotice(errorText(error)); }
-    } };
+    if (!sources.length || sources.length !== ids.length || !current()) return;
+    const { content } = copiedContent(sources);
+    if (waits(content)) return;
+    try {
+      return { objects: detachExternalLinks(content, id => getProjectedObject(sync, id)), current,
+        place: (by: Point, at: Point) => { if (current()) dropLatest.current(sources, { by, at }); } };
+    } catch { return; }
   }
 
   async function createBreakoutCopies(sourceId: string, count: number) {
@@ -13875,8 +13879,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Panneau de la barre demandé par un menu ou le canevas ; il s’ouvre une seule fois.
   const [barRequest, setBarRequest] = useState<{ id: string; done: () => void }>();
   const openBarPanel = (id: string) => setBarRequest({ id, done: () => setBarRequest(undefined) });
+  const [viewedImageId, setViewedImageId] = useState<string>();
+  const openImage = useCallback((image: BoardObject) => setViewedImageId(image.id), []);
+  const viewedImage = canvasObjects.find(object => object.id === viewedImageId && canViewImage(object));
+  // Retirée ou masquée pendant qu’on la regarde, l’image ne rouvre pas toute seule à son retour.
+  useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
+  function editImageCaption(id: string) {
+    onSelection([id]);
+    openBarPanel('caption');
+  }
   const reactionButton = useRef<HTMLButtonElement>(null);
-  const cropButton = useRef<HTMLButtonElement>(null);
   const labelEdits = useRef<Promise<unknown>>(Promise.resolve());
   const editorLockObject = board.role === 'editor' && !facilitating && isLockReadTarget(selected, sync) && selected.locked ? selected : undefined;
   const confirmedEditorLock = editorLockObject && (panel === 'properties' || editorLockObject.type === 'sticky'
@@ -16306,11 +16318,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return imageCropRead.current === target && !target.controller.signal.aborted && authorizeImageCrop(target.lease);
   }
 
-  async function openImageCrop(object: BoardObject, trigger?: HTMLElement) {
+  async function openImageCrop(object: BoardObject) {
     const lease = captureImageCropLease();
     if (!lease || imageCropFlight.current || !canCropImage(object) || sync.objects.get(object.id) !== object) return;
     imageCropRead.current?.controller.abort();
-    const target = { object, lease, controller: new AbortController(), trigger };
+    const target = { object, lease, controller: new AbortController() };
     imageCropRead.current = target;
     setImageCropTarget(target);
     setImageCropSource(undefined);
@@ -16351,8 +16363,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const activeImageCrop = dialog === 'image-crop' && imageCropTarget && !imageCropTarget.controller.signal.aborted
     && isImageCropLeaseCurrent(imageCropTarget.lease) && canCropImage(cropLiveObject)
     && (cropLiveObject === imageCropTarget.object || imageCropWriting) ? imageCropTarget : undefined;
-  const imageCropFocus = activeImageCrop?.trigger?.isConnected ? activeImageCrop.trigger
-    : canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]');
   useLayoutEffect(() => {
     if (imageCropTarget && (!activeImageCrop || !authorizeImageCrop(imageCropTarget.lease))) closeImageCrop();
   }, [activeImageCrop, authorizeImageCrop, closeImageCrop, imageCropTarget]);
@@ -16435,8 +16445,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       content.push(menuItem('Contenu', 'Étiquettes', 'tag', () => openBarPanel('tags')));
     }
 
+    if (canViewImage(single)) content.push(menuItem('Contenu', 'Voir en grand', 'expand', () => openImage(single)));
     if (single?.type === 'image' && canEdit && !single.locked && !linkedCopyIds.has(single.id)) {
       content.push(menuItem('Contenu', hasImageCaption(single) ? 'Modifier la légende' : 'Ajouter une légende', 'text', () => openBarPanel('caption')));
+      if (workshopImagesAllowed) content.push(menuItem('Contenu', 'Remplacer l’image', 'upload', () => chooseLocalImage(single)));
       if (hasImageCaption(single)) content.push(menuItem('Contenu', imageCaptionHidden(single) ? 'Afficher la légende' : 'Masquer la légende', 'text',
         () => updateObject(imageCaptionPatch(!imageCaptionHidden(single)))));
     }
@@ -17051,8 +17063,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function imageControls(image: BoardObject) {
     return <BarGroup>
       {pictogramTarget && <PictogramColors key={pictogramTarget.id} target={pictogramTarget} library={sync.iconLibrary} apply={next => recolorPictogram(pictogramTarget, next)}/>}
-      {cropToolbarImage && <BarAction ref={cropButton} label="Recadrer l’image" icon={<Crop size={17} aria-hidden="true"/>} expanded={dialog === 'image-crop'}
-        run={() => void openImageCrop(cropToolbarImage, cropButton.current ?? undefined)}/>}
+      {cropToolbarImage && <BarAction label="Recadrer l’image" icon={<Crop size={17} aria-hidden="true"/>} expanded={dialog === 'image-crop'}
+        run={() => void openImageCrop(cropToolbarImage)}/>}
       {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}
         icon={<Link2 size={17} aria-hidden="true"/>} className={image.linkUrl ? 'object-bar__button--set' : ''} busy={sync.pendingByObject.has(image.id)}
         run={() => openQuickDestination(image)}/>}
@@ -18003,7 +18015,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           stickyReactionNames={stickyReactionNames}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined}
           voteMarks={voteMarks}
-          world={(coveredSteps.panels.length > 0 || (privateRoundActive && !presenting)) && <>
+          world={(coveredSteps.panels.length > 0 || (privateRoundActive && !presenting) || activeImageCrop) && <>
+            {activeImageCrop && imageCropSource && <ImageCropper key={activeImageCrop.object.id} image={activeImageCrop.object} sourceUrl={imageCropSource.originalUrl}
+              pixelWidth={imageCropSource.pixelWidth} pixelHeight={imageCropSource.pixelHeight} initialCrop={imageCropSource.crop} bar={cropBarHost} surface={boardSurface}
+              onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
           </>}
@@ -18032,10 +18047,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
-          onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
+          onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
           textResizeRevision={sync.textResize ? scene.observedRevision : undefined}
           textResizeBusy={sync.textResize && (!sync.ready || !sync.writeAllowed || !!selected && sync.pendingByObject.has(selected.id))}
@@ -18059,8 +18074,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           gridAreaPreview={pendingGridPreview ?? scene.gridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
-          objectDragCopies={sync.objectDragCopies}
-          prepareObjectDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
+          prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
@@ -18180,6 +18194,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {exportPicking && canReplicateContent && <ExportAreaPicker currentView={() => viewCenter.current} onSelect={reviewExportArea} onCancel={() => reviewExportArea()}/>}
         {following && !presenting && !navigationFrame && <FollowFrame color={peers.find(peer => peer.userId === following.userId)?.color}/>}
         <div className="board-banners">
+          {activeImageCrop && <div ref={setCropBarHost}>{!imageCropSource && <CropBar status="Chargement de l’image originale…" error={imageCropError}
+            cancel={() => closeToBoard(closeImageCrop)}/>}</div>}
           {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
             place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
             cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}
@@ -18309,7 +18325,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
             : canEdit && (!privateRoundActive || id === 'sticky') && canvasToolAllowed(hiddenFromMe, id)))}
           can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, live: status === 'live', copy: canReplicateContent, rich: Boolean(richTextScope),
-            dragCopy: canReworkSelection && sync.noteDragCopies, replicate: canReplicateSelection, anyStyle: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
+            dragCopy: canReworkSelection, replicate: canReplicateSelection, anyStyle: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
             lock: lockKeys, animatorLock: lockKeys && ownerLocks, notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
             shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser && !presentationOffer, chat: canChat,
             move: !viewIsHeld, present: !sharedMode && !navigationFrame && !viewIsHeld }}/>
@@ -18876,15 +18892,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <p role="status"><strong>Dernière modification par</strong> {currentStickyInformationResult
         ? noteEditorName(currentStickyInformationResult.data?.editor ?? undefined) : 'Chargement…'}</p>
     </Dialog>}
-    {activeImageCrop && (imageCropSource
-      ? <ImageCropDialog DialogComponent={Dialog} sourceUrl={imageCropSource.originalUrl} pixelWidth={imageCropSource.pixelWidth}
-          pixelHeight={imageCropSource.pixelHeight} initialCrop={imageCropSource.crop} onClose={closeImageCrop}
-          restoreFocus={imageCropFocus}
-          onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>
-      : <Dialog title="Recadrer l’image" icon="frame" onClose={closeImageCrop}
-          restoreFocus={imageCropFocus}>
-          <p role={imageCropError ? 'alert' : 'status'}>{imageCropError || 'Chargement de l’image originale…'}</p>
-        </Dialog>)}
+    {viewedImage && <ImageViewer key={viewedImage.id} image={viewedImage} close={() => setViewedImageId(undefined)} restoreFocus={focusBoardSurface}/>}
     {lineEndSource && lineEndDraft && <Dialog title="Raccorder une extrémité" icon="connector" onClose={closeLineEnd}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[data-testid="board-canvas"]')}>
       <form className="stack-form" onSubmit={event => {

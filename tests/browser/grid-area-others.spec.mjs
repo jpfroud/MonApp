@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { areaBoard, canvas, gridOf, item, joinBoard } from './area-board-support.mjs';
-import { redoReady, undoReady } from './support.mjs';
+import { redoReady, undoReady, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -131,6 +133,8 @@ test('une grille mêlée se double, se copie et se supprime avec son contenu', a
   expect(await held()).toEqual([true, true]);
   await undo(page);
   await expect.poll(count).toEqual([1, 1, 1, 1]);
+  // Le serveur a retiré le double avant que la page l’apprenne : y cliquer trop tôt choisirait ce double, sur le point de partir.
+  await redoReady(page);
   // Un post-it et la forme choisis ensemble partent, puis reviennent à leur place.
   const before = await board.contents();
   await mouse.click(-430, -230);

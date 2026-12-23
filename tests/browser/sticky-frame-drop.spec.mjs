@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties, undoReady, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 const startView = { x: 360, y: 240, zoom: 1 };
 const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });

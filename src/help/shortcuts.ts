@@ -123,7 +123,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       can.copy ? { label: 'Copier, couper, coller', keys: '`Mod` + `C`, `X` ou `V`' } : { label: 'Coller', keys: '`Mod` + `V`' },
       { label: 'Dupliquer', keys: '`Mod` + `D`', also: 'copie double' },
       can.dragCopy && { label: 'Tirer une copie', keys: '`Alt` + glisser', also: 'dupliquer' },
-      add && can.replicate && { label: 'Dupliquer une zone sans son contenu', keys: '`Alt` + `Maj` + glisser le titre', also: 'tirer copie vide' },
+      add && can.replicate && { label: 'Dupliquer une zone sans son contenu', keys: '`Alt` + `Maj` + glisser la zone', also: 'tirer copie vide' },
       can.replicate && { label: can.anyStyle ? 'Copier le style' : 'Copier le style d’une forme ou d’un texte', keys: '`Mod` + `Alt` + `C`', also: 'couleur mise en forme' },
       can.replicate && { label: can.anyStyle ? 'Appliquer le style' : 'Appliquer le style à une forme ou à un texte', keys: '`Mod` + `Alt` + `V`', also: 'couleur mise en forme' },
       { label: 'Déplacer d’un point, ou de dix', keys: '`←` `↑` `→` `↓`, avec `Maj`', also: 'bouger flèches' },

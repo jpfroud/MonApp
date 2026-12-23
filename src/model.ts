@@ -807,8 +807,8 @@ export interface CanvasProps {
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
   readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
-  objectDragCopies?: boolean;
-  prepareObjectDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;
+  /** `objects` : tout ce que la copie emporte, à peindre pendant le geste. `at` : où le pointeur lâche. */
+  prepareObjectDragCopy?: (ids: string[]) => { objects: BoardObject[]; current: () => boolean; place: (translation: Point, at: Point) => void } | undefined;
   shapeRotationDrag?: { objectId: string; prepare: (source: BoardObject) => {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
@@ -842,6 +842,10 @@ export interface CanvasProps {
   onDeleteSelection?: () => void;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
+  /** Double-clic sur une image sans lien : elle s’ouvre en grand, en lecture aussi. */
+  onOpenImage?: (object: BoardObject) => void;
+  /** Crayon de la légende, au survol d’une image. */
+  onEditCaption?: (id: string) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;
   onDropLocalPdf?: (file: File, point: Point) => void;
