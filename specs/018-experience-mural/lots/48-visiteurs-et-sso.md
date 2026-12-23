@@ -93,7 +93,7 @@ Restent, sans être corrigés :
 Ce que le code impose, à lire avant d’écrire :
 
 - `linkDomain` (`server/visitor-links.mjs`) range le droit dans l’empreinte du lien. Le jeton, lui, ne dépend que de l’identifiant du lien : `linkKey.recall` permet de recalculer l’empreinte pour l’autre droit. Un lien d’avant la clé ne le permet pas ; il garde le remplacement, avec sa question.
-- Le témoin du visiteur porte aussi le droit (`c1.`, `oc1.`, `or1.`), et `visitor-live.mjs` compte les places et ouvre la présence d’après ce préfixe. Garder les personnes présentes demande de séparer le droit du témoin, ou de rendre un nouveau témoin à la relecture. Le droit se lit alors dans la base à chaque écriture, jamais dans le témoin.
+- Le témoin du visiteur porte aussi le droit (`c1.`, `oc1.`, `o1.`), et `visitor-live.mjs` compte les places et ouvre la présence d’après ce préfixe. Garder les personnes présentes demande de séparer le droit du témoin, ou de rendre un nouveau témoin à la relecture. Le droit se lit alors dans la base à chaque écriture, jamais dans le témoin.
 - L’empreinte d’organisation (`stamp`) contient le droit : la recalculer dans la même transaction, par `judge`.
 - L’adresse contient `contribution=1`, qui ne sert qu’au texte d’entrée. Elle doit devenir la même pour les deux droits.
 - Une image antérieure doit refuser un lien dont le droit a changé, jamais lui rendre l’ancien.
