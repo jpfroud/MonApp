@@ -7,6 +7,13 @@ export const emojiDrawingPattern = /^(?:<\/?(?:g|path|circle|ellipse|defs|clipPa
 
 const list = /^[a-f\d]{2,6}(?:-[a-f\d]{2,6}){0,9}(?:,[a-f\d]{2,6}(?:-[a-f\d]{2,6}){0,9}){0,47}$/u;
 const compress = promisify(gzip);
+/** Compressions simultanées : au-delà, la réponse part telle quelle plutôt que d’occuper tous les fils du serveur. */
+const mostCompressions = 2;
+let compressions = 0;
+async function lighter(body) {
+  compressions++;
+  try { return await compress(body, { level: 1 }); } finally { compressions--; }
+}
 
 let read;
 /** Dessins par identifiant, lus à la première demande : presque 8 Mo une fois dépliés. */
@@ -27,9 +34,10 @@ export async function emojiDrawingsAnswer({ searchParams }, compressed) {
   const asked = [...new Set(ids[0].split(','))];
   const known = asked.filter(id => drawings.has(id));
   const body = Buffer.from(JSON.stringify({ drawings: Object.fromEntries(known.map(id => [id, drawings.get(id)])) }));
+  const lightened = compressed && compressions < mostCompressions;
   return {
-    body: compressed ? await compress(body, { level: 6 }) : body,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding', ...(compressed && { 'Content-Encoding': 'gzip' }),
+    body: lightened ? await lighter(body) : body,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', Vary: 'Accept-Encoding', ...(lightened && { 'Content-Encoding': 'gzip' }),
       'Cache-Control': known.length === asked.length ? 'public, max-age=31536000, immutable' : 'no-store' },
   };
 }

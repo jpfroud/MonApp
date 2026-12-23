@@ -5,13 +5,14 @@ import ToolPanel from './ToolPanel';
 
 export type TablesPanelChoice = 'table' | 'dynamic' | 'free' | 'grid' | 'planner';
 
+/** Dans l’ordre de Mural ; la grille, que Mural choisit dans la barre de la zone, vient en dernier. */
 const choices = [
-  { kind: 'table', label: 'Tableau' },
-  { kind: 'dynamic', label: 'Tableau dynamique' },
-  { kind: 'free', label: 'Zone libre' },
-  { kind: 'grid', label: 'Zone en grille' },
-  { kind: 'planner', label: 'Planificateur' },
-] as const satisfies readonly { kind: TablesPanelChoice; label: string }[];
+  { kind: 'free', label: 'Zone libre', use: 'Réunissez du contenu et déplacez-le d’un bloc.' },
+  { kind: 'dynamic', label: 'Tableau dynamique', use: 'Rangez post-it et images dans des cases qui s’agrandissent.' },
+  { kind: 'table', label: 'Tableau', use: 'Écrivez dans des lignes et des colonnes.' },
+  { kind: 'planner', label: 'Planificateur', use: 'Suivez l’avancement, colonne par colonne.' },
+  { kind: 'grid', label: 'Zone en grille', use: 'Les post-it s’y rangent tout seuls.' },
+] as const satisfies readonly { kind: TablesPanelChoice; label: string; use: string }[];
 
 export default function TablesPanel({ available, place, surface, close }: {
   available: (kind: TablesPanelChoice) => boolean;
@@ -20,13 +21,12 @@ export default function TablesPanel({ available, place, surface, close }: {
   close: () => void;
 }) {
   const { preview, handlers } = usePlacementDrag(place, { allowed: available });
-  return <ToolPanel id="tables-panel" title="Tableaux et zones" className="tables-panel" close={close}
-    hint="Structurez en tableau, ou regroupez du contenu dans une zone pour le déplacer d’un bloc.">
-    <div className="tool-panel__body tool-panel__tiles" onKeyDown={navigateChoiceGrid}>
-      {choices.filter(({ kind }) => available(kind)).map(({ kind, label }) =>
-        <button type="button" key={kind} className="tool-tile" data-kind={kind} {...handlers(kind)}>
+  return <ToolPanel id="tables-panel" title="Tableaux et zones" className="tables-panel" close={close}>
+    <div className="tool-panel__body tables-panel__cards" onKeyDown={navigateChoiceGrid}>
+      {choices.filter(({ kind }) => available(kind)).map(({ kind, label, use }) =>
+        <button type="button" key={kind} className="tool-tile" data-kind={kind} aria-label={label} aria-describedby={`tables-panel-${kind}`} {...handlers(kind)}>
           <span className="tool-tile__art" aria-hidden="true">{Array.from({ length: kind === 'table' || kind === 'dynamic' ? 9 : kind === 'grid' || kind === 'planner' ? 6 : 3 }, (_, index) => <i key={index}/>)}</span>
-          <span>{label}</span>
+          <span className="tables-panel__text"><strong>{label}</strong><small id={`tables-panel-${kind}`}>{use}</small></span>
         </button>)}
     </div>
     <PlacementPreview surface={surface} box={preview} className="placement-preview--area"/>
