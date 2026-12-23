@@ -36,8 +36,8 @@ export async function gridBoard(t, notes, { w = 470, others = [] } = {}) {
   const made = await organize(owner, { x: 300, y: 100, w, text: 'Grille' }, notes.map(note => note.id));
   assert.equal(made.status, 200, JSON.stringify(made.data));
 
-  async function open(user) {
-    const live = connectBoard(app.url, imported.data.board.id, user.cookie, [['account', user.id]]);
+  async function open(user, features = []) {
+    const live = connectBoard(app.url, imported.data.board.id, user.cookie, [['account', user.id], ...features.map(name => [name, '1'])]);
     await live.open;
     const snapshot = await live.next(message => message.type === 'snapshot');
     const applied = [];
@@ -53,9 +53,9 @@ export async function gridBoard(t, notes, { w = 470, others = [] } = {}) {
       const reply = await live.next(message => message.op?.id === id || message.opId === id);
       return { ...reply, op };
     }
-    async function batch(bodies, type = 'op-batch-area') {
+    async function batch(bodies, type = 'op-batch-area', extra) {
       const operations = bodies.map(body => ({ id: randomUUID(), ...body }));
-      const command = { type, id: randomUUID(), draftScope: snapshot.draftScope, operations };
+      const command = { type, id: extra ? operations[0].id : randomUUID(), draftScope: snapshot.draftScope, operations, ...extra };
       live.send(command);
       const reply = await live.next(message => message.id === command.id && message.type === 'batch-error' || message.op?.id === operations.at(-1).id);
       return { ...reply, command };

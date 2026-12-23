@@ -14,3 +14,11 @@ test('an area is painted after the area that holds it, whatever their creation o
   assert.deepEqual(names(objects), ['note', 'leaf', 'middle', 'root', 'other', 'front'], 'the given list is left as it is');
   assert.deepEqual(names(orderObjects([area('b', { frameParentId: 'gone' }), area('a', { layer: -1 })])), ['a', 'b']);
 });
+
+test('a grid is painted after the free areas, even one drawn around it later', () => {
+  const grid = area('grid', { gridArea: { version: 1, noteIds: [] } });
+  const objects = [grid, area('around'), area('inner', { frameParentId: 'around' }), area('front', { layer: 9 }), note('note')];
+  assert.deepEqual(names(orderObjects(objects)), ['around', 'front', 'inner', 'grid', 'note']);
+  const second = area('second', { gridArea: { version: 1, noteIds: [] }, layer: -1 });
+  assert.deepEqual(names(orderObjects([grid, second, area('around')])), ['around', 'second', 'grid'], 'entre deux grilles, le calque décide');
+});

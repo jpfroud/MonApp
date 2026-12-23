@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
+import { sceneBounds } from './shape-rotation.mjs';
 import { portableTableFields } from './table-field-data.mjs';
 import { identifier, invalid, RequestError, requiredText, requireRecord } from './validation.mjs';
 
@@ -60,9 +61,10 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
   const key = (userId, id) => `${prefix(userId)}:${identifier(id)}`;
   const about = row => JSON.parse(row.about);
 
+  /** La taille permet de poser un contenu avant de l’avoir lu ; les tout premiers enregistrés n’en ont pas, une taille courante suffit. */
   function summary(userId, row) {
-    const { objects, bytes } = about(row);
-    return { id: row.id.slice(prefix(userId).length + 1), name: row.name, createdAt: row.created_at, updatedAt: row.updated_at, objects, bytes };
+    const { objects, bytes, w = 240, h = 240 } = about(row);
+    return { id: row.id.slice(prefix(userId).length + 1), name: row.name, createdAt: row.created_at, updatedAt: row.updated_at, objects, bytes, w, h };
   }
 
   function rows(userId) {
@@ -170,8 +172,9 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         const { organizationId } = requireCopy(source, userId, principal);
         requireRoom(rows(userId), bytes);
         const time = new Date().toISOString();
+        const { w, h } = sceneBounds(scene.objects);
         statement.insert.run(target, name, userId, time, time);
-        statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, digest, boardId: source, ...(organizationId && { organizationId }) }));
+        statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, w, h, digest, boardId: source, ...(organizationId && { organizationId }) }));
         statement.write.run(target, 'scene', payload);
         recordCopy(organizationId, source, userId, time);
         return { item: summary(userId, statement.find.get({ userId, id: target })), created: true };
