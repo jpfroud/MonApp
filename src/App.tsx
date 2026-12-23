@@ -109,7 +109,7 @@ import RefusedText from './facilitation/RefusedText';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
 import { useVoting } from './facilitation/use-voting';
-import { memberVoting, type VotingResults as VotingSessionResults } from './facilitation/voting-api';
+import { memberVoting, requestVoting, VotingRequestError, type VotingResults as VotingSessionResults } from './facilitation/voting-api';
 import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
 import VotingSteps from './facilitation/VotingSteps';
@@ -5182,7 +5182,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
-  useEffect(() => { votingChanged.current = voting.changed; }, [voting.changed]);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
   /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
@@ -5256,6 +5255,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
   const showVotes = ({ id, name, voters, entries }: Pick<VotingSessionResults, 'id' | 'name' | 'voters' | 'entries'>) =>
     setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });
+  useEffect(() => {
+    const controller = new AbortController();
+    votingChanged.current = () => {
+      voting.changed();
+      // Les totaux affichés, parfois ceux d’un vote plus ancien, partent avec le vote que l’animation efface.
+      const id = shownVotes?.id;
+      if (id) requestVoting<unknown>({ ...votingAccess, path: `${votingAccess.path}/${id}` }, controller.signal).catch(failure => {
+        if (failure instanceof VotingRequestError && failure.status === 404) setShownVotes(shown => shown?.id === id ? undefined : shown);
+      });
+    };
+    return () => controller.abort();
+  }, [voting.changed, votingAccess, shownVotes?.id]);
   // Un nouveau vote remplace les totaux affichés du précédent.
   useEffect(() => { if (voting.round?.id) setShownVotes(undefined); }, [voting.round?.id]);
   const voteMarks = useMemo(() => {

@@ -301,11 +301,15 @@ test('a vote that starts, ends or is erased is told at once, without saying anyt
   const id = randomUUID();
   for (const body of [{ action: 'start', id, name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null }, { action: 'close', id }, { action: 'delete', id }]) {
     const marks = [member.frames.length, ana.frames.length];
-    const sentAt = performance.now();
     await command('/voting', body);
     assert.deepEqual(await member.next(({ type }) => type === 'voting-changed', marks[0]), { type: 'voting-changed' });
     assert.deepEqual(await ana.next(({ type }) => type === 'visitor-voting', marks[1]), { type: 'visitor-voting' });
-    assert.ok(performance.now() - sentAt < 1000);
+    // La même demande rejouée ne change rien : personne n’est prévenu.
+    const replayed = [member.frames.length, ana.frames.length];
+    await command('/voting', body);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.ok(!member.frames.slice(replayed[0]).some(({ type }) => type === 'voting-changed'));
+    assert.ok(!ana.frames.slice(replayed[1]).some(({ type }) => type === 'visitor-voting'));
   }
 });
 

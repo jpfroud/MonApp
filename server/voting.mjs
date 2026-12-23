@@ -341,7 +341,8 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
           voters: results?.responseCount ?? null, voteCount: results?.voteCount ?? null, entries: results?.entries ?? null, omitted: results?.omittedEntryCount ?? 0, withheld: Boolean(results?.withheld) } };
       }, 'DEFERRED');
     },
-    change(boardId, userId, input, principal) {
+    /** `changed` : appelé si un vote commence, finit ou s’efface vraiment ; une demande rejouée ne change rien. */
+    change(boardId, userId, input, principal, changed = () => {}) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, input.action === 'vote' ? undefined : canModerate, principal);
         const facilitates = input.action !== 'vote' && canFacilitate(board, userId);
@@ -350,6 +351,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
         }
         if (input.action === 'vote') vote(boardId, userId, input, members);
         else {
+          const before = JSON.stringify(byId.get(boardId, input.id));
           for (const table of [members, visitors]) table.forget.run(boardId, boardId);
           if (input.action === 'start') start(boardId, input);
           const row = byId.get(boardId, input.id);
@@ -366,6 +368,7 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
             remove.run(boardId, row.id);
             recordDeletion(boardId, userId);
           }
+          if (JSON.stringify(byId.get(boardId, input.id)) !== before) changed();
         }
         return memberState(board, userId);
       });

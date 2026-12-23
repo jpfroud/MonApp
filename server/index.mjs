@@ -3265,12 +3265,13 @@ export function createMonAppServer({
         }
         limitActivity('member', user.id);
         const input = votingAction(await readJson(request, false, 32 * 1024));
+        let changed = false;
         const snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
-          return store.voting.change(boardId, user.id, input, principal);
+          return store.voting.change(boardId, user.id, input, principal, () => { changed = true; });
         });
         if (input.action === 'start') live.votingStarted(boardId);
-        if (input.action !== 'vote') {
+        if (changed) {
           live.votingChanged(boardId);
           visitorPresence?.votingChanged(boardId);
         }

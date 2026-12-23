@@ -568,6 +568,9 @@ test('a vote starts, ends and shows its results on the other pages without waiti
     // L’heure où le vote paraît puis disparaît se prend dans la page : l’essai lui-même ne la retarde pas.
     for (const view of [member, visitor]) await view.evaluate(() => {
       window.voteSeen = [];
+      // Sans la relecture périodique, toutes les deux ou trois secondes, seul le signal du serveur peut montrer le vote.
+      const wait = window.setTimeout.bind(window);
+      window.setTimeout = (run, delay, ...input) => delay === 2000 || delay === 3000 ? 0 : wait(run, delay, ...input);
       let shown = false;
       new MutationObserver(() => {
         const now = Boolean(document.querySelector('[aria-label="Vote en cours"]'));
@@ -581,8 +584,9 @@ test('a vote starts, ends and shows its results on the other pages without waiti
       expect((await owner.request.post(`${path}/voting`, { headers: account, data })).status()).toBe(200);
       for (const view of [member, visitor]) await expect.poll(() => view.evaluate(() => window.voteSeen.length)).toBe(sentAt.length);
     };
+    let id;
     for (let round = 0; round < 3; round++) {
-      const id = randomUUID();
+      id = randomUUID();
       await change({ action: 'start', id, name: `Tour ${round + 1}`, votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
       await change({ action: 'close', id });
     }
@@ -590,9 +594,12 @@ test('a vote starts, ends and shows its results on the other pages without waiti
       const delays = (await view.evaluate(() => window.voteSeen)).map((seen, index) => seen - sentAt[index]);
       test.info().annotations.push({ type: 'délais', description: delays.join(' ') });
       console.log('délais du vote (ms) :', delays.join(' '));
-      // Une relecture toutes les deux ou trois secondes ne tiendrait pas six fois de suite sous cette borne.
-      expect(Math.max(...delays)).toBeLessThan(1200);
       await expect(view.getByText('Vote terminé', { exact: false }).first()).toBeVisible();
     }
+    // Un membre regarde les totaux, un visiteur aussi : effacé, le vote quitte les deux écrans.
+    await member.getByRole('button', { name: /résultats/iu }).first().click();
+    expect((await owner.request.post(`${path}/voting`, { headers: account, data: { action: 'delete', id } })).status()).toBe(200);
+    await expect(visitor.getByText('Vote terminé', { exact: false })).toHaveCount(0);
+    await expect(member.getByRole('region', { name: 'Vote terminé', exact: true })).toHaveCount(0);
   } finally { for (const close of cleanup.reverse()) await close(); }
 });
