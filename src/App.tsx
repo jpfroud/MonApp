@@ -16540,7 +16540,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEdit) actions.push(...comment);
     if (canEdit) {
       if (offered('sticky')) actions.push(menuItem('Ajout', 'Ajouter un post-it', 'note', () => insertContextSticky(context.point)));
-      if (offered('text')) actions.push(menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
+      if (offered('text') && !privateRoundActive) actions.push(menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
       actions.push(...comment);
       if (offered('tables') && canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
         actions.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));

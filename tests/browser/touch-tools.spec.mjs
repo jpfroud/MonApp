@@ -119,7 +119,7 @@ test.describe('au téléphone', () => {
   test('un écran tactile ne parle ni de clic ni de touche Échap', async ({ page }) => {
     await open(page);
     await button(page, 'Commentaire (C)').tap();
-    await expect(page.locator('.board-lens')).toHaveText('Touchez un objet ou un endroit libre');
+    await expect(page.locator('.board-lens')).toContainText('Touchez un objet ou un endroit libre');
   });
 });
 

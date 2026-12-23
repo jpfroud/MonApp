@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { contextCommand, grantByApi, openAtStartView, registerByApi, undoReady } from './support.mjs';
 import { finger, holdFor } from './touch-support.mjs';
+import { enterVisit, newId, phoneContext, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const objectMenu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -24,7 +25,7 @@ async function open(page) {
     objects: async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects };
 }
 
-for (const [size, viewport] of Object.entries({ 390: { width: 390, height: 844 }, 820: { width: 820, height: 1180 } })) {
+for (const [size, viewport] of Object.entries({ 390: { width: 390, height: 844 }, 820: { width: 820, height: 1180 }, 1180: { width: 1180, height: 820 } })) {
   test.describe(`${size} px`, () => {
     test.use({ viewport, hasTouch: true, reducedMotion: 'reduce' });
 
@@ -77,6 +78,55 @@ for (const [size, viewport] of Object.entries({ 390: { width: 390, height: 844 }
     });
   });
 }
+
+for (const role of ['viewer', 'commenter']) test(`l’appui long d’un ${role === 'viewer' ? 'lecteur' : 'commentateur'} permet de choisir, sans rien modifier`, async ({ browser, baseURL, page }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const [email] = await Promise.all([registerByApi(reader, 'Noa au doigt'), registerByApi(page, 'Anne')]);
+    const objects = [-120, 0].map(x => ({ id: randomUUID(), type: 'sticky', text: `Note ${x}`, x, y: -200, w: 90, h: 90 }));
+    const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Rôles au doigt', objects } })).json();
+    await grantByApi(page, id, email, role);
+    await openAtStartView(reader, id, undefined, page);
+    const box = await reader.getByTestId('board-canvas').boundingBox();
+    const at = (x, y) => ({ x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y });
+    await holdFor(reader, at(-75, -155), objectMenu(reader));
+    for (const name of ['Supprimer', 'Dupliquer']) await expect(objectMenu(reader).getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+    await objectMenu(reader).getByRole('menuitem', { name: 'Choisir plusieurs', exact: true }).tap();
+    const second = at(45, -155);
+    await reader.touchscreen.tap(second.x, second.y);
+    await expect(choosing(reader).getByRole('status')).toHaveText('2 objets choisis');
+    await button(choosing(reader), 'Terminé').tap();
+    const empty = at(0, 60);
+    await holdFor(reader, empty, boardMenu(reader));
+    for (const name of ['Rétablir', 'Coller ici', 'Ajouter un post-it']) await expect(boardMenu(reader).getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+for (const role of ['contribute', 'read']) test(`visiteur, lien « ${role} » : l’appui long choisit plusieurs objets`, async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Certificats TLS jetables requis.');
+  const objects = [-120, 0].map(x => ({ id: newId(), type: 'sticky', text: `Note ${x}`, x, y: -200, w: 90, h: 90, color: '#fff1a5' }));
+  const board = await visitorBoard(browser, { objects });
+  try {
+    const { address } = await board.link({ role });
+    // L’émulation complète d’un téléphone n’existe pas sous Firefox.
+    const guest = await board.open({ ...phoneContext, isMobile: false });
+    const writes = board.watchWrites(guest);
+    await enterVisit(guest, address, role === 'contribute' ? { name: 'Ana' } : {});
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    const at = (x, y) => ({ x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y });
+    const menu = guest.getByRole('menu');
+    await holdFor(guest, at(-75, -155), menu);
+    await expect(menu.getByRole('menuitem', { name: 'Supprimer', exact: true })).toHaveCount(role === 'read' ? 0 : 1);
+    await menu.getByRole('menuitem', { name: 'Choisir plusieurs', exact: true }).tap();
+    const second = at(45, -155);
+    await guest.touchscreen.tap(second.x, second.y);
+    await expect(choosing(guest).getByRole('status')).toHaveText('2 objets choisis');
+    await button(choosing(guest), 'Terminé').tap();
+    await expect(choosing(guest)).toHaveCount(0);
+    expect(writes).toEqual([]);
+  } finally { await board.close(); }
+});
 
 test.describe('ce que l’appui long laisse en paix', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
