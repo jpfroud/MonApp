@@ -73,4 +73,32 @@
 
 **Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
 
-Reste : les points 5 à 8.
+**Contrôles des points 1, 3 et 4**, 23 décembre 2026 : dix-neuf fichiers de parcours sous Chromium, Firefox et WebKit, 98 essais sur chacun, aucun échec, puis suite produit complète après la fusion du lot 08, 2 424 essais réussis, aucun échec, 63 ignorés faute de réglage ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Après la fusion du lot 08, treize fichiers rejoués sous Chromium et trois sous Firefox, aucun échec ; WebKit pas encore. Après celle du lot 11 : types et construction seulement. Pas essayé : dans un navigateur, une grille entière supprimée avec un post-it voté ou verrouillé, ou annulée plus de trente minutes après.
+
+**Limites laissées par la relecture de sécurité.** Le serveur mesure les colonnes d’un tableau après les avoir lues, et compte un lot de zone mal formé après l’avoir analysé. Un ordre de grille annoncé avec des identifiants inventés reste tel quel dans le journal. Supprimer d’un coup une zone au contenu mis en forme demande le droit de copier, comme avant. **À valider par une personne** avant la mise en production : supprimer et rendre une zone entière, et les deux limites de TM-058.
+
+Reste : les points 5 à 8. Les points 6 et 7 attendent dans un correctif.
+
+## Reprise
+
+Pause du 23 décembre 2026, quota.
+
+**Fait.** Les points 1 à 4 sont sur la branche.
+
+**Dans `docs/plans/pause/lot-33.patch`**, commit de base `b35b2c26` : les points 6 et 7, code complet et essais produit écrits. Types et construction vérifiés après les fusions ; essais produit passés avant elles. Vu à l’écran à 1440 px : une zone autour d’une sélection et une grille neuve, conformes.
+
+**Prochaine action exacte** : `git apply docs/plans/pause/lot-33.patch`, supprimer le correctif dans le même commit, construire, puis rejouer sous Chromium `area-in-place parent-area zone-palette canvas-context-menu auto-grid-area auto-grid-create area-title area-layout area-content area-created-content presentation-outline selection-to-outline sticky-clear commands-after-move help-paths`.
+
+**Reste pour les points 6 et 7**
+- Adapter au titre intérieur `zone-palette`, `canvas-context-menu` et `auto-grid-area` : une grille neuve garde 80 de haut, plus une bande de 64 pour son titre, au-dessus. Écrire un parcours du titre intérieur. Les trois moteurs, puis la suite produit.
+- À l’écran : fond foncé, titre trop long, titre masqué, passage de libre à grille et retour, vue éloignée, tout à 390 px.
+- Décisions à écrire. Point 6 : création directe, titre ouvert, ce que la zone recouvre y entre aussi, un seul objet suffit, fenêtre gardée pour un serveur plus ancien et pour le plan. Point 7 : `shape: 'rectangle'` marque un titre intérieur ; bande au-dessus d’une grille, qui garde son bord haut en changeant de disposition ; 84 réservés sous le titre ; la copie liée d’une grille, les modèles et les fichiers importés gardent le titre au-dessus, comme une page ancienne et `856a63a` (à dire dans `guide-preversion.md`).
+- Relectures : `enterprise-reviewer` sur ces deux points et sur ce qui a changé après les relectures des points 1 à 4 (`returningTextFormat`, bornes de `gridOrder`, étapes masquées et fils de commentaires dans les lots de zone) ; `enterprise-security-reviewer` pour la part serveur.
+
+**Point 5, conception retenue.** Les autres objets restent de vrais enfants de la grille (`frameParentId`), hors de `noteIds` ; aucun changement de schéma, les déclencheurs couvrent déjà tout enfant d’une grille.
+- Une fonction partagée pose leur bloc juste sous les post-it, sans changer leur abscisse ni leurs écarts ; la grille s’élargit pour les contenir. Elle ne dépend que des post-it, donc une annulation rend la même place. Au passage de libre à grille, les bandes vides entre eux se resserrent.
+- Serveur : `observe` et `settle` (`server/grid-area-writes.mjs`) acceptent toute écriture sur ces objets, puis rangent ; `prepareGridAreaChanges`, `writeAreaLayout`, `movedGridAreas`, la récupération et `server/board-native-grid-areas.mjs` cessent d’exiger que tous les membres soient dans `noteIds`. Annoncé par un drapeau de `snapshot`.
+- Page : `areaScene` propose les grilles comme destination ; `pendingGridLayout` et `gridAreaVisual` montrent le bloc ; à l’annulation, l’ancienne position attendue se relit sur la grille à jour.
+- Refus gardés, avec leur raison : zone dans la zone, carte mentale, objet verrouillé, copie liée, groupe qui dépasse. `856a63a` ne saura ni déplacer ni copier une telle grille : à dire dans le guide.
+
+**Point 8, conception retenue.** Objets verrouillés : `eligible`, `takeCovered`, `resizeArea` et `lockedFailure` (`src/frame-layout.ts`). Canevas borné : le schéma ne garde que la taille ; le centre va dans une ligne masquée de `board_objects`, comme les étiquettes du lot 13, annoncé par un second paramètre de connexion. Une page ancienne reçoit alors `bounds: null`. Les lecteurs de `boardCanvasRectangle` et la fenêtre de réglage sont à adapter.
