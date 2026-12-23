@@ -150,3 +150,48 @@ test('losing the network shows at once and the work resumes as soon as it return
     await expect.poll(async () => (await board.scene()).objects.map(({ text }) => text)).toEqual(['Écrit sans réseau']);
   } finally { await board.close(); }
 });
+
+test('signing out on purpose never says the session was lost, even when the live link closes first', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  await page.goto(`/?board=${await createBoardByApi(page, 'Départ voulu')}`);
+  await expect(live(page)).toBeAttached();
+  await page.route('**/api/auth/logout', async route => {
+    const response = await route.fetch();
+    await expect(button(page, 'Se connecter')).toBeVisible();
+    await route.fulfill({ response });
+  });
+  await button(page, 'Mon compte').click();
+  await page.getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
+  await expect(button(page, 'Se connecter')).toBeVisible();
+  await expect(page.getByText('Votre session est terminée.', { exact: false })).toHaveCount(0);
+});
+
+test('losing the network while the session renews waits for it instead of signing out', async ({ page }) => {
+  await registerByApi(page, 'Camille Martin');
+  const board = await createBoardByApi(page, 'Session renouvelée');
+  let current;
+  let openings = 0;
+  let held = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    current = route;
+    openings += 1;
+    if (held) return;
+    const upstream = route.connectToServer();
+    route.onMessage(message => upstream.send(message));
+    upstream.onMessage(message => route.send(message));
+  });
+  await page.goto(`/?board=${board}`);
+  await expect(live(page)).toBeAttached();
+  held = true;
+  await current.close({ code: 1008, reason: 'Session renewed' });
+  await expect.poll(() => openings).toBe(2);
+  await page.context().setOffline(true);
+  // Un renouvellement renonce après cinq essais : sans réseau, la page en fait davantage et reste là.
+  let failed = 0;
+  page.on('requestfailed', request => { if (request.url().endsWith('/api/auth/me')) failed += 1; });
+  await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(6);
+  await expect(button(page, 'Se connecter')).toHaveCount(0);
+  held = false;
+  await page.context().setOffline(false);
+  await expect(live(page)).toBeAttached({ timeout: 15_000 });
+});
