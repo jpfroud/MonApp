@@ -139,7 +139,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
       {confirming.action === 'reveal-own' && round.anonymous && <p className="field-hint">Vos objets apparaîtront ensemble : on pourra deviner qu’ils viennent de la même personne.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="facilitation-actions">
-        <button type="button" className="button button-secondary" data-initial-focus onClick={() => close()}>Continuer</button>
+        <button type="button" className="button button-secondary" data-initial-focus onClick={() => close()}>Annuler</button>
         <button type="button" className="button button-primary" disabled={busy} onClick={() => void mode.perform({ action: confirming.action }).then(done => { if (done) close(false); })}>{busy ? 'Envoi…' : 'Révéler'}</button>
       </div>
     </FacilitationWindow>}

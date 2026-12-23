@@ -522,6 +522,8 @@ export function createMonAppServer({
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitPeople = createVisitorRateLimits({ reads: 120 });
   const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
+  // À part : tout compte lit la page d’une personne, et ne doit pas priver un propriétaire de la sienne.
+  const limitPersonPage = createVisitorRateLimits({ reads: 120 });
   // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
   // Avant toute recherche : le refus ne dit rien de l’espace visé.
   const limitOpenings = createVisitorRateLimits({ reads: 60 });
@@ -1173,6 +1175,14 @@ export function createMonAppServer({
       }
       return failNotFound();
     }
+    const personMatch = /^\/api\/people\/([^/]+)$/.exec(path);
+    if (personMatch) {
+      if (url.search || method !== 'GET') return failNotFound();
+      const principal = departurePrincipal(request, user, hash);
+      limitPersonPage('read', user.id);
+      const page = store.boardPeople.person(segment(personMatch[1]), user.id, principal);
+      return page ? json(response, 200, page) : failNotFound();
+    }
     const openingMatch = /^\/api\/organization-openings(?:\/([^/]+))?$/.exec(path);
     if (openingMatch) {
       const target = openingMatch[1];
@@ -1783,7 +1793,7 @@ export function createMonAppServer({
       return response.end(zip);
     }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true, personPage: true });
       if (method === 'POST') {
         const principal = libraryPrincipal(request, user, hash);
         const { name, spaceId, organizationId } = await readJson(request);
@@ -2157,7 +2167,7 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, memberRoleChanges: true, generalAccess: true,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, personPage: true, memberRoleChanges: true, generalAccess: true,
             ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
             // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
