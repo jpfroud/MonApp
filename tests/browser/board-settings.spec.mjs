@@ -196,21 +196,25 @@ test('le journal montre la vignette de l’objet et déplie un lot, qui se récu
   await expect.poll(async () => { await canvas.press('Control+y'); return objects(); }).toEqual(['Deux', 'Trois', 'Un']);
 });
 
-test('un objet déjà récupéré ailleurs n’arrête pas le lot, et le journal en fait le compte', async ({ page }) => {
-  await registerByApi(page, 'Lou Partage');
-  const note = (text, x) => ({ id: crypto.randomUUID(), type: 'sticky', text, x, y: 0, w: 120, h: 120, color: '#fff1a5' });
-  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Lot', objects: [note('Un', -200), note('Deux', 0), note('Trois', 200)] } })).json();
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByTestId('board-canvas').press('Control+a');
-  await page.getByTestId('board-canvas').press('Delete');
-  await (await openBoardMenu(page)).getByRole('button', { name: 'Journal d’activité', exact: true }).click();
-  let calls = 0;
-  await page.route(/\/history\/\d+$/u, route => ++calls === 2
-    ? route.fulfill({ status: 404, json: { error: { code: 'object_restore_unavailable', message: 'Cette suppression ne peut plus être récupérée.' } } }) : route.continue());
-  await page.getByRole('button', { name: 'Récupérer les 3 objets', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('2 objets récupérés sur 3. Les autres ne sont plus récupérables.');
-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(2);
+test.describe('réponse simulée', () => {
+  // Sans cela, WebKit laisse passer la requête par le service worker.
+  test.use({ serviceWorkers: 'block' });
+  test('un objet déjà récupéré ailleurs n’arrête pas le lot, et le journal en fait le compte', async ({ page }) => {
+    await registerByApi(page, 'Lou Partage');
+    const note = (text, x) => ({ id: crypto.randomUUID(), type: 'sticky', text, x, y: 0, w: 120, h: 120, color: '#fff1a5' });
+    const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Lot', objects: [note('Un', -200), note('Deux', 0), note('Trois', 200)] } })).json();
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await page.getByTestId('board-canvas').press('Control+a');
+    await page.getByTestId('board-canvas').press('Delete');
+    await (await openBoardMenu(page)).getByRole('button', { name: 'Journal d’activité', exact: true }).click();
+    let calls = 0;
+    await page.route(/\/history\/\d+$/u, route => ++calls === 2
+      ? route.fulfill({ status: 404, json: { error: { code: 'object_restore_unavailable', message: 'Cette suppression ne peut plus être récupérée.' } } }) : route.continue());
+    await page.getByRole('button', { name: 'Récupérer les 3 objets', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('2 objets récupérés sur 3. Les autres ne sont plus récupérables.');
+    await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.length).toBe(2);
+  });
 });
 
 test('« Gérer les personnes » ouvre tout de suite la liste des accès', async ({ page }) => {
