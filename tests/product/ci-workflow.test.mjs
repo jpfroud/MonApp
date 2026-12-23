@@ -11,6 +11,8 @@ test('la CI joue toutes les parties des parcours, sous les trois moteurs', () =>
   assert.equal(browsers, 'chromium, firefox, webkit');
   // Une partie oubliée retirerait ses parcours de la CI sans qu’aucun contrôle n’échoue.
   assert.deepEqual(shards.split(', ').map(Number), Array.from({ length: Number(total) }, (_, index) => index + 1));
+  const [, weights] = workflow.match(/^ +PWTEST_SHARD_WEIGHTS: '([\d:]+)'$/mu);
+  assert.equal(weights.split(':').filter(weight => Number(weight) > 0).length, Number(total), 'chaque partie a son poids');
 });
 
 test('les passes d’une même PR partagent une file, et aucune n’annule celle en cours', () => {
