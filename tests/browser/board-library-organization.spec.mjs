@@ -68,9 +68,9 @@ test('library sorts authorized boards and tracks ownership across an editor tran
     await card(shared.name).click();
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.locator('.home-mark').click();
-    // Le retour retrouve la page quittée, avec ses réglages d’origine.
+    // Le retour retrouve la page quittée et son tri ; les filtres repartent de zéro.
     await expect(page.getByRole('heading', { name: 'Tableaux', exact: true, level: 1 })).toBeVisible();
-    await expect(sort).toHaveValue('modified');
+    await expect(sort).toHaveValue('created');
     await expect(ownership).toHaveValue('all');
     await expect(status).toHaveValue('all');
     await ownership.selectOption('others');
