@@ -234,6 +234,37 @@ test('des post-it lâchés sur le tableau deviennent ses lignes, et une annulati
   await expect.poll(async () => (await objects(page, id)).length).toBe(1);
 });
 
+test('un post-it posé depuis la bibliothèque devient une ligne, d’une seule annulation, et y reste rangé', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Déjà là', '', '', ''], ['', '', '', '']])]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const note = (text, x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: 5000, w: 120, h: 120, text, color: '#ffe9a8', ...fields });
+  const shelf = { Lot: [note('Deuxième', 140), note('Premier', 0)], 'Étiqueté': [note('Urgent', 0, { tags: ['urgent'] })] };
+  for (const [name, notes] of Object.entries(shelf)) {
+    const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: { 'X-MonApp-Account': user.id }, data: { name, boardId: id, scene: { objects: notes } } });
+    expect(kept.status(), await kept.text()).toBe(201);
+  }
+  const drop = async (name, row) => {
+    await button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Bibliothèque de contenu').click();
+    const tile = page.locator('.library-tile__choice', { hasText: name });
+    await expect(tile.locator('img')).toBeVisible();
+    const from = await tile.boundingBox(), box = await layer(page).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 700, box.y + 56 * row + 28, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drop('Lot', 2);
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Déjà là', 'Premier', 'Deuxième']);
+  expect(await objects(page, id)).toHaveLength(1);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Déjà là', '']);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => (await rows(page, id)).length).toBe(4);
+  await drop('Étiqueté', 2);
+  await expect.poll(async () => (await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Urgent']);
+  expect(await rows(page, id)).toHaveLength(4);
+});
+
 test('un post-it étiqueté reste posé, et l’annulation d’un dépôt attend la fin du mode privé', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

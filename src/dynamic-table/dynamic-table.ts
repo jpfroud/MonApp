@@ -149,6 +149,9 @@ export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly
   return { rows: next, order, style: reorderTableStyle(style, order) };
 }
 
+/** Un post-it verrouillé, dessiné, avec une étiquette ou un lien perdrait dans une cellule ce qu’il porte : il ne devient pas une ligne. */
+export const plainNote = (note: BoardObject) => note.type === 'sticky' && Boolean(note.text?.trim()) && !note.locked && !note.stickySketch && !note.tags?.length && !note.linkUrl;
+
 /** Ordre de lecture : de haut en bas par rangées, puis de gauche à droite. */
 export function readingOrder<T extends Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>(notes: readonly T[]): T[] {
   const lines: T[][] = [];
