@@ -37,7 +37,7 @@ async function fixture(t) {
     readStates(clients) {
       return clients.map(({ sessionHash, linkId: pin }) => {
         const actor = authorized(sessionHash, pin);
-        return actor ? { ...makeBasis(actor), expiresAt } : null;
+        return actor ? { ...makeBasis(actor), contribution: true, expiresAt } : null;
       });
     },
     projectionSnapshot(sessionHash, pin, caps) {
@@ -246,6 +246,52 @@ test('visitor projection invalidates a batch without an acknowledgement within t
   assert.equal(reader.frames.filter(isType('projection-delta')).length, 1);
 });
 
+test('a page whose right changes comes back beyond the limit of its address, once per closed connection, and a silent one is cut', async t => {
+  const linkId = randomUUID();
+  const boardId = randomUUID();
+  const cookie = '__Host-monapp_visitor=' + randomBytes(32).toString('base64url');
+  let scope = 'lecture';
+  let allowed = 1;
+  const live = createVisitorLive({ origin, allowsHost: () => true,
+    limit() { if (--allowed < 0) throw new RequestError(429, 'rate_limited', 'Trop de requêtes.'); },
+    readStates: clients => clients.map(() => ({ boardId, revision: 0, writable: false, contribution: false, scope, expiresAt: Date.now() + 60_000 })) });
+  const app = createServer();
+  const raw = [];
+  app.on('upgrade', (request, socket, head) => { raw.push(socket); live.upgrade(request, socket, head, new URL(request.url, origin)); });
+  app.listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  const sockets = [];
+  t.after(async () => {
+    live.close();
+    for (const ws of sockets) ws.terminate();
+    await new Promise(resolve => app.close(resolve));
+  });
+  const connect = () => new Promise(resolve => {
+    const ws = new WebSocket(`ws://127.0.0.1:${app.address().port}`, { origin, headers: { Host: new URL(origin).host, Cookie: cookie } });
+    sockets.push(ws);
+    ws.on('error', () => {});
+    ws.once('unexpected-response', (_, response) => resolve(response.statusCode));
+    ws.once('message', () => resolve(ws));
+    ws.once('open', () => ws.send(JSON.stringify({ type: 'join', linkId })));
+  });
+  const first = await connect();
+  assert.equal(await connect(), 429);
+  const closing = once(first, 'close');
+  scope = 'contribution';
+  live.invalidate();
+  assert.equal((await closing)[0], 1012);
+  const second = await connect();
+  assert.equal(second.readyState, WebSocket.OPEN, 'le retour ne compte pas');
+  assert.equal(await connect(), 429, 'un seul retour par liaison fermée');
+
+  // Cette page ne lit plus rien : elle ne répondra jamais à la fermeture.
+  second.pause();
+  const cut = once(raw[2], 'close', { signal: AbortSignal.timeout(5_000) });
+  scope = 'lecture';
+  live.invalidate();
+  await cut;
+});
+
 test('readers following live never take the last places of contributing guests, nor the projection of another kind of visit', async t => {
   const linkId = randomUUID();
   const boardId = randomUUID();
@@ -256,7 +302,7 @@ test('readers following live never take the last places of contributing guests, 
   let role;
   const basis = { boardId, scope: 'lecture', revision: 0, version: token(), metadataVersion: token(), budget: 0, writable: false };
   const live = createVisitorLive({ origin, allowsHost: () => true, limit() {}, places: { contributing: 3, reading: 2 },
-    readStates: clients => clients.map(() => ({ boardId, revision: 0, writable: false, scope: 'lecture', expiresAt: Date.now() + 60_000 })),
+    readStates: clients => clients.map(({ sessionHash }) => ({ boardId, revision: 0, writable: false, contribution: sessionHash.startsWith('c1.'), scope: 'lecture', expiresAt: Date.now() + 60_000 })),
     projectionSnapshot: () => ({ basis, snapshot: { linkId, ...(role && { role }), board: { id: boardId }, revision: 0, version: basis.version, objects: [] } }),
     projectionDelta: () => ({ kind: 'unchanged' }) });
   const app = createServer();

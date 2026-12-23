@@ -5532,6 +5532,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
     revokeOwnedVisitorLinks(userId) {
       visitorLinks.revokeOwner(userId);
+      organizationVisitorOptions.retireGivenBy(userId);
       activityAudience.revokeOwner(userId);
     },
     enrollOrganizationMember(organizationId, userId) {

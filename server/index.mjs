@@ -2266,9 +2266,15 @@ export function createMonAppServer({
         if (method === 'PATCH' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const linkId = identifier(segment(itemId));
-          const { end, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
+          const { end, passphrase, role, noteComments } = visitorLinkChange(await readJson(request, false, 1_024));
+          if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
+          if (role) {
+            const link = store.visitorLinks.changeRole(boardId, user.id, linkId, { role, noteComments }, principal);
+            visitorLive?.invalidate();
+            return json(response, 200, { link });
+          }
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
           store.visitorLinks.requireLink(boardId, user.id, linkId, principal);
           const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
