@@ -28,3 +28,5 @@
 **Vérifier.** Carte de 40 nœuds construite au clavier seul, puis par les boutons des quatre côtés : aucun recouvrement, aucun nœud hors de vue pendant la saisie. Déplacer, supprimer, annuler le nœud principal, un nœud du milieu, un nœud replié ; avec un descendant verrouillé ou en cours de saisie par une autre personne. Schémas Mermaid, exports, copie, zone et plan inchangés ; cartes anciennes ouvertes sans déplacement. Lecteur et visiteur : aucun bouton. 390 px. Relecture par `enterprise-reviewer`.
 
 **Résultat.** À remplir par la sous-session.
+
+**Reprise.** Rien n’est commencé, 23 décembre 2026 : la session qui finissait les lots 33 et 28 a atteint sa limite. Partir du point 1. Les numéros de lignes ci-dessus datent d’avant le lot 24 : chercher les noms de fonctions. Toute commande nouvelle passe par la file d’attente du lot 24 pendant un enregistrement ; `SLOW=250 scripts/agent/browser-suite.sh …` le vérifie. Côté clavier, `Alt` et les flèches parcourent déjà le tableau (`src/keyboard/`) ; les flèches seules restent à prendre pour passer d’un nœud à l’autre.

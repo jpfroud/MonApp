@@ -8,6 +8,7 @@ import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
+import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
@@ -87,7 +88,8 @@ export interface Member {
 }
 
 export interface Point { x: number; y: number }
-export interface BoardView extends Point { zoom: number }
+/** `width` et `height` : écran de la personne qui montre sa vue, en pixels. Absents d’une vue enregistrée ou d’une version précédente. */
+export interface BoardView extends Point { zoom: number; width?: number; height?: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 export type StickyReactionCount = { kind: ReactionKind; count: number };
@@ -533,7 +535,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
@@ -897,6 +899,8 @@ export interface CanvasProps {
   wheelMode?: CanvasWheelMode;
   /** Glisser sur le fond, à la souris puis au doigt, déplace la vue au lieu de tracer un cadre. */
   dragPans?: boolean;
+  /** Au doigt, chaque toucher ajoute l’objet à la sélection ou l’en retire. */
+  tapToggles?: boolean;
   touchPans?: boolean;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
@@ -917,7 +921,11 @@ export interface CanvasProps {
   containerNavigationScope?: string;
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
   onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
-  onAnnounceObject?: (object?: BoardObject, content?: boolean) => void;
+  /** `contents` : objets d’une zone. `rank` : place dans le parcours au clavier. */
+  onAnnounceObject?: (object?: BoardObject, spoken?: { whole?: boolean; selection?: ReadonlyArray<BoardObject>; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number }; outside?: boolean }) => void;
+  /** Type d’objet choisi avec Alt+↑ ou Alt+↓ ; aucun quand le parcours les prend tous. */
+  keyboardKind?: WalkedKind;
+  onKeyboardKind?: (kind?: WalkedKind) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;
