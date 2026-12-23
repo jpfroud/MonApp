@@ -3,7 +3,7 @@ import './images.css';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** Un GIF visible, en pixels du canevas. `box` entoure l’image tournée, `size` est sa taille propre, `above` ce qui est posé dessus. */
-export type MovingImage = { id: string; url: string; name: string; box: Box; size: { w: number; h: number }; angle: number; radius: number; above: () => readonly Box[] };
+export type MovingImage = { id: string; url: string; name: string; box: Box; size: { w: number; h: number }; angle: number; radius: number; opacity: number; above: () => readonly Box[] };
 export type MovingImages = {
   /** Vrai si ce GIF bouge en ce moment : le canevas s’ouvre alors à sa place. */
   plays: (id: string) => boolean;
@@ -90,7 +90,7 @@ export function createMovingImages(frames: HTMLElement, controls: HTMLElement, r
           frames.append(picture);
         }
         if (!paused && entry.picture?.complete && entry.picture.naturalWidth) next.add(id);
-        if (entry.picture) Object.assign(entry.picture.style, { width: `${size.w}px`, height: `${size.h}px`, borderRadius: `${image.radius}px`,
+        if (entry.picture) Object.assign(entry.picture.style, { width: `${size.w}px`, height: `${size.h}px`, borderRadius: `${image.radius}px`, opacity: String(image.opacity),
           transform: `translate(${x + (w - size.w) / 2}px, ${y + (h - size.h) / 2}px)${angle ? ` rotate(${angle}deg)` : ''}` });
         if (corner) control.style.transform = `translate(${Math.round(corner[0])}px, ${Math.round(corner[1])}px)`;
         const label = `${paused ? 'Relancer' : 'Arrêter'} l’animation${name ? ` : ${name}` : ''}`;

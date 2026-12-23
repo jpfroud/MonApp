@@ -175,7 +175,7 @@ const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
   ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
 ]);
-/** Un point transparent, à la place d’un GIF qui bouge au-dessus du canevas. */
+/** Un point transparent, à la place d’un GIF qui bouge sous le canevas. */
 const emptyPicture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
@@ -1081,7 +1081,15 @@ function drawObject(
         context.shadowBlur = 13;
         context.shadowOffsetY = 5;
       }
-      if (!pictureReady || object.fill) {
+      if (object.url === emptyPicture) {
+        // Le GIF joue sous le canevas : ce qui était peint ici s’ouvre, ce qui vient ensuite passe devant lui.
+        context.save();
+        context.globalAlpha = 1;
+        context.globalCompositeOperation = 'destination-out';
+        context.fillStyle = '#000';
+        context.fill();
+        context.restore();
+      } else if (!pictureReady || object.fill) {
         context.fillStyle = objectBodyFill(object);
         context.fill();
       }
@@ -3219,7 +3227,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           covers = [];
           for (let at = index + 1; at < ordered.length; at += 1) {
             const placed = objects.get(ordered[at].id) ?? ordered[at];
-            if (placed.opacity === 0) continue;
+            // Un trait passe devant le GIF sans le cacher : le bouton peut rester au-dessus.
+            if (placed.opacity === 0 || ['pen', 'line', 'arrow', 'connector'].includes(placed.type)) continue;
             const box = paintedObjectBounds(placed, objects);
             if (intersects(box, area)) covers.push(box);
           }
@@ -3232,7 +3241,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return [...covers, ...(band ? [bounds(rotatedShapeBounds(image, band))] : [])].map(screenBox);
       };
       return [{ id: image.id, url: image.url!, name: image.imageAlt || image.text || '', box: screenBox(area), size: { w: image.w * camera.zoom, h: image.h * camera.zoom },
-        angle: shapeRotationDegrees(image), radius: 10 * camera.zoom, above }];
+        angle: shapeRotationDegrees(image), radius: 10 * camera.zoom, opacity: image.opacity ?? 1, above }];
     }));
   }
 
@@ -6128,6 +6137,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
       return;
     }
+    let unstyled = false;
     if (!richComposition.current && !event.currentTarget.readOnly) {
       const plain = event.clipboardData.getData('text/plain');
       const styled = readStyledEditorPaste(plain, event.clipboardData.getData('text/html'), window.location.origin);
@@ -6136,7 +6146,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       for (const kept of styled ? [support, { ...support, lists: false }] : []) {
         const { text, format } = styledPiece(styled!.lines, kept);
         const result = format && pasteBoardRichTextFragment(active.value, active.rich.format, selection, { version: 1, text, format }, support);
-        if (!result || !result.ok) continue;
+        if (!result || !result.ok) { unstyled ||= Boolean(format); continue; }
         event.preventDefault();
         applyRichInputChange(result);
         return;
@@ -6145,6 +6155,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const markdownLinks = Boolean(richTextLinks && !notePermissions && active.object.type === 'text');
     if (richComposition.current || event.currentTarget.readOnly) return;
     const plain = event.clipboardData.getData('text/plain');
+    if (unstyled) onInteractionError?.('Le texte est collé sans sa mise en forme, trop riche pour cette forme.');
     const safe = withoutSecretLinks(plain, window.location.origin);
     if (safe !== plain) {
       event.preventDefault();
@@ -9059,6 +9070,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         event.stopPropagation();
         if (!sketch.saving && !stickySketchDraft.current?.finishing) sketch.cancel();
       }}>
+      <div className="moving-images" ref={movingLayer}/>
       <canvas
         className="monapp-canvas__surface"
         data-testid="board-canvas"

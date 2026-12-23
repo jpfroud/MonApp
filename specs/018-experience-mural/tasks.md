@@ -108,7 +108,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T47 Déplacer, dupliquer, aligner avec repères
 - [ ] T48 Fenêtre Actions
 - [ ] T49 Téléphone et tablette
-- [ ] T50 Coller et déposer images et textes
+- [x] T50 Coller et déposer images et textes
 - [ ] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles

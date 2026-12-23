@@ -218,6 +218,13 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
 
 const listLine = /^([ \t]*)(?:([-*+•])|(\d{1,4})[.)])[ \t]+(.*)$/u;
 
+/** « # installer » au-dessus d’une commande est un commentaire, pas un titre : seul un titre suivi d’une ligne vide, ou un autre signe, en décide. */
+const onlyComments = (source: readonly string[], lines: readonly StyledLine[]) => {
+  if (lines.some(line => line.list || line.runs.length || line.heading && line.heading > 1)) return false;
+  const titles = source.flatMap((line, index) => headingOf(line) ? [index] : []);
+  return titles.length > 0 && !titles.some(index => !source[index + 1]?.trim());
+};
+
 function headingOf(line: string) {
   const level = /^ {0,3}(#{1,6})[ \t]/u.exec(line);
   if (!level) return;
@@ -255,20 +262,37 @@ export function readStyledMarkdown(raw: string, origin: string): StyledText | un
       ...(heading && { heading: Math.min(3, heading.level) as StyledLine['heading'] }),
       ...(item && { list: { kind: item[2] ? 'bullet' : 'ordered', depth: Math.min(boardRichTextLimits.listDepth, 1 + Math.floor(item[1].replace(/\t/gu, '  ').length / 2)), number: Number(item[3] ?? 1) } }) });
   }
+  if (onlyComments(source, lines)) return;
   return finish(lines, origin);
+}
+
+const wordsOf = (text: string) => new Set(text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu));
+const share = (words: ReadonlySet<string>, among: ReadonlySet<string>) => words.size ? [...words].filter(word => among.has(word)).length / words.size : 1;
+/**
+ * Le HTML n’est suivi que s’il dit la même chose que le texte simple : une page peut y mettre autre chose que ce que l’on a vu en copiant.
+ * L’écart admis couvre les puces de Word, les numéros et les adresses écrites d’un seul côté.
+ */
+export const sameWords = (styled: StyledText, plain: string) => {
+  const [shown, written] = [wordsOf(styled.text), wordsOf(plain)];
+  return share(shown, written) >= .8 && share(written, shown) >= .5;
+};
+
+function readMatchingHtml(text: string, html: string, origin: string) {
+  const styled = readStyledHtml(html, origin);
+  return styled && sameWords(styled, withoutSecretLinks(text, origin)) ? styled : undefined;
 }
 
 /** Ce que le presse-papiers porte de mis en forme : le HTML d’abord, sinon le Markdown. */
 export function readStyledPaste(text: string, html: string, origin: string) {
   if (!text.trim()) return;
   pasteSize(text);
-  return readStyledHtml(html, origin) ?? readStyledMarkdown(text, origin);
+  return readMatchingHtml(text, html, origin) ?? readStyledMarkdown(text, origin);
 }
 
 /** Dans un texte ouvert, l’éditeur lit déjà le gras, les liens et les listes du Markdown : restent les titres et les citations. */
 export function readStyledEditorPaste(text: string, html: string, origin: string) {
   // Un texte n’en accepte pas plus : au-delà, le navigateur colle et coupe comme d’habitude.
-  return text.trim() && text.length <= 2 * boardRichTextLimits.text ? readStyledHtml(html, origin) ?? (/^ {0,3}(?:#{1,6}|>)[ \t]/mu.test(text) ? readStyledMarkdown(text, origin) : undefined) : undefined;
+  return text.trim() && text.length <= 2 * boardRichTextLimits.text ? readMatchingHtml(text, html, origin) ?? (/^ {0,3}(?:#{1,6}|>)[ \t]/mu.test(text) ? readStyledMarkdown(text, origin) : undefined) : undefined;
 }
 
 /** Vrai si ce HTML contient du texte, et pas seulement une image : ce texte passe alors avant l’aperçu qui l’accompagne. */

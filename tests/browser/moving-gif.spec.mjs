@@ -80,12 +80,18 @@ test('un GIF collé bouge et s’arrête d’un bouton ; trop lourd, il devient 
 test('ce qui est posé sur un GIF reste devant ; le GIF suit la vue, et se fige si le système demande moins d’animations', async ({ page }) => {
   const url = urlOf(plainGif(200, 160, [red, blue], { delay: 30 }));
   const note = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: -20, y: -20, w: 60, h: 60, fill: '#33aa55', text: '' };
-  await open(page, 'Fanny Devant', [image(url, -100, -80), image(url, 150, -80, { rotation: 45 }), note]);
+  const line = { id: randomUUID(), type: 'line', x: -95, y: -75, w: 190, h: 150, stroke: '#111111', strokeWidth: 8 };
+  const round = { id: randomUUID(), type: 'ellipse', x: 40, y: 20, w: 50, h: 50, fill: '#33aa55', text: '' };
+  await open(page, 'Fanny Devant', [image(url, -100, -80), image(url, 150, -80), note, line, round]);
   await expect(moving(page)).toHaveCount(2);
   const middle = await canvasOf(page).boundingBox();
   const at = [Math.round(middle.x + middle.width / 2 + 10), Math.round(middle.y + middle.height / 2 + 10)];
   for (let look = 0; look < 5; look += 1) { expect(await painted(page, ...at)).toBe('autre'); await page.waitForTimeout(110); }
   await expect.poll(() => painted(page, at[0] - 70, at[1]), { intervals: [130] }).toBe('bleu');
+  // Un trait en diagonale et une ellipse ne cachent que ce qu’ils peignent : le GIF bouge dans leur rectangle.
+  const center = [Math.round(middle.x + middle.width / 2), Math.round(middle.y + middle.height / 2)];
+  for (const [dx, dy] of [[-60, 40], [43, 23], [86, 24]]) await expect.poll(() => painted(page, center[0] + dx, center[1] + dy), { intervals: [130] }).toBe('bleu');
+  for (const [dx, dy] of [[-76, -60], [65, 45]]) for (let look = 0; look < 4; look += 1) { expect(await painted(page, center[0] + dx, center[1] + dy)).toBe('autre'); await page.waitForTimeout(110); }
   await page.screenshot({ path: test.info().outputPath('gif-devant.png') });
 
   const before = await moving(page).first().boundingBox();
@@ -104,4 +110,28 @@ test('ce qui est posé sur un GIF reste devant ; le GIF suit la vue, et se fige 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(stop(page).first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('gif-390.png') });
+});
+
+test('un GIF ne bouge jamais sans son bouton, ni en grand quand il est arrêté', async ({ page }) => {
+  const url = urlOf(plainGif(200, 160, [red, blue], { delay: 30 }));
+  await open(page, 'Gaël Pause', [image(url, -100, -80), image(url, 150, -80, { w: 50, h: 40 }),
+    { id: randomUUID(), type: 'rect', shape: 'rectangle', x: -110, y: -90, w: 60, h: 60, fill: '#33aa55', text: '' }]);
+  await expect(moving(page)).toHaveCount(1);
+  // Le coin habituel est couvert : le bouton en prend un autre.
+  const [picture, control] = [await moving(page).boundingBox(), await stop(page).boundingBox()];
+  expect(control.x).toBeGreaterThan(picture.x + picture.width / 2);
+  await stop(page).click();
+  await expect(moving(page)).toHaveCount(0);
+  await page.mouse.dblclick(picture.x + 120, picture.y + 120);
+  const large = page.getByRole('dialog', { name: 'Image en grand' });
+  await expect(large.getByRole('button', { name: 'Relancer l’animation' })).toBeVisible();
+  const at = [640, 400];
+  for (let look = 0; look < 4; look += 1) { expect(await painted(page, ...at)).toBe('rouge'); await page.waitForTimeout(110); }
+  await large.getByRole('button', { name: 'Relancer l’animation' }).click();
+  await expect.poll(() => painted(page, ...at), { intervals: [130] }).toBe('bleu');
+  await page.screenshot({ path: test.info().outputPath('gif-grand.png') });
+  // Juste à côté de l’image, un clic referme.
+  const shown = await large.getByRole('img').boundingBox();
+  await page.mouse.click(shown.x - 12, shown.y + shown.height / 2);
+  await expect(large).toHaveCount(0);
 });

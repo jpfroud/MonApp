@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { Pause, Play, X } from 'lucide-react';
 import { imageCaptionHidden } from '../image-caption';
 import type { BoardObject } from '../model';
-import { stillImage } from './gif';
+import { movingGif, stillImage } from './gif';
+import { isGifStopped } from './moving-images';
 import './images.css';
 
 /** Agrandir davantage une petite image ne montrerait que ses pixels. */
@@ -15,7 +16,10 @@ export const canViewImage = (object: BoardObject | undefined): object is BoardOb
 export default function ImageViewer({ image, close, restoreFocus }: { image: BoardObject; close: () => void; restoreFocus: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
-  const source = useMemo(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? stillImage(image.url ?? '') : image.url, [image.url]);
+  const moves = useMemo(() => movingGif(image.url) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches, [image.url]);
+  // Un GIF arrêté sur le tableau reste arrêté ici.
+  const [paused, setPaused] = useState(() => isGifStopped(image.id));
+  const source = useMemo(() => moves && !paused ? image.url : stillImage(image.url ?? ''), [image.url, moves, paused]);
   const leave = useRef(restoreFocus);
   leave.current = restoreFocus;
   useLayoutEffect(() => {
@@ -30,9 +34,12 @@ export default function ImageViewer({ image, close, restoreFocus }: { image: Boa
   return <dialog ref={dialog} className="image-viewer" aria-label="Image en grand" onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => { if (!(event.target instanceof Element && event.target.closest('img,p'))) close(); }}>
     <img src={source} alt={image.imageAlt || caption || 'Image du tableau'} referrerPolicy="no-referrer" draggable={false}
-      style={size && { maxWidth: `min(100%, ${size.width * largestScale}px)`, maxHeight: size.height * largestScale }}
+      style={size && { width: `min(100vw - 48px, ${size.width * largestScale}px, (100vh - ${caption ? 150 : 80}px) * ${size.width / size.height})`, aspectRatio: `${size.width} / ${size.height}` }}
       onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => setSize({ width, height })}/>
     {caption && <p>{caption}</p>}
+    {moves && <button type="button" className="image-viewer__motion" aria-label={paused ? 'Relancer l’animation' : 'Arrêter l’animation'}
+      title={paused ? 'Relancer l’animation' : 'Arrêter l’animation'} onClick={event => { event.stopPropagation(); setPaused(value => !value); }}>
+      {paused ? <Play size={20} aria-hidden="true"/> : <Pause size={20} aria-hidden="true"/>}</button>}
     <button type="button" aria-label="Fermer" title="Fermer" onClick={close}><X size={22} aria-hidden="true"/></button>
   </dialog>;
 }

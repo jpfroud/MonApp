@@ -334,6 +334,15 @@ test('content copied from another application asks how to arrive, and a copied o
     await stage.click(300, 300);
     await pasteExternal(guest, 'Une idée collée');
     await expect.poll(() => objects('text')).toMatchObject([{ text: 'Une idée collée' }]);
+    // Une invitation donnerait ses droits à tous les lecteurs du tableau.
+    for (const [index, text] of ['', 'Entrez ici : '].entries()) {
+      await guest.keyboard.press('Escape');
+      await guest.keyboard.press('Escape');
+      await stage.canvas.focus();
+      await pasteExternal(guest, `${text}${new URL('/?invite=jeton-secret', guest.url()).href}`);
+      await expect.poll(async () => (await objects('text')).length).toBe(index + 2);
+    }
+    expect(JSON.stringify(await objects('text'))).not.toContain('jeton-secret');
     await guest.keyboard.press('Escape');
     await guest.keyboard.press('Escape');
     await stage.canvas.focus();
@@ -708,12 +717,12 @@ test('« Coller ici » reads the clipboard of the device, and falls back on what
     await expect.poll(async () => (await objects('image')).length).toBe(1);
 
     await clipboard(null);
-    await stage.click(420, -260);
-    await paste(200, -200);
+    // La vue s’est centrée sur les paragraphes collés : le modèle est maintenant à droite.
+    await paste(-300, -200);
     await expect(guest.getByText('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.')).toBeVisible();
-    await stage.click(-220, 0, { button: 'right' });
+    await stage.click(230, -198, { button: 'right' });
     await guest.getByRole('menuitem', { name: 'Copier', exact: true }).click();
-    await paste(200, -200);
+    await paste(-300, -200);
     await expect.poll(async () => (await objects('sticky')).map(({ text }) => text)).toEqual(['Modèle', 'Modèle']);
   });
 });

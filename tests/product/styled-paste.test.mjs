@@ -22,7 +22,7 @@ test('Markdown keeps its headings, quotes, emphasis, lists and links in one text
 });
 
 test('ordinary text, tables and lone dashes are not taken for Markdown', () => {
-  for (const text of ['Bonjour\nà tous', 'a_b_c et 2 * 3 * 4', '- Oui, dit-elle.', '#idée\n#atelier', 'Nom\tVille\n**A**\tB', 'voir https://site.example.test/']) assert.equal(read(text), undefined, text);
+  for (const text of ['Bonjour\nà tous', 'a_b_c et 2 * 3 * 4', '- Oui, dit-elle.', '#idée\n#atelier', '# installer\nnpm i', 'Nom\tVille\n**A**\tB', 'voir https://site.example.test/']) assert.equal(read(text), undefined, text);
 });
 
 test('each form carries the style it can hold: heading size, bullet, written number, plain notes', () => {
@@ -64,4 +64,39 @@ test('a paste is warned about from 100 Ko and refused, with its size, beyond 256
   assert.equal(prepareExternalBoardPaste(lines(60_000), undefined, origin).notice, undefined);
   assert.match(prepareExternalBoardPaste(lines(150_000), undefined, origin).notice, /volumineux \(14\d Ko\)/u);
   assert.throws(() => prepareExternalBoardPaste(lines(290_000), undefined, origin), /pèse 2\d\d Ko\. Canevif en accepte 256/u);
+});
+
+test('repetitive text is read or refused at once, never slowly', async () => {
+  const { splitWebAddresses } = await import('../../src/links/web-address.ts');
+  const { withoutSecretLinks } = await import('../../src/links/link-card.ts');
+  const samples = ['http://a.fr '.repeat(5000), `**x** ${'http://a.fr '.repeat(4900)}`, `# a${' '.repeat(200_000)}b`, '```\n'.repeat(60_000), `voir http://a.fr/${')'.repeat(200_000)}`,
+    '**a** '.repeat(20_000), '- a\n'.repeat(60_000), `# ${'#'.repeat(200_000)}`, `- x\n- http://a.fr/${'.)'.repeat(100_000)}`];
+  for (const sample of samples) {
+    const start = performance.now();
+    read(sample);
+    splitWebAddresses(sample);
+    withoutSecretLinks(sample, origin);
+    assert.ok(performance.now() - start < 1500, `${sample.slice(0, 20)} : ${Math.round(performance.now() - start)} ms`);
+  }
+  assert.deepEqual(splitWebAddresses('(voir http://a.fr/b_(c)).').map(({ text }) => text), ['(voir ', 'http://a.fr/b_(c)', ').']);
+});
+
+test('an invitation is recognised over http, with a final dot, or inside a redirection', async () => {
+  const { sharedLink } = await import('../../src/links/link-card.ts');
+  const secret = '/?invite=jeton-secret';
+  for (const link of [`http://canevif.example.test${secret}`, `https://canevif.example.test.${secret}`,
+    `https://safelinks.example.test/?url=${encodeURIComponent(origin + secret)}`, `https://a.example.test/?q=${encodeURIComponent(encodeURIComponent(origin + secret))}`]) {
+    assert.equal(sharedLink(link, origin), undefined, link);
+  }
+  assert.equal(sharedLink('https://guide.example.test/100%', origin), 'https://guide.example.test/100%');
+});
+
+test('markup that says something else than the plain text is not followed', async () => {
+  const { sameWords } = await import('../../src/styled-paste.ts');
+  const says = (text, plain) => sameWords({ text }, plain);
+  assert.equal(says('Compte rendu\npréparer\nrelire', 'Compte rendu\r\n·\tpréparer\r\no\trelire'), true);
+  assert.equal(says('un\ndeux', '1. un\n2. deux'), true);
+  assert.equal(says('Autre représentation', 'Guide du projet'), false);
+  assert.equal(says('Non projeté', 'Sujet\tOrdre\nNouvelle idée\t=1+2'), false);
+  assert.equal(says('Bonjour virez la somme sur ce compte', 'Bonjour'), false);
 });

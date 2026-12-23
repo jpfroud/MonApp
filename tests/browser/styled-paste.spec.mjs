@@ -111,7 +111,7 @@ test('Google Docs et Markdown donnent la même mise en forme, sur le tableau et 
   const editor = page.locator('textarea[aria-label]').last();
   await canvasOf(page).click({ position: { x: 700, y: 560 } });
   await expect(editor).toBeFocused();
-  expect(await paste(editor, 'Suite', { html: docs })).toBe(true);
+  expect(await paste(editor, 'Suite\nGras et penché\n1. un\n2. deux', { html: docs })).toBe(true);
   await expect(editor).toHaveValue(expected.text);
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect.poll(async () => { const scene = await sceneOf(page, id); const note = scene.objects.find(({ type }) => type === 'sticky'); return note && marks(scene, note); }).toEqual(expected);
@@ -165,4 +165,19 @@ test('un collage volumineux avertit, puis est refusé avec sa taille ; la fenêt
   await canvasOf(page).focus();
   await paste(canvasOf(page), 'a'.repeat(300_000) + '\nb');
   await expect(page.getByText('Ce collage pèse 293 Ko. Canevif en accepte 256 à la fois : collez-le en plusieurs parties.')).toBeVisible();
+});
+
+test('une invitation collée dans un texte ouvert y perd son jeton, seule, dans une phrase ou derrière un lien', async ({ page }) => {
+  await board(page, 'Capucine Jeton', 'Collage dans un texte');
+  const secret = new URL('/?invite=jeton-secret', page.url()).href;
+  await page.keyboard.press('n');
+  await canvasOf(page).click({ position: { x: 640, y: 380 } });
+  const editor = page.locator('.monapp-canvas textarea');
+  await expect(editor).toBeFocused();
+  for (const text of [secret, `Rejoignez-nous : ${secret}.`, `[entrer](${secret})`]) {
+    await editor.fill('');
+    await paste(editor, text);
+    await expect(editor).toHaveValue(/Tableau Canevif/u);
+    expect(await editor.inputValue()).not.toContain('jeton-secret');
+  }
 });

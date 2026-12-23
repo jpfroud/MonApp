@@ -215,7 +215,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule.',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule. Une image animée ne se recadre pas.',
           'Double-cliquez-la pour la voir en grand.',
           '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
           'Au clic droit, « Ajouter du contenu » puis « Remplacer l’image » en choisit une autre : elle garde sa place et sa taille.',
@@ -378,7 +378,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
-          'Un texte de Word, de Google Docs ou écrit en Markdown garde ses titres, son gras, son italique, ses listes et ses liens. « Coller comme image », au clic droit, prend l’image copiée avec lui.',
+          'Un texte de Word, de Google Docs ou écrit en Markdown garde sa mise en forme, avec ses titres, ses listes et ses liens. « Coller comme image », au clic droit, prend l’image copiée avec lui.',
           'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [

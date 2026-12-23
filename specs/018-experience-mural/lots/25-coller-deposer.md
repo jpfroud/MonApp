@@ -42,14 +42,18 @@
 - GIF : il bouge, chacun l’arrête pour soi d’un bouton. Fixe si le système demande moins d’animations, et dans les exports. Trop lourd, première image seule et un message. Les commentaires cachés du fichier sont retirés.
 - « Coller comme image » au clic droit et dans la fenêtre de collage. Texte accepté jusqu’à 256 Ko, avertissement dès 100 Ko, refus avec le poids du collage.
 - Texte de Word, de Google Docs ou Markdown : titres, citations, gras, italique, listes et liens gardés, dans les post-it, les paragraphes et un texte ouvert. Le tableau reste en texte simple.
+- Copier un code, un document, un graphique, une vidéo ou une légende donne aussi son texte ; un code copié seul garde ses retraits.
+- Une invitation collée perd son jeton partout : tableau, texte ouvert, visiteur, lien en `http` ou caché dans une redirection.
 - Code : `src/clipboard-exchange.ts`, `src/image-formats.ts`, `src/styled-paste.ts`, `src/images/`. Aucune dépendance. Serveur et schéma inchangés.
 
-**Contrôles.** Parcours nouveau `paste-and-drop` : trois moteurs, sauf le menu « Coller ici », joué sous Chromium seul. Parcours voisins du presse-papiers verts sous Chromium, en partie sous Firefox et WebKit. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-security-reviewer` : aucun bloquant ; un point important (espace insécable altérée au collage) et deux mineurs sur les SVG corrigés, sans seconde relecture. `enterprise-reviewer` n’a pas été lancé.
+**Contrôles.** Parcours nouveau `paste-and-drop` : trois moteurs, sauf le menu « Coller ici », joué sous Chromium seul. Parcours voisins du presse-papiers verts sous Chromium, en partie sous Firefox et WebKit. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-security-reviewer` : aucun bloquant ; un point important (espace insécable altérée au collage) et deux mineurs sur les SVG corrigés, sans seconde relecture. Suite du lot (points 6, 8 et 9) : `styled-paste`, `moving-gif` et `image-viewer` sous les trois moteurs. Relecture par `enterprise-security-reviewer` : trois bloquants (collages répétitifs qui figeaient l’onglet, jeton d’invitation collé par un visiteur) et deux importants, corrigés avec un essai. Relecture par `enterprise-reviewer` : quatre importants, dont trois corrigés ; le recadrage d’un GIF animé reste absent. Pas de seconde relecture.
 
 Essais existants modifiés :
 - Neuf fichiers attendaient le code des objets dans le texte copié ; ils le lisent maintenant dans le format interne, ou jouent la copie de secours.
 - `board-image-drop` ne refuse plus un total de plus de 12 Mo.
 - `board-image-drop` et `board-synced-copy-navigation` échouaient déjà avant ce lot : une adresse y devient une carte depuis le lot 23.
+- `canvas-rich-text-shape-copy` cherche le lien dans le format interne, plus dans le texte simple, et vérifie que rien d’autre ne sort sous aucun format.
+- `external-board-paste` suit la nouvelle limite de 256 Ko.
 - `prototype` (ligne 602) échoue aussi sans ce lot, cause non cherchée.
 
 **Écarts et limites.**
@@ -58,21 +62,26 @@ Essais existants modifiés :
 - Les images en lot sont refusées en sous-groupe et en mode privé, avec un message.
 - Le gras se distingue mal du texte ordinaire si la police du poste n’a pas de demi-gras : Canevif écrit tout en graisse 550. Vrai aussi du gras saisi à la main.
 - Après un collage mis en forme, « Changer le collage » n’est pas proposé : le serveur ne sait changer que du texte simple. Une annulation, puis un nouveau collage, y remédie.
-- Un objet posé sur un GIF y découpe un rectangle : autour d’un post-it rond, les coins montrent le fond du tableau.
+- Un objet placé sous un GIF transparent disparaît tant que le GIF bouge : on voit le fond du tableau à travers.
+- Un GIF reste fixe s’il est affiché à moins de 56 px, si tous ses coins sont couverts, ou au-delà de 60 visibles : il ne bouge jamais sans son bouton.
+- Un visiteur qui peut modifier n’a pas le crayon au survol d’une légende ; il passe par la barre de l’image.
+- Pas de commande « Coller sans mise en forme » pour un texte Markdown.
 - 50 images de 300 Ko (15 Mo) laissent le tableau « Hors ligne », GIF ou non. Défaut antérieur, cause non cherchée.
-- « Recadrer » n’est pas proposé pour un GIF, ni pour une image verrouillée ou groupée.
+- « Recadrer » n’est pas proposé pour un GIF animé (l’aide le dit), ni pour une image verrouillée ou groupée.
+- Si le HTML copié ne dit pas la même chose que le texte simple, il est ignoré : on colle ce que l’on a vu.
 - Word et Google Docs sont joués avec des copies écrites à la main, pas avec les logiciels.
 
-**Fluidité des GIF.** Images par seconde à 1280 × 720, au repos puis en déplacement, sans carte graphique. WebKit sans aucun GIF tient déjà 26 en déplacement.
+**Fluidité des GIF.** Images par seconde à 1280 × 720, au repos puis en déplaçant la vue sans arrêt, sans carte graphique, avec de petits GIF de deux images. Des GIF lourds n’ont pas été mesurés.
 
 | GIF visibles | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| 1 | 60 / 60 | 60 / 60 | 58 / 26 |
-| 20 | 61 / 60 | 61 / 60 | 53 / 19 |
-| 50 | 61 / 60 | 60 / 58 | 18 / 14 |
+| 0 | 61 / 60 | 61 / 60 | 62 / 17 |
+| 1 | 60 / 60 | 60 / 60 | 62 / 16 |
+| 20 | 60 / 60 | 60 / 60 | 62 / 15 |
+| 50 | 60 / 60 | 60 / 60 | 60 / 10 |
 
 **Décisions prises en autonomie.**
-- Le GIF joue dans une image du navigateur, au-dessus du canevas. Écarté : redessiner le tableau à chaque image, plus lourd ; une bibliothèque, dépendance de plus. Retour : retirer `src/images/moving-images.ts` et son appel dans `src/Canvas.tsx`.
+- Le GIF joue dans une image du navigateur, sous le canevas percé à sa place : traits, sélection et objets passent devant. Écarté : au-dessus du canevas, une flèche en effaçait tout son rectangle ; redessiner le tableau à chaque image, plus lourd ; une bibliothèque, dépendance de plus. Retour : retirer `src/images/moving-images.ts` et son appel dans `src/Canvas.tsx`.
 - « Coller comme image » est toujours proposé, avec un message s’il n’y a pas d’image : la page ne peut pas regarder le presse-papiers sans demander l’accord. Retour : retirer la commande.
 - Un texte copié avec son image d’aperçu (Word) se colle en texte. Écarté : l’image, comme avant. Retour : la condition `htmlHoldsText`.
 - `Entrée` sur une image la remplace toujours ; « Voir en grand » et « Remplacer l’image » sont au clic droit. Retour : `onOpenImage`.

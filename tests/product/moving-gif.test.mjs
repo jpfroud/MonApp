@@ -24,7 +24,7 @@ test('a GIF too heavy or too large only says that it moves; a still one or a cut
 test('the still picture is the first frame alone; another format is left as it is', () => {
   const still = stillImage(urlOf(two));
   assert.equal(movingGif(still), false);
-  assert.equal(bytesOf(still).length < two.length / 1.5, true);
+  assert.equal(bytesOf(still).length, plainGif(20, 10, [[255, 0, 0]]).length);
   assert.equal(stillImage('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
   assert.equal(stillImage('data:image/gif;base64,AAAA'), 'data:image/gif;base64,AAAA');
 });
