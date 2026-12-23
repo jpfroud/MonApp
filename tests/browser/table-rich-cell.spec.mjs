@@ -35,25 +35,30 @@ async function applyBold(draft, includedText) {
   await expect(preview.getByText(includedText, { exact: true })).toHaveCSS('font-weight', '700');
 }
 
-test('a cell chosen before the column types arrive can be formatted once they do', async ({ page }) => {
-  await registerByApi(page, 'Colonnes tardives');
-  const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300, text: serializeTableText([['Projet', 'Suivi', 'Échéance'], ['Alpha', 'Préparer', '2026-12-05']]) };
-  const response = await page.request.post('/api/boards/import', { data: { name: 'Colonnes tardives', objects: [object] } });
-  expect(response.status()).toBe(201);
-  const { board } = await response.json();
-  const first = await openGrid(page, board.id, object.id);
-  await initializeGridDate(first, first);
-  const release = Promise.withResolvers();
-  let asked = 0;
-  await page.route(url => url.pathname.includes('/table-fields/'), async route => { asked += 1; await release.promise; await route.continue(); });
-  await page.reload();
-  const edit = await openGrid(page, board.id, object.id);
-  await expect.poll(() => asked).toBeGreaterThan(0);
-  await input(grid(edit), 'B2').focus();
-  await expect(button(edit, 'Mettre en forme la cellule B2')).toHaveCount(0);
-  release.resolve();
-  await button(edit, 'Mettre en forme la cellule B2').click();
-  await expect(input(composer(edit), 'B2')).toHaveValue('Préparer');
+test.describe(() => {
+  // Le service worker cacherait à WebKit la requête à retenir.
+  test.use({ serviceWorkers: 'block' });
+
+  test('a cell chosen before the column types arrive can be formatted once they do', async ({ page }) => {
+    await registerByApi(page, 'Colonnes tardives');
+    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 540, h: 300, text: serializeTableText([['Projet', 'Suivi', 'Échéance'], ['Alpha', 'Préparer', '2026-12-05']]) };
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Colonnes tardives', objects: [object] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    const first = await openGrid(page, board.id, object.id);
+    await initializeGridDate(first, first);
+    const release = Promise.withResolvers();
+    let asked = 0;
+    await page.route(url => url.pathname.includes('/table-fields/'), async route => { asked += 1; await release.promise; await route.continue(); });
+    await page.reload();
+    const edit = await openGrid(page, board.id, object.id);
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await input(grid(edit), 'B2').focus();
+    await expect(button(edit, 'Mettre en forme la cellule B2')).toHaveCount(0);
+    release.resolve();
+    await button(edit, 'Mettre en forme la cellule B2').click();
+    await expect(input(composer(edit), 'B2')).toHaveValue('Préparer');
+  });
 });
 
 test('a cell list continues and indents by keyboard and survives confirmation, undo and reload', async ({ page, browser, baseURL }) => {

@@ -55,11 +55,12 @@ async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearanc
   await grantByApi(page, board.id, email, role);
   const ordinaryCreates = [];
   const received = followBoard(peer, board.id);
+  const ownerReceived = followBoard(page, board.id);
   const [owner, collaborator] = await Promise.all([openBoard(page, board.id, op => {
     if (op?.kind === 'create' && op.object.type === 'sticky') ordinaryCreates.push(op.object.id);
   }), openBoard(peer, board.id)]);
   expect((await snapshot()).board.role).toBe(role);
-  return { grid, gridPath, source, tail, snapshot, owner, collaborator, ordinaryCreates, received };
+  return { grid, gridPath, source, tail, snapshot, owner, collaborator, ordinaryCreates, received, ownerReceived };
 }
 
 async function pointOnCanvas({ canvas, view }, { x, y }) {
@@ -283,6 +284,8 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
     await expect(peerField).toHaveCount(0);
     const withPeerEdit = await expectGrid(f, [sourceText, peerText, f.tail.text]);
     expect(withPeerEdit.revision).toBe(committed.revision + 1);
+    // La réponse tardive arrive après le texte du collègue.
+    await f.ownerReceived();
     release.resolve();
     await expectBoardFocused(page);
     await expect(field).toHaveCount(0);

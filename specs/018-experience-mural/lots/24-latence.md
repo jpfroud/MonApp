@@ -164,6 +164,21 @@ Avant les quatre dernières fusions, Firefox et WebKit à 250 ms sur les quatre 
 
 Tous vérifiaient l'ancien refus : `canvas-context-menu:493`, `canvas-selection-formatting:169`, `facilitator-lock-batches:468`, `text-resize:225`, `canvas-selection-drag:325`, `content-library:1151`. Ce dernier vérifie maintenant que le second `Ctrl+Z` attend, puis s'applique, et que deux rétablissements ramènent tout. `facilitator-lock-batches` « après deux rétablissements » est devenu plus strict. Le lot 02 comptait sept échecs dans `facilitator-lock-batches`, ma mesure de départ six (376, 396, 415, 507, 533, 573) : je ne sais pas lequel est le septième.
 
+### Seconde tranche : constats de relecture et échecs à 250 ms
+
+**Ce que la personne voit de nouveau**
+
+- Un contenu de bibliothèque, un collage choisi, plusieurs images déposées ou une vidéo arrivent après les commandes déjà demandées. `Suppr` n'est plus abandonné.
+- Un post-it écrit dans une zone qu'une autre personne vient de supprimer reste une seule fois sur le tableau, sans fenêtre « Texte non ajouté ».
+- « Disposition en grille » attend que les objets de la zone soient enregistrés. Redemandée pendant l'attente, elle ne remet pas la zone en disposition libre.
+- La page d'un PDF, un regroupement ou une vidéo qui arrive tard ne prend plus la place de ce que la personne a choisi depuis.
+- « Remplacer » et « Tout remplacer » attendent la fin du remplacement en cours. Ils étaient ignorés sans un mot.
+- « Mettre en forme la cellule » apparaît même si la cellule a été choisie avant l'arrivée des types de colonnes. Il fallait quitter la cellule et y revenir.
+
+**Échecs à 250 ms.** Deux étaient des commandes perdues, corrigées dans le code : `search-panel:51` et `content-library:434`. Les autres parcours agissaient avant que leur page ait reçu l'information. Ils attendent maintenant ce que la page a reçu, sans assertion retirée : `followBoard` dans `tests/browser/support.mjs`, `undoReady`, `redoReady` ou l'élément visible.
+
+@@CONTROLES@@
+
 ### Limites connues
 
 - Une commande partie avant que la page reçoive le changement d'une autre personne garde la règle d'avant : le dernier écrit l'emporte.
@@ -210,37 +225,18 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | Une étape « Zone seule » est rejouée même si une autre personne a déplacé son contenu | L'abandonner | Le lot 09 suit déjà les objets là où ils sont | `stepOvertaken` |
 | Les Étiquettes restent dans le menu pendant un enregistrement | Les retirer, comme avant | Le menu sautait d'une ligne sous le pointeur ; le volet attend déjà son tour | `contextActions` |
 | La file affiche aussitôt les changements de la personne elle-même, et attend de montrer ceux des autres | Garder le rattrapage du lot 04 à côté de la file | Un seul mécanisme, comme demandé | `catchUp` |
+| Un collage choisi puis abandonné après une attente revient dans sa fenêtre, avec le motif, sauf si l'accès ou le mode du tableau a changé | Un simple message | Le contenu collé serait à recopier | `applyExternalPaste` |
+| Le bouton de disposition demande « grille » ou « libre », et ne fait rien si c'est déjà le cas | Inverser l'état du moment | Deux demandes, ou celle d'une autre personne, se défaisaient | `changeAreaLayout` |
+| « Tout remplacer » retenu est abandonné si la recherche ou le texte de remplacement change entre-temps | L'appliquer avec les nouvelles valeurs | La personne n'a pas demandé ce remplacement-là | `replaceSettled` |
+| La fenêtre des fichiers se ferme dès « Placer », même si la vidéo attend | La fermer à la pose | Un second clic posait une seconde vidéo | `onPlaceVideo` |
 
 ## Reprise
 
-Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms et les constats de relecture ci-dessous.
+La demande est livrée. Restent, sans bloquer :
 
-### Échecs restants à 250 ms
-
-Mesure du 23 décembre dans 17 fichiers, avant les cinq dernières fusions : 128 réussis, 16 échecs. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
-
-| Scénarios | Ce que j'en sais |
-|---|---|
-| `content-library:357`, `:590`, `:616`, `:821`, `external-board-paste:498`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Le parcours lit le serveur, puis agit dans une page qui n'a pas encore reçu l'information : aucune application ne peut passer. Vérifié pour `external-board-paste` et les cinq derniers, supposé pour les autres. |
-| `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:460` | Pas analysés. `auto-grid-next:248` et `canvas-rich-text-shape-copy:27` font partie des 72 du lot 02 ; ces trois-là sont à comparer à sa liste. |
-| `grid-area-others:120` | Arrivé avec le lot 33. Échoue aussi sans ce lot ; cause pas vérifiée. |
-
-### Constats de relecture laissés au relais
-
-La relecture indépendante de la fusion a donné dix constats. Les six premiers sont corrigés : écriture d'un tableau suivie par la file, texte en cours de frappe rendu au lancement des groupes, étiquette nouvelle qui retenait tout, zone dessinée à l'ancienne place d'une autre, retrait d'un contenu qui doublait l'écriture précédente, zone en grille qui prenait la sélection. Les deux premiers ont un essai navigateur, qui échoue sans la correction ; les cinquième et sixième n'en ont pas. Restent :
-
-1. Pose de bibliothèque, collage choisi dans sa fenêtre, dépôt de plusieurs images et vidéo passent devant la file : un `Suppr` retenu est alors abandonné, avec un message.
-2. Un post-it écrit dans une zone qu'une autre personne vient de supprimer est recréé, et « Texte non ajouté » s'ouvre quand même : risque de doublon.
-3. « Disposition en grille » refuse encore si un objet de la zone s'enregistre.
-4. La page d'un PDF et un regroupement se choisissent à leur arrivée, même si la personne a choisi autre chose entre-temps. `still(origin)` manque.
-
-### Prochaine action exacte
-
-1. `SLOW=250 SLOW_HTTP=250 scripts/agent/browser-suite.sh` sur les fichiers du tableau : c'est la mesure la plus proche d'un serveur distant, où toutes les réponses tardent. Traiter ce qui échoue encore.
-2. Les quatre constats ci-dessus.
-3. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
-4. Les 42 fichiers des 72 scénarios à 800 ms.
-5. Relire les conflits des cinq dernières fusions, dans l'ordre des fichiers cités sous « Contrôles ».
+1. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
+2. Les 42 fichiers des 72 scénarios à 800 ms, jamais rejoués.
+3. La relecture des conflits des cinq fusions de la première tranche, dans l'ordre des fichiers cités sous « Contrôles ».
 
 Suppression et historique sont touchés : une validation humaine reste requise avant la fusion de la PR.
 

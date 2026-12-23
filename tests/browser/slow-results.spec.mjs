@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { button, everythingConfirmed, openBoard } from './slow-support.mjs';
-import { chooseContextCommand, copyText, createBoardByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, writeAs } from './support.mjs';
+import { chooseContextCommand, copyText, createBoardByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, undoReady, writeAs } from './support.mjs';
 
 const unapplied = page => page.getByText('Commande non appliquée', { exact: false });
 const note = (text, x, y, more) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 120, h: 120, ...more });
@@ -72,12 +72,13 @@ test('« Suppr » retenu supprime la sélection avant le collage choisi dans sa 
 
 test('« Suppr » retenu supprime la sélection avant l’arrivée de deux images déposées', async ({ page }) => {
   await page.addInitScript(() => {
-    const { decode } = HTMLImageElement.prototype;
-    window.decodedImages = 0;
-    HTMLImageElement.prototype.decode = async function () { await decode.call(this); window.decodedImages++; };
+    const { revokeObjectURL } = URL;
+    window.readImages = 0;
+    URL.revokeObjectURL = url => { revokeObjectURL.call(URL, url); window.readImages++; };
   });
   const board = await openBoard(page);
   await holdRemoval(board);
+  await page.evaluate(() => { window.readImages = 0; });
   await board.canvas.evaluate((surface, png) => {
     const dataTransfer = new DataTransfer();
     const bytes = Uint8Array.from(atob(png), character => character.charCodeAt(0));
@@ -85,9 +86,8 @@ test('« Suppr » retenu supprime la sélection avant l’arrivée de deux image
     const box = surface.getBoundingClientRect();
     surface.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true, clientX: box.x + box.width / 2, clientY: box.y + box.height - 160 }));
   }, png);
-  // Les images sont lues, prêtes à partir, avant que la réponse attendue n’arrive.
-  await page.waitForFunction(() => window.decodedImages >= 2);
-  await page.waitForTimeout(300);
+  // Les images sont prêtes à partir avant que la réponse attendue n’arrive : l’adresse de chacune est rendue une fois l’image encodée.
+  await page.waitForFunction(() => window.readImages >= 2);
   await board.settle(async () => (await board.read()).map(({ type }) => type).sort(), ['image', 'image', 'sticky']);
   await expect(unapplied(page)).toHaveCount(0);
 });
@@ -101,6 +101,23 @@ test('une duplication retenue se fait avant la pose d’une vidéo', async ({ pa
   await button(await openFiles(page), 'Placer film.webm sur le tableau').click();
   await board.settle(async () => (await board.read()).map(({ type }) => type).sort(), ['sticky', 'sticky', 'sticky', 'sticky', 'sticky', 'video']);
   await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('une vidéo retenue laisse à la personne ce qu’elle a choisi depuis', async ({ page }) => {
+  const { apart, canvas, id, noted, pick, read, receipts, step } = await openBoard(page);
+  await attach(page, id, 'film.webm', Buffer.concat([Buffer.from('1a45dfa387428284', 'hex'), Buffer.from('webm')]));
+  receipts.hold();
+  await step('Shift+ArrowRight', [10, 0]);
+  await canvas.press('Control+z');
+  const files = await openFiles(page);
+  await button(files, 'Placer film.webm sur le tableau').click();
+  await expect(files).toHaveCount(0);
+  await pick(apart);
+  await canvas.press('Delete');
+  receipts.resume();
+  await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+  await everythingConfirmed(page);
+  expect((await read()).map(({ type }) => type).sort()).toEqual(['sticky', 'sticky', 'video']);
 });
 
 test('un post-it écrit dans une zone qu’une autre personne vient de supprimer reste une fois sur le tableau, sans rien demander', async ({ browser, page }) => {
@@ -141,7 +158,13 @@ test('« Disposition en grille » attend qu’un post-it de la zone s’enregist
   await page.mouse.click(...at(area.x + 600, area.y + 200));
   await button(page, 'Disposition de la zone').click();
   await page.getByRole('menuitemradio', { name: 'Disposition en grille', exact: true }).click();
+  // Rien ne change encore à l’écran : redemandée, la grille ne redevient pas libre.
+  await button(page, 'Disposition de la zone').click();
+  await page.getByRole('menuitemradio', { name: 'Disposition en grille', exact: true }).click();
   await settle(async () => (await noted('Idées')).gridArea?.noteIds, [inside.id]);
+  receipts.resume();
+  await undoReady(page);
+  expect((await noted('Idées')).gridArea?.noteIds).toEqual([inside.id]);
   await expect(page.getByText('Attendez la confirmation des objets avant de les ranger.')).toHaveCount(0);
 });
 
@@ -210,6 +233,7 @@ async function replaceFirst(page) {
 test('« Tout remplacer » demandé pendant un remplacement réécrit le reste', async ({ page }) => {
   const { search, settle, texts } = await replaceFirst(page);
   await button(search, 'Tout remplacer').click();
+  await button(search, 'Tout remplacer').click();
   await settle(texts, ['Phase 1', 'Phase 2', 'Phase 3']);
   await expect(unapplied(page)).toHaveCount(0);
 });
@@ -219,6 +243,8 @@ test('« Tout remplacer » retenu n’écrit pas un texte saisi après la demand
   await button(search, 'Tout remplacer').click();
   await replacement.fill('Étape');
   receipts.resume();
+  // La réponse du premier remplacement ne recouvre pas le motif de l’abandon.
+  await undoReady(page);
   await expect(unapplied(page)).toBeVisible();
   await everythingConfirmed(page);
   expect((await texts()).filter(text => text.startsWith('Lot'))).toHaveLength(2);

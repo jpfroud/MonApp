@@ -9063,7 +9063,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [applyGridArea, commands, gridAreaScope, recordGridAreaHistory, sync]);
 
-  const changeAreaLayout = useCallback((areaId: string) => {
+  const changeAreaLayout = useCallback((areaId: string, grid: boolean) => {
+    const area = sync.objects.get(areaId);
+    // La disposition voulue est déjà là : une autre demande, ou une autre personne, l’a donnée.
+    if (area && isGridArea(area) === grid) return;
     const draftScope = gridAreaScope();
     if (!draftScope || !sync.areaLayouts || gridAreaWriting.current) {
       setNotice('Attendez que la zone soit prête pour reprendre cette action.');
@@ -14872,7 +14875,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
-    const sent = enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+    const sent = enqueueOperations(operations, true, {
+      // Le motif d’une commande abandonnée entre-temps reste lisible.
+      accept: () => setNotice(current => Object.values(dropNotices).includes(current) ? current
+        : operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`),
+    });
     if (!sent || all || !next || next === current) return;
     // Un objet réécrit quitte les résultats quand il ne contient plus le texte cherché : la page se compte sans lui.
     showOutlineResult(next.id, outlineObjects.filter(object => object !== current || pattern.test(replaceObjectText(object.text ?? '', pattern, replacement))));
@@ -14884,6 +14891,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const replaceSettled = useQueued(commands, (all: boolean) => replaceMatchingText(all), all => {
     const asked = replacementShown.current;
     return {
+      once: all ? 'tout-remplacer' : undefined,
       ready: () => !canSendNow() || !selectionSettling() && !sync.pending.size,
       lost: () => {
         const { search, text, result } = replacementShown.current;
@@ -16356,8 +16364,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalPasteMode) {
     setExternalPaste(undefined);
-    // Abandonné après une attente, le collage revient dans sa fenêtre.
-    afterHeld(() => applyExternalPasteNow(draft, mode), reason => setExternalPaste({ ...draft, error: dropNotices[reason] }));
+    // Abandonné après une attente, le collage revient dans sa fenêtre, si elle peut encore servir et qu’aucun autre ne l’occupe.
+    afterHeld(() => applyExternalPasteNow(draft, mode), reason => {
+      if (reason !== 'context' && contextWriteSession.current === draft.session) setExternalPaste(current => current ?? { ...draft, error: dropNotices[reason] });
+    });
   }
 
   function applyExternalPasteNow(draft: ExternalPasteDraft, mode: ExternalPasteMode) {
@@ -16896,7 +16906,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (frame) duplicateFrameShell(frame);
   }, () => selectionRule());
   /** La grille range tout le contenu de la zone : ses objets doivent être enregistrés, pas seulement son cadre. */
-  const layoutArea = useQueued(commands, changeAreaLayout, () => selectionRule());
+  const layoutArea = useQueued(commands, changeAreaLayout, (_id, grid) => selectionRule(true, grid ? 'disposition-grille' : 'disposition-libre'));
   // Une zone en grille s’enregistre à la fois : la suivante attend son tour.
   const addGridArea = useQueued(commands, createGridArea, () => ({
     ready: () => !canSendNow() || gridSettled.current && !selectionSettling() && !sync.pending.size }));
@@ -17819,7 +17829,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
           : connectionFormatting ? connectorControls(connectionFormatting)
             : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
-              layout={gridAreaAvailable && sync.areaLayouts ? () => layoutArea(toolbarFrame.id) : undefined}
+              layout={gridAreaAvailable && sync.areaLayouts ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
               change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
               : selected?.type === 'table' && canEdit && !selected.locked && !selectedSyncedCopy ? tableControls(selected)
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)
@@ -19202,12 +19212,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         onPlaceVideo={(attachmentId, name) => {
           const center = getViewCenter();
           const object: BoardObject = { id: crypto.randomUUID(), type: 'video', attachmentId, text: name, x: center.x - 144, y: center.y - 86, w: 288, h: 172 };
-          afterHeld(() => {
+          // Retenue ou partie, la demande ferme sa fenêtre : un second clic poserait une seconde vidéo.
+          if (afterHeld(() => {
+            const { origin } = commands;
             if (!enqueue(newOperation({ kind: 'create', object }))) return false;
-            replaceSelection([object.id]);
-            setDialog(null);
+            selectResult([object.id], origin);
             return true;
-          });
+          })) setDialog(null);
         }}/>
         : <p className="muted" role={attachmentsLoadError ? 'alert' : 'status'}>{attachmentsLoadError ? 'Les fichiers n’ont pas pu être chargés.' : 'Chargement des fichiers…'}</p>}
     </Dialog>}

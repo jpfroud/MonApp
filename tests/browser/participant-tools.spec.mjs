@@ -97,6 +97,7 @@ test('a tool withdrawn or a lost network never closes the window where someone i
     await expect(mermaid.getByRole('alert')).toContainText(retired);
     await expect(source).toHaveValue('flowchart LR\nA[Demande] --> B[Livraison]');
     await hide();
+    await told();
     await button(mermaid, 'Insérer le diagramme').click();
     await expect(mermaid).toHaveCount(0);
     await expect.poll(async () => (await read('rect')).map(({ text }) => text).sort()).toEqual(['Demande', 'Livraison']);
