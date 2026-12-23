@@ -451,7 +451,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -572,7 +572,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
@@ -824,6 +824,8 @@ export interface CanvasProps {
   /** `write` : ouvre aussi son étiquette. */
   onMindMapBranchSelection?: (childId: string, write?: boolean) => void;
   selectedMindMapBranchId?: string;
+  /** Une branche tirée se rattache au nœud où elle est lâchée. */
+  onMindMapAttach?: (nodeId: string, parentId: string) => unknown;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
@@ -989,7 +991,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
     ...(labelPosition != null && { labelPosition }) };
-  if (updated.rotationActive === false) delete updated.rotationActive;
+  if (updated.rotationActive === false || patch.turned !== undefined) delete updated.rotationActive;
   if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;

@@ -56,6 +56,7 @@ import { edgeScrollDelay, edgeScrollSpeed, leaveEdges, type LeftEdges } from './
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode, type MindMapRelation } from './mind-map';
 import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide } from './mind-map-tools/branch-layout';
+import { branchDrag, branchTarget, type BranchDrag } from './mind-map-tools/attach-branch';
 import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
 import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
@@ -64,6 +65,7 @@ import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './i
 import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
+import { fadeLongText } from './note-overflow';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -421,6 +423,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
   context.restore();
+  if (layout.overflows) fadeLongText(context, stickyLabelBox(object), layout.lines.length, layout.leading, objectBodyFill(object));
 }
 
 function drawCursor(context: CanvasRenderingContext2D, point: Vector, name: string, color: string) {
@@ -1554,7 +1557,7 @@ export const privateDrawing: PrivateDrawing = {
   textHeight: object => fittedTextHeight(object),
 };
 
-export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
+export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize, stickyLabelOverflows } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -1648,6 +1651,7 @@ type Interaction =
       gridDrag?: GridDrag;
       observations?: Map<string, CanvasNoteObservation>;
       toolbar?: { source: BoardObject; moved: boolean };
+      branch?: BranchDrag;
       area?: { ids: string[]; drag: AreaDrag }; keepParent?: boolean; drop?: { x: number; y: number; keepParent: boolean; result: AreaDrop };
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; areas?: AreaScene })
@@ -2870,6 +2874,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.stroke();
       context.restore();
     }
+    const attached = action?.kind === 'move' && action.branch?.target ? objectsById.current.get(action.branch.target) : undefined;
+    if (attached) {
+      const reach = 5 / camera.zoom;
+      context.save();
+      context.fillStyle = '#2f66e820';
+      context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
+      context.lineWidth = 3 / camera.zoom;
+      roundedRect(context, { x: attached.x - reach, y: attached.y - reach, width: attached.w + 2 * reach, height: attached.h + 2 * reach }, 10);
+      context.fill();
+      context.stroke();
+      context.restore();
+    }
     context.restore();
     const bounds = !current.current.navigationFrame && current.current.canvasBounds;
     if (bounds) {
@@ -3223,14 +3239,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const padding = 12;
     const edge = 12;
     const scale = Math.min(Math.max(1.35, camera.zoom * 1.6),
-      (Math.min(460, width - edge * 2) - padding * 2) / outline.width,
-      (Math.min(360, height - edge * 2) - padding * 2) / outline.height);
+      (width - (edge + padding) * 2) / outline.width,
+      (height - (edge + padding) * 2) / outline.height);
+    // Un objet qui remplit déjà l’écran ne grandirait pas.
+    if (scale <= camera.zoom) {
+      preview.hidden = true;
+      return;
+    }
     const panelWidth = Math.ceil(outline.width * scale) + padding * 2;
     const panelHeight = Math.ceil(outline.height * scale) + padding * 2;
-    const gap = 20;
-    const beside = cursor.x + gap + panelWidth <= width - edge ? cursor.x + gap : cursor.x - gap - panelWidth;
-    const x = clamp(beside, edge, width - panelWidth - edge);
-    const y = clamp(cursor.y - panelHeight / 2, edge, height - panelHeight - edge);
+    // L’objet grandit sur place, autour de son milieu, sans sortir de l’écran.
+    const middle = toScreen({ x: outline.x + outline.width / 2, y: outline.y + outline.height / 2 }, camera);
+    const x = clamp(middle.x - panelWidth / 2, edge, width - panelWidth - edge);
+    const y = clamp(middle.y - panelHeight / 2, edge, height - panelHeight - edge);
     const pixelsWide = Math.round(panelWidth * ratio);
     const pixelsHigh = Math.round(panelHeight * ratio);
     if (preview.width !== pixelsWide) preview.width = pixelsWide;
@@ -7715,7 +7736,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function prepareMove(target: BoardObject, ids: string[], start: Vector, spacing: number,
     options: Pick<Extract<Interaction, { kind: 'move' }>, 'lockMoveAxis' | 'clickSelection' | 'dragSelection' | 'toolbar' | 'background'>) {
     const { notePermissions, alignObjects } = current.current;
+    const alone = ids.length === 1 && Boolean(current.current.onMindMapAttach);
     ids = withMindMapBranches(ids);
+    const branch = alone ? branchDrag(objectsById.current.get(target.id), ids) : undefined;
     const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
     let area = observeAreaDrag(ids);
     // Une carte mentale plus grande qu’une zone permise se déplace quand même, nœud par nœud, comme au clavier.
@@ -7737,7 +7760,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       movingIds = [...observations.keys()];
     }
     interaction.current = { kind: 'move', start, end: start, ids: movingIds, nestingFrame,
-      frameLayout: area && !area.ok ? area : frameLayout, area: !held && area?.ok ? { ids, drag: area.drag } : undefined, observations, ...options,
+      frameLayout: area && !area.ok ? area : frameLayout, area: !held && area?.ok ? { ids, drag: area.drag } : undefined, observations, ...options, branch,
       frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
       frameSelection: observeFrameSelection(ids), gridDrag: observeGridDrag(target, ids),
       snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
@@ -8267,6 +8290,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  /** Nœud où la branche tirée se rattacherait ; Ctrl la déplace sans rien changer à la carte. */
+  function aimBranch(branch: BranchDrag, { start, pointer = start }: { start: Vector; pointer?: Vector }, keepParent: boolean) {
+    branch.target = !keepParent && current.current.onMindMapAttach && distance(start, pointer) * viewport.current.zoom > 3 && pointReachable(pointer)
+      ? branchTarget(branch, orderedObjects.current, pointer) : undefined;
+  }
+
   function updateGridMovePreview(action: Extract<Interaction, { kind: 'move' }>, keepParent: boolean) {
     action.keepParent = keepParent;
     if (!action.gridDrag) return;
@@ -8544,6 +8573,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (action.kind === 'move') updateMovePosition(action, point, event.shiftKey, event.ctrlKey || event.metaKey);
     else if (action.kind !== 'pan') action.end = point;
     if (action.kind === 'move') updateGridMovePreview(action, event.ctrlKey || event.metaKey);
+    if (action.kind === 'move' && action.branch) aimBranch(action.branch, action, event.ctrlKey || event.metaKey);
     if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
       action.path.push(point);
     }
@@ -8877,7 +8907,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { source, preview } = action.gridDrag ?? {};
       const grids = source ? [isGridArea(source) ? source : gridAreaParent(source), preview && objectsById.current.get(preview.areaId)].filter(isGridArea) : [];
       const ids = new Set([...action.ids, ...areaPreview(action)?.parents.keys() ?? [], ...grids.flatMap(area => [area.id, ...area.gridArea.noteIds])]);
-      const { area, start, end, keepParent } = action;
+      const { area, start, end, keepParent, branch } = action;
+      if (branch?.target) return { ids: [...ids, branch.target], confirmed: true };
       return { ids: [...ids], grid: grids.length > 0, confirmed: ids.size > 1,
         covers: area && (() => withReceived(() => touchedByAreas(area.ids, end.x - start.x, end.y - start.y, Boolean(keepParent), area.drag.moving))) };
     }
@@ -8941,6 +8972,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
       if (!action.ids.some(id => objectsById.current.has(id))) return false;
+      if (action.branch?.target) {
+        current.current.onMindMapAttach?.(action.branch.id, action.branch.target);
+        current.current.onMoveFinished?.();
+        return;
+      }
       const autoParent = !event.ctrlKey && !event.metaKey;
       if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent, released.since)) {
         current.current.onMoveFinished?.();

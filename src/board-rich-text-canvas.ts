@@ -1,6 +1,7 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
-import { textStyle } from './canvas-object-style.ts';
+import { objectBodyFill, textStyle } from './canvas-object-style.ts';
+import { fadeLongText } from './note-overflow.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
@@ -21,7 +22,7 @@ type Line = { paragraph: Paragraph; start: number; end: number; marker?: string 
 type PaintedLine = BoardRichTextLine & Range & { list?: { groupStart: number; indent: number; marker?: { text: string; x: number } } };
 
 type Layout = {
-  source: string; size: number; leading: number; baseline: number; ascent: number; descent: number; offset: number;
+  source: string; overflows: boolean; size: number; leading: number; baseline: number; ascent: number; descent: number; offset: number;
   align: 'left' | 'center' | 'right'; lines: PaintedLine[]; fallback: string;
   listWidths: ReadonlyMap<number, number>; markerStyle: BoardRichTextSegmentStyle;
 };
@@ -228,7 +229,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     }
     return { ...range, width, segments, list: item };
   }) ?? [];
-  const layout = { source, lines: placed, size, leading, ascent, descent, align: base.textAlign, fallback, listWidths, markerStyle,
+  const layout = { source, lines: placed, overflows: sticky && wrapping?.complete === false, size, leading, ascent, descent, align: base.textAlign, fallback, listWidths, markerStyle,
     offset: (sticky ? wrapping?.complete : centersShapeLabel(object)) ? Math.max(0, (box.height - placed.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2 };
   if (!last && layouts.size >= 256) {
@@ -239,13 +240,23 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   return layout;
 }
 
-export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelTextFormat) {
+/** Mise en page du libellé d’une note, avec ou sans mise en forme. */
+function stickyLabel(object: BoardObject, format?: BoardLabelTextFormat) {
   const source = normalizeBoardRichTextLines(object.text ?? '');
   if (format && format.label.basis === source) {
     const { width, height } = stickyTextBox(object);
-    return richCanvasLayout(object, source, format, { x: 0, y: 0, width, height }, textStyle(object).textColor).size;
+    return richCanvasLayout(object, source, format, { x: 0, y: 0, width, height }, textStyle(object).textColor);
   }
-  return stickyTextLayout(object).size;
+  return stickyTextLayout(object);
+}
+
+export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelTextFormat) {
+  return stickyLabel(object, format).size;
+}
+
+/** Une partie du texte ne se voit pas : la note est trop petite pour la taille choisie. */
+export function stickyLabelOverflows(object: BoardObject, format?: BoardLabelTextFormat) {
+  return Boolean(object.text?.trim()) && stickyLabel(object, format).overflows;
 }
 
 /** Hauteur d’un bloc de texte autonome pour ce nombre de lignes. */
@@ -451,6 +462,7 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
     },
   });
   context.restore();
+  if (layout.overflows) fadeLongText(context, box, layout.lines.length, layout.leading, objectBodyFill(object));
   return true;
 }
 

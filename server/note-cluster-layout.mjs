@@ -23,7 +23,7 @@ export function planNoteCluster(notes, options) {
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (parentArea) {
-      if (!parentAreaTypes.has(note.type) || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
+      if (!parentAreaTypes.has(note.type) || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.turned || note.gridArea
         || note.opacity === 0 || note.w <= 0 || note.h <= 0) {
         throw invalid('Sélectionnez des objets visibles et autonomes ou des zones libres.');
       }

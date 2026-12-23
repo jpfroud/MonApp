@@ -1,9 +1,9 @@
-import { ArrowLeft, ChartNoAxesColumn, KeyRound, ScrollText, Share2, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ChartNoAxesColumn, FolderInput, KeyRound, ScrollText, Share2, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { adminHref, adminSections, type AdminSection } from './admin-place';
 
 const icons: Record<AdminSection, LucideIcon> = {
-  apercu: ChartNoAxesColumn, membres: Users, connexion: KeyRound, partage: Share2, donnees: ShieldCheck, journal: ScrollText,
+  apercu: ChartNoAxesColumn, membres: Users, connexion: KeyRound, partage: Share2, donnees: ShieldCheck, mural: FolderInput, journal: ScrollText,
 };
 
 /** Colonne de l’administration, à la place de celle de l’accueil. Le nom de l’espace ouvre le même menu qu’à l’accueil. */

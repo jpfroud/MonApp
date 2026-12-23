@@ -32,6 +32,7 @@ import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyL
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
 import { boardBatchImportBodyLimit, normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from './board-native-rich-text.mjs';
+import { muralBoardBodyLimit, muralBoardInput, muralPlanBodyLimit, muralPlanInput, passIdentifier } from './mural/bulk-import-input.mjs';
 import { nativeArchiveBatchFilename, nativeArchiveBatchForbidden, nativeArchiveBatchInput } from './native-archive-batch.mjs';
 import { areaLayoutInput } from './area-layout-command.mjs';
 import { gridAreaPlanInput, gridAreaRequestLimit } from './grid-area-command.mjs';
@@ -72,6 +73,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { closedOrganizationReport, organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
+import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
@@ -1143,7 +1145,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership|suspensions|reactivation)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1155,6 +1157,34 @@ export function createMonAppServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'mural-import') {
+        if (url.search || method !== 'POST') return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        const importer = store.muralBulkImport;
+        importer.authorize(organizationId, principal);
+        if (target === 'plan') {
+          const murals = muralPlanInput(await readJson(request, false, muralPlanBodyLimit));
+          requirePrincipalSession(request, principal);
+          return json(response, 200, importer.plan(organizationId, principal, murals));
+        }
+        if (target === 'boards') {
+          const input = muralBoardInput(await readJson(request, false, muralBoardBodyLimit));
+          requirePrincipalSession(request, principal);
+          const { created, already } = importer.importOne(organizationId, principal, input);
+          return json(response, created ? 201 : 200, { created, already });
+        }
+        if (target === 'undo') {
+          const { passId } = await readJson(request, false, 256);
+          requirePrincipalSession(request, principal);
+          const { removed, kept } = importer.undo(organizationId, principal, passIdentifier(passId));
+          for (const { boardId, recipients } of removed) {
+            live.refreshMembers(boardId);
+            live.publishNotifications(recipients, boardId);
+          }
+          return json(response, 200, { removed: removed.length, kept });
+        }
+        return failNotFound();
       }
       if (section === 'suspensions' || section === 'reactivation') {
         if (url.search) return failNotFound();
@@ -1411,11 +1441,12 @@ export function createMonAppServer({
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash, { pinRequired: store.administrationInstalled() });
-        await readJson(request, true, 1024);
+        const { role = 'member' } = await readJson(request, true, 1024) ?? {};
+        if (role !== 'member' && role !== 'guest') throw invalid('Type d’invitation invalide.');
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
         const expiry = Date.now() + inviteLifetime;
-        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal);
+        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal, role);
         return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
       }
       return failNotFound();
@@ -1621,6 +1652,7 @@ export function createMonAppServer({
       if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) throw nativeArchiveBatchForbidden();
       const boardIds = nativeArchiveBatchInput(await readJson(request, false, 2048));
       requirePrincipalSession(request, principal);
+      if (boardIds.some(id => store.organizations.isBoardGuest(id, user.id))) throw guestForbidden();
       if (request.aborted || response.destroyed) return;
       if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
         throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
@@ -1660,6 +1692,7 @@ export function createMonAppServer({
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
+    if (store.organizations.isBoardGuest(boardId, user.id) && !guestMay(method, section, itemId)) throw guestForbidden();
 
     switch (section) {
       case 'image-crops': {

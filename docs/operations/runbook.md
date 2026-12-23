@@ -197,7 +197,7 @@ Un propriétaire suspendu par l’annuaire n’arrête pas l’installation. Le 
 
 | Code | Cause | Pour rouvrir |
 |---|---|---|
-| `organization_sso_owner_suspended` | L’annuaire a suspendu le propriétaire | Le réactiver dans l’annuaire. S’il est parti, le réactiver le temps qu’il [cède l’espace](administration-avancee.md) |
+| `organization_sso_owner_suspended` | L’annuaire a suspendu le propriétaire | Le réactiver dans l’annuaire. S’il est parti pour de bon, [confier l’espace à un membre](administration-avancee.md#remplacer-un-propriétaire-parti-pour-de-bon) |
 | `organization_sso_owner_unlinked` | Son compte n’a pas d’association avec l’émetteur | Rétablir l’association sur une copie, puis la qualifier |
 | `organization_sso_owner_missing` | L’espace n’a pas de propriétaire | Restaurer une sauvegarde saine |
 

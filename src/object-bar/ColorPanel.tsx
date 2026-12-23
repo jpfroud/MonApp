@@ -1,14 +1,55 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { personalColorLimit, useAccountColorPalette } from '../AccountColorPalette';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
-import { colorContrast } from '../canvas-object-style';
+import { colorContrast, plainAreaFill } from '../canvas-object-style';
 import { colorGrid } from '../color-grid';
 import { usePressAction } from '../use-press-action';
 import ColorEditor from './ColorEditor';
 import './color-panel.css';
 
 export const transparentColor = '#00000000';
+
+/** Couleur sans sa transparence, et part visible de 0 à 100. */
+export function splitColor(value: string) {
+  const alpha = /^#[\da-f]{8}$/iu.test(value) ? Number.parseInt(value.slice(7), 16) / 255 : 1;
+  return { base: alpha < 1 && value !== transparentColor ? value.slice(0, 7) : value, opacity: Math.round(alpha * 100) };
+}
+
+function withOpacity(base: string, opacity: number) {
+  return opacity >= 100 ? base : `${base}${Math.round(opacity * 255 / 100).toString(16).padStart(2, '0')}`;
+}
+
+/** Nouvelle teinte d’un objet, avec l’opacité déjà réglée sur lui. « Transparent » et le fond d’origine d’une zone n’en sont pas une. */
+export function keptOpacity(next: string, previous: string) {
+  return previous !== transparentColor && previous !== plainAreaFill && /^#[\da-f]{6}$/iu.test(next) && /^#[\da-f]{8}$/iu.test(previous)
+    ? `${next}${previous.slice(7)}` : next;
+}
+
+/** Transparence de la couleur : la valeur part quand le geste se termine, pour ne faire qu’une étape à annuler. */
+function OpacitySlider({ value, disabled, change }: { value: number; disabled?: boolean; change: (value: number) => void }) {
+  const [draft, setDraft] = useState<number>();
+  const sent = useRef<number>(undefined);
+  const shown = draft ?? value;
+  // Le curseur reste où on l’a mis jusqu’à ce que l’objet le rejoigne ; après un refus, il revient à la valeur réelle.
+  useEffect(() => {
+    if (draft === undefined) return;
+    if (draft === value) { sent.current = undefined; setDraft(undefined); return; }
+    const timer = setTimeout(() => { sent.current = undefined; setDraft(undefined); }, 4_000);
+    return () => clearTimeout(timer);
+  }, [draft, value]);
+  const commit = () => {
+    if (draft === undefined || draft === (sent.current ?? value)) return;
+    sent.current = draft;
+    change(draft);
+  };
+  return <label className="color-panel__opacity">
+    <span>Opacité</span>
+    <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={`${shown} %`}
+      onChange={event => setDraft(event.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}/>
+    <output>{shown} %</output>
+  </label>;
+}
 
 function Swatch({ value, label, active, disabled, choose, manage }: {
   value: string;
@@ -33,15 +74,24 @@ function Swatch({ value, label, active, disabled, choose, manage }: {
  * Palette commune à toutes les couleurs du tableau : une grille unique, puis les couleurs du compte.
  * Le bouton « + » mémorise une nuance libre ; un clic droit la modifie ou la retire.
  */
-export default function ColorPanel({ value, transparent, automatic, disabled, choose }: {
+export default function ColorPanel({ value: shown, transparent, opacity, automatic, disabled, choose: apply, fade }: {
   /** Couleur actuelle ; null lorsque la sélection en mélange plusieurs. */
   value: string | null;
   transparent?: boolean;
   /** Retour à la couleur d’origine, par exemple l’encre adaptée au fond, ou à l’absence de couleur (`none`). */
   automatic?: { label: string; active: boolean; none?: boolean; choose: () => void };
   disabled?: boolean;
+  /** Propose de régler la transparence de la couleur. */
+  opacity?: boolean;
   choose: (value: string) => void;
+  /** Même couleur, autre transparence : le panneau reste ouvert. */
+  fade?: (value: string) => void;
 }) {
+  const current = opacity && shown ? splitColor(shown) : undefined;
+  const value = current?.base ?? shown;
+  const clear = value === transparentColor;
+  // Une autre teinte garde la transparence réglée ; quitter « Transparent » rend une couleur pleine.
+  const choose = (next: string) => apply(opacity && shown ? keptOpacity(next, shown) : next);
   const { available, palette, busy, message, save } = useAccountColorPalette(!disabled);
   const colors = palette?.colors ?? [];
   const [managing, setManaging] = useState(false);
@@ -91,6 +141,8 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
       {colorGrid.filter((_, index) => !transparent || index !== neutral).map(swatch => <Swatch key={swatch.value} value={swatch.value} label={`Appliquer la couleur ${swatch.label}`}
         active={value === swatch.value} disabled={disabled} choose={() => choose(swatch.value)}/>)}
     </div>
+    {current && !clear && fade && /^#[\da-f]{6}$/iu.test(current.base) && <OpacitySlider value={current.opacity} disabled={disabled}
+      change={next => fade(withOpacity(current.base, next))}/>}
     {automatic && <div className="color-panel__special">
       <button type="button" aria-pressed={automatic.active} disabled={disabled} onClick={automatic.choose}>
         <span className={`color-swatch color-swatch--${automatic.none ? 'clear' : 'auto'}`} aria-hidden="true">{!automatic.none && 'A'}</span>{automatic.label}</button>

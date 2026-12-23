@@ -54,7 +54,7 @@ test('le serveur tourne un groupe d’un bloc, garde l’angle et refuse les aut
   const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
   const square = { id: 'square', type: 'rect', shape: 'rectangle', x: 0, y: 200, w: 80, h: 80, rotation: 20, rotationActive: true };
   const zone = { id: 'zone', type: 'frame', x: 900, y: 0, w: 300, h: 300, text: 'Zone' };
-  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Tour', objects: [triangle, pen, square, zone] });
+  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Tour', objects: [triangle, pen, square, { ...square, id: 'legacy', x: 600 }, { ...square, id: 'last', x: 100 }, zone] });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id, path = `/api/boards/${boardId}`;
   await call(owner, `${path}/share`, 'POST', { email: reader.email, role: 'viewer' });
@@ -64,13 +64,19 @@ test('le serveur tourne un groupe d’un bloc, garde l’angle et refuse les aut
     await peer.open;
     const { draftScope, drawingChoices } = await peer.next(message => message.type === 'snapshot');
     assert.equal(drawingChoices, true);
-    return async (objectId, patch) => {
+    return Object.assign(async (objectId, patch) => {
       const op = { id: randomUUID(), kind: 'update', objectId, patch };
       peer.send({ type: 'op', draftScope, op });
       return peer.next(message => message.op?.id === op.id || message.opId === op.id);
-    };
+    }, { scope: draftScope });
   };
   const send = await connect(owner), refused = await connect(reader);
+  const batch = async (peer, draftScope, operations) => {
+    const id = randomUUID();
+    const written = operations.map(([objectId, patch]) => ({ id: randomUUID(), kind: 'update', objectId, patch }));
+    peer.send({ type: 'op-batch', id, draftScope, operations: written });
+    return peer.next(message => message.id === id || message.op?.id === written.at(-1).id);
+  };
   const read = async id => (await call(owner, path)).data.objects.find(object => object.id === id);
   assert.equal((await refused('triangle', { rotation: 30, turned: true })).code, 'forbidden');
   assert.equal((await send('triangle', { rotation: 30, turned: true })).type, 'op');
@@ -86,6 +92,25 @@ test('le serveur tourne un groupe d’un bloc, garde l’angle et refuse les aut
   assert.equal((await send('triangle', { rotation: 50 })).code, 'invalid_request');
   assert.equal((await send('pen', { rotation: 30, turned: true })).code, 'invalid_request');
   assert.equal((await send('zone', { rotation: 30, turned: true })).code, 'invalid_request');
+  // La page de l’auteur ne savait pas que l’autre venait d’écrire l’ancien champ : un seul des deux reste.
+  assert.equal((await send('legacy', { rotation: 40, turned: true })).type, 'op');
+  assert.deepEqual([(await read('legacy')).turned, (await read('legacy')).rotationActive], [true, undefined]);
+  assert.equal((await send('legacy', { x: 700 })).type, 'op');
+  assert.equal(applyBoardObjectPatch({ ...square, rotationActive: true }, { rotation: 40, turned: true }).rotationActive, undefined);
+  assert.equal((await send('legacy', { locked: true })).type, 'op');
+  assert.equal((await send('legacy', { rotation: 50, turned: true })).code, 'object_locked');
+  const owned = peers[0];
+  assert.ok(!(await batch(owned, send.scope, [['triangle', { rotation: 25, turned: true }], ['square', { rotation: 45, turned: true }]])).code);
+  assert.deepEqual([(await read('triangle')).rotation, (await read('square')).rotation], [25, 45]);
+  assert.ok((await batch(owned, send.scope, [['triangle', { rotation: 70, turned: true }], ['legacy', { rotation: 70, turned: true }]])).code);
+  assert.equal((await read('triangle')).rotation, 25, 'un refus annule tout le lot');
   assert.equal((await send('triangle', { rotation: 0, turned: false })).type, 'op');
   assert.equal(Object.hasOwn(await read('triangle'), 'turned'), false);
+  // Canevas borné : rien n’y tourne, mais un objet déjà tourné entre encore dans un groupe.
+  assert.equal((await send('last', { x: 100, y: 100 })).type, 'op');
+  const bounded = await request(app.url, `${path}/appearance/canvas-bounds`, { cookie: owner.cookie, method: 'PATCH',
+    body: { draftScope: send.scope, expectedVersion: 0, bounds: { width: 6000, height: 6000 } }, headers: { 'X-MonApp-Account': owner.id } });
+  assert.equal(bounded.status, 200);
+  assert.equal((await send('last', { rotation: 20, turned: true, rotationActive: false, groupId: 'g' })).type, 'op');
+  assert.equal((await send('last', { rotation: 35, turned: true })).code, 'invalid_request');
 });

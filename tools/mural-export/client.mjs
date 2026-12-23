@@ -1,4 +1,5 @@
 import { setTimeout as pause } from 'node:timers/promises';
+import { requestPublicImage } from './public-image.mjs';
 
 export const muralOrigins = Object.freeze({ public: 'https://app.mural.co', enterprise: 'https://api.mural.co' });
 const jsonLimit = 64 * 1024 * 1024;
@@ -50,7 +51,7 @@ function untilReset(headers, now) {
   return resets.length ? Math.max(...resets) : undefined;
 }
 
-export function createMuralClient({ origin, authorization, renew, wait = pause, now = Date.now }) {
+export function createMuralClient({ origin, authorization, renew, wait = pause, now = Date.now, resolve }) {
   let next = 0;
 
   async function turn() {
@@ -60,14 +61,14 @@ export function createMuralClient({ origin, authorization, renew, wait = pause, 
   }
 
   /** Une demande, reprise après une limite, une coupure ou une panne passagère. */
-  async function send(url, headersOf, limit, { tries = attempts } = {}) {
+  async function send(ask, limit, { tries = attempts, renew: renewAccess } = {}) {
     let renewed = false;
     for (let attempt = 1; ; attempt += 1) {
       await turn();
       let response;
       let failure;
       try {
-        response = await fetch(url, { headers: headersOf(), redirect: 'error', signal: AbortSignal.timeout(requestTimeout) });
+        response = await ask(AbortSignal.timeout(requestTimeout));
         if (response.ok) return { response, bytes: await limitedBytes(response, limit) };
       } catch (error) {
         if (error instanceof MuralError) throw error;
@@ -76,9 +77,9 @@ export function createMuralClient({ origin, authorization, renew, wait = pause, 
       if (response) {
         const { status } = response;
         await response.body?.cancel().catch(() => {});
-        if (status === 401 && renew && !renewed) {
+        if (status === 401 && renewAccess && !renewed) {
           renewed = true;
-          await renew();
+          await renewAccess();
           continue;
         }
         failure = new MuralError(`Mural a répondu ${status}.`, { status });
@@ -94,7 +95,7 @@ export function createMuralClient({ origin, authorization, renew, wait = pause, 
     const url = new URL(path, origin);
     for (const [key, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(key, value);
     // Une redirection ferait suivre l’accès ailleurs : elle est refusée.
-    const { bytes } = await send(url, () => ({ Authorization: authorization(), Accept: 'application/json' }), jsonLimit);
+    const { bytes } = await send(signal => fetch(url, { headers: { Authorization: authorization(), Accept: 'application/json' }, redirect: 'error', signal }), jsonLimit, { renew });
     try { return JSON.parse(bytes.toString('utf8')); }
     catch { throw new MuralError('Réponse illisible.', { code: 'INVALID_JSON' }); }
   }
@@ -117,7 +118,7 @@ export function createMuralClient({ origin, authorization, renew, wait = pause, 
         seen.add(cursor);
       } while (cursor);
     },
-    /** Une image, demandée sans l’accès : son adresse vient du contenu du tableau. */
+    /** Une image, demandée sans l’accès : son adresse vient du contenu du tableau. Un refus ne concerne pas l’accès : il n’est pas renouvelé. */
     async image(address) {
       let url;
       try { url = new URL(address); } catch { throw new MuralError('Adresse d’image illisible.', { code: 'IMAGE_ADDRESS' }); }
@@ -125,7 +126,9 @@ export function createMuralClient({ origin, authorization, renew, wait = pause, 
       if (!local && (url.protocol !== 'https:' || url.username || url.password || !isPublicHost(url.hostname))) {
         throw new MuralError('Adresse d’image refusée.', { code: 'IMAGE_ADDRESS' });
       }
-      const { bytes } = await send(url, () => ({ Accept: 'image/*' }), imageLimit, { tries: 3 });
+      const refused = () => new MuralError('Adresse d’image refusée : elle désigne une machine interne.', { code: 'IMAGE_ADDRESS' });
+      const { bytes } = await send(signal => local ? fetch(url, { headers: { Accept: 'image/*' }, redirect: 'error', signal })
+        : requestPublicImage(url, { signal, refused, resolve }), imageLimit, { tries: 3 });
       const extension = imageExtension(bytes);
       if (!extension) throw new MuralError('Ce fichier n’est pas une image reconnue.', { code: 'IMAGE_TYPE' });
       return { bytes, extension };

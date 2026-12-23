@@ -25,6 +25,7 @@ test('les fenêtres d’import de l’accueil s’ouvrent sur leur champ, même 
     ['Visio', 'Importer un dessin Visio', file],
     ['Draw.io', 'Importer un dessin Draw.io', file],
     ['PDF', 'Importer un PDF', file],
+    ['Depuis Mural', 'Importer depuis Mural', file],
     ['Diagrammes en lot', 'Importer des diagrammes en lot', file],
   ]) for (const pass of [1, 2]) await test.step(`${title}, passage ${pass}`, async () => {
     await chooseLibraryImport(page, format);

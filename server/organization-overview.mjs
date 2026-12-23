@@ -7,7 +7,7 @@ const archiveNotice = 7 * 24 * 60 * 60 * 1000;
  * Lectures de la page Administration, pour qui administre l’espace : des nombres, des états de réglages et les accès
  * des membres. Aucun titre de tableau n’en sort : le propriétaire de l’espace n’a pas d’accès d’office aux tableaux des autres.
  */
-export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, spaceRoster, roleOf, limits, visitorLinksEnabled, now = Date.now }) {
+export function createOrganizationOverview(db, { transaction, requireOwner, requireCurrentSession, spaceRoster, roleOf, guestInvites, limits, visitorLinksEnabled, now = Date.now }) {
   const boards = `FROM organization_boards placement JOIN boards board ON board.id = placement.board_id
     LEFT JOIN board_archive_dates archive ON archive.board_id = board.id AND archive.owner_id = board.owner_id AND board.archived = 1`;
   const counts = db.prepare(`SELECT
@@ -55,8 +55,10 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
 
   return {
     read: ownerRead((organizationId, cutoff) => {
+      const invited = guestInvites(organizationId);
       const people = roster.all({ organizationId, cutoff });
       const total = counts.get({ organizationId, today: Date.now() });
+      const firstExpiry = [total.nextExpiry, ...invited.map(row => row.expires_at)].filter(Boolean).sort((a, b) => a - b)[0] ?? null;
       const board = boardCounts.get({ organizationId, cutoff, notice: cutoff + archiveNotice });
       const state = settings.get({ organizationId });
       const suspended = people.filter(person => person.suspended);
@@ -77,7 +79,7 @@ export function createOrganizationOverview(db, { transaction, requireOwner, requ
         members: { total: total.members, limit: limits.members, suspended: suspended.length },
         rooms: { total: total.rooms, limit: limits.rooms },
         boards: { active: board.active, archived: board.archived, limit: limits.boards },
-        invites: { pending: total.invites, limit: limits.invites, nextExpiry: total.nextExpiry && new Date(total.nextExpiry).toISOString() },
+        invites: { pending: total.invites + invited.length, limit: limits.invites, nextExpiry: firstExpiry && new Date(firstExpiry).toISOString() },
         checks,
       };
     }),

@@ -14,13 +14,17 @@ export function createOrganizationInvites(db, { transaction, organizations, audi
   const creations = db.prepare(`SELECT a.subject_id AS id, a.created_at, u.name FROM organization_audit a JOIN users u ON u.id = a.actor_id
     WHERE a.organization_id = ? AND a.type = 'organization.invite.created' AND a.subject_id IN (SELECT value FROM json_each(?))`);
   const revoked = db.prepare("SELECT 1 FROM organization_audit WHERE organization_id = ? AND type = 'organization.invite.revoked' AND subject_id = ? LIMIT 1");
+  const removeGuest = tokenHash => db.prepare('DELETE FROM organization_guest_invites WHERE token_hash = ?').run(tokenHash);
+  const waiting = organizationId => [...pending.all(organizationId, Date.now()).map(row => ({ ...row, role: 'member' })),
+    ...organizations.guestInvites(organizationId).map(row => ({ ...row, role: 'guest' }))]
+    .sort((a, b) => a.expires_at - b.expires_at || (a.token_hash < b.token_hash ? -1 : 1));
   const remove = db.prepare('DELETE FROM organization_invites WHERE token_hash = ? AND organization_id = ?');
 
   return {
     list(organizationId, userId, principal) {
       return transaction(() => {
         organizations.requireMembership(organizationId, userId, principal, 'administrator');
-        const invites = pending.all(organizationId, Date.now()).map(row => ({ id: organizationInviteId(row.token_hash), expiresAt: new Date(row.expires_at).toISOString() }));
+        const invites = waiting(organizationId).map(row => ({ id: organizationInviteId(row.token_hash), ...(row.role === 'guest' && { role: 'guest' }), expiresAt: new Date(row.expires_at).toISOString() }));
         const known = new Map(creations.all(organizationId, JSON.stringify(invites.map(({ id }) => id))).map(row => [row.id, row]));
         return invites.map(invite => {
           const origin = known.get(invite.id);
@@ -32,13 +36,14 @@ export function createOrganizationInvites(db, { transaction, organizations, audi
     revoke(organizationId, userId, inviteId, principal) {
       return transaction(() => {
         organizations.requireMembership(organizationId, userId, principal, 'administrator');
-        const invite = pending.all(organizationId, Date.now()).find(row => organizationInviteId(row.token_hash) === inviteId);
+        const invite = waiting(organizationId).find(row => organizationInviteId(row.token_hash) === inviteId);
         if (!invite) {
           if (revoked.get(organizationId, inviteId)) return;
           throw new RequestError(404, 'organization_invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
         }
-        remove.run(invite.token_hash, organizationId);
-        audit.record(organizationId, { type: 'organization.invite.revoked', actorId: userId, subjectId: inviteId, previousRole: 'member' });
+        if (invite.role === 'guest') removeGuest(invite.token_hash);
+        else remove.run(invite.token_hash, organizationId);
+        audit.record(organizationId, { type: 'organization.invite.revoked', actorId: userId, subjectId: inviteId, previousRole: invite.role });
       });
     },
   };

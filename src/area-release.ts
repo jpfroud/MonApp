@@ -1,4 +1,5 @@
 import { fitsUnderGrid } from '../server/grid-area-layout.mjs';
+import { isPlannerColumn } from '../server/planner.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
 import type { BoardObject, BoardOperation } from './model';
@@ -26,6 +27,7 @@ const surrounds = (area: BoardObject, object: BoardObject) => {
 
 /** Une zone qui revient reprend l’objet s’il peut encore y entrer : ni verrouillé, ni sorti d’elle depuis. */
 function takesBack(area: BoardObject, object: BoardObject, { x, y }: { x: number; y: number }) {
+  if (isPlannerColumn(area) && object.type === 'sticky' && canOrganizeGridNote(object)) return true;
   if (object.locked || isGridArea(area) && !(object.type === 'sticky' ? canOrganizeGridNote(object) && !Object.hasOwn(object, 'mindMapParentId') : fitsUnderGrid(object))) return false;
   return object.x === x && object.y === y || surrounds(area, object);
 }

@@ -10,6 +10,7 @@ import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-l
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { isTableContentField } from './table-content-patch.mjs';
 import { tableCellLimit } from './table-text.mjs';
+import { isChosenTextSize } from './text-size.mjs';
 import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { proportionalImageSize } from './image-sizing.mjs';
@@ -211,7 +212,7 @@ export function operationInput(input, allowStickyBatch = false) {
       if (frameLayout?.textResize && Object.keys(fields).length === 1 && fields.fontSize !== undefined) {
         // A manual size replacing the implicit size, or its guarded inverse.
         const { fontSize } = frameLayout.textResize;
-        if ((fontSize === null) === (fields.fontSize === null) || (fields.fontSize !== null && (fields.fontSize < 8 || fields.fontSize > 128))) {
+        if ((fontSize === null) === (fields.fontSize === null) || (fields.fontSize !== null && !isChosenTextSize(fields.fontSize))) {
           throw invalid('Réglage de la taille implicite du texte invalide.');
         }
       } else if (frameLayout?.textResize) {
@@ -886,7 +887,7 @@ const stickyTypographyFields = new Set(['fontWeight', 'fontStyle', 'textAlign'])
 const mindMapStyleFields = new Set(['fill', 'stroke', 'fontSize', 'fontWeight', 'fontStyle', 'textColor', 'textAlign']);
 
 function validMindMapStyleSize(field, value) {
-  return field !== 'fontSize' || value === null || typeof value === 'number' && Number.isFinite(value) && value >= 8 && value <= 128;
+  return field !== 'fontSize' || value === null || isChosenTextSize(value);
 }
 
 export function mindMapStyleBatch(operations) {
