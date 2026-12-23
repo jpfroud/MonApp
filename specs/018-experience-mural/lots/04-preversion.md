@@ -8,6 +8,13 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Troisième préversion : `63cd2828`, 23 décembre 2026
+
+- *Pourquoi ce commit.* Il corrige des défauts de sécurité que portent aussi `e45dd7c`, `21e63d8` et `856a63a` ; le guide le dit et conseille la mise à jour.
+- *Image* `sha256:0db464b4…`, passe `51311676884`. Rejoués sur elle : `image.sh`, 21 retours vers les trois versions, dix bascules, `guide.sh` pour les trois.
+- *Passe complète* `51311650504`. Sa détection de secrets est rouge sur la fausse alerte connue (`846f5af3`), sans exception : accord du propriétaire attendu.
+- *Laissé à la suivante.* Pendant une manche privée, le texte d’une grille liée, de sous-titres ou d’une zone préparée que l’on révèle se voit encore (`667b3391` le corrige).
+
 ## Préversion suivante : marche à suivre
 
 Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
@@ -25,15 +32,16 @@ Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une 
    node scripts/agent/preversion-essais/retour-nouveautes.mjs <ancienne image> <nouvelle image> <captures>
    eval "$(scripts/agent/tls-certs.sh)"
    node scripts/agent/preversion-essais/retour-contenus.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-recents.mjs <ancienne image> <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-contenus.mjs` avec ce que les lots livrés depuis savent écrire.
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
 6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
 7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
