@@ -49,7 +49,7 @@ interface VisitorLiveReads {
 }
 
 const catchupMs = 8000;
-const presenceTypes = new Set<unknown>(['visitor-self', 'visitor-typing', 'visitor-typing-end', 'visitor-people', 'visitor-cursors', 'visitor-followers', 'visitor-follow-view', 'visitor-follow-ended',
+const presenceTypes = new Set<unknown>(['visitor-self', 'visitor-typing', 'visitor-typing-end', 'visitor-motions', 'visitor-people', 'visitor-cursors', 'visitor-followers', 'visitor-follow-view', 'visitor-follow-ended',
   'visitor-follow-hold', 'visitor-focus-request', 'visitor-timer', 'visitor-presentation', 'visitor-reactions', 'visitor-laser', 'visitor-laser-clear'] satisfies VisitorPresenceMessage['type'][]);
 
 function noticeMessage(input: unknown): input is VisitorLiveNotice {

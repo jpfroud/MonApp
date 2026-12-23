@@ -10,7 +10,7 @@ import { codeBlockColors } from './code-block';
 import { connectionGeometry, isConnectionLine } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
 import type { BoardObject, Point } from './model';
-import { shownShape } from './figure-shapes';
+import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes';
 import { shapeVertices } from './shape-geometry';
 
 export type Area = { x: number; y: number; width: number; height: number };
@@ -168,7 +168,14 @@ export function drawMiniature(context: CanvasRenderingContext2D, objects: readon
       if (stroke && object.strokeWidth !== 0 && Math.min(w, h) > 1.5 * least) {
         context.strokeStyle = stroke;
         context.lineWidth = Math.max(thin, Math.min(object.strokeWidth ?? 1.8, 6));
-        context.stroke();
+        const shape = shownShape(object);
+        // Des crochets ou des accolades n’ont pas de bord : seuls leurs traits se voient.
+        if (isFigure(shape) && bareFigure(shape)) {
+          for (const { points } of figureDetails[shape] ?? []) {
+            trace(context, points.map(([across, down]) => ({ x: box.x + box.w * across, y: box.y + box.h * down })));
+            context.stroke();
+          }
+        } else context.stroke();
       }
     }
     if (angle) context.restore();

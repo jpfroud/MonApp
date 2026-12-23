@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi, setTimerDuration } from './support.mjs';
+import { grantByApi, openFacilitation, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -24,7 +24,7 @@ test('viewers see the same paused timer during presentation, clock advance and r
     await Promise.all([page, reader, control].map(view => view.goto(url)));
     for (const view of [page, reader, control]) await expect(view.locator('#connection-status')).toContainText('En direct');
     await Promise.all([reader.clock.install(), control.clock.install()]);
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     await button(reader, 'Rejoindre la présentation').click();
     const shownFrame = reader.getByRole('combobox', { name: 'Zone présentée', exact: true });
     await expect(shownFrame).toHaveValue(frame.id);

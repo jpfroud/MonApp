@@ -5,6 +5,7 @@ import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../s
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
+import { loadPlacedIcons, placedIcon, placedIconMarkup } from './icon-library/placed-icons.ts';
 import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
@@ -19,7 +20,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
-import { figureDetails, isFigure, shownShape } from './figure-shapes.ts';
+import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
@@ -98,7 +99,7 @@ function shapeElement(object: BoardObject, attrs: string) {
   const place = (vertices: readonly (readonly [number, number])[]) => vertices.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ');
   const details = (isFigure(shape) && figureDetails[shape] || []).map(({ points: drawn, closed }) => closed ? `<polygon points="${place(drawn)}" ${attrs}/>`
     : `<polyline points="${place(drawn)}" ${attrs.replace(/fill="[^"]*"/u, 'fill="none"')}/>`).join('');
-  if (points) return `<polygon points="${place(points)}" ${attrs}/>${details}`;
+  if (points) return `<polygon points="${place(points)}" ${bareFigure(shape) ? attrs.replace(/ stroke="[^"]*"/u, '') : attrs}/>${details}`;
   return `<rect ${rect(object, shape === 'rounded-rectangle' ? 10 : 0)} ${attrs}/>`;
 }
 
@@ -406,7 +407,10 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     if (source) {
       const alternative = object.imageAlt === '' ? ' aria-hidden="true"'
         : object.imageAlt ? ` role="img" aria-label="${xml(object.imageAlt)}"` : '';
-      content += `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
+      const icon = object.w > 0 && object.h > 0 ? placedIcon(object.url) : undefined;
+      const side = Math.min(object.w, object.h);
+      content += icon ? `<g transform="translate(${n(object.x + (object.w - side) / 2)} ${n(object.y + (object.h - side) / 2)}) scale(${n(side / 24)})"${alternative}>${placedIconMarkup(icon)}</g>`
+        : `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
       : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? 'Image non intégrée' : object.text ?? '', bpmn?.label, rich, textBackground);
@@ -460,7 +464,9 @@ async function inlineSvgFonts(formats: ReadonlyMap<string, BoardLabelTextFormat>
 }
 
 export async function renderRichBoardSvg(objects: BoardObject[], options: BoardSvgOptions = {}, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
-  const cells = tableFontFormats(options.visible ? objects.filter(options.visible) : objects);
+  const shown = options.visible ? objects.filter(options.visible) : objects;
+  await loadPlacedIcons(shown);
+  const cells = tableFontFormats(shown);
   if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {
