@@ -1,11 +1,13 @@
 import { boardTagColors } from '../../server/board-tag-rules.mjs';
+import { sceneBounds } from '../../server/shape-rotation.mjs';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
-import { sceneBounds, type LibraryScene } from './library-scene';
+import type { LibraryScene } from './library-scene';
 
-export type LibraryItem = { id: string; name: string; createdAt: string; updatedAt: string; objects: number; bytes: number };
-/** Ce que le panneau montre d’un contenu : la place qu’il prendra sur le tableau, et son dessin avec une marge autour. */
-export type LibraryDrawing = { image?: string; margin: number; w: number; h: number };
+/** `w` et `h` : la place que prendra le contenu sur le tableau. */
+export type LibraryItem = { id: string; name: string; createdAt: string; updatedAt: string; objects: number; bytes: number; w: number; h: number };
+/** Dessin d’un contenu, avec une marge autour de lui. */
+export type LibraryDrawing = { image?: string; margin: number };
 
 const path = '/api/content-library';
 const itemPath = (id: string) => `${path}/${encodeURIComponent(id)}`;
@@ -36,6 +38,17 @@ export async function renameLibraryItem(accountId: string, id: string, name: str
 
 export function removeLibraryItem(accountId: string, id: string, signal: AbortSignal) {
   return request(itemPath(id), signal, 'DELETE', undefined, access(accountId));
+}
+
+/** Retire un contenu dont l’enregistrement vient d’être coupé. L’envoi, déjà sorti du navigateur, peut n’arriver au serveur qu’après ce retrait : il se répète une fois. */
+export async function withdrawLibraryItem(accountId: string, id: string) {
+  const { signal } = new AbortController();
+  try { await removeLibraryItem(accountId, id, signal); }
+  catch (failure) {
+    if (!isGone(failure)) throw failure;
+    await new Promise(resolve => { window.setTimeout(resolve, 10_000); });
+    await removeLibraryItem(accountId, id, signal);
+  }
 }
 
 /** Contenus du compte connecté, gardés en mémoire et jetés au changement de compte. Un contenu enregistré ne change plus, sauf son nom. */
@@ -110,11 +123,11 @@ export async function drawLibraryItem(accountId: string, item: LibraryItem): Pro
       textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
-  const drawing: LibraryDrawing = { w, h, margin, ...(picture && { image: URL.createObjectURL(picture) }) };
+  const drawing: LibraryDrawing = { margin, ...(picture && { image: URL.createObjectURL(picture) }) };
   const twin = current.get(item.id);
   if (twin || drawings !== current || owner !== accountId) {
     if (drawing.image) URL.revokeObjectURL(drawing.image);
-    return twin ?? { w, h, margin };
+    return twin ?? { margin };
   }
   drawings.set(item.id, drawing);
   return drawing;

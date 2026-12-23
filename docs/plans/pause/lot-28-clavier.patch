@@ -1,0 +1,1403 @@
+diff --git a/docs/project/parite-usage-mural.md b/docs/project/parite-usage-mural.md
+index f8af67b3..0dec913e 100644
+--- a/docs/project/parite-usage-mural.md
++++ b/docs/project/parite-usage-mural.md
+@@ -61,7 +61,8 @@ La barre d’une sélection de post-it permet de régler leur bordure, leur silh
+ | Changer l’ordre des calques au clavier | Depuis le canevas, **Ctrl/⌘+]** met la sélection modifiable au premier plan et **Ctrl/⌘+[** la met à l’arrière-plan. **Ctrl/⌘+Maj+↑/↓** donne accès aux mêmes actions sur un clavier où les crochets nécessitent AltGr. Le changement s’annule en une action. Le clic droit offre aussi les deux commandes. [Raccourcis dans Mural](https://support.mural.co/s/article/keyboard-shortcuts) · [Recette](../../tests/browser/canvas-context-menu.spec.mjs) |
+ | Exporter les objets sélectionnés en image | Le clic droit propose PNG et SVG. Le fichier contient les objets et les descendants visibles des cadres sélectionnés. La sélection seule n’écrit aucune révision. Si le propriétaire retire le droit après le début du rendu, le fichier reste bloqué. [Export d’une partie du tableau dans Miro](https://help.miro.com/hc/en-us/articles/360017572754-How-to-export-your-board) · [Recette](../../tests/browser/canvas-context-menu.spec.mjs) |
+ | Ajouter un titre ou cadrer la sélection | Le menu du fond crée un titre et ouvre sa saisie au point visé. Le menu de sélection, la palette et **Alt+2** cadrent les objets choisis, y compris pour un lecteur. La barre d’un post-it sélectionné donne aussi accès au cadrage. **0** et **Alt+1** cadrent le contenu. [Recette](../../tests/browser/canvas-context-menu.spec.mjs) · [Titres dans Mural](https://support.mural.co/s/article/add-text-to-your-canvas) · [Cadrer un post-it dans Mural](https://support.mural.co/s/article/zoom-in-to-a-sticky-note) · [Navigation dans Mural](https://support.mural.co/s/article/keyboard-shortcuts) |
+-| Sélectionner des objets au clavier | **Alt+←/→** parcourt les objets affichés. **Alt+R** annonce et alterne l’ordre par calque, par position (du haut vers le bas puis de gauche à droite à hauteur égale) et par création. **Alt+N** alterne le parcours à plat et le parcours par niveau. Au niveau parent, un cadre ou un groupe constitue une seule entrée. **Alt+H** entre dans le conteneur. **Alt+Origine/Fin** va aux extrémités. **Alt+↑/↓** parcourt les types visibles. Le canevas centre l’objet et **Alt+D** annonce son type et son libellé. Si le navigateur réserve **Alt+D**, le menu ouvert avec **Ctrl/⌘+Entrée** propose **Annoncer la sélection**. Les lecteurs et les participants dans un cadre borné suivent le même parcours sur les objets accessibles. [Raccourcis](https://support.mural.co/s/article/Keyboard-shortcuts-Mac) · [Recette](../../tests/browser/canvas-container-navigation.spec.mjs) |
++| Sélectionner des objets au clavier | **Alt+←/→** parcourt les objets affichés. **Alt+R** annonce et alterne l’ordre par calque, par position (du haut vers le bas puis de gauche à droite à hauteur égale) et par création. **Alt+N** alterne le parcours à plat et le parcours par niveau. Au niveau parent, un cadre ou un groupe constitue une seule entrée. **Alt+H** entre dans le conteneur. **Alt+Origine/Fin** va aux extrémités. **Alt+↑/↓** choisit un type, affiché en bas : **Alt+←/→** ne parcourt plus que lui, et **Échap** revient à tous. Le canevas centre l’objet atteint et annonce son type, sa couleur, son texte et sa position ; pour une zone, son titre et son contenu. **Alt+D** redit cette description. Si le navigateur réserve **Alt+D**, le menu ouvert avec **Ctrl/⌘+Entrée** propose **Annoncer la sélection**. Les lecteurs et les participants dans un cadre borné suivent le même parcours sur les objets accessibles. [Raccourcis](https://support.mural.co/s/article/Keyboard-shortcuts-Mac) · [Recette](../../tests/browser/canvas-container-navigation.spec.mjs) · [Annonces et types](../../tests/browser/board-keyboard.spec.mjs) |
++| Garder les raccourcis après un clic | Un clic de souris sur une barre rend le clavier au tableau, sauf si le bouton ouvre un menu ou un volet. Un second clic sur **Déplacer la vue** revient à la sélection. **Aligner sur la grille** agit aussi grille masquée. [Recette](../../tests/browser/board-keyboard.spec.mjs) |
+ | Suivre le plan de présentation | Le volet **Plan** s’ouvre à droite, en cartes numérotées. La vue **Tuiles** montre chaque étape comme sur le canevas. Un clic, **Entrée**, **↑** ou **↓** mène à l’étape. Une personne qui anime change l’ordre en glissant une carte ou avec **Monter** et **Descendre**. [Vues et ordre du plan dans Mural](https://support.mural.co/s/article/add-content-to-a-mural-s-outline#navigate-the-outline) · [Recette](../../tests/browser/presentation-outline.spec.mjs) · [Recette des flèches](../../tests/browser/presentation-bar.spec.mjs) |
+ | Ajouter une consigne à une étape | **Consigne** permet à une personne qui anime d’ajouter ou de modifier un texte. Le volet le montre sous la carte et la présentation l’affiche en entier au-dessus de sa barre. Une adresse ou une balise saisie s’affiche comme du texte. [Consignes dans Mural](https://support.mural.co/s/article/add-instructions-to-a-mural-s-outline) · [Recette](../../tests/browser/presentation-outline.spec.mjs) · [Recette de l’affichage](../../tests/browser/presentation-bar.spec.mjs) |
+ | Renommer un repère du Plan de présentation | **Renommer** ou un double-clic sur le titre en Liste modifie la légende visible en Liste et en Tuiles. **Revenir au texte de l’objet** reprend le texte actuel du canevas. Le titre reste indépendant de l’objet et de sa consigne. [Étapes du Plan dans Mural](https://support.mural.co/s/article/add-content-to-a-mural-s-outline) · [Recette](../../tests/browser/presentation-outline.spec.mjs) |
+diff --git a/specs/001-tableau-collaboratif/spec.md b/specs/001-tableau-collaboratif/spec.md
+index 877ac5e8..b6dfe527 100644
+--- a/specs/001-tableau-collaboratif/spec.md
++++ b/specs/001-tableau-collaboratif/spec.md
+@@ -66,7 +66,7 @@ En mode souris, la molette verticale zoome autour du pointeur. En mode pavé tac
+ 
+ **Alt+=** remet le focus sur le canevas depuis les commandes ou le plan, sauf pendant une saisie, un dialogue ou une présentation. Les flèches déplacent la vue quand la sélection ne contient aucun objet déplaçable. **Maj+flèche** triple le déplacement de la vue. Les deux gestes respectent le cadre de navigation et sont disponibles en lecture seule. La sélection d’un objet déplaçable conserve son pas habituel.
+ 
+-Avec le focus sur le canevas membre, **Alt+←** et **Alt+→** sélectionnent et centrent l’objet précédent ou suivant. **Alt+Origine** et **Alt+Fin** sélectionnent le premier ou le dernier. **Alt+↑** et **Alt+↓** passent au type d’objet précédent ou suivant et centrent son premier représentant accessible. **Alt+D** annonce le type et le libellé de l’objet sélectionné dans une zone accessible, sans déplacer le focus ni modifier le tableau. Le parcours boucle dans l’ordre d’affichage, depuis les cadres puis les couches du fond au premier plan. Il garde le focus sur le canevas, passe les objets masqués ou transparents et respecte les limites de navigation actives. Un lecteur peut utiliser ces raccourcis. **Ctrl/⌘+Entrée** ouvre le même menu que **Maj+F10** et garde la confirmation habituelle dans les champs de saisie. Si un seul objet accessible est sélectionné, le menu ouvert au clavier propose **Annoncer la sélection**, y compris lorsque le navigateur réserve **Alt+D**. [Navigation clavier dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
++Avec le focus sur le canevas membre, **Alt+←** et **Alt+→** sélectionnent et centrent l’objet précédent ou suivant, puis annoncent son type, sa couleur, son texte, sa position et son rang. Pour une zone, l’annonce donne son titre, le nombre d’objets qu’elle contient et leurs types. **Alt+Origine** et **Alt+Fin** sélectionnent le premier ou le dernier. **Alt+↑** et **Alt+↓** choisissent le type à parcourir, sans déplacer la sélection ; « Tous les objets » fait partie du tour. Le type choisi reste affiché en bas du tableau et **Alt+→** ne parcourt plus que lui. Un premier **Échap** revient à tous les objets, un second vide la sélection ; appuyer sur le canevas revient aussi à tous. **Alt+D** redit la description de l’objet sélectionné, sans déplacer le focus ni modifier le tableau. Le parcours boucle dans l’ordre d’affichage, depuis les cadres puis les couches du fond au premier plan. Il garde le focus sur le canevas, passe les objets masqués ou transparents et respecte les limites de navigation actives. Un lecteur peut utiliser ces raccourcis. **Ctrl/⌘+Entrée** ouvre le même menu que **Maj+F10** et garde la confirmation habituelle dans les champs de saisie. Si un seul objet accessible est sélectionné, le menu ouvert au clavier propose **Annoncer la sélection**, y compris lorsque le navigateur réserve **Alt+D**. [Navigation clavier dans Mural](https://support.mural.co/s/article/keyboard-shortcuts)
+ 
+ **Alt+R** annonce et change l’ordre de lecture dans la vue locale. Le premier appui passe des calques à l’ordre par position, du haut vers le bas puis de gauche à droite à hauteur égale. Le suivant passe à l’ordre d’ajout au tableau, puis le cycle revient aux calques. Le choix s’applique aux commandes de navigation, y compris dans le cadre ou le groupe actif.
+ 
+diff --git a/specs/018-experience-mural/carte-du-code.md b/specs/018-experience-mural/carte-du-code.md
+index d4ca3a74..ba9da2a6 100644
+--- a/specs/018-experience-mural/carte-du-code.md
++++ b/specs/018-experience-mural/carte-du-code.md
+@@ -39,7 +39,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
+ 
+ **Premiers pas** · `src/first-steps/` : `first-steps.ts` (étapes, mémoire par compte dans le navigateur, qui est une personne nouvelle), `use-first-steps.ts` (quand le guide peut paraître, geste qui valide une étape), `FirstSteps` (bulle ancrée au bouton), `texts.ts`. Il ne s’ouvre jamais seul dans un navigateur piloté (`navigator.webdriver`) : un parcours l’ouvre par le menu Aide.
+ 
+-**Mini-carte** · `src/minimap-drawing.ts` dessine la carte ; `src/Minimap.tsx` règle son rythme et déplace la vue.
++**Clavier et mini-carte** · `src/keyboard/` : `describe-object.ts` (phrase lue pour un objet), `kind-walk.ts` (type parcouru), `KindChip`, `use-focus-return.ts` (un clic de souris sur `.bar-button` ou `.tool-button` rend le clavier au tableau, sauf s’il ouvre un menu ou un volet). Un type d’objet nouveau s’ajoute dans `src/object-kinds.ts`. `src/minimap-drawing.ts` dessine la carte, `src/Minimap.tsx` règle son rythme et déplace la vue.
+ 
+ **Bibliothèque de contenu** · `src/content-library/` : `LibraryPanel` (recherche, vignettes, ⋮), `SaveToLibrary` (nom et envoi), `library-scene.ts` (`captureScene`, `copyLibraryScene`), `library-data.ts` (appels et dessin gardé), `use-scene-placement.ts` (file des poses, reprise, abandon, annulation), `placement-history.ts` (les gestes à rétablir visent le contenu revenu : tout champ `observedRevision` d’un geste y est suivi). `placeLibraryChoice` dans `src/App.tsx` pose par `canvasPlacement`, comme les autres panneaux. Un réglage nouveau rangé hors de l’objet (comme les couleurs d’étiquettes ou les fonds de texte) doit être ajouté à `captureScene`, `copyLibraryScene` et `server/portable-scene.mjs`, sinon un contenu gardé le perd.
+ 
+diff --git a/src/App.tsx b/src/App.tsx
+index dd43180e..6fa11793 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -205,6 +205,10 @@ import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, rea
+ import { useFirstSteps } from './first-steps/use-first-steps';
+ import { helpAddress, openHelp } from './help/help-address';
+ import { isBackToBoard } from './keyboard/back-to-board';
++import { describeObject, listKinds, readWhole, spokenTypes } from './keyboard/describe-object';
++import KindChip from './keyboard/KindChip';
++import type { WalkedKind } from './keyboard/kind-walk';
++import { useFocusReturn } from './keyboard/use-focus-return';
+ import HomeSearch from './home/HomeSearch';
+ import HomeShell from './home/HomeShell';
+ import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
+@@ -3224,15 +3228,8 @@ function outlineObjectLabel(object: BoardObject) {
+ 
+ function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
+   if (!objects.length) return 'Aucun objet accessible dans cette vue.';
+-  const counts = new Map<string, number>();
+-  for (const object of objects) {
+-    const label = objectLabels[object.type];
+-    counts.set(label, (counts.get(label) ?? 0) + 1);
+-  }
+-  const details = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
+-    .format([...counts.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([label, count]) => `${label} (${count})`));
+   const total = objects.length === 1 ? '1 objet accessible' : `${objects.length} objets accessibles`;
+-  return `${total} dans cette vue. ${details}.`;
++  return `${total} dans cette vue. ${listKinds(objects)}.`;
+ }
+ 
+ const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
+@@ -4120,6 +4117,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
+   const [notice, setNotice] = useState('');
+   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
++  const [walkedKind, setWalkedKind] = useState<WalkedKind>();
+   const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
+   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
+   const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
+@@ -7491,6 +7489,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+   const focusBoardSurface = useCallback(() => {
+     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+   }, []);
++  useFocusReturn(focusBoardSurface);
+   /** Ferme une fenêtre et rend le focus au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps. */
+   const closeToBoard = useCallback((close: () => void) => {
+     flushSync(close);
+@@ -12184,7 +12183,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+       setNotice(`Terminez la saisie en cours avant d’ajouter ${label}.`);
+       return;
+     }
+-    const spacing = grid.snap && grid.style !== 'none' && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
++    const spacing = grid.snap && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+     let object = canvasModule.createCanvasObjectAt(point, variant, spacing);
+     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
+     if (centered && variant !== 'line') {
+@@ -15397,7 +15396,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+   }
+ 
+   function insertContextSticky(point: Point) {
+-    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
++    const spacing = grid.snap ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+     const { w, h } = defaultStickyDimensions;
+     const note = canvasModule.createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing);
+     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: note }))) return;
+@@ -16029,9 +16028,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
+       { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
+         icon: <Icon name={gridVisible ? 'check' : 'boards'} size={16}/>, run: toggleGrid },
+-      { group: 'Affichage', label: 'Aligner sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
+-        disabled: !gridVisible, icon: <Icon name={gridVisible && grid.snap ? 'check' : 'move'} size={16}/>,
+-        run: () => changeGrid({ ...grid, snap: !grid.snap }) });
++      { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
++        icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
+     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
+       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
+     }
+@@ -17172,9 +17170,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+   const navigationTools: BoardTool[] = [
+     { id: 'select', label: 'Sélection', shortcut: 'V', icon: <MousePointer2 size={20}/>,
+       active: tool === 'select' && !toolPanel && !temporaryLaser, run: () => pickTool('select') },
+-    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser, run: () => pickTool('hand') },
++    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
++      run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
+   ];
+-  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
++  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+     disabled: !toolPanelsAvailable, run: () => pickTool(lastDrawingTool.current) }] : [];
+   /** Le téléphone propose alors lui-même ses photos ou son appareil. */
+   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, run: () => {
+@@ -17524,16 +17523,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+               }
+               return true;
+             }
+-            if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
++            const reached = selectAndCenter(id, panel ?? { frame: navigationFrame });
++            if (reached) setTool('select');
++            return reached;
+           }}
+           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
+-          onAnnounceObject={(object, content) => {
++          onKeyboardKind={setWalkedKind}
++          onAnnounceObject={(object, spoken) => {
+             let text = 'Aucun objet accessible sélectionné.';
+             if (object) {
+               const displayed = resolveCardMirror(object, cardLookup);
+-              const type = objectLabel(displayed);
+-              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim();
+-              text = label && label !== type ? `${type} · ${content ? label : label.slice(0, 120)}` : type;
++              const kind = objectLabel(displayed);
++              const type = spokenTypes[kind] ?? kind;
++              const shown = outlineObjectLabel(displayed);
++              const label = shown === kind ? undefined : shown;
++              text = spoken?.whole ? readWhole(type, label) : describeObject(displayed, { type, label, ...spoken });
+             }
+             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
+           }}
+@@ -17545,6 +17549,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+           const object = getProjectedObject(sync, id);
+           return object && outlineObjectLabel(object);
+         }}/>}
++        {walkedKind && !presenting && <KindChip walked={walkedKind}/>}
+         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
+           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
+           label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
+diff --git a/src/BoardAppearance.tsx b/src/BoardAppearance.tsx
+index 9a0dbf14..35879a43 100644
+--- a/src/BoardAppearance.tsx
++++ b/src/BoardAppearance.tsx
+@@ -45,7 +45,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
+       <label>Motif de la grille<select value={grid.style} onChange={event => onGrid({ ...grid, style: event.currentTarget.value as GridStyle })}>
+         <option value="dots">Points</option><option value="lines">Lignes</option><option value="none">Aucune</option>
+       </select></label>
+-      <label className="checkbox-field"><input type="checkbox" checked={grid.snap && grid.style !== 'none'} disabled={grid.style === 'none'}
++      <label className="checkbox-field"><input type="checkbox" checked={grid.snap}
+         onChange={event => onGrid({ ...grid, snap: event.currentTarget.checked })}/> Aligner les gestes sur la grille</label>
+     </fieldset>
+     <fieldset className="appearance-section"><legend>Guides d’alignement</legend>
+diff --git a/src/Canvas.tsx b/src/Canvas.tsx
+index e9e7e03c..f1f3fa37 100644
+--- a/src/Canvas.tsx
++++ b/src/Canvas.tsx
+@@ -80,6 +80,7 @@ import { recognizeSmartStroke } from './smart-stroke';
+ import { serializeTableText } from './table';
+ import { layoutTable, type TableCell } from './table-style';
+ import TableCellLayer from './table-cells/TableCellLayer';
++import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
+ import { restingField } from './typing/typed-keys';
+ import { clickedText } from './typing/clicked-text';
+ import { useCloseUp } from './typing/use-close-up';
+@@ -143,7 +144,7 @@ const spacingCursor: Record<SpacingAxis, string> = { x: 'ew-resize', y: 'ns-resi
+ const ERASER_RADIUS = 7;
+ const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
+ const KEYBOARD_PAN_STEP = 48;
+-type ObjectNavigationStep = { direction: 'previous' | 'next' | 'first' | 'last'; byType?: true };
++type ObjectNavigationStep = { direction: WalkStep; byType?: true };
+ const readingModes = {
+   layers: { next: 'position', announcement: 'Ordre de lecture par calque.' },
+   position: { next: 'creation', announcement: 'Ordre de lecture par position.' },
+@@ -2252,6 +2253,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+   const keyboardContainers = useRef<KeyboardContainer[]>([]);
+   const keyboardReadingOrder = useRef<keyof typeof readingModes>('layers');
+   const keyboardByLevel = useRef(false);
++  const keyboardKind = useRef<WalkedKind>(undefined);
+   const stickySketchDraft = useRef<StickySketchDraft>(undefined);
+   const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
+   const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
+@@ -4594,7 +4596,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+ 
+   function focusContainerObject(target: BoardObject, fit?: BoardObject[], announcement?: string) {
+     if (!current.current.onNavigateToObject) return;
+-    if (current.current.onNavigateToObject(target.id, { announcement }) === false) return;
++    if (current.current.onNavigateToObject(target.id, { announcement }) === false) return false;
+     manualNavigation();
+     const box = enclosingObjectBounds(fit ?? [target], objectsById.current);
+     if (!box) return;
+@@ -4655,22 +4657,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     const selection = selectedIds.length === 1 ? level.find(object => object.id === selectedIds[0] && (!projection || object.id !== navigationFrame?.id))
+       : undefined;
+     const selected = selection && projection ? projection.anchor(selection) : selection;
+-    const firstOfType = new Map<ObjectType, BoardObject>();
+     if (byType) {
+-      for (const object of eligible) {
+-        if (!firstOfType.has(object.type)) firstOfType.set(object.type, object);
+-      }
++      chooseKeyboardKind(nextKind(eligible, keyboardKind.current?.kind, direction === 'previous'));
++      return;
++    }
++    const reached = walkTo(eligible, selected ? eligible.indexOf(selected) : -1, direction, keyboardKind.current?.kind);
++    if (!reached) {
++      current.current.onKeyboardNavigationAnnouncement?.('Aucun objet de ce type ici. Échap pour les parcourir tous.');
++      return;
+     }
+-    const objects = byType ? [...firstOfType.values()] : eligible;
+-    const anchor = byType && selected ? firstOfType.get(selected.type) : selected;
+-    const index = anchor ? objects.indexOf(anchor) : -1;
+-    const last = objects.length - 1;
+-    let next = 0;
+-    if (direction === 'last') next = last;
+-    else if (direction === 'previous') next = index <= 0 ? last : index - 1;
+-    else if (direction === 'next' && index < last) next = index + 1;
+-    if (container) focusContainerObject(objects[next]);
+-    else onNavigateToObject?.(objects[next].id);
++    const moved = container ? focusContainerObject(reached.object) : onNavigateToObject?.(reached.object.id);
++    if (moved !== false) speakObject(reached.object, { rank: reached.rank });
++  }
++
++  function chooseKeyboardKind(kind?: WalkedKind) {
++    keyboardKind.current = kind;
++    current.current.onKeyboardKind?.(kind);
++    current.current.onKeyboardNavigationAnnouncement?.(kind ? `${kind.label}, ${kind.count} ${kind.count > 1 ? 'objets' : 'objet'}. Alt et flèche droite pour passer de l’un à l’autre.` : 'Tous les objets.');
++  }
++
++  function speakObject(object: BoardObject | undefined, spoken?: Parameters<NonNullable<CanvasProps['onAnnounceObject']>>[1]) {
++    const visible = object && presentedObject(object, current.current.syncedCopies);
++    if (!visible || !canvasObjectNavigable(visible)) { current.current.onAnnounceObject?.(undefined, spoken); return; }
++    const contents = visible.type === 'frame' ? navigableCanvasObjects().filter(({ frameParentId }) => frameParentId === visible.id) : undefined;
++    current.current.onAnnounceObject?.(visible, { ...spoken, contents });
+   }
+ 
+   function summarizeCanvas() {
+@@ -4679,11 +4689,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     current.current.onSummarizeCanvas?.(level?.children ?? all);
+   }
+ 
+-  function announceCanvasObject(content = false) {
+-    const { selectedIds, syncedCopies, onAnnounceObject } = current.current;
+-    const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+-    const visible = selected && presentedObject(selected, syncedCopies);
+-    onAnnounceObject?.(visible && canvasObjectNavigable(visible) ? visible : undefined, content);
++  function announceCanvasObject(whole = false) {
++    const { selectedIds } = current.current;
++    speakObject(selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined, { whole });
+   }
+ 
+   function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
+@@ -4872,9 +4880,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     const area = gridAreaAt(point);
+     if (origin === 'double-click') {
+       Object.assign(note, doubleClickPaper(point, area));
+-      const { snapToGrid, gridStyle } = current.current;
++      const { snapToGrid } = current.current;
+       const corner = { x: point.x - note.w / 2, y: point.y - note.h / 2 };
+-      Object.assign(note, snapToGrid && gridStyle !== 'none' ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
++      Object.assign(note, snapToGrid ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
+     }
+     if (current.current.placePrivateNote) return current.current.placePrivateNote(note) ? 'canvas' : false;
+     if (area) {
+@@ -4927,7 +4935,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+ 
+   function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+     const canvas = surface.current;
+-    const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, gridStyle, snapToGrid,
++    const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
+       onInteractionError } = current.current;
+     if (!canvas || !canEdit || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
+       || activePointer.current !== null || touchGesture.current.navigating) return;
+@@ -4935,7 +4943,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     const camera = viewport.current;
+     const { width, height } = dimensions.current;
+     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
++    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
+     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
+     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+     const corner = position ? aligned : cascade(aligned, spacing || 24);
+@@ -4958,7 +4966,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
+     const canvas = surface.current;
+     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+-      gridStyle, snapToGrid, onPlaceText, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
++      snapToGrid, onPlaceText, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
+     if (!canvas || !direct && tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
+       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
+     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
+@@ -4967,7 +4975,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+     const size = createCanvasObjectAt(point, choice);
+     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
+-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
++    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
+     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+     const corner = position ? aligned : cascade(aligned, spacing || 24);
+     const limit = navigationFrame ?? activeBoardBounds();
+@@ -5010,7 +5018,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+   function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
+     const canvas = surface.current;
+     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+-      gridStyle, snapToGrid, onToolChange, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
++      snapToGrid, onToolChange, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
+     const visitor = current.current.notePermissions;
+     const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && (!choice.shape || visitor.roundNotes) : keyboardCreation;
+     if (!allowed) return;
+@@ -5021,7 +5029,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     const { width, height } = dimensions.current;
+     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+     const origin = { x: point.x - choice.w / 2, y: point.y - choice.h / 2 };
+-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
++    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
+     const area = gridAreaAt(point);
+     const limit = navigationFrame ?? activeBoardBounds();
+     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+@@ -6809,7 +6817,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     if (event.isPrimary && activePointer.current === null) capturedToolbarControl.current = null;
+     const control = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-selection-toolbar-move]');
+     const canvas = surface.current;
+-    const { selectionToolbarMove, selectionToolbarFocus, snapToGrid, gridStyle } = current.current;
++    const { selectionToolbarMove, selectionToolbarFocus, snapToGrid } = current.current;
+     const source = selectionToolbarMove?.object;
+     const touch = touchGesture.current;
+     if (!control || !source || !canvas || event.defaultPrevented || !event.isPrimary || event.button !== 0 || control.disabled
+@@ -6835,7 +6843,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     manualNavigation();
+     stopCameraMotion();
+     const start = toWorld(localPoint(event, canvas), viewport.current);
+-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
++    const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
+     prepareMove(source, current.current.selectedIds, start, spacing, {
+       ...(event.pointerType !== 'touch' && !gridAreaParent(source) && { lockMoveAxis: true }),
+       toolbar: { source, moved: false },
+@@ -6861,6 +6869,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+   }
+ 
+   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
++    if (keyboardKind.current) {
++      keyboardKind.current = undefined;
++      current.current.onKeyboardKind?.();
++    }
+     mindMapBranchPress.current = null;
+     caretPress.current = null;
+     refusedCopy.current = null;
+@@ -6945,7 +6957,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     }
+     touch.suppressDoubleClick = false;
+     manualNavigation();
+-    const { assistedDrawing, brushPresets, canEdit, canLaser, tool, selectedIds, onSelection, snapToGrid, gridStyle } = current.current;
++    const { assistedDrawing, brushPresets, canEdit, canLaser, tool, selectedIds, onSelection, snapToGrid } = current.current;
+     stopCameraMotion();
+     const opensInlineEditor = canEdit && (tool === 'sticky' || tool === 'text');
+     // A compatibility mouse press must not steal focus after the touch opens the editor.
+@@ -6954,7 +6966,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+     if (!touching || !editing.current) canvas.focus({ preventScroll: true });
+     const screen = localPoint(event, canvas);
+     const start = toWorld(screen, viewport.current);
+-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
++    const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
+     activePointer.current = event.pointerId;
+     if (zoomKey.current && !touching && !space.current && event.button === 0 && !event.ctrlKey && !event.metaKey) {
+       const out = event.altKey;
+@@ -8010,7 +8022,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+       if (!event.repeat && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
+         && activePointer.current === null && !touchGesture.current.navigating) {
+         const { width, height } = dimensions.current;
+-        const { snapToGrid, gridStyle } = current.current;
++        const { snapToGrid } = current.current;
+         const camera = viewport.current;
+         const point = toWorld({ x: width / 2, y: height / 2 }, camera);
+         if (creationAction) {
+@@ -8018,7 +8030,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+           return;
+         }
+         const { w, h } = stickySize(preset === 'wide' ? 'rectangle' : 'square', 'original');
+-        const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
++        const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
+         const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing), w, h,
+           ...(preset === 'round' && { shape: 'ellipse' as const }) };
+         if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
+@@ -8078,6 +8090,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+         refreshResizeCursor(event.currentTarget);
+       }
+     }
++    if (event.key === 'Escape' && keyboardKind.current && !editing.current && !event.nativeEvent.isComposing) {
++      event.preventDefault();
++      event.stopPropagation();
++      chooseKeyboardKind();
++      return;
++    }
+     const objectStep = objectNavigationShortcuts.get(event.key);
+     const announceContent = event.code === 'KeyC' || key === 'c';
+     const announceObject = (announceContent || event.code === 'KeyD' || key === 'd') && current.current.onAnnounceObject;
+diff --git a/src/help/shortcuts.ts b/src/help/shortcuts.ts
+index ba6597e6..b541f000 100644
+--- a/src/help/shortcuts.ts
++++ b/src/help/shortcuts.ts
+@@ -155,7 +155,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
+       { label: 'Revenir au tableau', keys: '`Alt` + `=`', also: 'canevas' },
+       select && { label: 'Objet suivant ou précédent', keys: '`Alt` + `→` ou `←`', also: 'parcourir' },
+       select && { label: 'Premier ou dernier objet', keys: '`Alt` + `Origine` ou `Fin`', also: 'parcourir' },
+-      select && { label: 'Type d’objet suivant ou précédent', keys: '`Alt` + `↓` ou `↑`', also: 'parcourir' },
++      select && { label: 'Ne parcourir qu’un type d’objet', keys: '`Alt` + `↓` ou `↑`, puis `Échap` pour tous', also: 'choisir famille' },
+       select && { label: 'Changer l’ordre de lecture', keys: '`Alt` + `R`' },
+       select && !can.notesOnly && { label: 'Entrer dans une zone ou un groupe', keys: '`Alt` + `H`' },
+       select && !can.notesOnly && { label: 'En sortir', keys: '`Alt` + `Maj` + `H`', also: 'zone groupe' },
+diff --git a/src/help/topics.ts b/src/help/topics.ts
+index d5d2e209..6a9783c7 100644
+--- a/src/help/topics.ts
++++ b/src/help/topics.ts
+@@ -86,7 +86,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+       parts: [
+         { title: 'Se déplacer', lines: [
+           'Maintenez `Espace` et glissez. Le bouton droit et celui du milieu font la même chose.',
+-          '« Déplacer la vue », ou `H` : chaque glisser déplace alors la vue. « Sélection », ou `V`, revient à la flèche.',
++          '« Déplacer la vue », ou `H` : chaque glisser déplace alors la vue. Un second clic, ou `V`, revient à la flèche.',
+           'Sur un pavé tactile, glissez avec deux doigts. Sur un téléphone, un seul suffit.',
+           'Sans rien de sélectionné, les flèches du clavier déplacent aussi la vue.',
+         ] },
+@@ -704,7 +704,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+         { title: 'Le tableau', lines: [
+           'Dans « Options du tableau », « Affichage » puis « Apparence du tableau » : le fond, les limites de l’espace de travail et la grille.',
+           'Au même endroit, « Aligner sur les autres objets » montre des traits quand un objet s’aligne avec ses voisins.',
+-          '« Afficher la grille » et « Aligner sur la grille » se trouvent aussi au clic droit dans le vide. L’alignement demande une grille affichée.',
++          '« Afficher la grille » et « Aligner sur la grille » se trouvent aussi au clic droit dans le vide. L’alignement marche même grille masquée.',
+         ] },
+         { title: 'La souris et le pavé tactile', lines: [
+           'Dans « Options du tableau », « Navigation » choisit ce que font la molette et le glisser dans le vide.',
+@@ -735,17 +735,17 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+     },
+     {
+       id: 'accessibilite', title: 'Au clavier et avec un lecteur d’écran', icon: 'access', also: 'accessibilité aveugle malvoyant nvda voiceover jaws annonce contraste description',
+-      summary: 'Un tableau se parcourt et se modifie sans souris.',
++      summary: 'Un tableau se parcourt et se modifie sans souris. Chaque objet atteint est annoncé.',
+       parts: [
+         { title: 'Parcourir', lines: [
+           '`Alt` + `=` ramène le clavier sur le tableau.',
+-          '`Alt` + `→` ou `←` sélectionne l’objet suivant ou précédent. `Alt` + `D` dit alors lequel c’est.',
+-          '`Alt` + `↓` ou `↑` va au premier objet d’un autre type : du premier post-it au premier texte, par exemple.',
++          '`Alt` + `→` ou `←` sélectionne l’objet suivant ou précédent et annonce son type, sa couleur, son texte et sa position. Pour une zone, l’annonce donne son titre et ce qu’elle contient.',
++          '`Alt` + `↓` ou `↑` choisit un type : les flèches ne s’arrêtent plus que sur lui. `Échap` revient à tous les objets.',
+           '`Alt` + `H` entre dans une zone ou un groupe, `Alt` + `Maj` + `H` en sort.',
+           '`Alt` + `R` change l’ordre de lecture : selon ce qui passe devant, selon la position ou selon la date de création.',
+         ] },
+         { title: 'Écouter', lines: [
+-          '`Alt` + `I` compte les objets du tableau, type par type. `Alt` + `D` annonce le type et le début du texte de l’objet sélectionné, `Alt` + `C` le texte entier.',
++          '`Alt` + `I` résume le tableau. `Alt` + `D` décrit l’objet sélectionné, `Alt` + `C` lit son texte en entier.',
+         ] },
+         { title: 'Agir', lines: [
+           '`Mod` + `Entrée` ouvre le menu de l’objet, `Entrée` écrit dedans, les flèches le déplacent.',
+diff --git a/src/keyboard/KindChip.tsx b/src/keyboard/KindChip.tsx
+new file mode 100644
+index 00000000..f6f21035
+--- /dev/null
++++ b/src/keyboard/KindChip.tsx
+@@ -0,0 +1,8 @@
++import { Keys } from '../help/Keys';
++import type { WalkedKind } from './kind-walk';
++import './kind-chip.css';
++
++/** Type parcouru au clavier : il reste écrit en bas du tableau jusqu’à Échap. */
++export default function KindChip({ walked }: { walked: WalkedKind }) {
++  return <p className="kind-chip" data-testid="walked-kind"><strong>{walked.label}</strong><span><Keys value="`Alt` + `→` : suivant"/></span><span><Keys value="`Échap` : tous les objets"/></span></p>;
++}
+diff --git a/src/keyboard/describe-object.ts b/src/keyboard/describe-object.ts
+new file mode 100644
+index 00000000..8c2cb423
+--- /dev/null
++++ b/src/keyboard/describe-object.ts
+@@ -0,0 +1,70 @@
++import { colorGrid } from '../color-grid';
++import type { BoardObject } from '../model';
++import { countKinds, objectKind, objectKindLabels } from '../object-kinds';
++
++const channels = (value: string) => {
++  const match = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/iu.exec(value.trim());
++  return match && match.slice(1, 4).map(part => parseInt(part, 16));
++};
++
++/** Nom de la couleur la plus proche dans la palette : une couleur personnelle se dit aussi avec un mot. */
++export function spokenColor(value: string | undefined) {
++  const color = value && channels(value);
++  if (!color) return undefined;
++  let nearest: { label: string; gap: number } | undefined;
++  for (const { value: known, label } of colorGrid) {
++    const [red, green, blue] = channels(known)!.map((channel, index) => channel - color[index]);
++    // Écart pondéré : l’œil distingue mieux les verts que les bleus.
++    const gap = 2 * red * red + 4 * green * green + 3 * blue * blue;
++    if (!nearest || gap < nearest.gap) nearest = { label, gap };
++  }
++  return nearest?.label.toLocaleLowerCase('fr');
++}
++
++function mainColor(object: BoardObject) {
++  const kind = objectKind(object);
++  if (kind === 'sticky') return object.fill ?? object.color;
++  if (kind === 'shape') return object.fill === 'transparent' ? object.stroke : object.fill ?? object.color;
++  if (kind === 'connector' || kind === 'pen') return object.stroke ?? object.color;
++  return undefined;
++}
++
++const list = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' });
++const canHoldText = new Set(['sticky', 'text', 'shape', 'mindMap']);
++
++/** Types dits avec le mot des outils et des menus, quand la liste des objets en montre un autre. */
++export const spokenTypes: Readonly<Record<string, string | undefined>> = { Note: 'Post-it', Grille: 'Tableau' };
++
++/** « Post-it (2) et Textes (1) ». */
++export const listKinds = (objects: readonly BoardObject[]) =>
++  list.format([...countKinds(objects)].map(([kind, count]) => `${objectKindLabels[kind]} (${count})`));
++
++const contentsOf = (objects: readonly BoardObject[]) => objects.length
++  ? `Contient ${objects.length} ${objects.length > 1 ? 'objets' : 'objet'} : ${listKinds(objects)}` : 'Vide';
++
++/**
++ * Ce qu’un lecteur d’écran dit d’un objet : type, couleur, texte, position ; pour une zone, son titre et son contenu.
++ * `label` est son texte affiché, absent quand il n’en a pas.
++ */
++export function describeObject(object: BoardObject, { type, label, contents, rank }: {
++  type: string;
++  label?: string;
++  /** Objets de la zone, si c’en est une. */
++  contents?: readonly BoardObject[];
++  /** Place dans le parcours en cours. */
++  rank?: { at: number; of: number };
++}) {
++  const color = spokenColor(mainColor(object));
++  const text = label?.replace(/\s+/gu, ' ').trim();
++  return [
++    color ? `${type}, couleur ${color}` : type,
++    text ? text.length > 120 ? `${text.slice(0, 120).trimEnd()}…` : text : contents ? 'Sans titre' : canHoldText.has(objectKind(object)) ? 'Sans texte' : '',
++    contents ? contentsOf(contents) : '',
++    `Position ${Math.round(object.x)}, ${Math.round(object.y)}`,
++    object.locked ? 'Verrouillé' : '',
++    rank ? `${rank.at} sur ${rank.of}` : '',
++  ].filter(Boolean).map(part => /[.!?…;:]$/u.test(part) ? part : `${part}.`).join(' ');
++}
++
++/** Texte entier d’un objet, sans sa description. */
++export const readWhole = (type: string, label?: string) => `${type}. ${label?.replace(/\s+/gu, ' ').trim() || 'Sans texte.'}`;
+diff --git a/src/keyboard/kind-chip.css b/src/keyboard/kind-chip.css
+new file mode 100644
+index 00000000..66789d2d
+--- /dev/null
++++ b/src/keyboard/kind-chip.css
+@@ -0,0 +1,4 @@
++.kind-chip { position: absolute; z-index: 3; bottom: calc(var(--shell-gap) + 58px); left: 50%; display: flex; max-width: calc(100% - 24px); flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; padding: 8px 15px; border-radius: 11px; background: #1b2831; color: #d5e0e8; font-size: 13px; line-height: 1.45; pointer-events: none; translate: -50%; }
++.kind-chip strong { color: #fff; font-size: 14px; }
++.kind-chip kbd { display: inline-block; min-width: 21px; padding: 0 5px; border: 1px solid #566b79; border-radius: 5px; background: none; box-shadow: none; color: #fff; font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; }
++@media (max-width: 839px) { .kind-chip { bottom: calc(var(--shell-gap) + 124px + env(safe-area-inset-bottom)); } }
+diff --git a/src/keyboard/kind-walk.ts b/src/keyboard/kind-walk.ts
+new file mode 100644
+index 00000000..b4941da5
+--- /dev/null
++++ b/src/keyboard/kind-walk.ts
+@@ -0,0 +1,28 @@
++import type { BoardObject } from '../model';
++import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../object-kinds';
++
++export type WalkStep = 'previous' | 'next' | 'first' | 'last';
++/** Famille parcourue, telle qu’elle s’affiche en bas du tableau. */
++export type WalkedKind = { kind: ObjectKind; label: string; count: number };
++
++/** Type suivant ou précédent parmi ceux du tableau. « Tous les objets », rendu par `undefined`, fait partie du tour. */
++export function nextKind(objects: readonly BoardObject[], current: ObjectKind | undefined, back: boolean): WalkedKind | undefined {
++  const counts = countKinds(objects);
++  const turn = [undefined, ...counts.keys()];
++  const at = Math.max(0, turn.indexOf(current));
++  const kind = turn[(at + (back ? -1 : 1) + turn.length) % turn.length];
++  return kind && { kind, label: objectKindLabels[kind], count: counts.get(kind)! };
++}
++
++/** Objet atteint depuis `from`, en faisant le tour et en ne gardant que la famille choisie. */
++export function walkTo(objects: readonly BoardObject[], from: number, step: WalkStep, kind?: ObjectKind) {
++  const back = step === 'previous' || step === 'last';
++  const start = step === 'first' ? 0 : step === 'last' ? objects.length - 1
++    : from < 0 ? back ? objects.length - 1 : 0 : from + (back ? -1 : 1);
++  const kept = objects.filter(object => !kind || objectKind(object) === kind);
++  for (let passed = 0; passed < objects.length; passed++) {
++    const object = objects[(start + (back ? -passed : passed) + objects.length * 2) % objects.length];
++    if (!kind || objectKind(object) === kind) return { object, rank: { at: kept.indexOf(object) + 1, of: kept.length } };
++  }
++  return undefined;
++}
+diff --git a/src/keyboard/use-focus-return.ts b/src/keyboard/use-focus-return.ts
+new file mode 100644
+index 00000000..4764cff9
+--- /dev/null
++++ b/src/keyboard/use-focus-return.ts
+@@ -0,0 +1,29 @@
++import { useEffect } from 'react';
++
++/** Boutons des barres elles-mêmes, sans ceux des menus et volets qu’elles contiennent. */
++const barButton = ':is(.bar-button, .tool-button):not([aria-haspopup], [aria-expanded])';
++
++/**
++ * Un clic de souris sur une barre laisse le clavier au bouton, et les raccourcis du tableau se taisent. Le tableau le reprend,
++ * sauf si le bouton ouvre un menu ou un volet. Au clavier, le focus reste sur le bouton ; au doigt, il n’y a rien à reprendre.
++ */
++export function useFocusReturn(focusBoard: () => void) {
++  useEffect(() => {
++    let mouse = false;
++    const press = (event: PointerEvent) => { mouse = event.pointerType === 'mouse'; };
++    // Sur `document`, donc après React : un volet ou une fenêtre qui vient de s’ouvrir a déjà pris le focus.
++    const click = (event: MouseEvent) => {
++      if (!mouse || event.detail === 0 || !(event.target instanceof Element)) return;
++      const button = event.target.closest(barButton);
++      if (!button) return;
++      const holder = document.activeElement;
++      if (holder === button || !holder || holder === document.body) focusBoard();
++    };
++    window.addEventListener('pointerdown', press, true);
++    document.addEventListener('click', click);
++    return () => {
++      window.removeEventListener('pointerdown', press, true);
++      document.removeEventListener('click', click);
++    };
++  }, [focusBoard]);
++}
+diff --git a/src/model.ts b/src/model.ts
+index d83a6562..507d5181 100644
+--- a/src/model.ts
++++ b/src/model.ts
+@@ -6,6 +6,7 @@ import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
+ import type { ReactNode, Ref, RefObject } from 'react';
+ import type { BrushPresets } from './brush-settings';
+ import type { CardDates, CardDetails, CardFields } from './card-fields';
++import type { WalkedKind } from './keyboard/kind-walk';
+ import type { LaserOverlay, LaserTrail } from './laser-trail';
+ import type { TimerSound } from './facilitation/timer-sound';
+ import type { MindMapRelation } from './mind-map';
+@@ -869,7 +870,10 @@ export interface CanvasProps {
+   containerNavigationScope?: string;
+   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
+   onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
+-  onAnnounceObject?: (object?: BoardObject, content?: boolean) => void;
++  /** `contents` : objets d’une zone. `rank` : place dans le parcours au clavier. */
++  onAnnounceObject?: (object?: BoardObject, spoken?: { whole?: boolean; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number } }) => void;
++  /** Type d’objet choisi avec Alt+↑ ou Alt+↓ ; aucun quand le parcours les prend tous. */
++  onKeyboardKind?: (kind?: WalkedKind) => void;
+   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
+   canvasBounds?: NonNullable<CameraCommand['bounds']>;
+   showOutsideCanvas?: boolean;
+diff --git a/tests/browser/announcement-support.mjs b/tests/browser/announcement-support.mjs
+new file mode 100644
+index 00000000..5d3d69b2
+--- /dev/null
++++ b/tests/browser/announcement-support.mjs
+@@ -0,0 +1,5 @@
++/** Annonce d’un objet du tableau : son type, sa couleur s’il en a une, son texte, puis sa position. */
++export function announced(type, text) {
++  const exact = text.replace(/[\\^$.*+?()[\]{}|]/gu, String.raw`\$&`);
++  return new RegExp(`^${type}(?:, couleur [^.]+)?\\. ${exact}${/[.!?]$/u.test(text) ? '' : '\\.'} (?:.+\\. )?Position -?\\d+, -?\\d+\\.`, 'u');
++}
+diff --git a/tests/browser/board-appearance.spec.mjs b/tests/browser/board-appearance.spec.mjs
+index 7520e645..1a9eac66 100644
+--- a/tests/browser/board-appearance.spec.mjs
++++ b/tests/browser/board-appearance.spec.mjs
+@@ -57,7 +57,9 @@ test('the shared board surface updates live and round-trips while grid settings
+     await expect(readerDialog.getByRole('button', { name: 'Brume', exact: true })).toBeDisabled();
+     await expect(grid(readerDialog)).toHaveValue('dots');
+     await grid(readerDialog).selectOption('none');
+-    await expect(snap(readerDialog)).toBeDisabled();
++    // Masquer la grille n’empêche pas de s’y aligner.
++    await expect(snap(readerDialog)).not.toBeChecked();
++    await snap(readerDialog).check();
+ 
+     const editorDialog = await appearance(editor);
+     await expect(grid(editorDialog)).toHaveValue('dots');
+@@ -73,6 +75,7 @@ test('the shared board surface updates live and round-trips while grid settings
+     await expect(stage(reader)).toHaveCSS('background-color', nightColor);
+     await appearance(reader);
+     await expect(grid(readerDialog)).toHaveValue('none');
++    await expect(snap(readerDialog)).toBeChecked();
+     await expect(grid(editorDialog)).toHaveValue('dots');
+     const after = await snapshot(page, id);
+     expect(after.board.background).toBe('night');
+diff --git a/tests/browser/board-keyboard.spec.mjs b/tests/browser/board-keyboard.spec.mjs
+new file mode 100644
+index 00000000..c67bf153
+--- /dev/null
++++ b/tests/browser/board-keyboard.spec.mjs
+@@ -0,0 +1,176 @@
++import { randomUUID } from 'node:crypto';
++import { expect, test } from '@playwright/test';
++import { encodeBoardChart } from '../../server/board-chart.mjs';
++import { encodeBoardDocument } from '../../server/board-document.mjs';
++import { serializeTableText } from '../../server/table-text.mjs';
++import { expectBoardFocused, freeAreaCenter, openAtStartView, registerByApi } from './support.mjs';
++
++const button = (page, name) => page.getByRole('button', { name, exact: true });
++const zoomLevel = page => page.getByRole('button', { name: /^Niveau de zoom/u });
++const spoken = page => page.getByTestId('canvas-object-announcement');
++const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
++const place = (type, x, y, fields = {}) => ({ id: randomUUID(), type, x, y, w: 120, h: 90, ...fields });
++
++async function openBoard(page, objects = []) {
++  await page.setViewportSize({ width: 1440, height: 900 });
++  await registerByApi(page, 'Camille Clavier');
++  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableau au clavier', objects } });
++  expect(imported.status(), await imported.text()).toBe(201);
++  const { board: { id } } = await imported.json();
++  await openAtStartView(page, id);
++  return { canvas: page.getByTestId('board-canvas'),
++    saved: async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects };
++}
++
++test.use({ reducedMotion: 'reduce', locale: 'fr-FR' });
++
++test('Alt and an arrow say the object reached, whatever its type', async ({ page }) => {
++  const frame = place('frame', -400, -300, { text: 'Idées', w: 300, h: 260 });
++  // Les zones passent sous le reste : elles se lisent d’abord.
++  const objects = [
++    [frame, 'Zone. Idées. Contient 2 objets : Post-it (1) et Textes (1). Position -400, -300. 1 sur 17.'],
++    [place('frame', 150, 200, { text: '' }), 'Zone. Sans titre. Vide. Position 150, 200. 2 sur 17.'],
++    [place('sticky', -380, -250, { text: 'Première idée', color: '#fff1a5', frameParentId: frame.id }), 'Post-it, couleur jaune. Première idée. Position -380, -250. 3 sur 17.'],
++    [place('text', -240, -250, { text: 'Un titre', frameParentId: frame.id }), 'Texte. Un titre. Position -240, -250. 4 sur 17.'],
++    [place('rect', 0, -300, { fill: '#2f66e8', locked: true }), 'Rectangle arrondi, couleur bleu roi. Sans texte. Position 0, -300. Verrouillé. 5 sur 17.'],
++    [place('ellipse', 150, -300, { text: 'Oui ?', fill: '#ffffff' }), 'Ellipse, couleur blanc. Oui ? Position 150, -300. 6 sur 17.'],
++    [place('rect', 300, -300, { text: 'Projet', shape: 'rounded-rectangle', mindMapParentId: null }), 'Nœud de carte mentale. Projet. Position 300, -300. 7 sur 17.'],
++    [place('line', 0, -150, { h: 0, color: '#d9413b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }), 'Ligne, couleur rouge. Position 0, -150. 8 sur 17.'],
++    [place('arrow', 150, -150, { h: 0, color: '#d9413b', text: 'vers', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }), 'Flèche, couleur rouge. vers. Position 150, -150. 9 sur 17.'],
++    [place('pen', 300, -150, { h: 0, color: '#d9413b', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }), 'Tracé, couleur rouge. Position 300, -150. 10 sur 17.'],
++    [place('image', 0, -80, { url: pixel, imageAlt: 'Plan du local' }), 'Image. Plan du local. Position 0, -80. 11 sur 17.'],
++    [place('table', 150, -80, { text: serializeTableText([['Colonne'], ['Ligne']]) }), 'Tableau. Position 150, -80. 12 sur 17.'],
++    [place('card', 300, -80, { text: 'Prévenir Lou' }), 'Carte. Prévenir Lou. Position 300, -80. 13 sur 17.'],
++    [place('document', 0, 60, { text: encodeBoardDocument({ title: 'Compte rendu', blocks: [{ id: 'texte', kind: 'paragraph', text: 'Suite' }] }) }), 'Document. Compte rendu. Position 0, 60. 14 sur 17.'],
++    [place('code', 150, 60, { text: 'const x = 1;' }), 'Bloc de code. const x = 1; Position 150, 60. 15 sur 17.'],
++    [place('chart', 300, 60, { text: encodeBoardChart({ kind: 'bar', title: 'Mesure', series: 'Série', unit: '', rows: [{ label: 'A', value: 1 }] }) }), 'Graphique. Mesure. Position 300, 60. 16 sur 17.'],
++    [place('video', 0, 200, { text: 'Visite' }), 'Vidéo. Visite. Position 0, 200. 17 sur 17.'],
++  ];
++  const { canvas } = await openBoard(page, objects.map(([object], layer) => ({ ...object, layer })));
++  await expect(spoken(page)).toHaveAttribute('aria-live', 'polite');
++  await canvas.press('Alt+Home');
++  for (const [index, [, sentence]] of objects.entries()) {
++    if (index) await canvas.press('Alt+ArrowRight');
++    await expect(spoken(page)).toHaveText(sentence);
++  }
++  // Le parcours fait le tour, dans les deux sens.
++  await canvas.press('Alt+ArrowRight');
++  await expect(spoken(page)).toHaveText(objects[0][1]);
++  await canvas.press('Alt+ArrowLeft');
++  await expect(spoken(page)).toHaveText(objects.at(-1)[1]);
++  // Alt+D redit l’objet, sans sa place dans le parcours.
++  await canvas.press('Alt+KeyD');
++  await expect(spoken(page)).toHaveText('Vidéo. Visite. Position 0, 200.');
++});
++
++test('a type chosen with Alt and a vertical arrow stays written at the bottom until Escape or a click', async ({ page }) => {
++  const notes = [0, 1, 2].map(index => place('sticky', -300 + 200 * index, -100, { text: `Idée ${index + 1}`, layer: index * 2 }));
++  const { canvas } = await openBoard(page, [...notes, place('text', -300, 100, { text: 'Titre', layer: 1 })]);
++  const chip = page.getByTestId('walked-kind');
++  await canvas.press('Alt+ArrowDown');
++  await expect(spoken(page)).toHaveText('Post-it, 3 objets. Alt et flèche droite pour passer de l’un à l’autre.');
++  await expect(chip).toContainText('Post-it');
++  await expect(chip).toBeInViewport({ ratio: 1 });
++  for (const index of [0, 1, 2, 0]) {
++    await canvas.press('Alt+ArrowRight');
++    await expect(spoken(page)).toHaveText(new RegExp(`Idée ${index + 1}\\. .+ ${index + 1} sur 3\\.$`, 'u'));
++  }
++  await canvas.press('Alt+ArrowDown');
++  await expect(chip).toContainText('Textes');
++  await canvas.press('Alt+ArrowRight');
++  await expect(spoken(page)).toHaveText(/^Texte\. Titre\. .+ 1 sur 1\.$/u);
++  await canvas.press('Alt+ArrowDown');
++  await expect(chip).toHaveCount(0);
++  await expect(spoken(page)).toHaveText('Tous les objets.');
++  // Échap rend d’abord tous les types, puis désélectionne.
++  await canvas.press('Alt+ArrowDown');
++  await canvas.press('Escape');
++  await expect(chip).toHaveCount(0);
++  await canvas.press('Alt+KeyD');
++  await expect(spoken(page)).toHaveText(/^Texte\. Titre\./u);
++  await canvas.press('Escape');
++  await canvas.press('Alt+KeyD');
++  await expect(spoken(page)).toHaveText('Aucun objet accessible sélectionné.');
++  // Une personne qui revient à la souris n’a rien à refermer.
++  await canvas.press('Alt+ArrowUp');
++  await expect(chip).toContainText('Textes');
++  const middle = await freeAreaCenter(page);
++  await canvas.click({ position: { x: middle.x, y: middle.y + 250 } });
++  await expect(chip).toHaveCount(0);
++});
++
++test('a click on a bar gives the keyboard back to the board, a key press does not', async ({ page }) => {
++  const { saved } = await openBoard(page, [place('sticky', -60, -60, { text: 'Repère', w: 120, h: 120 })]);
++  const level = async () => Number.parseInt((await zoomLevel(page).textContent()).replace(/\D/gu, ''), 10);
++  await button(page, 'Augmenter le zoom').click();
++  await expect.poll(level).toBeGreaterThan(100);
++  await expectBoardFocused(page);
++  await page.keyboard.press('Control+Alt+0');
++  await expect.poll(level).toBe(100);
++
++  const hand = button(page, 'Déplacer la vue (H)'), select = button(page, 'Sélection (V)');
++  await hand.click();
++  await expect(hand).toHaveAttribute('aria-pressed', 'true');
++  await page.keyboard.press('Alt+m');
++  await expect(select).toHaveAttribute('aria-pressed', 'true');
++  // La main se quitte aussi par un second clic.
++  await hand.click();
++  await hand.click();
++  await expect(select).toHaveAttribute('aria-pressed', 'true');
++  await expect(hand).toHaveAttribute('aria-pressed', 'false');
++
++  await hand.click();
++  await page.keyboard.press('Control+Alt+n');
++  await expect.poll(async () => (await saved()).filter(object => object.type === 'sticky').length).toBe(2);
++  await page.keyboard.press('Escape');
++  await page.keyboard.press('Escape');
++
++  // Au clavier, le focus reste où la personne l’a mis.
++  await button(page, 'Augmenter le zoom').focus();
++  await page.keyboard.press('Enter');
++  await expect.poll(level).toBeGreaterThan(100);
++  await expect(button(page, 'Augmenter le zoom')).toBeFocused();
++  // Un bouton qui ouvre un volet lui laisse le clavier.
++  await button(page, 'Aide').click();
++  await expect(page.getByRole('menu', { name: 'Aide', exact: true })).toBeVisible();
++  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[role="menu"]')))).toBe(true);
++});
++
++test('the pen says the key that arms it, and that key takes it back', async ({ page }) => {
++  const { canvas } = await openBoard(page);
++  const pen = button(page, 'Dessiner (D)'), bar = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
++  await expect(pen).toHaveAttribute('data-tooltip', /D/u);
++  await canvas.press('d');
++  await expect(bar).toBeVisible();
++  await canvas.press('d');
++  await expect(bar).toHaveCount(0);
++  await expect(pen).toBeVisible();
++});
++
++test('objects keep landing on the grid when it is hidden', async ({ page }) => {
++  const note = place('sticky', -51, -47, { text: 'À aligner', w: 100, h: 100 });
++  const { canvas, saved } = await openBoard(page, [note]);
++  const middle = await freeAreaCenter(page);
++  const corner = async () => { const { x, y } = (await saved()).find(({ id }) => id === note.id); return [x, y]; };
++  const openGridMenu = async () => {
++    await canvas.click({ button: 'right', position: { x: middle.x + 300, y: middle.y + 200 } });
++    const menu = page.getByRole('menu', { name: 'Actions du tableau', exact: true });
++    await expect(menu).toBeVisible();
++    return name => menu.getByRole('menuitemcheckbox', { name, exact: true });
++  };
++  let entry = await openGridMenu();
++  if (await entry('Afficher la grille').getAttribute('aria-checked') === 'true') {
++    await entry('Afficher la grille').click();
++    entry = await openGridMenu();
++  }
++  await expect(entry('Afficher la grille')).toHaveAttribute('aria-checked', 'false');
++  await expect(entry('Aligner sur la grille')).toBeEnabled();
++  if (await entry('Aligner sur la grille').getAttribute('aria-checked') === 'false') await entry('Aligner sur la grille').click();
++  else await page.keyboard.press('Escape');
++  await page.mouse.move(middle.x, middle.y);
++  await page.mouse.down();
++  await page.mouse.move(middle.x + 70, middle.y + 45, { steps: 6 });
++  await page.mouse.up();
++  await expect.poll(async () => (await corner()).every(value => Number.isInteger(value / 24))).toBe(true);
++  expect(await corner()).not.toEqual([note.x, note.y]);
++});
+diff --git a/tests/browser/board-selection-tour.spec.mjs b/tests/browser/board-selection-tour.spec.mjs
+index f8f91078..8703823c 100644
+--- a/tests/browser/board-selection-tour.spec.mjs
++++ b/tests/browser/board-selection-tour.spec.mjs
+@@ -255,7 +255,7 @@ test('le dessin remplace les barres par la sienne, et « Terminer le dessin » l
+   const { at, scene } = await setup(page);
+   const bars = [page.locator('.board-toolbar'), page.locator('.board-identity')];
+   for (const shown of bars) await expect(shown).toBeVisible();
+-  await button(page, 'Dessiner (P)').click();
++  await button(page, 'Dessiner (D)').click();
+   const tools = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+   await expect(tools).toBeVisible();
+   for (const shown of bars) await expect(shown).toBeHidden();
+diff --git a/tests/browser/board-shell-tour.spec.mjs b/tests/browser/board-shell-tour.spec.mjs
+index efc41a05..0a3ab4a1 100644
+--- a/tests/browser/board-shell-tour.spec.mjs
++++ b/tests/browser/board-shell-tour.spec.mjs
+@@ -69,7 +69,7 @@ test('les barres gardent leur place et leur ordre, et un seul volet flotte sans
+     'Actions (Ctrl+/)', 'Animer', 'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager', 'Aide', 'Mon compte']);
+   expect(await names(page, '.board-toolbar__block:nth-child(1)')).toEqual(['Sélection (V)', 'Déplacer la vue (H)']);
+   expect(await names(page, '.board-toolbar__block:nth-child(2)')).toEqual(['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes',
+-    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
++    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (D)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
+   const canvas = await surface(page).boundingBox();
+   const tools = await page.locator('.board-toolbar').boundingBox();
+   const people = await page.getByRole('button', { name: 'Anne Coquille (vous)', exact: true }).boundingBox();
+@@ -106,7 +106,7 @@ test('sur téléphone, les outils passent en bas et ceux qui débordent rejoigne
+   expect(shown.at(-1)).toBe('Plus d’outils');
+   await button(page, 'Plus d’outils').click();
+   const more = page.getByRole('group', { name: 'Plus d’outils', exact: true });
+-  const wanted = ['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes', 'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Importer'];
++  const wanted = ['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes', 'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (D)', 'Importer'];
+   const missing = wanted.filter(name => !shown.includes(name));
+   expect(missing).not.toEqual([]);
+   for (const name of missing) await expect(more.getByRole('button', { name: new RegExp(`^${name.replace(/ \(.*/u, '')}`, 'u') })).toBeVisible();
+diff --git a/tests/browser/breakout-navigation-lock.spec.mjs b/tests/browser/breakout-navigation-lock.spec.mjs
+index 2b90197b..c90c52e9 100644
+--- a/tests/browser/breakout-navigation-lock.spec.mjs
++++ b/tests/browser/breakout-navigation-lock.spec.mjs
+@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
+ import { expect, test } from '@playwright/test';
+ import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, searchChoice, setCanvasWheelMode,
+   showBoardOptionsGroup, showObjectProperties } from './support.mjs';
++import { announced } from './announcement-support.mjs';
+ 
+ const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+ const lockStatus = page => page.getByText('Navigation limitée à la zone du groupe.', { exact: true });
+@@ -205,9 +206,12 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
+     await canvas(editor).press('Alt+ArrowDown');
+     await expect(assigned).toHaveClass('is-selected');
+     await canvas(editor).press('Alt+KeyD');
+-    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Zone · ' + first.text);
++    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText(announced('Zone', first.text));
+     await expect(canvas(editor)).toBeFocused();
+     expect(viewFits(wire.latest(), first, initialScreen)).toBe(true);
++    // La première fois, Échap rend tous les types au parcours ; la seconde, il désélectionne.
++    await canvas(editor).press('Escape');
++    await expect(assigned).toHaveClass('is-selected');
+     await canvas(editor).press('Escape');
+     await expect(assigned).not.toHaveClass('is-selected');
+     const point = await centerOfCanvas(editor);
+diff --git a/tests/browser/canvas-announcements.spec.mjs b/tests/browser/canvas-announcements.spec.mjs
+index b46741cd..9229b73a 100644
+--- a/tests/browser/canvas-announcements.spec.mjs
++++ b/tests/browser/canvas-announcements.spec.mjs
+@@ -1,6 +1,7 @@
+ import { randomUUID } from 'node:crypto';
+ import { expect, test } from '@playwright/test';
+ import { grantByApi, registerByApi } from './support.mjs';
++import { announced } from './announcement-support.mjs';
+ 
+ test('a reader hears the kind counts and selected text within the active canvas frame', async ({ page, browser, baseURL }) => {
+   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+@@ -35,18 +36,18 @@ test('a reader hears the kind counts and selected text within the active canvas
+     const announcement = reader.getByTestId('canvas-object-announcement');
+     await expect(announcement).toHaveAttribute('aria-live', 'polite');
+     await canvas.press('Alt+KeyI');
+-    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Note (1), Texte (1) et Zone (1).');
++    await expect(announcement).toHaveText('3 objets accessibles dans cette vue. Post-it (1), Textes (1) et Zones (1).');
+     await canvas.press('Alt+KeyC');
+     await expect(announcement).toHaveText('Aucun objet accessible sélectionné.');
+     await canvas.press('Alt+Home');
+     await canvas.press('Alt+KeyH');
+     await expect(announcement).toHaveText('Dans la zone « Atelier Azur ».');
+     await canvas.press('Alt+KeyI');
+-    await expect(announcement).toHaveText('1 objet accessible dans cette vue. Note (1).');
++    await expect(announcement).toHaveText('1 objet accessible dans cette vue. Post-it (1).');
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Note · ' + label.slice(0, 120));
++    await expect(announcement).toHaveText(/^Post-it(?:, couleur [^.]+)?\. Conserver les détails.+… Position -396, -140\.$/u);
+     await canvas.press('Alt+KeyC');
+-    await expect(announcement).toHaveText('Note · ' + label);
++    await expect(announcement).toHaveText('Post-it. ' + label);
+     await expect(canvas).toBeFocused();
+     expect(await revision()).toBe(initial);
+     expect(writes).toEqual([]);
+diff --git a/tests/browser/canvas-container-navigation.spec.mjs b/tests/browser/canvas-container-navigation.spec.mjs
+index bf91a447..b4ac2f80 100644
+--- a/tests/browser/canvas-container-navigation.spec.mjs
++++ b/tests/browser/canvas-container-navigation.spec.mjs
+@@ -1,6 +1,7 @@
+ import { randomUUID } from 'node:crypto';
+ import { expect, test } from '@playwright/test';
+ import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
++import { announced } from './announcement-support.mjs';
+ 
+ const button = (where, name) => where.getByRole('button', { name, exact: true });
+ const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
+@@ -76,11 +77,11 @@ test('enters nested frames and groups without moving objects or escaping the vis
+       const canvas = page.getByTestId('board-canvas');
+       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
+       const announce = page.getByTestId('canvas-object-announcement');
+-      const labels = { frame: 'Zone', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
+-      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
++      const labels = { frame: 'Zone', sticky: 'Post-it', text: 'Texte', rect: 'Rectangle arrondi' };
++      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + (object.type === 'sticky' ? 'Note' : labels[object.type]) + '(?:$| )', 'u') });
+       async function selected(object) {
+         await canvas.press('Alt+KeyD');
+-        await expect(announce).toHaveText(labels[object.type] + ' · ' + object.text);
++        await expect(announce).toHaveText(announced(labels[object.type], object.text));
+         await expectBoardFocused(page);
+       }
+       return { canvas, announce, selected,
+@@ -111,11 +112,21 @@ test('enters nested frames and groups without moving objects or escaping the vis
+     await editor.selected(nested);
+     await expect.poll(() => editing.view().zoom).toBeGreaterThan(zoomBeforeFrame);
+     const frameSteps = [['Alt+ArrowRight', first], ['Alt+End', last], ['Alt+ArrowRight', nested],
+-      ['Alt+ArrowDown', first], ['Alt+Home', nested]];
++      ['Alt+Home', nested]];
+     for (const [shortcut, expected] of frameSteps) {
+       await editor.canvas.press(shortcut);
+       await editor.selected(expected);
+     }
++    // Un type choisi ne garde que ses objets, à ce niveau, sans bouger la sélection.
++    await editor.canvas.press('Alt+ArrowDown');
++    await expect(editor.announce).toHaveText(/^Post-it, \d+ objets?\./u);
++    await editor.selected(nested);
++    await editor.canvas.press('Alt+ArrowRight');
++    await editor.selected(first);
++    await editor.canvas.press('Escape');
++    await expect(editor.announce).toHaveText('Tous les objets.');
++    await editor.canvas.press('Alt+Home');
++    await editor.selected(nested);
+     await editor.canvas.press('Alt+KeyH');
+     await expect(editor.announce).toHaveText('Dans la zone « Discussion Quartz ».');
+     await editor.selected(nestedNote);
+@@ -133,8 +144,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
+     await enterGroup.press('Enter');
+     await expect(viewer.announce).toHaveText('Dans le groupe de 2 objets visibles.');
+     await viewer.selected(groupFirst);
+-    const groupSteps = [['Alt+End', groupOrigin], ['Alt+ArrowRight', groupFirst],
+-      ['Alt+ArrowDown', groupOrigin], ['Alt+Home', groupFirst]];
++    const groupSteps = [['Alt+End', groupOrigin], ['Alt+ArrowRight', groupFirst]];
+     for (const [shortcut, expected] of groupSteps) {
+       await viewer.canvas.press(shortcut);
+       await viewer.selected(expected);
+@@ -173,7 +183,7 @@ test('switches reading between layers, position and creation without changing th
+   async function checkSelection(shortcut, target) {
+     await canvas.press(shortcut);
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Note · ' + target.text);
++    await expect(announcement).toHaveText(announced('Post-it', target.text));
+     await expect(canvas).toBeFocused();
+   }
+   await checkSelection('Alt+Home', firstLayer);
+@@ -237,7 +247,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
+     const announcement = reader.getByTestId('canvas-object-announcement');
+     async function selected(shortcut, target) {
+       for (const key of shortcut ? [shortcut, 'Alt+KeyD'] : ['Alt+KeyD']) await canvas.press(key);
+-      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Zone' : 'Note'} · ${target.text}`);
++      await expect(announcement).toHaveText(announced(target.type === 'frame' ? 'Zone' : 'Post-it', target.text));
+       await expect(canvas).toBeFocused();
+     }
+ 
+@@ -316,8 +326,8 @@ test('per-level navigation exposes visible descendants through a hidden frame in
+     const announcement = member.getByTestId('canvas-object-announcement');
+     await canvas.press('Alt+KeyN');
+     await expect(announcement).toHaveText('Navigation par niveau.');
+-    for (const [key, expected] of [['Alt+Home', 'Zone · Zone de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
+-      ['Alt+ArrowRight', 'Zone · Zone de synthèse']]) {
++    for (const [key, expected] of [['Alt+Home', announced('Zone', 'Zone de synthèse')], ['Alt+End', announced('Post-it', 'Post-it du groupe')],
++      ['Alt+ArrowRight', announced('Zone', 'Zone de synthèse')]]) {
+       await canvas.press(key);
+       await canvas.press('Alt+KeyD');
+       await expect(announcement).toHaveText(expected);
+@@ -325,12 +335,12 @@ test('per-level navigation exposes visible descendants through a hidden frame in
+     await canvas.press('Alt+KeyH');
+     await expect(announcement).toHaveText('Dans la zone « Zone de synthèse ».');
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Note · Post-it de synthèse');
++    await expect(announcement).toHaveText(announced('Post-it', 'Post-it de synthèse'));
+     await canvas.press('Alt+KeyH');
+     await expect(announcement).toHaveText('Dans le groupe de 2 objets visibles.');
+     await canvas.press('Alt+End');
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
++    await expect(announcement).toHaveText(announced('Post-it', 'Autre post-it de synthèse'));
+     await canvas.press('Alt+Shift+KeyH');
+     await expect(announcement).toHaveText('Retour au niveau précédent.');
+     await canvas.press('Alt+Shift+KeyH');
+@@ -339,10 +349,10 @@ test('per-level navigation exposes visible descendants through a hidden frame in
+     await expect(announcement).toHaveText('Navigation à plat.');
+     await canvas.press('Alt+KeyH');
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Zone · Zone de synthèse');
++    await expect(announcement).toHaveText(announced('Zone', 'Zone de synthèse'));
+     await canvas.press('Alt+End');
+     await canvas.press('Alt+KeyD');
+-    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
++    await expect(announcement).toHaveText(announced('Post-it', 'Autre post-it de synthèse'));
+     expect((await (await owner.request.get(path)).json()).revision).toBe(0);
+     expect(activity.writes).toEqual([]);
+   } finally { await context.close(); }
+diff --git a/tests/browser/canvas-context-menu.spec.mjs b/tests/browser/canvas-context-menu.spec.mjs
+index bd57efb9..97c47436 100644
+--- a/tests/browser/canvas-context-menu.spec.mjs
++++ b/tests/browser/canvas-context-menu.spec.mjs
+@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
+ import { readFile } from 'node:fs/promises';
+ import { expect, test } from '@playwright/test';
+ import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, searchChoice, showObjectProperties, undoReady } from './support.mjs';
++import { announced } from './announcement-support.mjs';
+ import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
+ 
+ const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
+@@ -1766,23 +1767,37 @@ test('a reader browses visible object types and can announce the focused selecti
+     await canvas.press('Alt+KeyD');
+     await expect(live).toHaveAttribute('aria-live', 'polite');
+     await expect(live).toHaveText('Aucun objet accessible sélectionné.');
+-    const steps = [['Alt+ArrowDown', back, 'Rectangle'], ['Alt+ArrowDown', note, 'Note'], ['Alt+ArrowDown', label, 'Texte'],
+-      ['Alt+ArrowDown', back, 'Rectangle'], ['Alt+ArrowUp', label, 'Texte'], ['Alt+ArrowLeft', front, 'Rectangle'],
+-      ['Alt+ArrowDown', note, 'Note']];
++    const chip = reader.getByTestId('walked-kind');
++    // Alt et une flèche verticale choisissent un type, sans bouger ; les flèches horizontales ne passent plus que par lui.
++    const steps = [['Alt+ArrowRight', back, 'Rectangle'], ['Alt+ArrowDown', 'Post-it'], ['Alt+ArrowRight', note, 'Note'], ['Alt+ArrowRight', note, 'Note'],
++      ['Alt+ArrowDown', 'Textes'], ['Alt+ArrowRight', label, 'Texte'], ['Alt+ArrowDown', 'Formes'], ['Alt+ArrowRight', back, 'Rectangle'],
++      ['Alt+ArrowRight', front, 'Rectangle'], ['Alt+ArrowLeft', back, 'Rectangle'], ['Alt+ArrowUp', 'Textes'], ['Alt+End', label, 'Texte'],
++      ['Alt+ArrowUp', 'Post-it'], ['Alt+Home', note, 'Note']];
++    let reached;
+     for (const [shortcut, expected, type] of steps) {
+       await canvas.press(shortcut);
+-      await expect(row(expected, type)).toHaveClass('is-selected');
+-      await expect.poll(async () => view().x - (await freeCenter(canvas, { x: expected.x + expected.w / 2, y: 0 })).x).toBeCloseTo(0, 0);
++      if (!type) {
++        await expect(chip.locator('strong')).toHaveText(expected);
++        await expect(live).toHaveText(new RegExp(`^${expected}, [12] objets?\\.`, 'u'));
++      } else reached = [expected, type];
++      await expect(row(...reached)).toHaveClass('is-selected');
++      if (type) await expect(live).toHaveText(announced(type === 'Note' ? 'Post-it' : type, expected.text));
++      await expect.poll(async () => view().x - (await freeCenter(canvas, { x: reached[0].x + reached[0].w / 2, y: 0 })).x).toBeCloseTo(0, 0);
+       await expect(canvas).toBeFocused();
+     }
++    // Échap rend tous les types au parcours avant de désélectionner.
++    await canvas.press('Escape');
++    await expect(chip).toHaveCount(0);
++    await expect(live).toHaveText('Tous les objets.');
++    await expect(row(note, 'Note')).toHaveClass('is-selected');
+ 
+     const currentView = view();
+     await canvas.press('Alt+KeyD');
+-    await expect(live).toHaveText('Note · Note du parcours');
++    await expect(live).toHaveText(announced('Post-it', 'Note du parcours'));
+     await live.locator('span').evaluate(node => { node.dataset.beforeSecondAnnouncement = 'true'; });
+     await canvas.press('Alt+KeyD');
+     await expect(live.locator('[data-before-second-announcement]')).toHaveCount(0);
+-    await expect(live).toHaveText('Note · Note du parcours');
++    await expect(live).toHaveText(announced('Post-it', 'Note du parcours'));
+     await expect(canvas).toBeFocused();
+     await live.locator('span').evaluate(node => { node.dataset.beforeMenuAnnouncement = 'true'; });
+     await canvas.press('Control+Enter');
+@@ -1796,7 +1811,7 @@ test('a reader browses visible object types and can announce the focused selecti
+     await expect(menuAnnouncement).toBeFocused();
+     await reader.keyboard.press('Enter');
+     await expect(live.locator('[data-before-menu-announcement]')).toHaveCount(0);
+-    await expect(live).toHaveText('Note · Note du parcours');
++    await expect(live).toHaveText(announced('Post-it', 'Note du parcours'));
+     await expect(objectActions(reader)).toHaveCount(0);
+     await expect(canvas).toBeFocused();
+     await canvas.click({ button: 'right', position: await positionAt(canvas, view(), { x: note.x + note.w / 2, y: note.y + note.h / 2 }) });
+diff --git a/tests/browser/canvas-view-controls.spec.mjs b/tests/browser/canvas-view-controls.spec.mjs
+index 229dcec3..566d34ec 100644
+--- a/tests/browser/canvas-view-controls.spec.mjs
++++ b/tests/browser/canvas-view-controls.spec.mjs
+@@ -146,7 +146,8 @@ test('les repères du menu du fond sont personnels et persistent après recharge
+     await grid(reader).click();
+     await openGround(reader);
+     await expect(grid(reader)).toHaveAttribute('aria-checked', 'false');
+-    await expect(snap(reader)).toBeDisabled();
++    await expect(snap(reader)).toBeEnabled();
++    await expect(snap(reader)).toHaveAttribute('aria-checked', 'true');
+     await grid(reader).click();
+ 
+     await reader.reload();
+diff --git a/tests/browser/drawing.spec.mjs b/tests/browser/drawing.spec.mjs
+index 96435c0b..b31070f3 100644
+--- a/tests/browser/drawing.spec.mjs
++++ b/tests/browser/drawing.spec.mjs
+@@ -1,7 +1,7 @@
+ import { expect, test } from '@playwright/test';
+ import { grantByApi, makeBoard, register } from './support.mjs';
+ 
+-const drawingButton = view => view.getByRole('button', { name: 'Dessiner (P)', exact: true });
++const drawingButton = view => view.getByRole('button', { name: 'Dessiner (D)', exact: true });
+ const drawBar = view => view.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+ const brush = (view, name) => drawBar(view).getByRole('button', { name, exact: true });
+ 
+diff --git a/tests/browser/eraser.spec.mjs b/tests/browser/eraser.spec.mjs
+index aa143104..8b0ea048 100644
+--- a/tests/browser/eraser.spec.mjs
++++ b/tests/browser/eraser.spec.mjs
+@@ -50,7 +50,7 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
+     await move(0, 145);
+   };
+ 
+-  await page.getByRole('button', { name: 'Dessiner (P)', exact: true }).click();
++  await page.getByRole('button', { name: 'Dessiner (D)', exact: true }).click();
+   const drawBar = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+   const eraser = drawBar.getByRole('button', { name: 'Gomme', exact: true });
+   await eraser.click();
+diff --git a/tests/browser/participant-tools.spec.mjs b/tests/browser/participant-tools.spec.mjs
+index d257d9fe..7025696c 100644
+--- a/tests/browser/participant-tools.spec.mjs
++++ b/tests/browser/participant-tools.spec.mjs
+@@ -188,7 +188,7 @@ test('withdrawn tools leave the board: their commands disappear and what exists
+     await close(menu);
+ 
+     await hide('sticky', 'drawing', 'tables');
+-    for (const name of ['Post-it (N)', 'Dessiner (P)']) await expect(button(guest, name)).toHaveCount(0);
++    for (const name of ['Post-it (N)', 'Dessiner (D)']) await expect(button(guest, name)).toHaveCount(0);
+     menu = await commands(note);
+     await expect(await contextCommand(menu, 'Dupliquer')).toHaveCount(1);
+     await expect(await sketch(menu)).toHaveCount(0);
+diff --git a/tests/browser/phone-bottom-bar.spec.mjs b/tests/browser/phone-bottom-bar.spec.mjs
+index 1029dd79..73952d6f 100644
+--- a/tests/browser/phone-bottom-bar.spec.mjs
++++ b/tests/browser/phone-bottom-bar.spec.mjs
+@@ -102,12 +102,12 @@ for (const width of [320, 390, 430]) {
+     const bar = await toolbar(page).boundingBox();
+     expect(bar.x).toBeGreaterThanOrEqual(0);
+     expect(bar.x + bar.width).toBeLessThanOrEqual(width);
+-    for (const name of ['Post-it (N)', 'Dessiner (P)', 'Photo', 'Plus d’outils']) {
++    for (const name of ['Post-it (N)', 'Dessiner (D)', 'Photo', 'Plus d’outils']) {
+       const box = await button(toolbar(page), name).boundingBox();
+       expect([name, box.width, box.height]).toEqual([name, 44, 44]);
+       expect(box.x + box.width).toBeLessThanOrEqual(width);
+     }
+-    await button(toolbar(page), 'Dessiner (P)').tap();
++    await button(toolbar(page), 'Dessiner (D)').tap();
+     await expect(page.getByRole('toolbar', { name: 'Outils de dessin', exact: true })).toBeVisible();
+     await page.mouse.move(80, 200);
+     await page.mouse.down();
+diff --git a/tests/browser/reduced-motion.spec.mjs b/tests/browser/reduced-motion.spec.mjs
+index 95e26991..731b0ae2 100644
+--- a/tests/browser/reduced-motion.spec.mjs
++++ b/tests/browser/reduced-motion.spec.mjs
+@@ -25,7 +25,7 @@ test('avec moins d’animations, la barre de dessin remplace les autres d’un c
+       requestAnimationFrame(() => resolve(Array.from(document.querySelectorAll('.board-header *'))
+         .filter(node => getComputedStyle(node).visibility !== 'hidden').map(node => node.getAttribute('aria-label') ?? node.localName)));
+     }).observe(app, { attributes: true, attributeFilter: ['class'] });
+-    document.querySelector('[aria-label="Dessiner (P)"]').click();
++    document.querySelector('[aria-label="Dessiner (D)"]').click();
+   }));
+   expect(leftovers).toEqual([]);
+ });
+diff --git a/tests/browser/shortcuts-panel.spec.mjs b/tests/browser/shortcuts-panel.spec.mjs
+index c041ee8a..812bebde 100644
+--- a/tests/browser/shortcuts-panel.spec.mjs
++++ b/tests/browser/shortcuts-panel.spec.mjs
+@@ -326,12 +326,11 @@ test('every action the list announces to a reader answers', async ({ page: owner
+         await canvas.press('Alt+ArrowLeft');
+         await expect(chosen).toHaveText(first);
+       },
+-      'Type d’objet suivant ou précédent': async () => {
+-        const first = await chosen.textContent();
++      'Ne parcourir qu’un type d’objet': async () => {
+         await canvas.press('Alt+ArrowDown');
+-        await expect(chosen).not.toHaveText(first);
+-        await canvas.press('Alt+ArrowUp');
+-        await expect(chosen).toHaveCount(1);
++        await expect(page.getByTestId('walked-kind')).toBeVisible();
++        await canvas.press('Escape');
++        await expect(page.getByTestId('walked-kind')).toHaveCount(0);
+       },
+       'Changer l’ordre de lecture': async () => { await canvas.press('Alt+r'); await expect(said).toHaveText(/^Ordre de lecture par/u); },
+       'Entrer dans une zone ou un groupe': async () => {
+@@ -339,9 +338,9 @@ test('every action the list announces to a reader answers', async ({ page: owner
+         await canvas.press('Alt+h');
+         await expect(said).toHaveText('Dans la zone « Première ».');
+       },
+-      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText('Note · Dedans'); },
+-      'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Note (1).'); },
+-      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText('Note · Dedans'); },
++      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText(/^Post-it, couleur jaune\. Dedans\./u); },
++      'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Post-it (1).'); },
++      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText('Post-it. Dedans'); },
+       'En sortir': async () => { await canvas.press('Alt+Shift+h'); await expect(said).toHaveText('Retour au niveau précédent.'); },
+       'Parcourir à plat ou par niveau': async () => { await canvas.press('Alt+n'); await expect(said).toHaveText(/^Navigation (?:à plat|par niveau)\.$/u); },
+     };
+diff --git a/tests/browser/workshop-tools.spec.mjs b/tests/browser/workshop-tools.spec.mjs
+index a5f95fec..a3235f8e 100644
+--- a/tests/browser/workshop-tools.spec.mjs
++++ b/tests/browser/workshop-tools.spec.mjs
+@@ -33,7 +33,7 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
+     await grantByApi(page, board.id, email, 'editor');
+     await open(editor, board.id);
+     const canvas = editor.getByTestId('board-canvas');
+-    const pen = button(editor, 'Dessiner (P)');
++    const pen = button(editor, 'Dessiner (D)');
+     // La barre de dessin remplace les outils du tableau tant que le crayon est armé.
+     const ink = button(drawBar(editor), 'Crayon');
+     const selection = button(editor, 'Sélection (V)');
+@@ -112,7 +112,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
+     await expect.poll(tools).toMatchObject({ version: expect.any(Number), active: false, hidden: ['icons', 'images', 'drawing'] });
+     expect(await read('shapeTools')).toEqual({ version: expect.any(Number), active: false, images: false, drawing: false, shapes: true });
+     const { version } = await tools();
+-    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
++    await expect(button(editor, 'Dessiner (D)')).toBeVisible();
+ 
+     const canvas = editor.getByTestId('board-canvas');
+     await canvas.focus();
+@@ -126,7 +126,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
+     const activate = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
+       data: { draftScope: before.draftScope, expectedVersion: version, active: true, images: false, drawing: false } });
+     expect(activate.status()).toBe(200);
+-    await expect(button(editor, 'Dessiner (P)')).toHaveCount(0);
++    await expect(button(editor, 'Dessiner (D)')).toHaveCount(0);
+     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+     await editor.mouse.up();
+     await canvas.focus();
+@@ -179,7 +179,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
+     await expect.poll(tools).toMatchObject({ active: false, hidden: ['icons', 'drawing'] });
+     expect(patches).toHaveLength(2);
+     await openFacilitation(page, 'Outils des participants');
+-    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
++    await expect(button(editor, 'Dessiner (D)')).toBeVisible();
+     await expect(check(form, 'Dessiner')).not.toBeChecked();
+     await armTool(editor, 'p');
+     await editor.mouse.move(start.x, start.y);
+diff --git a/tests/product/keyboard-walk.test.mjs b/tests/product/keyboard-walk.test.mjs
+new file mode 100644
+index 00000000..54b07236
+--- /dev/null
++++ b/tests/product/keyboard-walk.test.mjs
+@@ -0,0 +1,72 @@
++import assert from 'node:assert/strict';
++import { registerHooks } from 'node:module';
++import { test } from 'node:test';
++
++registerHooks({ resolve(specifier, context, next) {
++  return next(specifier.startsWith('.') && !/\.[a-z]+$/u.test(specifier) ? `${specifier}.ts` : specifier, context);
++} });
++const { describeObject, spokenColor } = await import('../../src/keyboard/describe-object.ts');
++const { nextKind, walkTo } = await import('../../src/keyboard/kind-walk.ts');
++
++let made = 0;
++const object = (type, fields = {}) => ({ id: `o${made++}`, type, x: 0, y: 0, w: 160, h: 160, ...fields });
++
++test('a color is said with the nearest name of the palette', () => {
++  assert.equal(spokenColor('#fff1a5'), 'jaune');
++  assert.equal(spokenColor('#FFF1A8'), 'jaune');
++  assert.equal(spokenColor('#010203'), 'noir');
++  assert.equal(spokenColor('transparent'), undefined);
++  assert.equal(spokenColor(undefined), undefined);
++});
++
++test('a note says its type, its color, its text, its position and its place in the walk', () => {
++  const note = object('sticky', { x: 119.6, y: -40, color: '#fff1a5' });
++  assert.equal(describeObject(note, { type: 'Post-it', label: ' Une\n idée ', rank: { at: 3, of: 12 } }), 'Post-it, couleur jaune. Une idée. Position 120, -40. 3 sur 12.');
++  assert.equal(describeObject({ ...note, fill: '#2f66e8', locked: true }, { type: 'Post-it' }), 'Post-it, couleur bleu roi. Sans texte. Position 120, -40. Verrouillé.');
++  assert.equal(describeObject(note, { type: 'Post-it', label: 'On y va ?' }), 'Post-it, couleur jaune. On y va ? Position 120, -40.');
++  const long = describeObject(note, { type: 'Post-it', label: 'mot '.repeat(60) });
++  assert.match(long, /^Post-it, couleur jaune\. (?:mot ){29}mot… Position/u);
++});
++
++test('a frame says its title and what it holds; other kinds say only what they have', () => {
++  const frame = object('frame', { x: 10, y: 20, fill: '#ffffff' });
++  const contents = [object('sticky'), object('text'), object('sticky')];
++  assert.equal(describeObject(frame, { type: 'Zone', label: 'Idées', contents }), 'Zone. Idées. Contient 3 objets : Post-it (2) et Textes (1). Position 10, 20.');
++  assert.equal(describeObject(frame, { type: 'Zone', contents: [contents[0]] }), 'Zone. Sans titre. Contient 1 objet : Post-it (1). Position 10, 20.');
++  assert.equal(describeObject(frame, { type: 'Zone', label: 'Idées', contents: [] }), 'Zone. Idées. Vide. Position 10, 20.');
++  assert.equal(describeObject(object('image'), { type: 'Image' }), 'Image. Position 0, 0.');
++  assert.equal(describeObject(object('arrow', { stroke: '#d9413b' }), { type: 'Flèche' }), 'Flèche, couleur rouge. Position 0, 0.');
++  assert.equal(describeObject(object('rect', { fill: 'transparent', stroke: '#2f9e5b' }), { type: 'Rectangle' }), 'Rectangle, couleur vert. Sans texte. Position 0, 0.');
++});
++
++test('the type choice goes round the kinds of the board, all objects included', () => {
++  const objects = [object('rect'), object('sticky'), object('ellipse'), object('sticky')];
++  const first = nextKind(objects, undefined, false);
++  assert.deepEqual(first, { kind: 'sticky', label: 'Post-it', count: 2 });
++  assert.deepEqual(nextKind(objects, 'sticky', false), { kind: 'shape', label: 'Formes', count: 2 });
++  assert.equal(nextKind(objects, 'shape', false), undefined);
++  assert.equal(nextKind(objects, 'sticky', true), undefined);
++  assert.equal(nextKind(objects, undefined, true).kind, 'shape');
++  // Un type disparu du tableau ne bloque pas le tour.
++  assert.equal(nextKind(objects, 'pen', false).kind, 'sticky');
++  assert.equal(nextKind([], undefined, false), undefined);
++});
++
++test('each step goes to the next object kept, from the one selected, and wraps', () => {
++  const [square, one, circle, two] = [object('rect'), object('sticky'), object('ellipse'), object('sticky')];
++  const objects = [square, one, circle, two];
++  const reach = (from, step, kind) => { const found = walkTo(objects, from, step, kind); return found && [objects.indexOf(found.object), found.rank.at, found.rank.of]; };
++  assert.deepEqual(reach(-1, 'next'), [0, 1, 4]);
++  assert.deepEqual(reach(-1, 'previous'), [3, 4, 4]);
++  assert.deepEqual(reach(3, 'next'), [0, 1, 4]);
++  assert.deepEqual(reach(0, 'previous'), [3, 4, 4]);
++  assert.deepEqual(reach(2, 'first'), [0, 1, 4]);
++  assert.deepEqual(reach(2, 'last'), [3, 4, 4]);
++  // Depuis une forme, le parcours des post-it reprend au plus proche dans l’ordre de lecture.
++  assert.deepEqual(reach(2, 'next', 'sticky'), [3, 2, 2]);
++  assert.deepEqual(reach(2, 'previous', 'sticky'), [1, 1, 2]);
++  assert.deepEqual(reach(3, 'next', 'sticky'), [1, 1, 2]);
++  assert.deepEqual(reach(2, 'last', 'shape'), [2, 2, 2]);
++  assert.equal(reach(0, 'next', 'pen'), undefined);
++  assert.equal(walkTo([], -1, 'next'), undefined);
++});

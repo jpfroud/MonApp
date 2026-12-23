@@ -14,6 +14,8 @@ const search = page => page.getByRole('searchbox', { name: 'Rechercher dans l’
 const text = page => page.getByRole('main');
 const addressed = (page, hash) => expect.poll(() => new URL(page.url()).hash).toBe(hash);
 const scrolled = page => page.evaluate(() => window.scrollY);
+/** Hauteur de la page une fois l’affichage posé : le navigateur peut encore la changer après un retour en arrière. */
+const settledHeight = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(window.scrollY)))));
 const answers = page => text(page).getByRole('listitem').getByRole('link');
 async function expectAccessible(page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -118,16 +120,21 @@ test('going back finds the page as it was left, its height, its search and the l
   await page.setViewportSize({ width: 1200, height: 460 });
   await page.goto('/aide#selection');
   const next = text(page).getByRole('navigation', { name: 'Rubriques voisines', exact: true }).getByRole('link', { name: 'Couleurs et mise en forme', exact: true });
+  await next.scrollIntoViewIfNeeded();
+  const left = await scrolled(page);
+  expect(left).toBeGreaterThan(100);
   await next.click();
   await expect(heading(page, 'Couleurs et mise en forme')).toBeFocused();
-  expect(await scrolled(page)).toBe(0);
+  expect(await settledHeight(page)).toBe(0);
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect.poll(() => scrolled(page)).toBe(300);
   await page.goBack();
   await expect(next).toBeFocused();
-  await expect(next).toBeInViewport({ ratio: 1 });
-  // En avançant, la rubrique se lit depuis son titre : elle n’a pas été quittée par un lien.
+  expect(await settledHeight(page)).toBe(left);
+  // En avançant aussi, on retrouve la hauteur que l’on avait. Le titre a le clavier : la rubrique est annoncée.
   await page.goForward();
   await expect(heading(page, 'Couleurs et mise en forme')).toBeFocused();
-  expect(await scrolled(page)).toBe(0);
+  expect(await settledHeight(page)).toBe(300);
   const listed = link(topics(page), 'Sur un téléphone');
   await listed.click();
   await expect(heading(page, 'Sur un téléphone')).toBeFocused();

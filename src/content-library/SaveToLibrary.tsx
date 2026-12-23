@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../ui';
 import { ApiError } from '../home/workspace-api';
-import { libraryMessage, removeLibraryItem, renameLibraryItem, saveLibraryItem, type LibraryItem } from './library-data';
+import { libraryMessage, renameLibraryItem, saveLibraryItem, withdrawLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits, type LibraryScene } from './library-scene';
 
 /** Donne un nom au contenu choisi et l’enregistre dans la bibliothèque de la personne connectée. */
@@ -16,7 +16,8 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
   /** Relit la sélection au moment d’enregistrer. */
   capture: (signal: AbortSignal) => Promise<LibraryScene>;
   saved: (item: LibraryItem) => void;
-  close: () => void;
+  /** `abandoned` : un enregistrement était lancé. */
+  close: (abandoned: boolean) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const lifetime = useRef<AbortController>(undefined);
@@ -65,11 +66,12 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
   function cancel() {
     const sent = attempt.current;
     lifetime.current!.abort();
-    close();
-    if (sent) removeLibraryItem(accountId, sent.id, new AbortController().signal).catch(() => undefined);
+    close(busy || sent !== undefined);
+    if (sent) withdrawLibraryItem(accountId, sent.id).catch(() => undefined);
   }
 
-  return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} onClose={cancel}>
+  // Un clic à côté, pendant l’envoi, jetterait le contenu sans que la personne l’ait voulu.
+  return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} onClose={cancel} guarded={busy}>
     <form className="stack-form" onSubmit={save}>
       <label>Nom du contenu<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder="Fiche persona"
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>

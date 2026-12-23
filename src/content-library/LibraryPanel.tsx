@@ -1,5 +1,5 @@
 import { EllipsisVertical, LibraryBig, PencilLine, Trash2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import BoardContextMenu from '../BoardContextMenu';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import PanelSearch, { matchesSearch } from '../board-shell/PanelSearch';
@@ -8,19 +8,14 @@ import ToolPanel from '../board-shell/ToolPanel';
 import { useIconDrag } from '../icon-library/use-icon-drag';
 import { Dialog } from '../ui';
 import type { PlaceChoice } from '../use-placement-drag';
-import { drawLibraryItem, forgetLibraryItem, isGone, knownDrawing, libraryMessage, listLibrary, removeLibraryItem, renameLibraryItem,
-  type LibraryDrawing, type LibraryItem } from './library-data';
+import { drawLibraryItem, forgetLibraryItem, isGone, knownDrawing, libraryMessage, listLibrary, removeLibraryItem, renameLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits } from './library-scene';
 import './content-library.css';
 
-export type LibraryChoice = LibraryItem & LibraryDrawing;
-
 /** Le dessin se charge quand la tuile approche de l’écran. */
-function Drawing({ accountId, item, loaded }: { accountId: string; item: LibraryItem; loaded: (drawing: LibraryDrawing) => void }) {
+function Drawing({ accountId, item }: { accountId: string; item: LibraryItem }) {
   const frame = useRef<HTMLSpanElement>(null);
   const [drawing, setDrawing] = useState(() => knownDrawing(accountId, item.id));
-  const report = useRef(loaded);
-  useLayoutEffect(() => { report.current = loaded; });
   useEffect(() => {
     const element = frame.current;
     if (drawing || !element) return;
@@ -28,7 +23,7 @@ function Drawing({ accountId, item, loaded }: { accountId: string; item: Library
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
-      drawLibraryItem(accountId, item).then(next => { if (shown) { setDrawing(next); report.current(next); } }, () => { /* Un clic relit le contenu et dit pourquoi il manque. */ });
+      drawLibraryItem(accountId, item).then(next => { if (shown) setDrawing(next); }, () => { /* Poser ce contenu le relit et dit pourquoi il manque. */ });
     }, { rootMargin: '120px' });
     observer.observe(element);
     return () => { shown = false; observer.disconnect(); };
@@ -81,31 +76,24 @@ function RemoveItem({ item, remove, close }: { item: LibraryItem; remove: () => 
 /** Contenus gardés par la personne connectée : un clic les pose au centre, un glisser à l’endroit choisi. */
 export default function LibraryPanel({ accountId, place, surface, close }: {
   accountId: string;
-  place: PlaceChoice<LibraryChoice>;
+  place: PlaceChoice<LibraryItem>;
   surface: HTMLElement | null;
   close: () => void;
 }) {
   const [items, setItems] = useState<LibraryItem[]>();
   const [restricted, setRestricted] = useState(0);
   const [error, setError] = useState('');
-  const [problem, setProblem] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
-  const [drawings, setDrawings] = useState<ReadonlyMap<string, LibraryDrawing>>(new Map());
-  /** Contenu choisi avant d’être lu. */
-  const [reading, setReading] = useState<string>();
   const [menu, setMenu] = useState<{ item: LibraryItem; anchor: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'remove'; item: LibraryItem }>();
   const [announcement, setAnnouncement] = useState('');
   const grid = useRef<HTMLUListElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const lifetime = useRef<AbortController>(undefined);
-  const clicked = useRef<string>(undefined);
   const menuButton = useRef<HTMLButtonElement>(undefined);
   /** Contenu qui recevra le clavier une fois la fenêtre refermée. */
   const returnTo = useRef<{ id?: string }>(undefined);
-  const pose = useRef(place);
-  useLayoutEffect(() => { pose.current = place; });
 
   useEffect(() => {
     const controller = lifetime.current = new AbortController();
@@ -124,10 +112,6 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
 
   const found = useMemo(() => items?.filter(({ name }) => matchesSearch(name, query)) ?? [], [items, query]);
   const { preview, held, handlers, cancel } = useIconDrag(grid, place, { suspended: Boolean(menu || dialog) });
-  const pointer = (item: LibraryItem) => {
-    const drawing = drawings.get(item.id) ?? knownDrawing(accountId, item.id);
-    return drawing ? handlers({ ...item, ...drawing }) : { onClick: () => void placeOnceRead(item) };
-  };
   const focusTile = (id?: string) => {
     const tiles = [...grid.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? []];
     (tiles.find(tile => tile.dataset.libraryItem === id) ?? tiles[0] ?? search.current ?? grid.current?.closest<HTMLElement>('.tool-panel'))?.focus();
@@ -145,24 +129,6 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
     forgetLibraryItem(id);
     setItems(current => current?.filter(item => item.id !== id));
     setAnnouncement('Ce contenu n’est plus dans votre bibliothèque.');
-  }
-
-  /** La place d’un contenu n’est connue qu’une fois lu : un clic trop tôt attend sa lecture. */
-  async function placeOnceRead(item: LibraryItem) {
-    const { signal } = lifetime.current!;
-    clicked.current = item.id;
-    setReading(item.id);
-    setProblem('');
-    setAnnouncement('');
-    try {
-      const drawing = await drawLibraryItem(accountId, item);
-      if (!signal.aborted && clicked.current === item.id) pose.current({ ...item, ...drawing }, undefined, true);
-    } catch (failure) {
-      if (signal.aborted || clicked.current !== item.id) return;
-      if (isGone(failure)) gone(item.id);
-      setProblem(libraryMessage(failure));
-    }
-    if (!signal.aborted && clicked.current === item.id) setReading(undefined);
   }
 
   async function rename(item: LibraryItem, name: string) {
@@ -189,7 +155,9 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
     setDialog(undefined);
   }
 
-  const margin = preview ? preview.choice.margin * preview.width / preview.choice.w : 0;
+  // La taille vient avec la liste ; le dessin arrive parfois pendant le glisser.
+  const drawing = preview && knownDrawing(accountId, preview.choice.id);
+  const margin = drawing ? drawing.margin * (preview.width + preview.height) / (preview.choice.w + preview.choice.h) || 0 : 0;
   return <><ToolPanel id="library-panel" title="Bibliothèque de contenu" className="library-panel" close={close}
     hint={items?.length ? <><span className="library-panel__mouse">Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.</span>
       <span className="library-panel__touch">Touchez un contenu pour le poser. Maintenez-le pour le glisser.</span></> : undefined}>
@@ -204,7 +172,6 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
           setAttempt(value => value + 1);
           focusTile();
         }}>Réessayer</button></div>}
-      {problem && <p className="library-panel__problem" role="alert">{problem}</p>}
       {!items && !error && <p className="tool-panel__empty" role="status">Chargement…</p>}
       {items && !items.length && <div className="library-panel__welcome">
         <LibraryBig size={30} aria-hidden="true"/>
@@ -217,9 +184,9 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
         onKeyDown={event => navigateChoiceGrid(event, '[data-library-item]')}>
         {found.map(item => <li key={item.id} className="library-tile">
           <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name}
-            aria-busy={reading === item.id || undefined} data-held={held?.id === item.id || undefined}
-            aria-label={`${item.name}, ${item.objects === 1 ? '1 objet' : `${item.objects} objets`}`} {...pointer(item)}>
-            <Drawing accountId={accountId} item={item} loaded={drawing => setDrawings(current => new Map(current).set(item.id, drawing))}/>
+            data-held={held?.id === item.id || undefined}
+            aria-label={`${item.name}, ${item.objects === 1 ? '1 objet' : `${item.objects} objets`}`} {...handlers(item)}>
+            <Drawing accountId={accountId} item={item}/>
             <span className="library-tile__name">{item.name}</span>
           </button>
           <button type="button" className="library-tile__more" aria-label={`Actions pour ${item.name}`} title="Actions" aria-haspopup="menu" aria-expanded={menu?.item.id === item.id}
@@ -233,7 +200,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       {restricted > 0 && <p className="library-panel__note">{restricted === 1 ? 'Un contenu vient d’une organisation qui demande de vous identifier de nouveau.'
         : `${restricted} contenus viennent d’une organisation qui demande de vous identifier de nouveau.`}</p>}
     </div>
-    <span className="sr-only" role="status">{reading ? 'Lecture du contenu…' : announcement || (query && items ? found.length === 1 ? '1 résultat' : `${found.length} résultats` : '')}</span>
+    <span className="sr-only" role="status">{announcement || (query && items ? found.length === 1 ? '1 résultat' : `${found.length} résultats` : '')}</span>
     {menu && <BoardContextMenu anchor={menu.anchor} align="start" downward label={`Actions pour ${menu.item.name}`} close={restoreFocus => {
       setMenu(undefined);
       if (restoreFocus) menu.anchor.focus({ preventScroll: true });
@@ -243,7 +210,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
     ]}/>}
     <PlacementPreview surface={surface} className="placement-preview--area library-preview"
       box={preview && { x: preview.x - margin, y: preview.y - margin, width: preview.width + 2 * margin, height: preview.height + 2 * margin }}>
-      {preview?.choice.image && <img alt="" src={preview.choice.image}/>}
+      {drawing?.image && <img alt="" src={drawing.image}/>}
     </PlacementPreview>
   </ToolPanel>
   {dialog?.kind === 'rename' && <RenameItem item={dialog.item} save={name => rename(dialog.item, name)} close={leaveDialog}/>}
