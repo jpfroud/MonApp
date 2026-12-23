@@ -7,6 +7,8 @@ type Viewport = Point & { zoom: number };
 type Box = { x: number; y: number; width: number; height: number };
 
 export const selectionColor = '#2f66e8';
+/** Trait sous la souris. */
+export const hoveredLineColor = '#1b46a8';
 
 const pointGap = 16;
 const pointRadius = 5;

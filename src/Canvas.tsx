@@ -34,6 +34,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
 import { bendGrip, draggedBend } from './line-bend';
+import { canShapeConnector, segmentAt, segmentReach, shapedConnector, type HeldSegment } from './shape-connector';
 import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
@@ -145,7 +146,7 @@ import { attachmentPoints, connectedCell } from './connector-cells';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
-  drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
+  drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
 import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
@@ -184,6 +185,17 @@ type CanvasGroup = { members: Set<string>; lockedMembers: number };
 type FramePreviewDrawing = ReturnType<typeof framePreviewDrawing>;
 
 const SELECTED = '#2f66e8';
+/** Sens dans lequel se tire un segment, selon sa propre direction. */
+const segmentCursor = { x: 'ns-resize', y: 'ew-resize' } as const;
+const hoveredLines = new WeakMap<BoardObject, { zoom: number; line: BoardObject }>();
+/** Le trait survolé : même tracé, bleu foncé et un peu plus épais. */
+function hoveredLine(line: BoardObject, zoom: number) {
+  const known = hoveredLines.get(line);
+  if (known?.zoom === zoom) return known.line;
+  const shown = { ...line, stroke: hoveredLineColor, strokeWidth: (line.strokeWidth ?? 2.5) + 1.5 / zoom };
+  hoveredLines.set(line, { zoom, line: shown });
+  return shown;
+}
 const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
@@ -1889,6 +1901,7 @@ type Interaction =
       targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
   | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
+  | { kind: 'line-shape'; object: BoardObject; segment: HeldSegment; start: Vector; end: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[]; dragSelection?: string[];
@@ -2650,6 +2663,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     selectionCorner.current = element;
   }, []);
   const spacingLayer = useRef<HTMLDivElement>(null);
+  const hoverLine = useRef<string | undefined>(undefined);
   const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
   const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
   const spacingBoxes = useRef<SpacingBoxes>({});
@@ -2840,7 +2854,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return remaining;
     }
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && action?.kind !== 'turn'
-      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'line-bend' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'line-bend' && action?.kind !== 'line-shape' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2906,6 +2920,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (action?.kind === 'line-bend') {
       const line = positions.get(action.id);
       if (line) positions.set(line.id, applyBoardObjectPatch(line, { bend: heldBend(line, action) }));
+    } else if (action?.kind === 'line-shape') {
+      const line = positions.get(action.object.id);
+      const shape = line && heldShape(line, action);
+      if (shape) positions.set(line.id, applyBoardObjectPatch(line, shape));
     }
     return positions;
   }
@@ -2961,6 +2979,35 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { zoom } = viewport.current;
     if (distance(start, end) * zoom <= contextDragThreshold) return line.bend ?? null;
     return draggedBend(line, objectsById.current, share, { x: end.x - start.x, y: end.y - start.y }, zoom);
+  }
+
+  /** Tracé du connecteur quand le segment pris suit le pointeur. */
+  function heldShape(line: BoardObject, { segment, start, end }: Extract<Interaction, { kind: 'line-shape' }>) {
+    const { zoom } = viewport.current;
+    if (distance(start, end) * zoom <= contextDragThreshold) return undefined;
+    const fixed = segment.axis === 'x' ? 'y' : 'x';
+    return shapedConnector(line, objectsById.current, segment, segment.place + end[fixed] - start[fixed], zoom);
+  }
+
+  function canShapeLine(line: BoardObject | undefined): line is BoardObject {
+    const { shapesConnector, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    return Boolean(line && canShapeConnector(line) && shapesConnector?.(line) && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current);
+  }
+
+  /** Segment à tirer sous ce point. Un trait libre des deux bouts se déplace d’abord : ses segments ne se tirent qu’une fois choisi. */
+  function lineSegmentAt(line: BoardObject, point: Vector, touch = false) {
+    const { selectedIds } = current.current;
+    const chosen = selectedIds.length === 1 && selectedIds[0] === line.id;
+    if (!canShapeLine(line) || !chosen && (touch || !line.fromId && !line.toId || line.groupId || selectedIds.includes(line.id))) return undefined;
+    return segmentAt(line, objectsById.current, point, segmentReach(touch) / viewport.current.zoom);
+  }
+
+  /** Trait sous la souris : il se colore en entier. */
+  function lineUnder(screen: Vector) {
+    const { tool, notePlacement, prototypeLink, stickySketchMode, voting } = current.current;
+    if (tool !== 'select' || editing.current || notePlacement || prototypeLink || stickySketchMode || voting || space.current || zoomKey.current || laserKey.current) return undefined;
+    const object = hitTest(toWorld(screen, viewport.current), false, false, true);
+    return object && lineObject(object) ? object : undefined;
   }
 
   function canBendLine(id: string) {
@@ -3076,7 +3123,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
-      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
+      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'line-shape' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
     const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : [], ...movedByOthers]);
@@ -3139,6 +3186,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const placed = movedByOthers.has(id) ? objects.get(id) : undefined;
         if (placed && objectIsVisible(placed, view, objects, camera.zoom)) paintObject(context, placed, presentedObject(placed, syncedCopies), camera.zoom, 1);
       }
+      const pointed = hoverLine.current && !movedByOthers.has(hoverLine.current) ? objects.get(hoverLine.current) : undefined;
+      if (pointed) paintObject(context, pointed, hoveredLine(pointed, camera.zoom), camera.zoom, 1);
       if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
         if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
       }
@@ -3176,7 +3225,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           rotateContext(context, placed.x + placed.w / 2, placed.y + placed.h / 2, shapeRotationDegrees(placed));
           context.fillRect(placed.x, placed.y, placed.w, placed.h);
           context.restore();
-        } else paintObject(context, placed, object, camera.zoom, alpha);
+        } else paintObject(context, placed, hoverLine.current === placed.id ? hoveredLine(object, camera.zoom) : object, camera.zoom, alpha);
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
@@ -8324,6 +8373,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       hoverSpacing.current = spaced;
       requestDraw();
     }
+    const line = !space.current && hover && !target && !spaced ? lineUnder(hover.screen) : undefined;
+    if (hoverLine.current !== line?.id) {
+      hoverLine.current = line?.id;
+      requestDraw();
+    }
+    const segment = line && hover && !hover.shift && lineSegmentAt(line, toWorld(hover.screen, viewport.current));
     const turning = hover && (rotationGripAt(hover.screen) ?? turnGripAt(hover.screen)?.box);
     const cursor = laserKey.current && laserKey.current.timer === undefined ? 'crosshair'
       : space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
@@ -8332,7 +8387,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       : hover && (lineEndAt(hover.screen) || lineLabelAt(hover.screen)) ? 'grab'
       : target && target.textRevision !== undefined && current.current.textResizeBusy ? 'wait'
       : target ? resizeTargetCursor(target) : spaced ? spacingCursor[spaced.axis] : hover && stickyReactionAt(hover.screen) ? 'pointer'
-      : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
+      : segment ? segmentCursor[segment.axis] : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
     reportReactionHover(canvas, hover && !target ? paintedReactionAt(hover.screen) : undefined);
   }
@@ -8477,7 +8532,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const action = interaction.current;
     if (canvas && action?.kind === 'line-end' && (!canStartLineEnd(action.object.id) || !objectsById.current.has(action.object.id))) cancelLineEnd(canvas);
     if (canvas && (action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)
-      || action?.kind === 'line-bend' && (!canBendLine(action.id) || objectsById.current.get(action.id)?.lineRoute !== 'curve'))) {
+      || action?.kind === 'line-bend' && (!canBendLine(action.id) || objectsById.current.get(action.id)?.lineRoute !== 'curve')
+      || action?.kind === 'line-shape' && !canShapeLine(objectsById.current.get(action.object.id)))) {
       resetCameraGesture(canvas);
       requestDraw();
     }
@@ -9098,7 +9154,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       else if (!deferToggle) onSelection(tapping ? clickedIds : ids);
       if (canEdit && (target.locked || target.groupId && objectGroups.current.get(target.groupId)?.lockedMembers)
         && !deferToggle && !tapping && event.isPrimary && event.button === 0) lockedPress.current = { id: target.id, screen };
-      if (canEdit && ids.includes(target.id) && canMove(target)) {
+      const segment = !tapping && !deferToggle && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && ids.length === 1 && lineObject(target) ? lineSegmentAt(target, start, touching) : undefined;
+      if (segment) {
+        interaction.current = { kind: 'line-shape', object: target, segment, start, end: start };
+        canvas.style.cursor = segmentCursor[segment.axis];
+      } else if (canEdit && ids.includes(target.id) && canMove(target)) {
         prepareMove(target, ids, start, spacing, {
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
           ...((tapping || deferToggle && ids !== selectedIds) && { dragSelection: ids }),
@@ -9355,7 +9416,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     }
     const point = toWorld(screen, viewport.current);
-    if (action?.kind === 'line-label' || action?.kind === 'line-bend') {
+    if (action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'line-shape') {
       if (activePointer.current !== event.pointerId) return;
       action.end = point;
       requestDraw();
@@ -9627,6 +9688,23 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!save || !line || event.button !== 0 || !canBendLine(line.id) || distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
       const bend = heldBend(line, { ...action, end: point });
       if (bend?.x !== line.bend?.x || bend?.y !== line.bend?.y) current.current.lineBend?.place(bend);
+      return;
+    }
+    if (action?.kind === 'line-shape') {
+      const point = toWorld(localPoint(event, canvas), viewport.current);
+      const line = objectsById.current.get(action.object.id);
+      const held = { ...action, end: point };
+      if (!save || event.button !== 0 || !canShapeLine(line) || !heldShape(line, held)) return;
+      const since = pressRevision.current;
+      whenWritable({ ids: [line.id], alone: true }, () => fromReceived(() => {
+        const latest = objectsById.current.get(line.id);
+        if (!latest) return false;
+        const patch = !movedByOthers(action.object, latest, since) && heldShape(latest, held);
+        if (!patch) return current.current.onInteractionError?.('Le connecteur a changé. Reprenez son segment.');
+        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch });
+        current.current.onMoveFinished?.();
+        return accepted;
+      }), () => heldGesture(held));
       return;
     }
     if (action?.kind === 'line-end') {
@@ -10128,7 +10206,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (event.key === 'Tab' || event.key.toLowerCase() === 'c' && event.repeat) return;
       closeSuggestion();
     }
-    if (interaction.current?.kind === 'line-label' || interaction.current?.kind === 'line-bend') {
+    if (interaction.current?.kind === 'line-label' || interaction.current?.kind === 'line-bend' || interaction.current?.kind === 'line-shape') {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

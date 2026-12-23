@@ -65,7 +65,8 @@ export type Figure = 'cylinder' | 'cloud' | 'bubble-round-left' | 'bubble-round-
   | 'arrow-left' | 'arrow-up' | 'arrow-down' | 'arrow-both' | 'arrow-up-down' | 'arrow-turn' | 'arrow-return' | 'arrow-tag'
   | 'ribbon' | 'banner-wave' | 'banner-notched';
 /** Réglages d’une liaison qu’un `null` rend à leur valeur d’origine. */
-export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null };
+export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null; handRoute?: HandRoute | null };
+export type HandRoute = { from?: number; to?: number; axis?: 'x' | 'y'; turns?: Array<[share: number, offset: number]> };
 /** Forme choisie à l’écran : une forme enregistrée, ou une silhouette. */
 export type DrawnShape = ShapeKind | Figure;
 
@@ -187,6 +188,8 @@ export interface BoardObject extends CardFields, CardDetails {
   dashGap?: 'wide';
   /** Milieu d’une courbe, depuis celui de ses deux bouts : le long de la corde, puis en travers, en parts de sa longueur. */
   bend?: Point;
+  /** Tracé à angles droits façonné à la main. */
+  handRoute?: HandRoute;
   figure?: Figure;
   /** Place du libellé sur le trait, de 0 (départ) à 1 (arrivée). Absent : au milieu. */
   labelPosition?: number;
@@ -343,7 +346,7 @@ export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNull
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle' | 'mindMapBranchLabel' | 'labelPosition' | 'bend' | 'figure'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle' | 'mindMapBranchLabel' | 'labelPosition' | 'bend' | 'handRoute' | 'figure'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   fromId?: string | null; // Null détache l’extrémité.
@@ -363,6 +366,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
   mindMapBranchLabel?: BoardObject['mindMapBranchLabel'] | null;
   labelPosition?: number | null; // Null rend le libellé au milieu du trait.
   bend?: Point | null;
+  handRoute?: HandRoute | null;
   figure?: Figure | null;
   startTip?: LineTip | null;
   endTip?: LineTip | null;
@@ -515,7 +519,7 @@ export interface Snapshot {
   /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
   shapeLinkChoices?: boolean;
   labelRotation?: boolean;
-  drawingChoices?: boolean;
+  drawingChoices?: boolean; handRoutes?: boolean;
   textResize?: boolean;
   presentationOutline?: boolean;
   presentationOutlineOrder?: boolean;
@@ -962,6 +966,8 @@ export interface CanvasProps {
   lineLabelDrag?: LineLabelDrag;
   /** Liaison courbe dont le milieu se tire. */
   lineBend?: LineBend;
+  /** Dit si les segments de ce connecteur se tirent ; choisi ou non. */
+  shapesConnector?: (line: BoardObject) => boolean;
   /** Ouvre le croquis d’un post-it sans texte ; faux si la saisie de texte doit s’ouvrir à la place. */
   onEditStickySketch?: (note: BoardObject) => boolean;
   stickySketchMode?: {
@@ -1077,7 +1083,7 @@ export interface CanvasProps {
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
     opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, mindMapBranchLabel, labelPosition, fromId, toId, gridArea,
-    startTip, endTip, dashGap, bend, figure, ...fields } = patch;
+    startTip, endTip, dashGap, bend, handRoute, figure, ...fields } = patch;
   const updated = { ...object, ...fields, ...(gridArea != null && { gridArea }), ...(fontSize != null && { fontSize }),
     ...(fromId != null && { fromId }), ...(toId != null && { toId }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
@@ -1088,7 +1094,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
     ...(labelPosition != null && { labelPosition }), ...(startTip != null && { startTip }), ...(endTip != null && { endTip }),
-    ...(dashGap != null && { dashGap }), ...(bend != null && { bend }), ...(figure != null && { figure }) };
+    ...(dashGap != null && { dashGap }), ...(bend != null && { bend }), ...(handRoute != null && { handRoute }), ...(figure != null && { figure }) };
   for (const field of drawingLookFields) if (patch[field] === null) delete updated[field];
   if (updated.rotationActive === false || patch.turned !== undefined) delete updated.rotationActive;
   if (updated.turned === false) delete updated.turned;

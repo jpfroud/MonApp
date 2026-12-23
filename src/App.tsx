@@ -2769,7 +2769,7 @@ interface SyncState {
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
   shapeLinkChoices: boolean;
-  drawingChoices: boolean;
+  drawingChoices: boolean; handRoutes: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
@@ -3363,10 +3363,10 @@ function isImageSizeEdit(operation: BoardOperation | OperationBody | undefined) 
   return operation?.kind === 'update' && operation.expectedImageSizing !== undefined;
 }
 
-/** Réglages que seul un serveur annonçant `drawingChoices` accepte. */
-function usesDrawingChoices(operation: BoardOperation | OperationBody) {
+/** Réglages que seul un serveur annonçant `drawingChoices`, ou `handRoutes` pour un tracé façonné, accepte. */
+function usesUnknownLook(state: SyncState, operation: BoardOperation | OperationBody) {
   const fields = operation.kind === 'create' ? operation.object : operation.kind === 'update' ? operation.patch : {};
-  return drawingChoiceFields.some(field => Object.hasOwn(fields, field));
+  return !state.drawingChoices && drawingChoiceFields.some(field => Object.hasOwn(fields, field)) || !state.handRoutes && Object.hasOwn(fields, 'handRoute');
 }
 
 function rotationAvailable(state: Pick<SyncState, 'shapeRotation' | 'labelRotation'>, type: BoardObject['type']) {
@@ -3906,7 +3906,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     ...defaultCardFields,
     ...(previous.type === 'table' && { points: [], fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 }),
     ...(previous.type === 'frame' && frameAppearance(previous)),
-    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, labelPosition: null, bend: null, lineAnchors: 'center',
+    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, labelPosition: null, bend: null, handRoute: null, lineAnchors: 'center',
       points: [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }] }),
     ...(copiedStyle?.kind !== 'sticky' ? copiedStyle : null),
   };
@@ -4984,7 +4984,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
-    shapeLinkChoices: false, drawingChoices: false,
+    shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
     frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, turnBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
@@ -5837,7 +5837,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         continue;
       }
-      if (!state.drawingChoices && (atomic?.operations ?? [op]).some(usesDrawingChoices)) {
+      if ((atomic?.operations ?? [op]).some(operation => usesUnknownLook(state, operation))) {
         const message = 'Reconnectez le tableau à un serveur compatible pour appliquer ce réglage.';
         if (batchId && atomic) rejectBatch(state, batchId, message, 'drawing_choice_unavailable');
         else finishPending(state, op.id, undefined, message, 'drawing_choice_unavailable');
@@ -6551,6 +6551,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.mindMapBranchStyles = false;
         state.shapeLinkChoices = false;
         state.drawingChoices = false;
+        state.handRoutes = false;
         state.connectionStyleBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
@@ -7058,6 +7059,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             state.shapeLinkChoices = data.shapeLinkChoices === true;
             state.drawingChoices = data.drawingChoices === true;
+            state.handRoutes = data.handRoutes === true;
             state.connectionStyleBatches = data.connectionStyleBatches === true;
             if (!state.connectionStyleBatches) {
               setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isConnectionStyle)));
@@ -19201,6 +19203,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lineLabelDrag = dialog || !sync.shapeLinkChoices ? undefined
     : branchLabel?.label && !branchLabel.pending ? { id: branchLabel.line.id, place: (labelPosition: number | null) => { branchLabel.label!({ labelPosition }); } }
     : connectionFormatting ? { id: connectionFormatting.line.id, place: (labelPosition: number | null) => { connectionFormatting.change({ labelPosition }); } } : undefined;
+  const shapesConnector = (line: BoardObject) => canEdit && !line.locked && workshopShapesAllowed && !privateRoundActive && !linkedCopyIds.has(line.id);
   const lineBend = dialog || !sync.drawingChoices || !connectionFormatting ? undefined
     : { id: connectionFormatting.line.id, place: (bend: Point | null) => { connectionFormatting.change({ bend }); } };
   const propertyConnectionColor = toolbarConnection && connectionFormatting && {
@@ -20871,6 +20874,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           lineEndDrag={dialog ? undefined : movableLine?.id}
           lineLabelDrag={lineLabelDrag} lineBend={lineBend}
+          shapesConnector={dialog || !sync.handRoutes ? undefined : shapesConnector}
           onEditStickySketch={note => {
             if (!workshopDrawingAllowed || !canvasStickySketchSource(note.id)) return false;
             openCanvasStickySketch(note.id);

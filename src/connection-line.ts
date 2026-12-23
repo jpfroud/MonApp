@@ -105,7 +105,7 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
 }
 
 /** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise ; un tableau, parfois par une cellule. */
-function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
+export function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
   const id = end === 'from' ? line.fromId : line.toId;
   const node = id ? objects.get(id) : undefined;
   const cell = node?.type === 'table' ? connectorCells(line)[end === 'from' ? 0 : 1] : undefined;
