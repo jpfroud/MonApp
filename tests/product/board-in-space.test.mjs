@@ -36,6 +36,21 @@ test('a board is born in a workspace without a room, for its author alone, and o
   assert.match(await refused(member, { organizationId: organization.id }), /^409 /u, 'un membre ne remplit pas l’espace à lui seul');
   assert.equal((await call(owner, '/api/boards', 'POST', { name: 'Suite', organizationId: organization.id })).status, 201);
   const { data: { space } } = await call(owner, `/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Projets' });
+
+  // Copier, restaurer ou recevoir un tableau hors salon compte comme en créer un.
+  const answer = async (...request) => { const { status, data } = await call(...request); return `${status} ${data.code}`; };
+  const own = `/api/boards/${made.data.board.id}`;
+  assert.equal(await answer(member, `${own}/duplicate`, 'POST', { name: 'Copie' }), '409 organization_limit');
+  assert.equal((await call(member, `${own}/archive`, 'POST')).status, 200);
+  assert.equal((await call(member, '/api/boards', 'POST', { name: 'Remplaçant', organizationId: organization.id })).status, 201);
+  assert.equal(await answer(member, `${own}/restore`, 'POST', {}), '409 organization_limit');
+  const { data: { board: given } } = await call(owner, '/api/boards', 'POST', { name: 'À transmettre', organizationId: organization.id });
+  assert.equal((await call(owner, `/api/boards/${given.id}/share`, 'POST', { email: member.email, role: 'editor' })).status, 200);
+  assert.equal(await answer(owner, `/api/boards/${given.id}/ownership`, 'POST', { userId: member.id }), '409 organization_limit');
+  assert.equal((await call(owner, `/api/boards/${given.id}/duplicate`, 'POST', { name: 'Copie', spaceId: space.id })).status, 201);
+  const { data: { board: roomed } } = await call(owner, '/api/boards', 'POST', { name: 'Dans le salon', spaceId: space.id });
+  assert.equal((await call(owner, `/api/boards/${roomed.id}/share`, 'POST', { email: member.email, role: 'editor' })).status, 200);
+  assert.equal((await call(owner, `/api/boards/${roomed.id}/ownership`, 'POST', { userId: member.id })).status, 200, 'dans un salon, la limite du salon suffit');
   assert.match(await refused(owner, { organizationId: organization.id, spaceId: space.id }), /^400 /u);
   assert.deepEqual((await call(outsider, '/api/boards')).data.boards, []);
 });

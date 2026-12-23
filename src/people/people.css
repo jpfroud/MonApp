@@ -18,7 +18,7 @@
   .people-table td[data-label]::before { color: #5f6e7c; content: attr(data-label); }
 }
 @media (min-width: 840px) {
-  .people-table:not([data-compact]) thead th:first-child { width: 48px; min-width: 0; }
+  .people-page .people-table:not([data-compact]) thead th:first-child { width: 48px; min-width: 0; }
   .people-table tbody th { min-width: 230px; }
   .people-page .admin-toolbar > .button-secondary { margin-left: auto; }
   .people-page .admin-toolbar > .button-secondary + .button { margin-left: 0; }

@@ -8102,6 +8102,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
         organizations.refuseGuestTransfer(boardId, targetId);
+        organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {
           throw new RequestError(409, 'frame_stage_transfer_blocked', 'Révélez ou effacez les préparations privées avant de transmettre ce tableau.');
         }

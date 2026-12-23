@@ -15,13 +15,18 @@ import '../admin/admin.css';
 import './people.css';
 
 type Kind = 'all' | 'member' | 'guest';
-type Change = { people: readonly BoardPerson[]; right: AccessRight | 'remove' };
+/** `entry` : droit que l’accès général rendrait aussitôt, relu juste avant de confirmer ; `unknown` si la lecture a échoué. */
+type Change = { people: readonly BoardPerson[]; right: AccessRight | 'remove'; entry: GrantedRole | 'unknown' | null };
 type Loaded = { board: BoardSummary; people: BoardPerson[]; directGrants: boolean; facilitation: boolean };
 const dayFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const day = (value: string | null) => value ? dayFormat.format(new Date(`${value}T00:00:00Z`)) : 'Aucune';
 const count = (value: number, one: string, many: string) => `${value} ${value < 2 ? one : many}`;
 /** Le droit donné à la personne elle-même : lui seul se change ici, celui d’un salon ou d’un groupe se règle là-bas. */
 const changeable = (person: BoardPerson) => person.role !== 'owner' && directRole(person as Member) !== null;
+
+/** Droit gardé par un salon ou un groupe, le plus large des deux ; `grantedRoles` va du plus large au moindre. */
+const keptRole = ({ inheritedRole, groupRole }: BoardPerson) => grantedRoles.find(role => role === inheritedRole || role === groupRole) ?? null;
+const above = (role: GrantedRole, right: Change['right']) => right === 'remove' || (right !== 'facilitator' && grantedRoles.indexOf(role) < grantedRoles.indexOf(right));
 
 /** « Gérer les personnes », page entière du propriétaire : chercher, filtrer, changer ou retirer plusieurs accès, exporter. */
 export default function PeoplePage({ boardId, accountId, request, openBoard }: { boardId: string; accountId: string; request: ApiRequest; openBoard: () => void }) {
@@ -54,6 +59,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
       if (controller.signal.aborted) return;
       setData({ board: about.board, people, directGrants: about.directGrants === true, facilitation: about.facilitation === true });
       setFailure('');
+      return people;
     } catch (reason) {
       if (controller.signal.aborted) return;
       setData(null);
@@ -73,8 +79,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
   // Seules les lignes visibles comptent : un filtre ne cache jamais une personne sur le point de perdre son accès.
   const chosen = shown.filter(person => ticked.has(person.userId) && changeable(person));
   const mayTick = shown.filter(changeable);
-  const entry = general.state?.general?.active ? general.state.general.role : null;
-  const regains = (right: Change['right']) => entry !== null && right !== 'facilitator' && (right === 'remove' || grantedRoles.indexOf(right) > grantedRoles.indexOf(entry));
+
   const rights: [AccessRight, string][] = [...(data.facilitation ? [['facilitator', 'Peut animer'] as [AccessRight, string]] : []), ...grantedRoles.map(role => [role, roleRights[role]] as [AccessRight, string])];
 
   async function apply(person: BoardPerson, right: Change['right'], close: boolean) {
@@ -89,27 +94,54 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
       if (!person.facilitator) await send(facilitators, 'PUT', { facilitator: true });
     } else {
       if (right === 'editor' && person.facilitator) await send(facilitators, 'PUT', { facilitator: false });
-      if (right !== granted) await setRole(right);
+      // Fermer l’accès général passe par ce même appel, même si le droit est déjà celui voulu.
+      if (right !== granted || close) await setRole(right);
     }
   }
   /** Une personne à la fois : ce qui a réussi reste fait, et la page dit qui a été refusé. */
-  async function run({ people: targets, right }: Change, close = false) {
+  async function run({ people: targets, right }: Pick<Change, 'people' | 'right'>, close = false) {
     if (busy) return;
     setBusy(true); setError(''); setNotice('');
     const refused: string[] = [];
     for (const person of targets) {
       try { await apply(person, right, close); } catch (reason) { refused.push(`${person.name} : ${errorText(reason)}`); }
     }
-    const done = targets.length - refused.length;
     setChange(null); setRestrict(false); setTicked(new Set());
-    if (done) setNotice(right === 'remove' ? `${count(done, 'accès retiré', 'accès retirés')}.` : `${count(done, 'droit modifié', 'droits modifiés')}.`);
+    // Le compte rendu vient de la liste relue, jamais de ce qui a été demandé.
+    const now = await load();
+    if (now) {
+      const after = new Map(now.map(person => [person.userId, person]));
+      const changed = targets.filter(person => {
+        const next = after.get(person.userId);
+        return !next || (right === 'remove' ? directRole(next as Member) === null
+          : directRole(next as Member) !== directRole(person as Member) || Boolean(next.facilitator) !== Boolean(person.facilitator));
+      });
+      const kept = changed.flatMap(person => {
+        const next = after.get(person.userId);
+        const role = next && keptRole(next);
+        return role && above(role, right) ? [`${person.name} garde « ${roleRights[role]} » par un salon ou un groupe.`] : [];
+      });
+      const gone = right === 'remove' ? changed.filter(({ userId }) => !after.has(userId)).length : changed.length;
+      setNotice([gone > 0 && (right === 'remove' ? `${count(gone, 'accès retiré', 'accès retirés')}.` : `${count(gone, 'droit modifié', 'droits modifiés')}.`), ...kept,
+        !changed.length && !refused.length && 'Aucun droit n’a changé.'].filter(Boolean).join(' '));
+    }
     if (refused.length) setError(refused.join(' '));
-    await load();
-    if (close) general.refresh();
+    if (close) void general.refresh();
     setBusy(false);
   }
   /** Retirer se confirme ; donner un droit que l’accès général rendrait aussitôt aussi. */
-  const ask = (next: Change) => { setNotice(''); setError(''); if (next.right === 'remove' || regains(next.right)) setChange(next); else void run(next); };
+  async function ask(next: Pick<Change, 'people' | 'right'>) {
+    if (busy) return;
+    setNotice(''); setError('');
+    if (next.right === 'facilitator' || next.right === 'editor') return void run(next);
+    setBusy(true);
+    const read = await general.refresh();
+    setBusy(false);
+    const role = !read ? 'unknown' : read.general?.active ? read.general.role : null;
+    const entry = role === null || role === 'unknown' || above(role, next.right) ? role : null;
+    if (next.right === 'remove' || entry) setChange({ ...next, entry });
+    else void run(next);
+  }
   function download() {
     const address = URL.createObjectURL(new Blob([peopleCsv(shown)], { type: 'text/csv;charset=utf-8' }));
     Object.assign(document.createElement('a'), { href: address, download: `Personnes - ${board.name.replace(/[\\/:*?"<>|]/gu, ' ')}.csv` }).click();
@@ -135,9 +167,9 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
       <div className="home-chips" role="group" aria-label="Filtrer les personnes">{filters.map(([value, label]) => <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
         {label} ({value === 'all' ? found.length : found.filter(person => person.type === value).length})</button>)}</div>
       {chosen.length > 0 && <div className="admin-selection" role="group" aria-label="Personnes choisies"><span aria-live="polite">{count(chosen.length, 'personne choisie', 'personnes choisies')}</span>
-        <label className="library-select"><span className="sr-only">Droit des personnes choisies</span><select value="" disabled={busy} onChange={event => ask({ people: chosen, right: event.currentTarget.value as AccessRight })}>
+        <label className="library-select"><span className="sr-only">Droit des personnes choisies</span><select value="" disabled={busy} onChange={event => void ask({ people: chosen, right: event.currentTarget.value as AccessRight })}>
           <option value="" disabled>Changer le droit…</option>{rights.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <button type="button" className="button button-danger" disabled={busy} onClick={() => ask({ people: chosen, right: 'remove' })}>Retirer l’accès</button></div>}
+        <button type="button" className="button button-danger" disabled={busy} onClick={() => void ask({ people: chosen, right: 'remove' })}>Retirer l’accès</button></div>}
       {!shown.length ? <p className="admin-empty">Personne ne correspond.</p> : <div className="people-scroll"><table className="admin-table people-table" aria-label="Personnes ayant accès">
         <thead><tr>
           <th scope="col"><input type="checkbox" aria-label="Choisir toutes les personnes affichées" disabled={!mayTick.length} checked={mayTick.length > 0 && chosen.length === mayTick.length}
@@ -148,7 +180,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
           <th scope="row"><span className="people-name"><Avatar name={person.name} small decorative/><span><strong>{person.name}{person.userId === accountId && ' (vous)'}</strong><small>{person.email}</small></span></span></th>
           <td data-label="Type">{typeLabel(person)}</td><td data-label="État">{stateLabel(person)}</td><td data-label="Dernière modification">{day(person.lastEdit)}</td>
           <td data-label="Droit">{changeable(person) ? <select aria-label={`Droit de ${person.name}`} disabled={busy} value={person.facilitator ? 'facilitator' : directRole(person as Member) ?? person.role}
-            onChange={event => ask({ people: [person], right: event.currentTarget.value as AccessRight | 'remove' })}>
+            onChange={event => void ask({ people: [person], right: event.currentTarget.value as AccessRight | 'remove' })}>
             {rights.map(([value, label]) => <option key={value} value={value}>{label}</option>)}<option value="remove">Retirer l’accès</option></select>
             : <>{rightLabel(person)}{person.role !== 'owner' && <small>Par un salon ou un groupe</small>}</>}</td>
           <td data-label="Télécharger">{mayDownload(person)}</td><td data-label="Dupliquer">{ownerOnly(person)}</td><td data-label="Inviter">{ownerOnly(person)}</td>
@@ -156,9 +188,11 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
     </>}
     {change && <Dialog title={change.right === 'remove' ? 'Retirer l’accès' : 'Baisser le droit'} dismissible={!busy} onClose={() => { setChange(null); setRestrict(false); }}>
       <p>{change.right === 'remove' ? 'Ces personnes n’ouvriront plus le tableau :' : `« ${roleRights[change.right as GrantedRole]} » pour :`}</p>
-      <ul className="admin-chosen">{change.people.map(({ userId, name, email }) => <li key={userId}>{name} <small>{email}</small></li>)}</ul>
-      {regains(change.right) && <label className="checkbox-field"><input type="checkbox" checked={restrict} onChange={event => setRestrict(event.currentTarget.checked)}/>
-        Repasser aussi l’accès général à « Restreint » : sinon, elles retrouveront « {entry && roleRights[entry]} » en rouvrant le lien.</label>}
+      <ul className="admin-chosen">{change.people.map(person => { const kept = keptRole(person); return <li key={person.userId}>{person.name} <small>{person.email}</small>
+        {kept && above(kept, change.right) && <small> · garde « {roleRights[kept]} » par un salon ou un groupe</small>}</li>; })}</ul>
+      {change.entry && <label className="checkbox-field"><input type="checkbox" checked={restrict} onChange={event => setRestrict(event.currentTarget.checked)}/>
+        Repasser aussi l’accès général à « Restreint » : {change.entry === 'unknown' ? 'il n’a pas pu être vérifié, et ces personnes pourraient retrouver un accès en rouvrant le lien.'
+          : `sinon, ces personnes retrouveront « ${roleRights[change.entry]} » en rouvrant le lien.`}</label>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => { setChange(null); setRestrict(false); }}>Annuler</button>
         <button type="button" className="button button-danger" disabled={busy} onClick={() => void run(change, restrict)}>{busy ? 'Enregistrement…' : change.right === 'remove' ? 'Retirer l’accès' : 'Baisser le droit'}</button></div>
     </Dialog>}

@@ -2142,6 +2142,8 @@ export function createMonAppServer({
         if (method === 'DELETE' && !itemId) {
           const restrict = url.searchParams.get('restrict');
           if (restrict !== null && restrict !== '1') throw invalid('Retrait invalide.');
+          // Une page qui dit pour quel compte elle agit ne retire rien sous un autre ; les appels anciens, sans cet en-tête, restent admis.
+          if (principal.accountPins !== undefined) requireBoardAccount(principal, user.id);
           const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal, { restrict: restrict === '1' });
           live.refreshMembers(boardId);
           live.publishNotifications(notificationRecipients, boardId);
@@ -2707,6 +2709,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
         }
+        limitPeople('read', user.id);
         return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
       }
       case 'membership': {
