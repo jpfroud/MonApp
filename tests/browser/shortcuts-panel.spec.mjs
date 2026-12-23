@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, registerByApi } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -31,6 +31,19 @@ async function importBoard(page, name, objects) {
   const imported = await page.request.post('/api/boards/import', { data: { name, objects } });
   expect(imported.status(), await imported.text()).toBe(201);
   return (await imported.json()).board.id;
+}
+
+/** Deux formes sous le milieu du tableau, dont seule la première est colorée. */
+const pink = '#ffb3c1';
+const pair = () => [[-130, pink], [10, '#ffffff']].map(([x, fill]) => ({ id: randomUUID(), type: 'rect', x, y: 110, w: 120, h: 80, fill, stroke: '#2f4858' }));
+/** Passe le style de la première à la seconde, avec les touches annoncées. `middle` : où la vue montre l’origine du tableau. */
+async function carryStyle(page, middle = { x: 720, y: 450 }) {
+  const canvas = page.getByTestId('board-canvas');
+  const zoom = Number.parseInt(await page.locator('.zoom-percent').innerText(), 10) / 100;
+  for (const [x, key] of [[-70, 'c'], [70, 'v']]) {
+    await canvas.click({ position: { x: middle.x + x * zoom, y: middle.y + 150 * zoom } });
+    await canvas.press(`Control+Alt+${key}`);
+  }
 }
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
@@ -79,6 +92,8 @@ test('a word or a key finds a shortcut, and Escape clears the search before it c
   await expect(shortcutsPanel(page).getByRole('heading', { level: 3 })).toHaveText(['Modifier']);
   await shortcutSearch(page).fill('d');
   await expect(shortcutsPanel(page).getByRole('term')).toHaveText(['Passer de la flèche au crayon, et retour', 'Dupliquer', 'Dire l’objet sélectionné']);
+  await shortcutSearch(page).fill('molette');
+  await expect(shortcutsPanel(page).getByRole('term')).toHaveText(['Zoomer, dézoomer']);
   await shortcutSearch(page).fill('introuvable');
   await expect(shortcutsPanel(page)).toContainText('Aucun raccourci ne correspond.');
   await page.keyboard.press('Escape');
@@ -155,16 +170,19 @@ test('the list follows what each person may do, and changes with a private round
 
     await open(page, board);
     await openList(page);
-    for (const action of ['Titre', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur']) await expect(await announcedKeys(page, action), action).toBeVisible();
+    const settled = ['Titre', 'Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Pointer au laser', 'Copier le style', 'Appliquer le style'];
+    for (const action of settled) await expect(await announcedKeys(page, action), action).toBeVisible();
     await openFacilitation(page, 'Mode privé');
     await button(page, 'Lancer le mode privé').click();
     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     if (!await shortcutsPanel(page).isVisible()) await openList(page);
-    for (const action of ['Post-it carré', 'Dupliquer', 'Grouper']) await expect(await announcedKeys(page, action), action).toBeVisible();
-    for (const action of ['Titre', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Tirer une copie']) {
-      await expect(await announcedKeys(page, action), action).toHaveCount(0);
-    }
+    for (const action of ['Post-it carré', 'Dupliquer', 'Grouper', 'Copier le style d’une forme ou d’un texte', 'Appliquer le style à une forme ou à un texte']) await expect(await announcedKeys(page, action), action).toBeVisible();
+    await expectAbsent(page, settled);
+    // Pendant la manche, personne ne verrait le laser : « Animer » ne le propose plus non plus.
+    await button(page, 'Animer').click();
+    await expect(page.getByRole('menuitem', { name: 'Mode privé', exact: true })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Pointeur laser', exact: true })).toHaveCount(0);
   } finally { await context.close(); }
 });
 
@@ -178,9 +196,11 @@ test('every action the list announces to a reader answers', async ({ page: owner
     // La vue de départ place le point 0, 0 au milieu de l’écran.
     const at = (x, y) => ({ x: 720 + x, y: 450 + y });
     const area = { id: randomUUID(), type: 'frame', text: 'Première', x: -420, y: -210, w: 330, h: 270 };
+    // Plus long que l’annonce courte, qui s’arrête avant le dernier mot.
+    const long = 'Dedans, une idée assez longue pour que l’annonce courte s’arrête en chemin, et que seule l’annonce complète aille jusqu’au tout dernier mot : girafe';
     const board = await importBoard(owner, 'Touches d’un lecteur', [area,
       { id: randomUUID(), type: 'frame', text: 'Seconde', x: -420, y: 110, w: 330, h: 160 },
-      { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -396, y: -140, w: 145, h: 95, color: '#fff1a8', frameParentId: area.id },
+      { id: randomUUID(), type: 'sticky', text: long, x: -396, y: -140, w: 145, h: 95, color: '#fff1a8', frameParentId: area.id },
       { id: randomUUID(), type: 'sticky', text: 'Verrouillé', x: 60, y: -87, w: 153, h: 95, color: '#ffb3c1', locked: true },
       { id: randomUUID(), type: 'code', text: 'let somme = 0;', x: 60, y: 80, w: 260, h: 120 }]);
     expect((await owner.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
@@ -331,7 +351,7 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await canvas.press('Alt+ArrowDown');
         await expect(chosen).not.toHaveText(first);
         await canvas.press('Alt+ArrowUp');
-        await expect(chosen).toHaveCount(1);
+        await expect(chosen).toHaveText(first);
       },
       'Changer l’ordre de lecture': async () => { await canvas.press('Alt+r'); await expect(said).toHaveText(/^Ordre de lecture par/u); },
       'Entrer dans une zone ou un groupe': async () => {
@@ -339,9 +359,9 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await canvas.press('Alt+h');
         await expect(said).toHaveText('Dans la zone « Première ».');
       },
-      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText('Note · Dedans'); },
+      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText(/^Note · Dedans, (?!.*girafe)/u); },
       'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Note (1).'); },
-      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText('Note · Dedans'); },
+      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText(`Note · ${long}`); },
       'En sortir': async () => { await canvas.press('Alt+Shift+h'); await expect(said).toHaveText('Retour au niveau précédent.'); },
       'Parcourir à plat ou par niveau': async () => { await canvas.press('Alt+n'); await expect(said).toHaveText(/^Navigation (?:à plat|par niveau)\.$/u); },
     };
@@ -359,20 +379,80 @@ test('every action the list announces to a reader answers', async ({ page: owner
 test('a private round keeps the shortcuts it announces and refuses the others', async ({ page }) => {
   await registerByApi(page, 'Camille Manche');
   const note = { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
-  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Raccourcis en mode privé', objects: [note] } })).json();
+  const shapes = pair();
+  const id = await importBoard(page, 'Raccourcis en mode privé', [note, ...shapes]);
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const read = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  const common = async () => (await read()).find(object => object.id === note.id);
   const canvas = await open(page, id);
   await openFacilitation(page, 'Mode privé');
   await button(page, 'Lancer le mode privé').click();
   await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
   await canvas.press('Alt+Home');
   await canvas.press('ArrowRight');
-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].x).toBe(-79);
+  await expect.poll(async () => (await common()).x).toBe(-79);
   // Verrou et vidage attendent la fin de la manche : la liste ne les montre pas, la touche ne fait rien.
   await canvas.press('Control+Shift+l');
   await canvas.press('Control+Backspace');
   await canvas.press('ArrowRight');
-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0]).toMatchObject({ x: -78, text: 'Commun' });
-  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].locked ?? false).toBe(false);
+  await expect.poll(common).toMatchObject({ x: -78, text: 'Commun' });
+  expect((await common()).locked ?? false).toBe(false);
+  // Le style d’une forme, le groupe et la suppression restent annoncés, et agissent.
+  await carryStyle(page);
+  await expect.poll(async () => (await read()).find(object => object.id === shapes[1].id).fill).toBe(pink);
+  const groups = async () => new Set((await read()).map(({ groupId }) => groupId ?? 'seul'));
+  await canvas.press('Control+a');
+  await canvas.press('Control+g');
+  await expect.poll(async () => (await groups()).has('seul')).toBe(false);
+  await canvas.press('Control+Shift+g');
+  await expect.poll(async () => [...await groups()]).toEqual(['seul']);
+  await canvas.press('Alt+Home');
+  await canvas.press('Delete');
+  await expect.poll(common).toBeUndefined();
+  await canvas.press('Control+z');
+  await expect.poll(common).toMatchObject({ text: 'Commun' });
+});
+
+test('an area dragged by its title with Alt and Shift leaves its content behind', async ({ page }) => {
+  await registerByApi(page, 'Camille Zone');
+  const area = { id: randomUUID(), type: 'frame', text: 'À refaire', x: -400, y: -200, w: 300, h: 200 };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -380, y: -180, w: 120, h: 80, color: '#fff1a8', frameParentId: area.id };
+  const id = await importBoard(page, 'Zone à refaire', [area, note]);
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  const canvas = await open(page, id);
+  await openList(page);
+  await expect(await announcedKeys(page, 'Dupliquer une zone sans son contenu')).toHaveText(new RegExp(`^${alt} \\+ Maj \\+ glisser le titre$`, 'u'));
+  const title = { x: 720 + area.x + 20, y: 450 + area.y - 14 };
+  await canvas.focus();
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.mouse.move(title.x, title.y);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 420, title.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('Alt');
+  const placed = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ type, text, x, y }) => [type, text, Math.round(x), Math.round(y)]);
+  await expect.poll(placed).toEqual([['frame', 'À refaire', -400, -200], ['sticky', 'Dedans', -380, -180], ['frame', 'À refaire', 20, -140]]);
+});
+
+test('without a connection the list drops the note that waits for the one before', async ({ page }) => {
+  let live, down = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    if (down) return void socket.close();
+    socket.connectToServer();
+    live = socket;
+  });
+  await registerByApi(page, 'Camille Réseau');
+  await open(page, await createBoardByApi(page, 'Raccourcis hors ligne'));
+  await openList(page);
+  await expect(await announcedKeys(page, 'Post-it suivant, hors d’une liste')).toHaveText('Tab');
+  for (const action of ['Copier le style', 'Dupliquer une zone sans son contenu']) await expect(await announcedKeys(page, action), action).toBeVisible();
+  down = true;
+  await live.close();
+  await expect(page.locator('#connection-status')).not.toContainText('En direct');
+  await expectAbsent(page, ['Post-it suivant, hors d’une liste', 'Copier le style', 'Dupliquer une zone sans son contenu']);
+  await expect(await announcedKeys(page, 'Dupliquer')).toBeVisible();
 });
 
 /** Une personne qui anime et une autre qui édite, toutes deux sur le tableau. */
@@ -388,6 +468,14 @@ async function workshop(host, { browser, baseURL }, objects, act) {
     await Promise.all([open(host, board), open(guest, board)]);
     await act({ guest, canvas: guest.getByTestId('board-canvas'), read: async () => (await (await host.request.get(`/api/boards/${board}`)).json()).objects });
   } finally { await context.close(); }
+}
+/** Fenêtre des groupes, une zone par groupe et la personne invitée dans le premier. */
+async function prepareGroups(host, areas) {
+  await openFacilitation(host, 'Groupes d’atelier');
+  const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+  for (const { text } of areas) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+  await groups.getByRole('combobox', { name: 'Groupe de Sacha Atelier', exact: true }).selectOption(areas[0].id);
+  return groups;
 }
 const titles = page => shortcutsPanel(page).getByRole('heading', { level: 3 });
 async function expectAbsent(page, actions) {
@@ -407,6 +495,14 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
     await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
     await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']);
+    await expect(await announcedKeys(guest, 'Menu du tableau')).toHaveText(new RegExp(`^${ctrl} \\+ Entrée ou Maj \\+ F10$`, 'u'));
+    const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
+    for (const key of ['Control+Enter', 'Shift+F10']) {
+      await canvas.press(key);
+      await expect(menu, key).toBeVisible();
+      await guest.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+    }
     const mark = guest.getByTestId('canvas-vote-mark');
     await canvas.click();
     await expect(mark).toHaveText('1');
@@ -419,21 +515,20 @@ test('in a workshop group held to its area the list drops what stays without eff
   const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
   const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Du groupe', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8', frameParentId: area.id };
-  await workshop(host, { browser, baseURL }, [area, other, note], async ({ guest, canvas, read }) => {
-    await openFacilitation(host, 'Groupes d’atelier');
-    const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
-    for (const { text } of [area, other]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+  await workshop(host, { browser, baseURL }, [area, other, note, ...pair()], async ({ guest, canvas, read }) => {
+    const groups = await prepareGroups(host, [area, other]);
     await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
-    await groups.getByRole('combobox', { name: 'Groupe de Sacha Atelier', exact: true }).selectOption(area.id);
     await button(groups, 'Démarrer les groupes').click();
     await expect(guest.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
     await openList(guest);
     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
     for (const action of ['Post-it carré', 'Dupliquer', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toBeVisible();
     await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste',
-      'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Tirer une copie', 'Copier le style', 'Étape suivante ou précédente']);
+      'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Copier le style', 'Étape suivante ou précédente']);
     await expect(button(guest, 'Présenter')).toHaveCount(0);
 
+    const middle = await freeAreaCenter(guest);
+    await carryStyle(guest, middle);
     await canvas.click();
     await canvas.press('Control+Shift+l');
     await canvas.press('Control+Backspace');
@@ -450,13 +545,45 @@ test('in a workshop group held to its area the list drops what stays without eff
     await editor.press('Tab');
     await expect(editor).toHaveCount(0);
     await expect.poll(kept).toEqual([{ x: -79, text: '- un', locked: false }]);
+    expect((await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill)).toEqual([pink, '#ffffff']);
+  });
+});
+
+test('in a workshop group free to move, the style still goes from one shape to another', async ({ page: host, browser, baseURL }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
+  const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
+  await workshop(host, { browser, baseURL }, [area, other, ...pair()], async ({ guest, read }) => {
+    const groups = await prepareGroups(host, [area, other]);
+    await openList(guest);
+    await expect(await announcedKeys(guest, 'Verrouiller ou déverrouiller')).toBeVisible();
+    await button(groups, 'Démarrer les groupes').click();
+    await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Vider les post-it sélectionnés']);
+    for (const action of ['Copier le style d’une forme ou d’un texte', 'Appliquer le style à une forme ou à un texte', 'Dupliquer une zone sans son contenu']) await expect(await announcedKeys(guest, action), action).toBeVisible();
+    // La vue vient d’abord à la zone du groupe, cadrée à côté de la liste ouverte.
+    await expect(guest.locator('.zoom-percent')).not.toHaveText(/^100/u);
+    await carryStyle(guest, await freeAreaCenter(guest));
+    await expect.poll(async () => (await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill)).toEqual([pink, pink]);
   });
 });
 
 test('the canvas opened during a shared presentation keeps the keys the list announces', async ({ page: host, browser, baseURL }) => {
-  const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 450, y: -200, w: 400, h: 300 }));
-  await workshop(host, { browser, baseURL }, areas, async ({ guest, canvas, read }) => {
+  const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 200, y: -200, w: 400, h: 400 }));
+  await workshop(host, { browser, baseURL }, [...areas, ...pair()], async ({ guest, canvas, read }) => {
+    const fills = async () => (await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill);
     await openFacilitation(host, 'Lancer une présentation commune');
+    await expect(button(guest, 'Rejoindre la présentation')).toBeVisible();
+    // Sans la suivre, on garde le style mais pas la copie tirée, qui attend la fin de la présentation.
+    await openList(guest);
+    await expect(await announcedKeys(guest, 'Copier le style d’une forme ou d’un texte')).toBeVisible();
+    await expectAbsent(guest, ['Tirer une copie', 'Vider les post-it sélectionnés']);
+    await carryStyle(guest);
+    await expect.poll(fills).toEqual([pink, pink]);
+    await canvas.press('Control+z');
+    await expect.poll(fills).toEqual([pink, '#ffffff']);
+    // Une forme sélectionnée recevrait le « ? » : Échap le rend à la liste.
+    await canvas.press('Escape');
+    await canvas.press('?');
+    await expect(shortcutsPanel(guest)).toHaveCount(0);
     await button(guest, 'Rejoindre la présentation').click();
     await button(host, 'Ouvrir le canevas').click();
     const opened = guest.getByRole('status').filter({ hasText: 'Camille Atelier a ouvert le canevas.' });
@@ -464,9 +591,12 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
     await openList(guest);
     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer']);
     await expectAbsent(guest, ['Passer de la flèche à la main, et retour', 'Post-it carré', 'Exporter le tableau', 'Verrouiller ou déverrouiller', 'Revenir au tableau',
-      'Gras, italique, souligné', 'Tirer une copie', 'Copier le style', 'Quitter la présentation']);
+      'Gras, italique, souligné', 'Tirer une copie', 'Quitter la présentation']);
+    await expect(await announcedKeys(guest, 'Appliquer le style à une forme ou à un texte')).toBeVisible();
+    await carryStyle(guest);
+    await expect.poll(fills).toEqual([pink, pink]);
     await expect(await announcedKeys(guest, 'Post-it à l’endroit voulu')).toHaveText('Double-clic dans le vide');
-    await canvas.dblclick({ position: { x: 720, y: 780 } });
+    await canvas.dblclick({ position: { x: 720, y: 300 } });
     await guest.getByTestId('canvas-text-editor').fill('Ajouté d’un double-clic');
     await guest.keyboard.press('Control+Enter');
     const written = async () => (await read()).filter(({ type }) => type === 'sticky').map(({ text }) => text).sort();
@@ -499,11 +629,17 @@ test('while someone holds the view the list drops the keys that would move it', 
     await expectAbsent(guest, ['Zoomer, dézoomer', 'Voir tout le contenu', 'Revenir à 100 %', 'Déplacer la vue à la souris', 'Passer de la flèche à la main, et retour', 'Étape suivante ou précédente']);
     const zoom = guest.locator('.zoom-percent');
     const held = await zoom.innerText();
-    for (const key of ['+', '+', '0']) await canvas.press(key);
-    await button(host, 'Rendre la main').click();
-    await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText('0 ou Alt + 1');
+    await canvas.press('+');
+    // La liste s’est refermée : la touche d’avant a eu son effet, ou n’en a pas.
+    await canvas.press('?');
+    await expect(shortcutsPanel(guest)).toHaveCount(0);
     await expect(zoom).toHaveText(held);
+    await button(host, 'Rendre la main').click();
+    await openList(guest);
+    await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText(new RegExp(`^0 ou ${alt} \\+ 1$`, 'u'));
     await expect(titles(guest)).toHaveText(['Se déplacer et zoomer']);
+    await canvas.press('+');
+    await expect(zoom).not.toHaveText(held);
   });
 });
 

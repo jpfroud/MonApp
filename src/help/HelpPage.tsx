@@ -36,6 +36,12 @@ const linesOf = ({ lines }: HelpPart) => lines.map(line => <li key={line}><Words
 type Left = { query: string; scroll: number; /** Rang du lien suivi dans la page ; -1 si la réponse s’est ouverte depuis le champ. */ link: number };
 const linksOfPage = () => [...document.querySelectorAll('.help-page a')] as HTMLAnchorElement[];
 
+/** Une lettre seule qui n’est pas une touche ne dit encore rien : la page attend la suivante au lieu d’annoncer une recherche vaine. */
+function resultsOf(query: string) {
+  const answers = findTopics(helpTopics, query);
+  return answers.length || query.trim().length > 1 ? answers : undefined;
+}
+
 /** Documentation : une rubrique par outil, dont l’adresse finit par le nom. Elle s’ouvre à côté du tableau et sans compte. */
 export default function HelpPage() {
   const [id, setId] = useState(currentId);
@@ -47,9 +53,7 @@ export default function HelpPage() {
   const [visit, setVisit] = useState<{ left?: Left }>();
   const at = helpTopics.findIndex(topic => topic.id === id);
   const topic = helpTopics[at];
-  const answers = findTopics(helpTopics, query);
-  /** Une lettre seule ne dit encore rien : la page attend la suivante au lieu d’annoncer une recherche vaine. */
-  const found = answers.length || query.trim().length > 1 ? answers : undefined;
+  const found = resultsOf(query);
   const count = !found ? '' : found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Aucune rubrique ne correspond.';
 
   function show(left?: Left) {
@@ -85,10 +89,10 @@ export default function HelpPage() {
     event.preventDefault();
     go(next, event.currentTarget);
   } });
-  /** Les réponses se lisent depuis le haut, où que l’on soit dans une rubrique. */
+  /** Les réponses se lisent depuis le haut, comme la page qu’elles rendent. Sans réponse à montrer, la lecture en cours ne bouge pas. */
   function look(next: string) {
     setQuery(next);
-    window.scrollTo(0, 0);
+    if (found || resultsOf(next)) window.scrollTo(0, 0);
   }
   /** ↓ et ↑ passent du champ aux réponses, et d’une réponse à l’autre. */
   function browse(event: KeyboardEvent<HTMLElement>) {
