@@ -286,3 +286,23 @@ test('un surlignage qui ferait dépasser les limites du format ne bloque pas l�
   await f.write(await f.join(undefined, olderFeatures), note, null, dense);
   assert.deepEqual(await f.formatOf(note.id), dense);
 });
+
+test('une plage retirée exprès ne revient pas avec l’annulation d’un visiteur, même si une autre reste', async t => {
+  const note = sticky(0, 0, { text: 'un deux trois' });
+  const f = await fixture(t, [note]);
+  const page = await f.join();
+  const full = marked(note.text, [3, 7, yellow], [8, 13, green]);
+  await f.write(page, note, null, full);
+  const guest = await f.server.guest(await f.server.link(f.owner, f.boardId));
+  const createdRevision = await guest.generation(note.id);
+  const text = 'un trois';
+  const erased = await accepted(guest.edit([{ kind: 'text', objectId: note.id, createdRevision, expected: { text: note.text, format: null }, text, format: null }]));
+  const left = await f.formatOf(note.id);
+  assert.deepEqual(left, marked(text, [3, 8, green]));
+  // Une autre plage s’ajoute, puis la première s’en va : il en reste une.
+  const target = { ...note, text };
+  await f.write(page, target, left, marked(text, [0, 2, blue], [3, 8, green]));
+  await f.write(page, target, marked(text, [0, 2, blue], [3, 8, green]), marked(text, [0, 2, blue]));
+  await accepted(guest.history('undo', erased.history.undo));
+  assert.deepEqual(await f.formatOf(note.id), marked(note.text, [0, 2, blue]));
+});

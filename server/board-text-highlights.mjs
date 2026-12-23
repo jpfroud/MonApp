@@ -69,8 +69,10 @@ export function createBoardTextHighlights(db) {
       const known = previous?.generation === generation ? previous : undefined;
       const basis = digest(text);
       const { basis: before, marks: held = [] } = known ?? {};
-      // Retirées du même texte, les plages le sont pour de bon ; perdues avec un passage effacé, elles attendent son retour.
-      const earlier = before === basis ? (held.length && !marks.length ? undefined : known.earlier) : held.length ? { basis: before, marks: held } : known?.earlier;
+      // Retirée du même texte, même seule, une plage l’est pour de bon ; perdue avec un passage effacé, elle attend son retour.
+      const kept = held.every(({ start, end, highlight }) => marks.some(mark => mark.highlight === highlight && mark.start <= start && mark.end >= end));
+      const past = before === basis ? (kept ? known.earlier : undefined) : held.length ? { basis: before, marks: held } : known?.earlier;
+      const earlier = past?.basis === basis ? undefined : past;
       if (marks.length || earlier) save.run(boardId, objectRow + objectId, JSON.stringify({ generation, basis, marks, ...(earlier && { earlier }) }));
       else if (previous) remove.run(boardId, objectRow + objectId);
     },
@@ -79,7 +81,7 @@ export function createBoardTextHighlights(db) {
       const saved = parse(find.get(boardId, objectRow + objectId));
       if (saved?.generation !== generation) return [];
       const basis = digest(text);
-      return [saved.earlier, saved].find(state => state?.basis === basis)?.marks ?? [];
+      return [saved, saved.earlier].find(state => state?.basis === basis)?.marks ?? [];
     },
     /** À appeler quand des copies de secours expirent, pas à chaque suppression : la requête parcourt tout le surlignage du tableau. */
     forgetDeleted(boardId) { forget.run(boardId); },

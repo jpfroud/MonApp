@@ -124,7 +124,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T50 Coller et déposer images et textes
 - [x] T51 Cartes mentales au clavier et à la souris
 - [x] T52 Formes, liaisons, dessin
-- [ ] T53 Barre d’objet, menus, verrous visibles
+- [x] T53 Barre d’objet, menus, verrous visibles
 - [x] T54 Inviter, être prévenu, compte
 - [x] T55 Documents
 - [ ] T56 Objets dans les cellules

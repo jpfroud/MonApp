@@ -1995,7 +1995,10 @@ export function createMonAppServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          const projection = store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true);
+          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans surlignage.
+          const seen = highlights => store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true, highlights);
+          const current = seen(true);
+          const projection = current.etag === input.witness ? current : seen(false);
           const href = resolveSyncedCellLink(projection, identifier(segment(itemId)), input);
           response.writeHead(303, { Location: href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
           return response.end();

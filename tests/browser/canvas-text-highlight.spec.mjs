@@ -61,8 +61,11 @@ async function choose(page, at, start, end) {
   if (!await editor(page).isVisible()) await page.mouse.dblclick(...at(0, 0));
   await expect(editor(page)).toBeFocused();
   await page.keyboard.press('Control+Home');
-  for (let index = 0; index < start; index++) await page.keyboard.press('ArrowRight');
-  for (let index = start; index < end; index++) await page.keyboard.press('Shift+ArrowRight');
+  // Au retour à la ligne automatique, Firefox demande une touche de plus : avancer jusqu’au caractère voulu.
+  const caret = edge => editor(page).evaluate((field, name) => field[name], edge);
+  for (let tries = 0; tries < 30 && await caret('selectionEnd') < start; tries++) await page.keyboard.press('ArrowRight');
+  for (let tries = 0; tries < 30 && await caret('selectionEnd') < end; tries++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(() => editor(page).evaluate(field => [field.selectionStart, field.selectionEnd])).toEqual([start, end]);
 }
 
 test('un passage se surligne à la barre et au clavier, en plusieurs couleurs, puis s’annule geste par geste', async ({ page }) => {
