@@ -142,7 +142,9 @@ export function StickyReactionPicker({ anchor, close, ...props }: Props & {
       const bounds = panel.getBoundingClientRect();
       const above = trigger.top - bounds.height - gap;
       const below = trigger.bottom + gap;
-      const top = below + bounds.height <= window.innerHeight - gap || above < gap ? below : above;
+      // Ouverte au survol, la palette se place au-dessus : elle cacherait sinon la note à laquelle on réagit.
+      const preferBelow = !anchor.classList.contains('note-reaction-button');
+      const top = above < gap || preferBelow && below + bounds.height <= window.innerHeight - gap ? below : above;
       panel.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - bounds.height - gap))}px`;
       panel.style.left = `${Math.max(gap, Math.min(trigger.left + (trigger.width - bounds.width) / 2, window.innerWidth - bounds.width - gap))}px`;
     }

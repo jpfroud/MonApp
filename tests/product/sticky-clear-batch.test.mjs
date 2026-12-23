@@ -124,6 +124,89 @@ test('clear and restore atomically update labels, tags, links and rich text for 
   assert.equal((await f.scene()).revision, revision + 6);
 });
 
+const styles = { fontSize: null, fontWeight: null, fontStyle: null, textAlign: null, textColor: null };
+const looked = (command, looks, sizes) => ({ ...command,
+  stickyClear: { ...command.stickyClear, items: command.stickyClear.items.map((item, index) => ({ ...item, look: looks[index] })) },
+  operations: command.operations.map((operation, index) => ({ ...operation, patch: { ...operation.patch,
+    ...(command.stickyClear.direction === 'clear' ? { ...styles, ...sizes[index] } : looks[index]) } })) });
+
+test('clear also returns each note to its original size and style, and restore gives both back', async t => {
+  const plain = { type: 'sticky', y: 20, fill: '#adcaee', strokeWidth: 2 };
+  const wide = { ...plain, id: 'large', text: 'Large', x: 0, w: 400, h: 200, fontSize: 30, fontWeight: 'bold', fontStyle: 'italic', textAlign: 'left', textColor: '#aa3322' };
+  const round = { ...plain, id: 'rond', text: 'Rond', x: 500, w: 90, h: 90, shape: 'ellipse' };
+  const kept = { ...plain, id: 'grille', text: 'Taille gardée', x: 700, w: 90, h: 90, fontSize: 12 };
+  const notes = [wide, round, kept];
+  const f = await fixture(t, notes);
+  const [author, viewer] = await Promise.all([f.open(), f.open(f.reader)]);
+  assert.equal(author.snapshot.stickyClearLook, true);
+  const looks = notes.map(({ w, h, ...item }) => ({ ...(item.id !== kept.id && { w, h }), ...Object.fromEntries(Object.keys(styles).map(field => [field, item[field] ?? null])) }));
+  const sizes = [{ w: 267, h: 160 }, { w: 160, h: 160 }, {}];
+  const { revision } = author.snapshot;
+  const command = () => looked(batch(author, notes), looks, sizes);
+  const altered = change => { const next = structuredClone(command()); change(next); return next; };
+  await refused(viewer, { ...command(), draftScope: author.draftScope }, 'write_scope_changed');
+  for (const change of [
+    next => { next.operations[0].patch.w = 900; },
+    next => { next.operations[0].patch.fontSize = 200; },
+    next => { next.operations[0].patch.fill = '#ffffff'; },
+    next => { delete next.operations[0].patch.h; },
+    next => { delete next.stickyClear.items[0].look.h; },
+    next => { next.stickyClear.items[0].look.fill = null; },
+    next => { next.stickyClear.items[0].look.fontWeight = 'énorme'; },
+    next => { next.stickyClear.items[0].look.w = 0; },
+    next => { next.stickyClear.items[0].look = null; },
+  ]) await refused(author, altered(change));
+  // Le format, la taille et le style se comparent aussi à l’objet enregistré.
+  for (const change of [
+    next => { next.operations[1].patch.w = 267; next.stickyClear.items[1].look.w = 91; },
+    next => { next.stickyClear.items[0].look.w = 401; },
+    next => { next.stickyClear.items[2].look.fontSize = 13; },
+  ]) await refused(author, altered(change), 'sticky_clear_changed');
+  assert.equal((await f.scene()).revision, revision);
+  await applied(author, command());
+  const content = { text: '', tags: [], linkUrl: null };
+  assert.deepEqual((await f.scene()).objects, [
+    { ...plain, id: 'large', x: 0, ...content, w: 267, h: 160 },
+    { ...round, ...content, w: 160, h: 160 },
+    { ...plain, id: 'grille', x: 700, w: 90, h: 90, ...content },
+  ]);
+  await applied(author, looked(batch(author, notes, revision + 3, 'restore'), looks, sizes));
+  assert.deepEqual((await f.scene()).objects, notes.map(object => ({ ...object, tags: [], linkUrl: null })));
+});
+
+test('a note swaps its text for a sketch in one command, and the reverse command gives everything back', async t => {
+  const written = { ...note, stickySketch: undefined };
+  delete written.stickySketch;
+  const f = await fixture(t, [written, second]);
+  const [author, viewer] = await Promise.all([f.open(), f.open(f.reader)]);
+  assert.equal(author.snapshot.stickyContentSwap, true);
+  const formatted = await change(author, { ...update(note.id, {}), expectedText: note.text, observedRevision: author.snapshot.revision,
+    expectedTextFormat: null, textFormat: format }, 'op-rich-text');
+  const texte = { text: note.text, textFormat: format, stickySketch: null };
+  const croquis = { text: '', textFormat: null, stickySketch: note.stickySketch };
+  const swap = (before, after, observedRevision) => ({ type: 'op-batch-sticky-clear', id: randomUUID(), draftScope: author.draftScope,
+    stickyClear: { direction: 'swap', observedRevision, items: [{ objectId: note.id, before, after }] },
+    operations: [update(note.id, { text: after.text, stickySketch: after.stickySketch })] });
+  const altered = edit => { const next = structuredClone(swap(texte, croquis, formatted)); edit(next); return next; };
+  await refused(viewer, altered(() => {}), 'write_scope_changed');
+  for (const edit of [
+    next => { next.operations[0].patch.tags = []; },
+    next => { next.operations[0].patch.text = 'Autre'; },
+    next => { next.operations[0].objectId = second.id; },
+    next => { next.stickyClear.items[0].after.stickySketch = [[[2000, 0]]]; next.operations[0].patch.stickySketch = [[[2000, 0]]]; },
+    next => { next.stickyClear.items[0].after = structuredClone(next.stickyClear.items[0].before); next.operations[0].patch = { text: note.text, stickySketch: null }; },
+    next => { next.stickyClear.items.push(next.stickyClear.items[0]); next.operations.push(update(note.id, next.operations[0].patch)); },
+  ]) await refused(author, altered(edit));
+  await refused(author, altered(next => { next.stickyClear.items[0].before.text = 'Autre'; next.stickyClear.items[0].before.textFormat = null; }), 'sticky_clear_changed');
+  const [drawn] = await applied(author, swap(texte, croquis, formatted));
+  assert.equal(drawn.textFormat, null);
+  // Les étiquettes et le lien ne sont ni du texte ni un croquis : ils restent.
+  assert.deepEqual((await f.scene()).objects[0], { ...written, text: '', stickySketch: note.stickySketch });
+  const [back] = await applied(author, swap(croquis, texte, formatted + 1));
+  assert.deepEqual(back.textFormat, format);
+  assert.deepEqual((await f.scene()).objects[0], written);
+});
+
 test('only negotiated editors can clear, with complete distinct notes, exact snapshots and reversible inputs', async t => {
   const group = [note, second].map(object => ({ ...object, groupId: 'paire' }));
   const rect = { id: 'rect', type: 'rect', text: 'Texte', x: 0, y: 210, w: 60, h: 60 };
