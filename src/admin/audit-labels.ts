@@ -38,6 +38,8 @@ export const auditLabels: Record<string, string> = {
   'board.retention_hold.placed': 'Gel d’archive appliqué',
   'board.retention_hold.released': 'Gel d’archive levé',
   'board.start_view_changed': 'Vue de départ modifiée',
+  'board.outline_step.hidden': 'Étape du plan masquée',
+  'board.outline_step.revealed': 'Étape du plan révélée',
   'board.ownership.transferred': 'Propriété du tableau transférée',
   'board.read_grant.created': 'Jeton de lecture du tableau créé',
   'board.read_grant.revoked': 'Jeton de lecture du tableau révoqué',

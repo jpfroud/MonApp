@@ -6,6 +6,8 @@ import { directRole, roleNames, roleOf, roleRights, type AccessRight, type Grant
 import { AccessSelect } from './AccessSelect';
 import { roleOptions } from './InviteForm';
 
+type Answer = { members: Member[] };
+
 /**
  * Personnes ayant accès. Le propriétaire change le droit sur la ligne, animation comprise ; un accès hérité d’un salon ou
  * d’un groupe s’affiche sans se modifier ici, mais qui en tient le droit de modifier peut animer.
@@ -23,16 +25,15 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
   const path = `${board}/share`;
   const headers = { 'X-MonApp-Account': accountId };
 
-  async function change(task: () => Promise<{ members: Member[] }>, done: (members: Member[]) => string) {
+  /** Chaque étape réussie s’affiche et s’annonce aussitôt : si la suivante échoue, la fenêtre dit ce qui a vraiment changé. */
+  async function change(task: (step: (answer: Answer, message: string) => void) => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError('');
     setStatus('');
     try {
-      const { members: next } = await task();
-      onMembers(next);
+      await task((answer, message) => { onMembers(answer.members); setStatus(message); });
       setRemoving(null);
-      setStatus(done(next));
     } catch (failure) {
       setError(errorText(failure));
       // Un accès changé ailleurs : hors du tableau, rien n’annonce la nouvelle liste. Elle se relit pour que le choix suivant porte.
@@ -43,30 +44,42 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
     } finally { setBusy(false); }
   }
 
-  type Answer = { members: Member[] };
+  /** Droit modifiable de la personne ; aucun quand elle ne tient son accès que d’un salon ou d’un groupe. */
+  const changeableRole = (member: Member) => canManage && canChangeRoles && member.role !== 'owner' ? directRole(member) : null;
+  const rightOf = (member: Member): AccessRight => member.facilitator ? 'facilitator' : changeableRole(member) ?? 'editor';
   const setRole = (member: Member, expectedRole: GrantedRole, role: GrantedRole) => request<Answer>(path, 'PATCH', { userId: member.userId, role, expectedRole }, undefined, headers);
   const designate = (member: Member, facilitator: boolean) => request<Answer>(`${board}/facilitators/${encodeURIComponent(member.userId)}`, 'PUT', { facilitator }, undefined, headers);
-  // Le droit de modifier vient avant l’animation, et l’animation se retire avant lui : chaque moitié s’affiche si la suivante échoue.
-  const changeRight = (member: Member, granted: GrantedRole | null, right: AccessRight) => change(async () => {
+  const changeRight = (member: Member, right: AccessRight) => change(async step => {
+    const granted = changeableRole(member);
+    const finish = (answer: Answer) => {
+      const current = answer.members.find(({ userId }) => userId === member.userId);
+      const kept = current && rightOf(current) === right;
+      step(answer, kept ? `Droit de ${member.name} modifié.` : '');
+      if (!kept) throw new Error('Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
+    };
     if (right === 'facilitator') {
-      if (granted && member.role !== 'editor') onMembers((await setRole(member, granted, 'editor')).members);
-      return designate(member, true);
+      // Le droit de modifier vient avant l’animation, qui ne va pas sans lui.
+      if (granted && member.role !== 'editor') {
+        step(await setRole(member, granted, 'editor'), `${member.name} peut maintenant modifier le tableau, mais ne l’anime pas encore.`);
+      }
+      return finish(await designate(member, true));
     }
-    if (!granted) return designate(member, false);
-    if (member.facilitator) {
+    // Perdre le droit de modifier retire l’animation du même coup ; tant qu’il reste, elle se retire à part.
+    const keepsEditing = right === 'editor' || member.inheritedRole === 'editor' || member.groupRole === 'editor';
+    if (!granted || member.facilitator && (right === granted || keepsEditing)) {
       const answer = await designate(member, false);
-      if (right === granted) return answer;
-      onMembers(answer.members);
+      if (!granted || right === granted) return finish(answer);
+      step(answer, `${member.name} n’anime plus le tableau.`);
     }
-    return setRole(member, granted, right);
-  }, () => `Droit de ${member.name} modifié.`);
-  const remove = (member: Member) => change(
-    () => request(`${path}?email=${encodeURIComponent(member.email)}`, 'DELETE', undefined, undefined, headers), next => {
-      const remaining = next.find(item => item.userId === member.userId);
-      const message = remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.';
-      notify(message);
-      return message;
-    });
+    finish(await setRole(member, granted, right));
+  });
+  const remove = (member: Member) => change(async step => {
+    const answer = await request<Answer>(`${path}?email=${encodeURIComponent(member.email)}`, 'DELETE', undefined, undefined, headers);
+    const remaining = answer.members.find(item => item.userId === member.userId);
+    const message = remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.';
+    step(answer, message);
+    notify(message);
+  });
 
   return <section className="share-members" aria-labelledby={heading}>
     <h3 id={heading}>Personnes ayant accès {members && <span>{members.length}</span>}</h3>
@@ -74,14 +87,14 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
       const inherited = member.inheritedRole || member.groupRole;
       const granted = canManage && member.role !== 'owner' ? directRole(member) : null;
       const scope = inherited ? 'direct ' : '';
-      const changeable = canChangeRoles ? granted : null;
+      const changeable = changeableRole(member);
       return <li key={member.userId}>
         <Avatar name={member.name} small/>
         <span><strong>{member.name}{member.userId === accountId && <span> (vous)</span>}</strong>{member.email && <small>{member.email}</small>}
           {member.inheritedRole && <small>Salon · {roleNames[member.inheritedRole]}</small>}
           {member.groupRole && <small>Groupe · {roleNames[member.groupRole]}</small>}</span>
         {changeable || canDesignate && member.role === 'editor' ? <AccessSelect<AccessRight> aria-label={`Droit ${granted ? scope : ''}de ${member.name}`} busy={busy}
-          value={member.facilitator ? 'facilitator' : changeable ?? 'editor'} onChoose={right => void changeRight(member, changeable, right)}>
+          value={rightOf(member)} onChoose={right => void changeRight(member, right)}>
           {canDesignate && <option value="facilitator">Peut animer</option>}
           {changeable ? roleOptions : <option value="editor">{roleRights.editor}</option>}
         </AccessSelect> : <span className="access-role">{roleOf(member)}</span>}
@@ -95,7 +108,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
         </div>}
       </li>;
     })}</ul> : <p className="field-hint" role="status">{unavailable ? 'La liste des accès est indisponible.' : 'Chargement des accès…'}</p>}
-    {error && <p className="form-error" role="alert">{error}</p>}
     {status && <p className="field-hint" role="status">{status}</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 }
