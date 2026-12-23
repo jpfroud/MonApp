@@ -69,7 +69,7 @@ function stepAside(bubble: HTMLElement) {
 /** Bulle du guide de démarrage, posée contre le vrai bouton sans jamais le cacher ni prendre le focus d’elle-même. */
 export default function FirstSteps({ guide, compact, panel, minimap, ...rights }: {
   guide: FirstStepsGuide; compact: boolean; panel: string | null; minimap: boolean;
-} & Pick<StepContext, 'owner' | 'grants' | 'shapes' | 'images' | 'icons'>) {
+} & Pick<StepContext, 'owner' | 'shapes' | 'images' | 'icons'>) {
   const { shown, step, steps, done, praised, go, next, close, focusBoard, takesFocus } = guide;
   const bubble = useRef<HTMLElement>(null);
   const ring = useRef<HTMLDivElement>(null);

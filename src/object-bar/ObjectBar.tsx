@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Move } from 'lucide-react';
 import type { CommandEnvironment, CommandQueue, QueuedCommand } from '../command-queue';
 import { useCommandQueue } from '../use-command-queue';
+import { isBackToBoard } from '../keyboard/back-to-board';
 import { usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
@@ -37,11 +38,6 @@ export function useObjectBar() {
   const bar = useContext(BarContext);
   if (!bar) throw new Error('Cette commande appartient à la barre d’objet.');
   return bar;
-}
-
-function isCanvasFocusShortcut(event: globalThis.KeyboardEvent) {
-  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
-    && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
 const focusable = ':is(button, input, select, [tabindex="0"]):not(:disabled)';
@@ -231,7 +227,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
           && active.closest('.monapp-canvas')) event.preventDefault();
       }}
       onKeyDown={event => {
-        if (!event.ctrlKey && !event.metaKey && !isCanvasFocusShortcut(event.nativeEvent)) event.stopPropagation();
+        if (!event.ctrlKey && !event.metaKey && !isBackToBoard(event.nativeEvent)) event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
           leave();

@@ -66,7 +66,7 @@ node --test --test-name-pattern 'guest pen' tests/product/visitor-links.test.mjs
 
 ## T011b · Ouvrir un atelier de 120 invités
 
-1. Sur une instance HTTPS de recette, ouvrir **Partager → Lien visiteur sans compte**. Vérifier la capacité initiale de 50. Choisir 120 et créer le lien. Confirmer le plafond après rechargement du dialogue. Sur un ancien serveur, vérifier que le choix de 120 est absent et que l’émission ordinaire fonctionne.
+1. Sur une instance HTTPS de recette, ouvrir **Partager → Réglages avancés**. Vérifier la capacité initiale de 50. Choisir 120, puis ouvrir l’accès à **Toute autre personne avec le lien**. Confirmer le plafond après rechargement du dialogue. Sur un ancien serveur, vérifier que le choix de 120 est absent et que l’émission ordinaire fonctionne.
 2. Dans une base synthétique, occuper 119 places puis tenter deux véritables admissions simultanées. Vérifier la distinction entre **lien plein** et un refus de cadence. Fermer explicitement une visite et réessayer depuis le même écran invité. Contrôler le refus d’écriture du lecteur et la révocation dans les deux rôles.
 3. Vérifier 120 admissions et 120 éditeurs en protocole sur 5 000 objets sous TLS. Garder les quotas habituels. Effectuer un témoin avec phrase secrète et sessions admises par vagues. Enregistrer les confirmations, le même état chez les témoins, le retrait et la reprise avant de mesurer les 120 navigateurs répartis et la route OpenShift partagée.
 4. Sur le volume synthétique, vérifier que l’ancien moteur garde les sessions ouvertes et admet à la limite historique. Revenir, restaurer la sauvegarde et vérifier que le plafond explicite reprend, et qu’un lien révoqué sous l’ancien moteur reste fermé.

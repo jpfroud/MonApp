@@ -2257,6 +2257,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const cameraMotion = useRef<CameraMotion | null>(null);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
+  const heldFit = useRef<Viewport | null>(null);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
   const dimensions = useRef<CanvasDimensions>({ width: 0, height: 0, ratio: 1 });
   const previousObjects = useRef<BoardObject[]>([]);
@@ -3379,6 +3380,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     requestDraw();
   }
 
+  /** La vue d’ensemble suit la même règle que le parcours : ni objet invisible, ni objet hors d’atteinte. */
+  function miniatureObjects() {
+    const { objects, syncedCopies } = current.current;
+    return objects.map(object => presentedObject(object, syncedCopies)).filter(object => canvasObjectNavigable(object));
+  }
+
   function navigateMinimap(point: Vector) {
     manualNavigation();
     const { width, height } = dimensions.current;
@@ -3688,6 +3695,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (cursorSurface.current) {
         cursorSurface.current.width = canvas.width;
         cursorSurface.current.height = canvas.height;
+      }
+      if (heldFit.current && width && height && activePointer.current === null && !touchGesture.current.navigating) {
+        const [held, view] = [heldFit.current, cameraTarget('command')];
+        if (Math.abs(view.x - held.x) < .01 && Math.abs(view.y - held.y) < .01 && Math.abs(view.zoom / held.zoom - 1) < 1e-6) {
+          fit();
+          heldFit.current = viewport.current;
+          return;
+        }
+        heldFit.current = null;
       }
       if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
@@ -4091,9 +4107,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     const command = props.cameraCommand;
     if (!command || (command.action === 'center' && command.animate === false)) return;
+    heldFit.current = null;
     if (command.action === 'focus') {
       if (command.bounds) {
-        focusedFrame.current = props.navigationFrame ? null : command.bounds;
+        focusedFrame.current = props.navigationFrame || command.hold === false ? null : command.bounds;
         focusFrame(command.bounds, true);
       }
       return;
@@ -4118,8 +4135,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const { width, height } = dimensions.current;
-    if (command.action === 'fit') fit(undefined, true);
-    else if (command.action === 'reset') fit(1, true);
+    if (command.action === 'fit') {
+      fit(undefined, true);
+      if (command.hold) heldFit.current = cameraTarget('command');
+    } else if (command.action === 'reset') fit(1, true);
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
     } else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
@@ -8770,7 +8789,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
-      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} background={props.background} limits={props.canvasBounds} onNavigate={navigateMinimap}/>}
+      {props.showMinimap && <Minimap ref={minimap} objects={props.objects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
+        limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>

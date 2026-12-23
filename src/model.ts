@@ -376,6 +376,9 @@ export interface Snapshot {
   boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
+  memberRoleChanges?: true;
+  /** Étapes du plan masquées sur le tableau ; absent d’un serveur qui ne sait pas les masquer. */
+  outlineCovers?: { id: string; generation: number }[];
   visitorLinks?: boolean;
   visitorContribution?: true;
   visitorNoteComments?: true;
@@ -429,6 +432,7 @@ export interface Snapshot {
   presentationOutlineOrder?: boolean;
   presentationOutlineParagraphs?: boolean;
   presentationOutlineFrames?: boolean;
+  presentationOutlineObjects?: boolean;
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
@@ -514,6 +518,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     selectionLockBatches?: true;
     facilitatorLockBatches?: true;
     parentAreas?: true;
+    parentAreaObjects?: true;
     parentAreaOutline?: true;
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
@@ -535,6 +540,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-visitor-links-changed' }
   | { type: 'note-editor-badges-changed'; hasBadges: boolean }
   | { type: 'synced-copies-added' | 'synced-copies-invalidated' }
+  | { type: 'presentation-outline-covers-changed'; covers: { id: string; generation: number }[] }
   | { type: 'presentation-sequence-changed' | 'presentation-outline-changed' | 'presentation-outline-instructions-changed'
     | 'presentation-outline-titles-changed' }
   | { type: 'document-suggestions-changed'; objectId: string }
@@ -580,6 +586,11 @@ export interface CameraCommand {
   action: 'in' | 'out' | 'fit' | 'selection' | 'reset' | 'zoom' | 'focus' | 'center' | 'follow' | 'start';
   token: number;
   animate?: boolean;
+  /**
+   * La vue se recadre quand la fenêtre change de taille. `fit` : si `true`, tant que personne ne l’a déplacée.
+   * `focus` : sauf si `false`.
+   */
+  hold?: boolean;
   canApply?: () => boolean;
   bounds?: { x: number; y: number; w: number; h: number };
   selectionIds?: readonly string[];

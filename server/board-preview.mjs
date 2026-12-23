@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
 import { frameAppearance } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
+import { concealCovered } from './outline-covered-view.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
 import { parseTableText, serializeTableText, tableColumnLimit, tableRowLimit } from './table-text.mjs';
 import { RequestError } from './validation.mjs';
@@ -264,14 +266,17 @@ export function boardPreviewObjects(objects) {
   });
 }
 
-/** Réponses prêtes à l’envoi, une par tableau et par révision. Les droits se vérifient avant chaque lecture, jamais ici. */
-export function createBoardPreviews(db, { clock = () => performance.now(), readTags = () => [] } = {}) {
+/**
+ * Réponses prêtes à l’envoi, une par tableau. Les droits se vérifient avant chaque lecture, jamais ici. Une réponse sert tant que
+ * ni la révision ni les étapes masquées ne changent : la miniature cache ce que le tableau cache.
+ */
+export function createBoardPreviews(db, { clock = () => performance.now(), readTags = () => [], readCovers = () => [] } = {}) {
   const payloads = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id');
   const kept = new Map();
   const accounts = new Map();
   let bytes = 0;
 
-  function prepare(boardId, revision, accountId) {
+  function prepare(boardId, revision, covers, accountId) {
     const start = clock();
     for (const [id, { until }] of accounts) {
       if (until > start) break;
@@ -280,7 +285,8 @@ export function createBoardPreviews(db, { clock = () => performance.now(), readT
     const spent = accounts.get(accountId) ?? { until: start + share.window, time: 0 };
     if (spent.time >= share.time) throw new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.');
     accounts.set(accountId, spent);
-    const objects = boardPreviewObjects(payloads.all(boardId).map(({ payload }) => JSON.parse(payload)));
+    const scene = payloads.all(boardId).map(({ payload }) => JSON.parse(payload));
+    const objects = boardPreviewObjects(concealCovered(scene, covers).objects);
     const tagColors = carriedTagColors(readTags(boardId), objects);
     const body = Buffer.from(JSON.stringify({ revision, ...packPreview(objects), ...(tagColors.length && { tagColors }) }));
     spent.time += clock() - start;
@@ -295,10 +301,12 @@ export function createBoardPreviews(db, { clock = () => performance.now(), readT
   return {
     forget,
     read(boardId, revision, accountId) {
+      const covers = readCovers(boardId);
+      const state = `${revision} ${covers.length ? createHash('sha256').update(JSON.stringify(covers)).digest('hex') : ''}`;
       const known = kept.get(boardId);
       forget(boardId);
-      const body = known?.revision === revision ? known.body : prepare(boardId, revision, accountId);
-      kept.set(boardId, { revision, body });
+      const body = known?.state === state ? known.body : prepare(boardId, revision, covers, accountId);
+      kept.set(boardId, { state, body });
       bytes += body.length;
       for (const oldest of kept.keys()) {
         if (bytes <= limits.kept) break;

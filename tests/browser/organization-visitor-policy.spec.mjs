@@ -126,9 +126,9 @@ test('opening an organization visitor policy enables contribution on an already-
     await member.bringToFront();
     await member.locator('#share-board').click();
     const share = member.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-    await links.getByRole('combobox', { name: 'Droit du lien visiteur', exact: true }).selectOption({ label: 'Peut contribuer' });
-    await button(links, 'Créer un lien visiteur').click();
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const access = links.getByRole('combobox');
+    await access.selectOption({ label: 'Peut modifier' });
     const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
     await expect(link).toBeVisible();
     const destination = new URL(await link.inputValue());
@@ -165,7 +165,7 @@ test('opening an organization visitor policy enables contribution on an already-
 
     await member.bringToFront();
     await member.locator('#share-board').click();
-    await expect(button(links, 'Retirer le lien visiteur')).toBeVisible();
+    await expect(access).toHaveValue('contribute');
     await settings.bringToFront();
     await mode.selectOption({ label: 'Fermé' });
     await save.click();
@@ -174,7 +174,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect(savedNotice).toBeVisible();
     await expect(share).toBeVisible();
     await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
-    await expect(links).toHaveCount(0);
+    await expect(access).toHaveCount(0);
     const after = await json(await member.request.get(boardPath, { headers }));
     expect({ objects: after.objects, revision: after.revision }).toEqual({ objects: committed.objects, revision: committed.revision });
 
@@ -185,13 +185,13 @@ test('opening an organization visitor policy enables contribution on an already-
       route => route.fulfill({ status: 503 }), { times: 1 });
     await member.locator('#share-board').click();
     await expect(share.getByText('Impossible de vérifier l’accès sans compte.', { exact: true })).toBeVisible();
-    await expect(links).toHaveCount(0);
+    await expect(access).toHaveCount(0);
 
     await settings.bringToFront();
     await mode.selectOption({ label: 'Lecture et contribution' });
     await classifications.getByRole('checkbox', { name: openLabel.name, exact: true }).check();
     await save.click();
-    await expect(button(links, 'Créer un lien visiteur')).toBeVisible();
+    await expect(access).toHaveValue('none');
 
     dropPolicyUpdate = true;
     await mode.selectOption({ label: 'Fermé' });
@@ -201,7 +201,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect.poll(() => recoveredSnapshot).toBe(true);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
-    await expect(links).toHaveCount(0);
+    await expect(access).toHaveCount(0);
   } finally {
     try { await Promise.all([memberContext?.close(), guestContext?.close()]); }
     finally {

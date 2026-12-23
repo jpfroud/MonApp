@@ -122,6 +122,15 @@ export function createFrameHierarchy(db, getObjectRow) {
     return [...members.values()];
   }
 
+  function requireWholeGroups(boardId, objects) {
+    const selected = new Set(objects.map(({ id }) => id));
+    for (const group of new Set(objects.map(({ groupId }) => groupId).filter(Boolean))) {
+      if (listGroup.all(boardId, group).some(({ id }) => !selected.has(id))) {
+        throw new RequestError(409, 'frame_layout_changed', 'La composition du groupe a changé. Sélectionnez de nouveau ses objets.');
+      }
+    }
+  }
+
   function publishedDescendants(boardId, root) {
     const { members } = branch(root, id => previewChildren.all(boardId, id), reject);
     members.delete(root.id);
@@ -158,8 +167,6 @@ export function createFrameHierarchy(db, getObjectRow) {
     const { object: anchor, patch: anchorPatch } = moves[0];
     const dx = anchorPatch.x - anchor.x;
     const dy = anchorPatch.y - anchor.y;
-    const selected = new Set(moves.map(({ object }) => object.id));
-    const groups = new Set();
     const rootsByParent = new Map();
     const counts = new Map();
 
@@ -191,7 +198,6 @@ export function createFrameHierarchy(db, getObjectRow) {
       if (!translates(object.x, patch.x, dx, anchor.x) || !translates(object.y, patch.y, dy, anchor.y)) {
         throw invalid('Tous les objets du dépôt doivent parcourir la même distance.');
       }
-      if (object.groupId != null) groups.add(object.groupId);
       const previousParent = object.frameParentId ?? null;
       const { frameParentId } = patch;
       if (frameParentId === undefined) continue;
@@ -201,11 +207,7 @@ export function createFrameHierarchy(db, getObjectRow) {
       changeCount(rootFor(previousParent), -1);
       changeCount(rootFor(frameParentId), 1);
     }
-    for (const group of groups) {
-      if (listGroup.all(boardId, group).some(({ id }) => !selected.has(id))) {
-        throw new RequestError(409, 'frame_layout_changed', 'La composition du groupe a changé. Sélectionnez de nouveau ses objets.');
-      }
-    }
+    requireWholeGroups(boardId, moves.map(({ object }) => object));
     for (const { root, delta } of counts.values()) {
       if (delta > 0 && readBranch(boardId, root).members.size + delta > frameHierarchyLimits.members) reject('frame_hierarchy_limit');
     }
@@ -260,5 +262,5 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
   }
 
-  return { assign, assertCanDelete, parentAreaDescendants, publishedDescendants, validateLeafDrop, validateTranslation };
+  return { assign, assertCanDelete, parentAreaDescendants, publishedDescendants, requireWholeGroups, validateLeafDrop, validateTranslation };
 }
