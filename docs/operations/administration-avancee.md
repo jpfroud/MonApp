@@ -2,7 +2,7 @@
 
 Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`, permet à plusieurs personnes d’administrer un espace, à son propriétaire de le céder, et à qui l’administre de désactiver puis réactiver un membre. **Il est absent par défaut.** Aucun démarrage ne l’installe, dans aucun mode. Sans lui, l’interface ne montre aucune de ces commandes et le serveur répond 404.
 
-Il contient aussi, d’avance, les tables des invités, des fichiers autorisés et des couleurs de l’espace. Elles restent vides tant que ces fonctions ne sont pas livrées. Aucune table existante n’est modifiée.
+Il permet aussi d’inviter une personne comme « invité ». Il contient d’avance les tables des fichiers autorisés et des couleurs de l’espace. Elles restent vides tant que ces fonctions ne sont pas livrées. Aucune table existante n’est modifiée.
 
 ## Activer
 
@@ -30,13 +30,37 @@ Dans **Administration › Membres**, « Désactiver » retire à la personne tou
 - Un compte géré par l’annuaire se suspend dans l’annuaire.
 - Pour retirer pour de bon une personne désactivée, la réactiver, puis la retirer : c’est le retrait qui transmet ses tableaux.
 - Un administrateur désactivé laisse ses liens d’invitation valables. Les révoquer dans l’onglet « Invitations » si besoin.
-- Dans un espace, une personne fait au plus 500 nominations, retraits, désactivations et réactivations par 24 heures, et tous les membres hors propriétaire 2 000 ensemble. Au-delà, le serveur refuse et l’explique. Les retraits sont comptés même sans ce contrat.
+- Dans un espace, une personne fait au plus 500 nominations, conversions, retraits, désactivations et réactivations par 24 heures, et tous les membres hors propriétaire 2 000 ensemble. Au-delà, le serveur refuse et l’explique ; chacun garde 50 gestes, même quand d’autres ont rempli le plafond commun. Les retraits sont comptés même sans ce contrat. Quitter un espace n’est jamais refusé pour cette raison, mais après cinq départs dans la journée la même personne attend le lendemain pour y revenir.
+
+## Inviter une personne extérieure à l’équipe
+
+« Inviter » propose « Membre » ou « Invité ». Un invité travaille dans les tableaux des salons qu’on lui ouvre. Il ne crée, ne duplique et ne reçoit aucun tableau de l’espace, n’invite personne, n’ouvre pas les tableaux accessibles à tout l’espace et ne télécharge pas l’archive réimportable d’un tableau. Il peut copier un contenu qu’il lit : seul un niveau de classification qui restreint la copie l’en empêche.
+
+Dans **Administration › Membres**, ⋮ convertit un membre en invité, ou l’inverse. Une personne qui possède un tableau de l’espace le transmet d’abord ; un compte géré par l’annuaire reste membre.
+
+## Remplacer un propriétaire parti pour de bon
+
+Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
+
+```sh
+node server/manage-accounts.mjs owner --db "$MONAPP_DB" --organization <identifiant de l’espace>
+node server/manage-accounts.mjs owner --db "$MONAPP_DB" --organization <identifiant de l’espace> --from <ancien propriétaire> --to <membre> --owner-gone
+```
+
+La première ligne montre le propriétaire et les membres, avec ce qui empêche certains de recevoir l’espace. La seconde change le propriétaire. `--owner-gone` atteste que le départ a été vérifié auprès de l’organisation : ne pas l’ajouter sur la seule demande d’un membre.
+
+- Refusés : personne extérieure, invitée, désactivée, suspendue par l’annuaire, déjà propriétaire de 20 espaces, ou non liée au fournisseur quand la connexion obligatoire est active.
+- L’ancien propriétaire reste simple membre et garde ses tableaux. Le nouveau peut ensuite le retirer et choisir qui les reçoit.
+- Le journal de l’espace garde deux lignes, « Espace confié à une autre personne par l’exploitation », sans nom d’exploitant : noter ailleurs qui l’a décidé.
+- Un espace fermé au démarrage rouvre sans relance.
+- Pour revenir en arrière, relancer la commande en échangeant les deux personnes. Un administrateur devenu propriétaire puis remplacé redevient simple membre.
 
 ## Revenir en arrière
 
 | Image de retour | Résultat |
 |---|---|
-| Connaît le contrat | Tout continue. |
+| Connaît le contrat et les invités | Tout continue. |
+| Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
 
@@ -46,9 +70,9 @@ Quand une image antérieure sert la base :
 - après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
-- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. Sans objet tant que les invités ne sont pas livrés.
+- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager. Les transmettre en le retirant, ou le convertir en membre.
 
-De retour sur une image à jour, administrateurs et désactivations sont inchangés.
+De retour sur une image à jour, administrateurs, invités et désactivations sont inchangés.
 
 Aucune commande ne retire le contrat. Pour s’en défaire, restaurer la sauvegarde faite avant l’activation : tout ce qui a été écrit depuis est perdu.
 

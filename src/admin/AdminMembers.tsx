@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Ban, Ellipsis, KeyRound, Pencil, Search, ShieldCheck, ShieldOff, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Ellipsis, KeyRound, Pencil, Search, ShieldCheck, ShieldOff, UserCheck, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
@@ -20,7 +20,7 @@ export type AdminMember = {
 
 const roomRoles: RoomRole[] = ['editor', 'commenter', 'viewer'];
 const roleFilters = {
-  all: 'Tous les rôles', owner: 'Propriétaire', administrator: 'Administrateur', editor: 'Éditeur dans un salon', commenter: 'Commentateur dans un salon',
+  all: 'Tous les rôles', owner: 'Propriétaire', administrator: 'Administrateur', guest: 'Invité', editor: 'Éditeur dans un salon', commenter: 'Commentateur dans un salon',
   viewer: 'Lecteur dans un salon', none: 'Sans salon',
 };
 type RoleFilter = keyof typeof roleFilters;
@@ -39,12 +39,12 @@ const order: Record<SortKey, (a: AdminMember, b: AdminMember) => number> = {
   boards: (a, b) => (a.boards?.active ?? 0) - (b.boards?.active ?? 0),
   status: (a, b) => Number(a.suspended ?? false) - Number(b.suspended ?? false),
 };
-const roleRank: Record<SpaceRole, number> = { owner: 0, administrator: 1, member: 2 };
+const roleRank: Record<SpaceRole, number> = { owner: 0, administrator: 1, member: 2, guest: 3 };
 const people = (count: number) => `${count} ${count < 2 ? 'membre' : 'membres'}`;
 
 function hasRole(member: AdminMember, filter: RoleFilter) {
   if (filter === 'all') return true;
-  if (filter === 'owner' || filter === 'administrator') return member.role === filter;
+  if (filter === 'owner' || filter === 'administrator' || filter === 'guest') return member.role === filter;
   return filter === 'none' ? !member.rooms?.length : member.rooms?.some(room => room.role === filter) === true;
 }
 
@@ -72,7 +72,7 @@ function Status({ member }: { member: AdminMember }) {
 
 type Tab = 'members' | 'invites' | 'suspended';
 const tabLabels: Record<Tab, string> = { members: 'Membres', invites: 'Invitations', suspended: 'Désactivés' };
-type Opened = { kind: 'menu' | 'access' | 'remove' | 'administrator' | 'member' | 'owner'; userId: string; trigger: HTMLButtonElement };
+type Opened = { kind: 'menu' | 'access' | 'remove' | 'administrator' | 'member' | 'owner' | 'guest'; userId: string; trigger: HTMLButtonElement };
 
 export default function AdminMembers({ visible, organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
   visible: boolean; organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
@@ -139,7 +139,7 @@ export default function AdminMembers({ visible, organization, accountId, members
         placeholder="Nom ou adresse" autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
       {detailed && <>
         <label className="library-select"><span>Rôle</span><select value={role} onChange={event => setRole(event.currentTarget.value as RoleFilter)}>
-          {Object.entries(roleFilters).filter(([value]) => value !== 'administrator' || organization.administrators).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {Object.entries(roleFilters).filter(([value]) => value !== 'administrator' && value !== 'guest' || organization.administrators).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="library-select"><span>Statut</span><select value={status} onChange={event => setStatus(event.currentTarget.value as StatusFilter)}>
           <option value="all">Tous les statuts</option><option value="active">Actif</option><option value="suspended">Suspendu</option></select></label>
       </>}
@@ -200,14 +200,17 @@ export default function AdminMembers({ visible, organization, accountId, members
         ...(detailed && !locked(target) ? [{ label: 'Modifier les accès', icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
         ...(organization.administrators && target.role === 'member' && !target.suspended ? [{ group: 'Administration', label: 'Nommer administrateur', icon: <ShieldCheck size={16}/>, run: () => open('administrator', target, opened.trigger) }] : []),
         ...(target.role === 'administrator' ? [{ group: 'Administration', label: 'Retirer l’administration', icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
-        ...(organization.administrators && organization.role === 'owner' && target.role !== 'owner' && !target.suspended
+        ...(target.role === 'guest' ? [{ group: 'Administration', label: 'Convertir en membre', icon: <UserCheck size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
+        ...(organization.administrators && ['member', 'administrator'].includes(target.role) && target.userId !== accountId && !target.directory
+          ? [{ group: 'Administration', label: 'Convertir en invité', icon: <UserPlus size={16}/>, run: () => open('guest', target, opened.trigger) }] : []),
+        ...(organization.administrators && organization.role === 'owner' && !['owner', 'guest'].includes(target.role) && !target.suspended
           ? [{ group: 'Administration', label: 'Proposer de céder l’espace', icon: <KeyRound size={16}/>, run: () => open('owner', target, opened.trigger) }] : []),
         ...(mayTick(target) ? [{ group: 'Retrait', label: 'Désactiver', icon: <Ban size={16}/>, run: () => { dismiss(); setSuspending({ userIds: [target.userId], trigger: opened.trigger }); } }] : []),
         ...(target.role === 'owner' || locked(target) ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
-    {(opened?.kind === 'administrator' || opened?.kind === 'member' || opened?.kind === 'owner') && target && <RoleDialog member={target} change={opened.kind} organization={organization} accountId={accountId}
+    {(opened?.kind === 'administrator' || opened?.kind === 'member' || opened?.kind === 'owner' || opened?.kind === 'guest') && target && <RoleDialog member={target} change={opened.kind} organization={organization} accountId={accountId}
       restoreFocus={opened.trigger} refresh={refresh} saved={message => { setNotice(message); setOffers(value => value + 1); dismiss(); refresh(); }} close={dismiss}/>}
     {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       removed={() => leave([target.userId], `${target.name} n’a plus accès à l’espace.`)} close={dismiss}/>}

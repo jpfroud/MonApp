@@ -10,7 +10,8 @@ import ColorControl from './object-bar/ColorControl';
 import { transparentColor } from './object-bar/ColorPanel';
 import BranchLabel from './object-bar/BranchLabel';
 import { LabelPlaceControl } from './object-bar/LineControls';
-import { invertMindMapLink, isMindMapLink, labelMindMapBranch } from './mind-map-tools/link-operations';
+import { attachBranch } from './mind-map-tools/attach-branch';
+import { attachMindMapNode, invertMindMapLink, isMindMapLink, labelMindMapBranch } from './mind-map-tools/link-operations';
 import ConnectorControls, { type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
 import { keptOpacity } from './object-bar/ColorPanel';
 import FontSizeControl, { formerMaximumFontSize, maximumFontSize, minimumFontSize, steppedFontSize } from './object-bar/FontSizeControl';
@@ -69,6 +70,8 @@ import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import { shapeSections } from './shape-options';
+import PlannerControls from './object-bar/PlannerControls';
+import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
@@ -440,6 +443,7 @@ const loadDrawioPageInsert = () => import('./DrawioPageInsert');
 const loadOrgChartImport = () => import('./OrgChartImport');
 const loadOfficeBoardImport = () => import('./OfficeBoardImport');
 const loadPdfBoardImport = () => import('./PdfBoardImport');
+const loadPersonalMuralImport = () => import('./mural-import/PersonalMuralImport');
 const loadDiagramBatchImport = () => import('./DiagramBatchImport');
 
 class ApiRequestError extends Error {
@@ -1336,6 +1340,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [officeImportModule, officeImportLoadError] = useBoardModule(!!officeImport, loadOfficeBoardImport);
   const [pdfImportTrigger, setPdfImportTrigger] = useState<HTMLButtonElement | null>(null);
   const [pdfImportModule, pdfImportLoadError] = useBoardModule(!!pdfImportTrigger, loadPdfBoardImport);
+  const [muralImportTrigger, setMuralImportTrigger] = useState<HTMLButtonElement | null>(null);
+  const [muralImportModule, muralImportLoadError] = useBoardModule(!!muralImportTrigger, loadPersonalMuralImport);
   const [diagramBatch, setDiagramBatch] = useState<{ trigger: HTMLButtonElement; accountId: string; destination: { label: string; spaceId?: string } } | null>(null);
   const [diagramBatchModule, diagramBatchLoadError] = useBoardModule(!!diagramBatch, loadDiagramBatchImport);
   const cancelDiagramBatch = useRef<(() => void) | null>(null);
@@ -1343,6 +1349,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const MermaidImport = mermaidModule?.default;
   const OfficeBoardImport = officeImportModule?.default;
   const PdfBoardImport = pdfImportModule?.default;
+  const PersonalMuralImport = muralImportModule?.default;
   const DiagramBatchImport = diagramBatchModule?.default;
   const [inboxOpen, setInboxOpen] = useState(false);
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1609,6 +1616,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     { label: 'Visio', icon: 'connector', open: trigger => setOfficeImport({ format: 'visio', trigger }) },
     { label: 'Draw.io', icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
     { label: 'PDF', icon: 'document', open: setPdfImportTrigger },
+    { label: 'Depuis Mural', icon: 'boards', open: setMuralImportTrigger },
     { label: 'Diagrammes en lot', icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
       setDiagramBatch({ trigger, accountId: user.id,
         destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
@@ -2063,6 +2071,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       icon={officeImport.format === 'powerpoint' ? 'play' : 'connector'} wide restoreFocus={officeImport.trigger} dismissible={!nativeImporting} onClose={() => setOfficeImport(null)}>
       {OfficeBoardImport ? <OfficeBoardImport key={officeImport.format} format={officeImport.format} close={() => setOfficeImport(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
         : officeImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+    </Dialog>}
+    {muralImportTrigger && <Dialog title="Importer depuis Mural" icon="upload" wide restoreFocus={muralImportTrigger}
+      dismissible={!nativeImporting} onClose={() => setMuralImportTrigger(null)}>
+      {PersonalMuralImport ? <PersonalMuralImport accountId={user.id} close={() => setMuralImportTrigger(null)} setImporting={setNativeImporting} openBoard={openBoard}
+        importPdf={() => { setMuralImportTrigger(null); setPdfImportTrigger(muralImportTrigger); }} imported={() => setLoadAttempt(value => value + 1)}/>
+        : muralImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de l’import…</p>}
     </Dialog>}
     {pdfImportTrigger && <Dialog title="Importer un PDF" icon="upload" wide restoreFocus={pdfImportTrigger}
@@ -2554,6 +2569,7 @@ interface SyncState {
   gridNoteEdits: boolean;
   /** Une grille entière se supprime et se rétablit comme une zone libre, avec ou sans ses post-it. */
   gridAreaRemovals: boolean;
+  planners: boolean;
   gridAreaOthers: boolean;
   areaLockedContent: boolean;
   pasteChanges: boolean;
@@ -3033,6 +3049,14 @@ function getProjectedObject(state: SyncState, id: string) {
 /** Une écriture groupée, ou retrouvée au chargement, doit d’abord se terminer. */
 function awaitsBatch(state: SyncState, id: string) {
   return Array.from(state.pendingByObject.get(id)?.keys() ?? []).some(id => state.batchByOperation.has(id) || state.recovered.has(id));
+}
+
+/** Places d’une branche rattachée, tant que le serveur n’a pas répondu ; `order` désigne son étape d’historique. */
+interface BranchPlaces { places: { id: string; from: Point; to: Point }[]; order?: number }
+
+/** Une liaison se vérifie sur un nœud déjà enregistré ; ses autres modifications en route partent avant elle, dans l’ordre. */
+function awaitsCreation(state: SyncState, id: string) {
+  return awaitsBatch(state, id) || Array.from(state.pendingByObject.get(id)?.values() ?? []).some(({ kind }) => kind === 'create');
 }
 
 /** Un objet retiré peut rester à l’écran jusqu’à la réponse du serveur. */
@@ -4744,7 +4768,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, gridAreaOthers: false, areaLockedContent: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -4943,6 +4967,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [reclaimPrivateNotes, sync]);
   /** Texte ajouté à un objet commun et refusé par une manche que cette page ignorait. */
   const keepRefusedWriting = useRef<(operation: BoardOperation & { kind: 'update' }, reason: string, finish: () => void) => void>(() => {});
+  const branchReturns = useRef(new Map<string, BranchPlaces>());
+  const returnBranch = useRef<(operationId: string) => void>(() => {});
   const [refusedText, setRefusedText] = useState<{ texts: string[]; reason: string }>();
   /** Outil retiré entre-temps, hors ligne par exemple : l’objet ne reste pas, le texte saisi revient à son auteur. */
   const returnRefusedText = useCallback((operations: readonly BoardOperation[], reason: string, finish: () => void) => {
@@ -5545,6 +5571,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || (isMindMapBranchStyle(op) && !state.mindMapBranchStyles) || (isMindMapLink(op) && !state.shapeLinkChoices)) {
         const message = 'Reconnectez le tableau à un serveur compatible pour modifier cette apparence.';
         finishPending(state, op.id, undefined, message, 'appearance_unavailable');
+        returnBranch.current(op.id);
         setNotice(message);
         refresh();
         continue;
@@ -6301,6 +6328,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaLayouts = false;
         state.gridNoteEdits = false;
         state.gridAreaRemovals = false;
+        state.planners = false;
         state.gridAreaOthers = false;
         state.areaLockedContent = false;
         state.pasteChanges = false;
@@ -6688,6 +6716,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaLayouts = data.areaLayouts === true;
             state.gridNoteEdits = data.gridNoteEdits === true;
             state.gridAreaRemovals = data.gridAreaRemovals === true;
+            state.planners = data.planners === true;
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.pasteChanges = data.pasteChanges === true;
@@ -6711,6 +6740,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isMindMapBranchStyle)));
             }
             state.mindMapBranchStyles = data.mindMapBranchStyles === true;
+            if (state.shapeLinkChoices && data.shapeLinkChoices !== true) {
+              setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isMindMapLink)));
+              setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isMindMapLink)));
+            }
             state.shapeLinkChoices = data.shapeLinkChoices === true;
             state.connectionStyleBatches = data.connectionStyleBatches === true;
             if (!state.connectionStyleBatches) {
@@ -7010,6 +7043,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               commit(operation, data.revision, fields);
             }
             finishPending(state, data.opId, data.revision);
+            branchReturns.current.delete(data.opId);
             break;
           }
           case 'presence': {
@@ -7334,6 +7368,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
                 ? 'La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.' : data.message;
               finishPending(state, data.opId, undefined, message, data.code);
+              returnBranch.current(data.opId);
               setNotice(message);
               break;
             }
@@ -7782,7 +7817,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
     if (operations.some(isMindMapLink) && (!sync.shapeLinkChoices || atomic || !sync.ready || !sync.draftScope
-      || socket.current?.readyState !== WebSocket.OPEN || operations.some(operation => isMindMapLink(operation) && sync.pendingByObject.has(operation.objectId))
+      || socket.current?.readyState !== WebSocket.OPEN || operations.some(operation => isMindMapLink(operation) && awaitsCreation(sync, operation.objectId))
       || cursorChatPrivate.current || liveBreakoutSession.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) {
       setNotice('Rouvrez le tableau en édition pour changer cette liaison.');
       return false;
@@ -7931,9 +7966,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || pasteChange || strokeCut || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       || operations.some(crowdsNote) || operations.some(isMindMapLink) ? null : sync.outbox;
     let confirmed = Boolean(single);
+    const reattached = operations.length > 1 ? operations.find(operation => isMindMapLink(operation) && operation.patch.mindMapParentId !== undefined) : undefined;
+    const branchPlaces: BranchPlaces['places'] = [];
     for (const operation of operations) {
       const id = operationObjectId(operation);
       const previous = getProjectedObject(sync, id);
+      if (reattached && previous && positionOnly(operation) && operation.kind === 'update') branchPlaces.push({ id, from: { x: previous.x, y: previous.y }, to: { x: operation.patch.x ?? previous.x, y: operation.patch.y ?? previous.y } });
       if (operation.kind !== 'update') retireSyncedObject(id);
       else if (operation.patch.text !== undefined) observeMindMapSize(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
@@ -7964,6 +8002,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         kind: richSelection.kind, scene: richSelection.scene, scope: sync.draftScope,
         ...(cutGrid && { cutGrid }), ...(cutSketch && { cutSketch }), ...(localRecovery && { localRecovery }),
       } }) } : null;
+    if (reattached) branchReturns.current.set(reattached.id, { places: branchPlaces, order: entry?.order });
     const record = (revision?: number) => {
       if (!entry) return;
       const accepted = atomic && !area && kind === 'create' && revision !== undefined ? historyForCreationBatch(entry, operations, revision)
@@ -8098,6 +8137,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Branches que chaque nœud a écartées en grandissant, dans l’ordre, avec sa taille d’avant. */
   const mindMapPushes = useRef(new Map<string, { w: number; h: number; places: MindMapPush }[]>());
   const mindMapNodeFixed = useCallback((node: MindMapNode) => Boolean(node.locked || node.groupId || linkedCopyIds.has(node.id) || awaitsBatch(sync, node.id)), [linkedCopyIds, sync]);
+  /** Le serveur a refusé la liaison : la branche et ses voisines reviennent d’où elles venaient, sauf celles déplacées depuis. */
+  returnBranch.current = id => {
+    const refused = branchReturns.current.get(id);
+    branchReturns.current.delete(id);
+    if (!refused) return;
+    if (refused.order !== undefined) setUndoHistory(history => history.filter(({ order }) => order !== refused.order));
+    const back = refused.places.flatMap(({ id: moved, from, to }) => {
+      const object = getProjectedObject(sync, moved);
+      return object && object.x === to.x && object.y === to.y ? [[moved, from] as const] : [];
+    });
+    if (back.length) enqueueOperations(moveMindMapNodes(new Map(back)), false);
+  };
   const moveMindMapNodes = useCallback((places: ReadonlyMap<string, Point & { w?: number; h?: number }>) =>
     [...places].map(([objectId, patch]) => newOperation({ kind: 'update', objectId, patch })), []);
   const fitMindMapNode = useCallback((id: string) => {
@@ -8306,6 +8357,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setNotice('Ce nœud ne peut pas être ajouté à cet emplacement.');
     return false;
   }, [addMindMapNode, canEdit, fitMindMapNode, mindMapNodeFixed, sync]);
+
+  const attachMindMapBranch = useCallback((nodeId: string, parentId: string) => {
+    if (!canEdit) return false;
+    const attached = linkedCopyIds.has(nodeId) || linkedCopyIds.has(parentId) ? { refusal: 'Un contenu lié ne change pas de branche ici.' }
+      : attachBranch(projectObjects(sync), nodeId, parentId, mindMapNodeFixed);
+    if ('refusal' in attached) { setNotice(attached.refusal); return false; }
+    if (awaitsCreation(sync, parentId) || awaitsRemoval(sync, parentId)) { setNotice('Ce nœud s’enregistre encore. Réessayez dans un instant.'); return false; }
+    // La liaison d’abord : si elle a changé entre-temps, le serveur la refuse et l’annulation la rend en dernier.
+    if (!enqueueOperations([newOperation(attachMindMapNode(attached.node, parentId, sync.revision)), ...moveMindMapNodes(attached.moves)])) return false;
+    revealMindMapObject({ ...attached.node, mindMapParentId: parentId });
+    onSelection([nodeId]);
+    publishScene();
+    return true;
+  }, [canEdit, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, onSelection, publishScene, revealMindMapObject, sync]);
 
   useEffect(() => {
     if (accessLost || loggingOut || renewingSession) {
@@ -10165,7 +10230,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { created: sync.lockHistory.confirmReturn(revision - objects.length + 1, revision), series };
     },
     selection: () => commands.origin,
-    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
+    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: wholePlanners(scene.objects), revision,
       scope: draftScope, epoch: replication.current.epoch, origin }),
   });
 
@@ -11257,7 +11322,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const reject = entry.strokeCut ? (_message?: string, code?: string) => {
       if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== entry));
     } : retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
-      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop'
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop' || code === 'mind_map_link_unavailable' || code === 'text_private_workshop' && operations.some(isMindMapLink)
         || code === 'pictogram_unavailable') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code) && !(entry.area && refusedAreaCodes.has(code)))) return;
       if (!entry.connectedShape || code === 'object_replaced') {
@@ -11438,7 +11503,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== entry));
     } : retireOnConflict ? (_message?: string, code?: string) => {
       if (connectedShape?.drop && code === 'connector_drop_out_of_bounds') return;
-      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop'
+      if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop' || code === 'mind_map_link_unavailable' || code === 'text_private_workshop' && operations.some(isMindMapLink)
         || code === 'pictogram_unavailable') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code) && !(entry.area && refusedAreaCodes.has(code)))) return;
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
@@ -11790,7 +11855,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
     const { origin } = commands;
     const selectCreatedObjects = () => {
-      if (selectResult(newObjects.map(object => object.id), origin)) setTool('select');
+      if (selectResult(wholePlanners(newObjects), origin)) setTool('select');
       if (plainTables) setNotice('Le type des colonnes et la mise en forme des cellules n’ont pas pu être copiés.');
     };
     const selectionBatch = enriched || tables;
@@ -15332,6 +15397,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }
 
+  /** Commandes de colonnes pour la zone choisie, un planificateur ou l’une de ses colonnes. */
+  function plannerCommands(frame: BoardObject | undefined) {
+    if (!sync.planners || !gridAreaAvailable || !isPlanner(frame) && !isPlannerColumn(frame)) return undefined;
+    const planner = plannerAround(projectObjects(sync), frame);
+    if (!planner || planner.zone.locked) return undefined;
+    // Le plan se relit au clic : quelqu’un a pu ranger les colonnes depuis l’affichage.
+    const now = () => plannerAround(projectObjects(sync), sync.objects.get(frame!.id));
+    const step = (by: -1 | 1) => steppedColumn(planner, by) === undefined ? undefined : () => {
+      const current = now();
+      const x = current && steppedColumn(current, by);
+      const source = current?.columns[current.index];
+      if (source && x !== undefined) editGridArea({ kind: 'geometry', source, geometry: { x, y: source.y, w: source.w } });
+    };
+    return { left: step(-1), right: step(1), add: offered('tables') ? () => {
+      const current = now();
+      if (!current) return;
+      const column = addedColumn(current);
+      if (!column) { setNotice('Ce planificateur a déjà toutes ses colonnes.'); return; }
+      if (!enqueueOperations([newOperation({ kind: 'create', object: column })])) return;
+      setTool('select');
+      selectInPlace(column.id);
+      publishScene();
+      setNodeToEdit(column.id);
+    } : undefined };
+  }
+
   function moveGridNote(direction: -1 | 1 | 'outside') {
     if (!gridAreaAvailable || gridAreaSettling || !selected || selected.locked || !selectedGridParent || selectedGridParent.locked) return;
     const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
@@ -16808,10 +16899,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
   }
 
-  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable);
+  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable)
+    && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (!tableChoiceAvailable(kind)) return;
     if (commit) rememberChoice({ tables: kind });
+    if (kind === 'planner') return canvasPlacement.current?.place({ ...plannerSize, contained: true,
+      refusal: 'Déposez tout le planificateur à l’intérieur du canevas.',
+      create: origin => {
+        if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
+        if (underCover(coverPanels.current, { ...origin, ...plannerSize })) { setNotice(underCoverNotice); return false; }
+        const started = afterHeld(() => placeScene(async () => plannerScene(origin)));
+        if (started) setToolPanel(null);
+        return started;
+      } }, position, commit);
     const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView());
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
@@ -17774,6 +17875,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : menuItem('Contenu', 'Croquis du post-it', 'pen', () => openStickySketch(sticky.id)));
     }
     if (branchNode && mindMapBranchFormatting) drawing.push(menuItem('Contenu', sync.mindMapBranchStyles ? 'Mettre en forme la liaison' : 'Étiqueter la liaison', 'connector', () => selectMindMapBranch(branchNode.id, !sync.mindMapBranchStyles)));
+    // Sans glisser : la branche choisie d’abord, puis le nœud qui la reçoit.
+    const [moving, receiver] = mindMapLinksOpen && selection.length === 2 && selection.every(isMindMapNode) ? selectedIds.map(id => getProjectedObject(sync, id)) : [];
+    if (isMindMapNode(moving) && isMindMapNode(receiver) && moving.mindMapParentId !== receiver.id && !moving.locked && !receiver.locked
+      && !mindMapAncestors(receiver, id => getProjectedObject(sync, id)).has(moving.id)) {
+      drawing.push(menuItem('Contenu', receiver.text?.trim() ? `Rattacher à « ${receiver.text.trim().replace(/\s+/gu, ' ').slice(0, 40)} »` : 'Rattacher au second nœud', 'connector', () => attachMindMapBranch(moving.id, receiver.id)));
+    }
 
     const copies: BoardContextAction[] = [];
     if (canReplicateContent) copies.push(menuItem('Copie', 'Copier', 'copy', () => void copyBoardContext(), { shortcut: 'Control+C Meta+C' }));
@@ -17800,6 +17907,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && (!isGridArea(single) || sync.gridAreaCopyBatches)) {
       copies.push(menuItem('Style', 'Dupliquer la zone sans son contenu', 'layers', () => copyFrameShell(single.id)));
     }
+    const plannerActions = writable && selection.length === 1 ? plannerCommands(single) : undefined;
+    if (plannerActions?.add) copies.push(menuItem('Style', 'Ajouter une colonne', 'boards', plannerActions.add));
 
     const downloads: BoardContextAction[] = [];
     if (canExportCanvasSelection) for (const format of ['png', 'svg'] as const) {
@@ -17881,6 +17990,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
     || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
+  const mindMapLinksOpen = Boolean(sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer;
   const branchNode = isMindMapNode(selected) && selected.mindMapParentId !== null && !selected.locked && !selectedSyncedCopy
     && (sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     ? selected : undefined;
@@ -18621,9 +18731,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : formattingTarget?.type === 'text' ? textControls(formattingTarget)
         : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
           : connectionFormatting ? connectorControls(connectionFormatting)
-            : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
-              layout={gridAreaAvailable && sync.areaLayouts ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
-              change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
+            : toolbarFrame ? <>{plannerCommands(toolbarFrame) && <PlannerControls {...plannerCommands(toolbarFrame)} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaSettling}/>}
+              <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
+              layout={gridAreaAvailable && sync.areaLayouts && !isPlanner(toolbarFrame) && !isPlannerColumn(toolbarFrame) ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
+              change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/></>
               : selected?.type === 'table' && canEdit && !selected.locked && !selectedSyncedCopy ? tableControls(selected)
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)
               : selected?.type === 'video' && selected.attachmentId ? fileControls(selected)
@@ -19470,6 +19581,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
+          onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}

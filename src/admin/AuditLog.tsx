@@ -9,7 +9,7 @@ import type { AdminMember } from './AdminMembers';
 import { auditLabels } from './audit-labels';
 import SettingsBlock, { Feedback } from './shared';
 
-type AuditRole = RoomRole | 'owner' | 'administrator' | 'member';
+type AuditRole = RoomRole | 'owner' | 'administrator' | 'member' | 'guest';
 type AuditEvent = {
   id: string;
   type: string;
@@ -27,7 +27,7 @@ type AuditEvent = {
 };
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
-const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre' };
+const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre', guest: 'Invité' };
 const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
 /** Journal d’audit : filtres, pages et fichier CSV. Les filtres appliqués survivent à un changement de rubrique, pas la lecture. */
@@ -159,7 +159,8 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
           return <li key={item.id}>
             <header><strong>{auditLabels[item.type] ?? item.type}</strong><time dateTime={item.createdAt}>{auditDate.format(new Date(item.createdAt))} UTC</time></header>
             <dl>
-              {item.actorId && <div><dt>Par</dt><dd>{item.type === 'board.classification.automatic_changed' ? 'Classification automatique' : person(item.actorId)}</dd></div>}
+              {item.actorId && <div><dt>Par</dt><dd>{item.type === 'board.classification.automatic_changed' ? 'Classification automatique'
+                : item.type === 'organization.ownership.assigned' ? 'Exploitation du serveur' : person(item.actorId)}</dd></div>}
               {item.subjectId && (item.type === 'board.group.role_changed' || item.type === 'space.group.role_changed'
                 ? <div><dt>Groupe d’annuaire</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : item.type === 'organization.invite.created' || item.type === 'organization.invite.revoked' ? <div><dt>Invitation</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>

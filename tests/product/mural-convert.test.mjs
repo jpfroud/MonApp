@@ -110,6 +110,33 @@ test('ce que Mural cache ne ressort nulle part', () => {
   }
 });
 
+test('ce qui dépend d’un élément caché ou absent est écarté, où qu’il soit dans la liste', () => {
+  const filler = Array.from({ length: muralConversionLimits.widgets }, () => null);
+  const cases = {
+    'zone cachée au-delà de la limite': [widget('sticky note', 'n', { parentId: 'z', text: 'Secret' }), ...filler, widget('area', 'z', { hidden: true })],
+    'contenant caché d’un autre type': [widget('table', 'g', { hidden: true }), widget('sticky note', 'n', { parentId: 'g', text: 'Secret' })],
+    'contenant absent': [widget('sticky note', 'n', { parentId: 'absent', text: 'Secret' })],
+    'commentaire d’un élément absent': [widget('comment', 'c', { referenceWidgetId: 'absent', message: 'Secret' })],
+    'commentaire d’un commentaire': [widget('comment', 'a', { referenceWidgetId: 'b', message: 'Secret' }), widget('comment', 'b', { referenceWidgetId: 's', message: 'Secret' }), widget('text', 's', { invisible: true })],
+    'zones en cycle': [widget('area', 'a', { parentId: 'b', title: 'Secret' }), widget('area', 'b', { parentId: 'a', hidden: true, title: 'Secret' })],
+    'libellé vers un élément absent': [widget('arrow', 'l', { ...arrow, startRefId: 'absent', label: { labels: [{ text: 'Secret' }] } })],
+    'libellé vers un identifiant numérique caché': [widget('sticky note', 7, { hidden: true }), widget('arrow', 'l', { ...arrow, endRefId: 7, label: { labels: [{ text: 'Secret' }] } })],
+    'libellé vers un élément caché au-delà de la limite': [widget('arrow', 'l', { ...arrow, endRefId: 's', label: { labels: [{ text: 'Secret' }] } }), ...filler, widget('text', 's', { hidden: true })],
+    'libellé de liaison': [widget('sticky note', 's', { hidden: true }), widget('arrow', 'l', { ...arrow, startRefId: 's', label: { labels: [{ text: 'Secret' }] } })],
+  };
+  for (const [name, widgets] of Object.entries(cases)) {
+    const result = convertMural({ widgets });
+    assert.doesNotMatch(JSON.stringify(result) + muralReportText(result), /Secret/u, name);
+  }
+});
+
+test('un texte alternatif invisible est omis plutôt que refusé', () => {
+  for (const description of ['\u3164', '\u115f', '\u200b\u00ad']) {
+    const { scene } = convertMural({ widgets: [widget('image', 'a', { description })] }, { images: new Map([['a', { url: pixel }]]) });
+    assert.equal(normalizeImportedObjects(scene.objects)[0].imageAlt, undefined);
+  }
+});
+
 test('une valeur extrême ne fait pas refuser tout le tableau', () => {
   const result = convertMural({
     mural: { title: `\u202e${'😀'.repeat(100)}` },

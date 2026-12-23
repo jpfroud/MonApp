@@ -113,7 +113,7 @@ export function createOrganizationDepartures(db, {
     // Recevoir soi-même les contenus d’une autre personne est un avantage que seul le propriétaire peut se donner.
     if (heirId === actorId && actor.role !== 'owner') throw selfAdvantage();
     if (!role) throw new RequestError(404, 'organization_member_not_found', 'Cette personne n’est plus membre de l’espace.');
-    if (heirId === memberId || !statement.member.get(organizationId, heirId) || !accountActive(heirId)) {
+    if (heirId === memberId || [null, 'guest'].includes(organizations.roleOf(organizationId, heirId)) || !accountActive(heirId)) {
       throw refused('departure_heir_unavailable', 'La personne choisie ne peut pas recevoir ces tableaux. Choisissez un autre membre actif de l’espace.');
     }
     const owned = statement.owned.all(organizationId, memberId, now() - archiveRecoveryWindow);
@@ -210,7 +210,6 @@ export function createOrganizationDepartures(db, {
         const createdAt = new Date(time).toISOString();
         for (const { id } of owned) transferBoard(id, userId, heir.id, createdAt);
         const change = organizations.dropMember(organizationId, userId);
-        audit.admitReversible(organizationId, userId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: userId, subjectId: userId, previousRole: organization.role, createdAt });
         const active = owned.filter(board => !board.archived).map(({ id }) => id);
         return { heirId: heir.id, changed: true, notificationsChanged: change.notificationsChanged,

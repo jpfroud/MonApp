@@ -123,7 +123,7 @@ export function useWorkspaces(accountId: string) {
 
   const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
     [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true })).map(room => ({
-      ...room, organizationName: organization.name, canCreate: administers(organization) || room.role === 'editor',
+      ...room, organizationName: organization.name, canCreate: administers(organization) || organization.role !== 'guest' && room.role === 'editor',
     }))) : null, [items, reading]);
 
   function addRoom(room: RoomRecord) {

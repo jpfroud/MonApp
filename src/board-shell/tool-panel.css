@@ -91,6 +91,9 @@
 .tables-panel [data-kind='table'] i:nth-child(-n + 3) { background: #cfdceb; }
 .tables-panel [data-kind='grid'] .tool-tile__art { gap: 5px; padding: 7px; }
 .tables-panel [data-kind='grid'] i { border: 0; border-radius: 2px; background: #f7dc83; }
+.tables-panel [data-kind='planner'] .tool-tile__art { gap: 4px; padding: 5px; }
+.tables-panel [data-kind='planner'] i { border: 0; border-radius: 2px; background: #f7dc83; }
+.tables-panel [data-kind='planner'] i:nth-child(-n + 3) { height: 5px; align-self: center; background: #5d7486; }
 .tables-panel [data-kind='free'] .tool-tile__art { position: relative; display: block; }
 .tables-panel [data-kind='free'] i { position: absolute; width: 16px; height: 14px; border: 0; border-radius: 2px; background: #f7dc83; }
 .tables-panel [data-kind='free'] i:nth-child(1) { top: 7px; left: 9px; }

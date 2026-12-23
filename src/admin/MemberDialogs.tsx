@@ -86,7 +86,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
   const whole = moving && Boolean(preview.data?.wholeToken);
   const token = whole ? preview.data?.wholeToken : preview.data?.token;
   const owned = active + archived;
-  const heirs = members.filter(({ userId, suspended }) => userId !== member.userId && userId !== accountId && !suspended)
+  const heirs = members.filter(({ userId, suspended, role }) => role !== 'guest' && userId !== member.userId && userId !== accountId && !suspended)
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const boards = [active && count(active, '1 tableau', 'tableaux'), archived && count(archived, '1 tableau archivé', 'tableaux archivés')].filter(Boolean).join(' et ');
 
