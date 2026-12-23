@@ -197,6 +197,7 @@ import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpr
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
+import { capGroups, closedAreas, cutIntact, strokeCutLost } from './drawing/cut-guards';
 import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -10972,6 +10973,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     send(1);
   }, [enqueueOperations, members, sync]);
 
+  /** Un passage de gomme ne se rejoue que sur le dessin qu’il a laissé, et sur un serveur qui le connaît ; sinon l’étape s’en va. */
+  const cutUnavailable = useCallback((entry: HistoryEntry, direction: 'undo' | 'redo') => {
+    if (!entry.strokeCut || !sync.ready) return false;
+    if (sync.strokeCuts && cutIntact(direction === 'undo' ? entry.redo : entry.undo, id => getProjectedObject(sync, id))) return false;
+    (direction === 'undo' ? setUndoHistory : setRedoHistory)(history => history.filter(candidate => candidate !== entry));
+    setNotice(sync.strokeCuts ? `Ce dessin a changé depuis. Ce passage de gomme ne peut plus être ${direction === 'undo' ? 'annulé' : 'rétabli'}.`
+      : 'Cette version du serveur ne reprend pas un passage de gomme.');
+    return true;
+  }, [sync]);
+
   const undoStep = useCallback((step: number) => {
     const entry = undoHistory.find(({ order }) => order === step);
     if (!canEdit || !entry || recoveringRemoved.current || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
@@ -11018,6 +11029,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
     if (cursorChatPrivate.current && entry.undo.some(writesText)) { setNotice('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.'); return; }
+    if (cutUnavailable(entry, 'undo')) return;
     if (restyledSince(entry.redo, id => getProjectedObject(sync, id))) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.');
@@ -11032,7 +11044,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const guardedLayout = stickyResize || Boolean(entry.area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
-    const reject = retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
+    const reject = entry.strokeCut ? (_message?: string, code?: string) => {
+      if (strokeCutLost(code)) setUndoHistory(history => history.filter(candidate => candidate !== entry));
+    } : retireOnConflict || entry.connectedShape ? (_message?: string, code?: string) => {
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop'
         || code === 'pictogram_unavailable') return;
       if (guardedLayout && (!code || !staleLayoutHistoryCodes.has(code) && !(entry.area && refusedAreaCodes.has(code)))) return;
@@ -11081,7 +11095,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
-    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
+    resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
 
   const redoStep = useCallback(() => {
     const entry = redoHistory.at(-1);
@@ -11132,6 +11146,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       void duplicateWorkshopShape(entry.workshopShapeCopy.sourceIds, entry.workshopShapeCopy.observedRevision, { redo: entry });
       return;
     }
+    if (cutUnavailable(entry, 'redo')) return;
     if (entry.richText) { void changeRichTextHistory(entry, 'redo'); return; }
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
@@ -11209,7 +11224,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const guardedLayout = stickyResize || Boolean(entry.area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
       || operations.some(isFrameAppearance) || operations.some(isStickySelectionFormat) || operations.some(isMindMapStyle) || operations.some(isConnectionStyle) || operations.some(isStickyStyle) || operations.some(isImageSizeEdit) || operations.some(isTextResize);
     const retireOnConflict = guarded || Boolean(connectedShape) || guardedLayout || operations.some(op => op.kind === 'update' && op.expectedText !== undefined);
-    const reject = retireOnConflict ? (_message?: string, code?: string) => {
+    const reject = entry.strokeCut ? (_message?: string, code?: string) => {
+      if (strokeCutLost(code)) setRedoHistory(history => history.filter(candidate => candidate !== entry));
+    } : retireOnConflict ? (_message?: string, code?: string) => {
       if (connectedShape?.drop && code === 'connector_drop_out_of_bounds') return;
       if (code === 'prototype_branch_interrupted' || code === 'prototype_branch_private_workshop' || code === 'text_background_unavailable' || code === 'board_tags_private_workshop'
         || code === 'pictogram_unavailable') return;
@@ -11228,7 +11245,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (queued && !entry.atomic && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
-  }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
+  }, [canEdit, cutUnavailable, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync]);
 
@@ -11827,8 +11844,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       followTypedText(sync, operation.id);
       return true;
     }
-    if (operation.kind === 'create' && sketch.current && !cursorChatPrivate.current) {
-      const { stroke, joined, groupId } = joinSketch(sketch.current, operation.object, id => getProjectedObject(sync, id));
+    if (operation.kind === 'create' && operation.object.type === 'pen' && sketch.current && !cursorChatPrivate.current) {
+      const { stroke, joined, groupId } = joinSketch(sketch.current, operation.object, id => getProjectedObject(sync, id), id => awaitsBatch(sync, id));
       const [placed] = placeInAreas([stroke]);
       return enqueueOperations([...joined.map(objectId => newOperation({ kind: 'update', objectId, patch: { groupId } })), { ...operation, object: placed }]);
     }
@@ -12699,13 +12716,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const eraseStrokes = useCallback<NonNullable<CanvasProps['onEraseStrokes']>>((ids, cuts) => {
     if (!canEdit || ids.length > 200) return false;
+    const scene = projectObjects(sync);
     const strokes = ids.map(id => getProjectedObject(sync, id))
       .filter((object): object is BoardObject => !!object && object.type === 'pen' && !object.locked);
     const groups = new Set(strokes.flatMap(object => object.groupId ? [object.groupId] : []));
-    const lockedGroups = new Set(groups.size ? projectObjects(sync).flatMap(object =>
+    const lockedGroups = new Set(groups.size ? scene.flatMap(object =>
       object.locked && object.groupId && groups.has(object.groupId) ? [object.groupId] : []) : []);
     const added: BoardObject[] = [];
-    const operations = strokes.filter(stroke => !stroke.groupId || !lockedGroups.has(stroke.groupId)).map(stroke => {
+    const closed = closedAreas(scene);
+    const free = strokes.filter(stroke => !stroke.groupId || !lockedGroups.has(stroke.groupId));
+    const erasable = free.filter(stroke => !closed(stroke.frameParentId, (cuts?.get(stroke.id)?.length ?? 0) - 1));
+    if (erasable.length < free.length) setNotice('Une zone verrouillée ou pleine garde ses traits entiers. Choisissez « Trait entier » pour les effacer.');
+    if (!erasable.length) return false;
+    const operations = erasable.map(stroke => {
       const pieces = cuts?.get(stroke.id);
       if (!pieces?.length) return newOperation({ kind: 'delete', objectId: stroke.id });
       const cut = strokePieces(stroke, pieces, sketch.current?.ids.has(stroke.id) ? sketch.current.groupId : undefined);
@@ -12715,7 +12738,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Sans reste, la gomme retire des traits comme une suppression ordinaire, même hors connexion.
     if (operations.every(({ kind }) => kind === 'delete')) return enqueueOperations(operations);
     if (!sync.strokeCuts || !canSendNow()) { setNotice('Reconnectez le tableau pour effacer une partie d’un trait.'); return false; }
-    return enqueueOperations([...operations, ...added.map(object => newOperation({ kind: 'create', object }))], true, { strokeCut: true, accept: () => {
+    if (cursorChatPrivate.current) { setNotice('Pendant le mode privé, un trait ne se coupe pas. Choisissez « Trait entier » pour l’effacer.'); return false; }
+    return enqueueOperations([...operations, ...capGroups(added, scene).map(object => newOperation({ kind: 'create', object }))], true, { strokeCut: true, accept: () => {
       if (sketch.current && operations.some(operation => sketch.current!.ids.has(operationObjectId(operation)))) for (const { id } of added) sketch.current.ids.add(id);
     } });
   }, [canEdit, enqueueOperations, sync]);

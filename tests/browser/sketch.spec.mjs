@@ -20,6 +20,12 @@ async function pencil(page) {
   } };
 }
 
+/** Milieu d’un objet dans une vue à 100 %, centrée sur l’origine. */
+async function centre(page, { x, y, w, h }) {
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  return { x: box.width / 2 + x + w / 2, y: box.height / 2 + y + h / 2 };
+}
+
 const stroke = (y, extra) => ({ id: randomUUID(), type: 'pen', x: -200, y, w: 400, h: 0, points: [{ x: 0, y: 0 }, { x: 400, y: 0 }], strokeWidth: 4, ...extra });
 
 async function imported(page, objects) {
@@ -118,6 +124,36 @@ test('the eraser removes only what it touches, in one undo, and never a locked s
   await expect.poll(async () => (await read()).length).toBe(21);
 });
 
+test('the eraser keeps its size on screen, zoomed out and zoomed in', async ({ page }) => {
+  await register(page, 'Hugo Loupe');
+  const canvas = page.getByTestId('board-canvas');
+  const percent = async () => parseInt(await page.locator('.zoom-percent').textContent(), 10);
+  for (const [wheel, reached] of [[200, zoom => zoom <= 30], [-200, zoom => zoom >= 350]]) {
+    const read = reader(page, await imported(page, [stroke(0)]));
+    const { move, drag } = await pencil(page);
+    await move(0, 0);
+    await page.keyboard.down('Control');
+    for (let turn = 0; turn < 40 && !reached(await percent()); turn += 1) {
+      await page.mouse.wheel(0, wheel);
+      await page.waitForTimeout(40);
+    }
+    await page.keyboard.up('Control');
+    await startDrawing(page);
+    await tool(page, 'Gomme').click();
+    await expect(canvas).toBeVisible();
+    await drag([0, -40], [0, 40]);
+    await expect.poll(async () => (await read()).length).toBe(2);
+    // Le zoom s’anime : il se lit une fois arrêté.
+    const zoom = await percent();
+    expect(reached(zoom), `zoom ${zoom}`).toBe(true);
+    const left = (await read()).reduce((total, { w }) => total + w, 0);
+    // Quatorze pixels d’écran, et l’épaisseur du trait qui, elle, suit le zoom.
+    expect((400 - left - 4) * zoom / 100).toBeGreaterThan(13);
+    expect((400 - left - 4) * zoom / 100).toBeLessThan(15);
+    await finish(page);
+  }
+});
+
 test('two people erasing the same stroke never duplicate what is left', async ({ page, browser, baseURL }) => {
   await register(page, 'Dorian Premier');
   const id = await imported(page, [stroke(0)]);
@@ -138,8 +174,12 @@ test('two people erasing the same stroke never duplicate what is left', async ({
     }
     await Promise.all(pages.map(view => view.mouse.up()));
     await expect.poll(async () => (await read()).length).toBeGreaterThan(1);
-    // Une seule des deux gommes passe, ou les deux l’une après l’autre : la longueur totale ne dépasse jamais le trait.
-    await expect.poll(async () => (await read()).reduce((total, { w }) => total + w, 0)).toBeLessThan(400);
+    await expect(other.locator('#connection-status')).toContainText('En direct');
+    // Une seule des deux gommes passe, ou les deux l’une après l’autre : deux ou trois morceaux, exactement ce qui reste du trait.
+    const lengths = async () => (await read()).map(({ w }) => Math.round(w)).sort((a, b) => a - b).join(' ');
+    await expect.poll(lengths).toMatch(/^(91 291|91 91 182)$/u);
+    await page.waitForTimeout(500);
+    expect(await lengths()).toMatch(/^(91 291|91 91 182)$/u);
   } finally { await context.close(); }
 });
 
@@ -181,4 +221,45 @@ test('shapes and connectors answer to everyday words in both languages', async (
   }
   await search.fill('cercle');
   await expect(shape('Carré')).toHaveCount(0);
+});
+
+test('a cut someone changed is not undone over them, and the step before stays reachable', async ({ page }) => {
+  await register(page, 'Irène Annule');
+  const id = await imported(page, [stroke(0), stroke(80)]);
+  const read = reader(page, id);
+  const { drag } = await pencil(page);
+  await startDrawing(page);
+  await tool(page, 'Gomme').click();
+  await drag([0, 60], [0, 100]);
+  await expect.poll(async () => (await read()).length).toBe(3);
+  await drag([0, -20], [0, 20]);
+  await expect.poll(async () => (await read()).length).toBe(4);
+  const piece = (await read()).find(({ x, y }) => x > 0 && y === 0);
+  // Une autre page du même compte recolore un des morceaux.
+  const other = await page.context().newPage();
+  await openAtStartView(other, id, undefined, page);
+  await other.getByTestId('board-canvas').click({ position: await centre(other, piece) });
+  await other.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await read()).find(object => object.id === piece.id).y).not.toBe(0);
+  const moved = (await read()).find(object => object.id === piece.id);
+  await other.close();
+  await tool(page, 'Annuler (Ctrl+Z)').click();
+  await expect(page.getByText('Ce dessin a changé depuis. Ce passage de gomme ne peut plus être annulé.', { exact: true })).toBeVisible();
+  expect((await read()).find(object => object.id === piece.id)).toEqual(moved);
+  await tool(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await read()).length).toBe(3);
+});
+
+test('a locked area keeps its stroke whole while the same pass cuts the others', async ({ page }) => {
+  await register(page, 'Jeanne Zone');
+  const zone = { id: randomUUID(), type: 'frame', x: -300, y: 40, w: 600, h: 200, text: 'Zone', locked: true };
+  const inside = stroke(140, { frameParentId: zone.id });
+  const read = reader(page, await imported(page, [stroke(-60), zone, inside]));
+  const { drag } = await pencil(page);
+  await startDrawing(page);
+  await tool(page, 'Gomme').click();
+  await drag([0, -90], [0, 180]);
+  await expect.poll(async () => (await read()).filter(({ type }) => type === 'pen').length).toBe(3);
+  expect((await read()).find(({ id }) => id === inside.id).w).toBe(400);
+  await expect(page.getByText('Une zone verrouillée ou pleine garde ses traits entiers. Choisissez « Trait entier » pour les effacer.', { exact: true })).toBeVisible();
 });

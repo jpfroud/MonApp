@@ -22,7 +22,19 @@
 - Croquis = groupe existant. Écarté : un nouveau type d’objet. Aucun contrat, exports et copie marchent déjà.
 - Un dessin repris plus tard fait un second croquis. Écarté : le joindre au premier. Grouper les deux reste possible.
 - Marqueur ajouté. Écarté : deux pointes. La référence interne le cite, l’aide ne nomme pas les pointes : à confirmer d’un regard par le propriétaire.
+- Le groupe naît au deuxième trait, dans la même étape d’annulation, et non à la fermeture de l’outil. Rien ne se perd si la page se ferme ; un trait seul reste un objet ordinaire.
+- Gomme par touches : le plus long morceau garde l’objet et ses commentaires, les autres sont des traits neufs. Le serveur compare la révision vue : deux gommes sur un même trait n’en doublent pas les restes. Écarté : effacer puis redessiner, qui perdait l’objet.
+- Chez un visiteur, ce qui reste est redessiné et le trait d’origine supprimé : la liste fermée de ce qu’il peut modifier n’accepte pas la réécriture d’un tracé, et elle n’a pas changé. Seul ajout : son trait neuf peut entrer dans un groupe fait seulement de traits non verrouillés, sans quoi son croquis ne se grouperait pas.
+- La gomme par touches demande le direct. Hors connexion, un avis le dit et rien ne s’efface ; « Trait entier » marche toujours.
 
 **Vérifier.** Croquis de 1, 10 et 200 traits : agrandir, tourner, dupliquer, exporter, plan, zone, verrou, manche privée ; annuler. Gomme au milieu, en boucle, sur dix traits, sur un trait verrouillé, à 25 et 400 % ; deux personnes gomment le même trait. Rotation à 15, 45, 90 et 200° : poignées, liaison accrochée, texte, repères, exports. Libellé : trois tracés, objets déplacés, liaison retournée. Page ancienne ouverte, puis retour. 390 px, clavier. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat, première tranche.** Points 1, 2, 3 et 7, et la recherche du point 5. Restent hors tranche : tourner un croquis et l’ajouter au plan (point 1). Commande du direct `op-batch-stroke-cut`, annoncée par `strokeCuts` dans `snapshot` ; ni table, ni champ, ni dépendance. Essais : `tests/product/stroke-cut.test.mjs`, `tests/browser/sketch.spec.mjs`, `visitor-tools`, `eraser`, `canvas-context-menu`. Barre de dessin et réglages de la gomme regardés en 1440, 390 et 320 px.
+
+**Reprise.** T52 reste ouverte.
+1. *Un seul drapeau de `snapshot`* pour les points 4, 6 et les bulles ; sans lui, ces choix sont absents. Les objets enregistrés doivent rester lisibles par `21e63d8` : c’est la première question à régler, avant tout code.
+2. *Tourner* : `isShapeRotationTarget` refuse les autres formes, les images et tout objet groupé ; le déclencheur SQL `shapeRotationSchema` exige un permis pour changer `groupId` ou `shape` d’un objet tourné. Un trait peut tourner sans contrat, par réécriture de ses points.
+3. *Bulles, cylindre, nuage* : ces formes n’existent pas. Leur recherche ne trouve donc rien ; ajouter leurs mots dans `src/shape-words.ts` avec les formes.
+4. *Liaisons* : la session du lot 41 touche aussi ce code ; accord du 23 décembre : le lot 41 écrit `labelPosition` (0 à 1, absent = milieu) et le drapeau `shapeLinkChoices`, et prévient ce lot, qui les reprend. Fonctions proposées dans `src/connection-line.ts` : `connectionPointAt` et `connectionPositionAt`.
+5. *Croquis dans le plan* : `eligiblePin` (`server/presentation-outline.mjs`) refuse tout objet qui a un `groupId`.
+6. *Non vérifié* : export d’un croquis, croquis de 200 traits, manche privée à la gomme.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strokeCutInput } from '../../server/stroke-cut.mjs';
+import { capGroups, closedAreas, cutIntact, strokeCutLost } from '../../src/drawing/cut-guards.ts';
 import { joinSketch, newSketch, sketchLimit } from '../../src/drawing/sketch.ts';
 import { cutStroke, strokePieces } from '../../src/drawing/stroke-cut.ts';
 
@@ -68,4 +69,56 @@ test('le lot de la gomme n’accepte que des traits, chacun une fois', () => {
     assert.throws(() => strokeCutInput(cut(operations)), { status: 400 });
   }
   assert.throws(() => strokeCutInput({ ...cut([update]), observedRevision: -1 }), { status: 400 });
+});
+
+test('un trait neuf n’attend pas ceux qui se synchronisent', () => {
+  const sketch = newSketch();
+  const first = { id: '1', type: 'pen' };
+  joinSketch(sketch, first, () => first);
+  const held = joinSketch(sketch, { id: '2', type: 'pen' }, id => id === '1' ? first : undefined, id => id === '1');
+  assert.deepEqual(held.joined, []);
+  const later = joinSketch(sketch, { id: '3', type: 'pen' }, id => ({ 1: first, 2: held.stroke })[id]);
+  assert.deepEqual(later.joined, ['1']);
+  assert.equal(later.stroke.groupId, held.stroke.groupId);
+});
+
+test('le reste le plus long garde l’objet, même tracé avec moins de points', () => {
+  const dense = Array.from({ length: 30 }, (_, index) => at(index / 10));
+  assert.equal(strokePieces({ id: 'trait', type: 'pen', x: 0, y: 0, w: 200, h: 0 }, [dense, [at(20), at(200)]]).kept.w, 180);
+});
+
+test('des morceaux au-delà de 200 forment un second dessin', () => {
+  const others = Array.from({ length: 150 }, (_, index) => ({ id: `a${index}`, type: 'pen', groupId: 'croquis' }));
+  const pieces = capGroups(Array.from({ length: 60 }, (_, index) => ({ id: `b${index}`, type: 'pen', groupId: 'croquis' })), others);
+  const sizes = Map.groupBy([...others, ...pieces], ({ groupId }) => groupId);
+  assert.deepEqual([...sizes.values()].map(({ length }) => length), [200, 10]);
+});
+
+test('une zone verrouillée ou pleine garde ses traits entiers', () => {
+  const frame = (id, fields) => ({ id, type: 'frame', ...fields });
+  const closed = closedAreas([frame('tenue', { locked: true }), frame('racine'), frame('pleine', { frameParentId: 'racine' }),
+    ...Array.from({ length: 597 }, (_, index) => ({ id: `n${index}`, type: 'sticky', frameParentId: 'pleine' }))]);
+  assert.equal(closed('tenue', 1), true);
+  assert.equal(closed('tenue', 0), false);
+  assert.equal(closed(undefined, 5), false);
+  assert.equal(closed('pleine', 1), false);
+  assert.equal(closed('pleine', 1), true);
+});
+
+test('annuler une coupe suppose un dessin resté tel quel', () => {
+  const piece = { id: 'reste', type: 'pen', x: 60, y: 0, w: 40, h: 0, color: '#223344' };
+  const left = [{ kind: 'update', objectId: 'trait', patch: { w: 40 } }, { kind: 'create', object: piece }, { kind: 'delete', objectId: 'parti' }];
+  const intact = changes => {
+    const objects = new Map(Object.entries({ trait: { id: 'trait', w: 40 }, reste: { ...piece, frameParentId: null }, ...changes }));
+    return cutIntact(left, id => objects.get(id));
+  };
+  assert.equal(intact(), true);
+  assert.equal(intact({ reste: { ...piece, color: '#ff0000' } }), false);
+  assert.equal(intact({ reste: { ...piece, locked: true } }), false);
+  assert.equal(intact({ reste: undefined }), false);
+  assert.equal(intact({ trait: { id: 'trait', w: 100 } }), false);
+  assert.equal(intact({ parti: { id: 'parti' } }), false);
+  assert.equal(strokeCutLost('stroke_cut_changed'), true);
+  assert.equal(strokeCutLost('workshop_tool_restricted'), false);
+  assert.equal(strokeCutLost(), false);
 });

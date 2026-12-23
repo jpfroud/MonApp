@@ -43,11 +43,13 @@ function erasedSpan(a: Point, b: Point, from: Point, to: Point, radius: number):
   return [edge(0), edge(1)];
 }
 
-function visible(piece: Stroke) {
+function lengthOf(piece: Stroke) {
   let length = 0;
   for (let index = 1; index < piece.length; index += 1) length += Math.hypot(piece[index].x - piece[index - 1].x, piece[index].y - piece[index - 1].y);
-  return length >= shortestPiece;
+  return length;
 }
+
+const visible = (piece: Stroke) => lengthOf(piece) >= shortestPiece;
 
 /** Ce qui reste d’un trait après un passage de gomme ; `undefined` si elle ne l’a pas touché. */
 export function cutStroke(points: Stroke, from: Point, to: Point, radius: number): Point[][] | undefined {
@@ -84,7 +86,7 @@ export function pieceGeometry(piece: Stroke, origin: Point): Pick<BoardObject, '
  * Coupé en plusieurs, un trait seul reste un seul dessin : ses morceaux forment un groupe.
  */
 export function strokePieces(stroke: BoardObject, pieces: readonly Stroke[], sketchId: string = crypto.randomUUID()) {
-  const [kept, ...others] = [...pieces].sort((a, b) => b.length - a.length);
+  const [kept, ...others] = [...pieces].sort((a, b) => lengthOf(b) - lengthOf(a));
   const group = others.length && !stroke.groupId ? { groupId: sketchId } : {};
   return { kept: { ...pieceGeometry(kept, stroke), ...group },
     added: others.map((piece): BoardObject => ({ ...stroke, ...group, id: crypto.randomUUID(), ...pieceGeometry(piece, stroke) })) };

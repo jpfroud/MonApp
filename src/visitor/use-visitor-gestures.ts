@@ -20,8 +20,10 @@ import { tableCopyPoint } from '../table-structure';
 import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import { joinSketch, type Sketch } from '../drawing/sketch';
+import { capGroups, closedAreas } from '../drawing/cut-guards';
 import { strokePieces } from '../drawing/stroke-cut';
-import type { VisitorEdit } from './edits';
+import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
+import { visitorEditLimit, type VisitorEdit } from './edits';
 import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
 import { fitToView, keepInView, type PhoneView } from '../view-fit';
@@ -163,7 +165,18 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     if (sent) select([]);
   }
 
-  function erase(ids: readonly string[], cuts?: ReadonlyMap<string, Point[][]>) {
+  function erase(touched: readonly string[], cuts?: ReadonlyMap<string, Point[][]>) {
+    const closed = closedAreas(objects);
+    const mixed = new Set(objects.flatMap(({ groupId, type, locked }) => groupId && (type !== 'pen' || locked) ? [groupId] : []));
+    // Un morceau redessiné sortirait de sa zone fermée, ou d’un groupe qui tient autre chose que des traits : ce trait-là reste entier.
+    const ids = cuts ? touched.filter(id => {
+      const stroke = objects.find(object => object.id === id);
+      const pieces = cuts.get(id)?.length ?? 0;
+      return !pieces || !stroke || !(stroke.groupId && mixed.has(stroke.groupId)) && !closed(stroke.frameParentId, pieces);
+    }) : touched;
+    // Un envoi accepté efface le message affiché : celui-ci vient donc après.
+    const explain = () => { if (ids.length < touched.length) say('Un trait d’une zone fermée ou d’un groupe mixte ne se coupe pas. Choisissez « Trait entier » pour l’effacer.'); };
+    if (!ids.length) { explain(); return false; }
     const cut = cuts && ids.flatMap(id => {
       const stroke = objects.find(object => object.id === id);
       const pieces = cuts.get(id);
@@ -174,15 +187,29 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
       if ('refusal' in removal) say(removal.refusal);
       if (!('edits' in removal)) return false;
       // Un invité ne réécrit pas un tracé existant : ce qui reste est redessiné, et le trait d’origine s’en va.
-      const pieces: VisitorEdit[] = cut.flatMap(({ id, kept, added }) => {
+      const drawn = cut.flatMap(({ id, kept, added }) => {
         const stroke = objects.find(object => object.id === id)!;
-        return [{ ...stroke, ...kept, id: crypto.randomUUID() }, ...added]
-          .map(object => ({ id: crypto.randomUUID(), kind: 'create' as const, object }));
+        // Ne repartent que les champs qu’un invité peut donner, et ceux qui rangent le trait à sa place.
+        return [{ ...stroke, ...kept, id: crypto.randomUUID() }, ...added].map(piece => Object.fromEntries(Object.entries(piece)
+          .filter(([field, value]) => value != null && (visitorCreationFields.get('pen')?.has(field)
+            || ['id', 'type', 'groupId', 'frameParentId'].includes(field)))) as unknown as BoardObject);
       });
-      return submit([...pieces, ...removal.edits], { whole: true });
+      const pieces: VisitorEdit[] = capGroups(drawn, objects.filter(({ id }) => !ids.includes(id)))
+        .map(object => ({ id: crypto.randomUUID(), kind: 'create' as const, object }));
+      if (pieces.length + removal.edits.length > visitorEditLimit) {
+        say('Ce passage de gomme touche trop de traits. Reprenez-le en plusieurs fois.');
+        return false;
+      }
+      const sent = submit([...pieces, ...removal.edits], { whole: true });
+      if (sent) explain();
+      return sent;
     }
     const gesture = removalGesture(objects, ids);
-    if ('edits' in gesture) return submit(gesture.edits, { whole: true });
+    if ('edits' in gesture) {
+      const sent = submit(gesture.edits, { whole: true });
+      if (sent) explain();
+      return sent;
+    }
     if ('refusal' in gesture) say(gesture.refusal);
     return false;
   }

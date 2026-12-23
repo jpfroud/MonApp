@@ -5877,7 +5877,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || voting.concerns(boardId, removed)) throw pasteFormChanged();
   }
 
-  /** Les traits gommés sont encore ceux que l’auteur voyait ; leurs verrous se vérifient à l’écriture, comme pour toute modification. */
+  /** Les traits gommés sont encore ceux que l’auteur voyait, et aucun n’est verrouillé : l’écriture ne vérifierait pas le verrou d’une suppression. */
   function checkStrokeCut(board, operations, observedRevision) {
     const boardId = board.id;
     if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw strokeCutChanged();
@@ -5886,7 +5886,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted || row.created_revision > observedRevision
         || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw strokeCutChanged();
-      if (JSON.parse(row.payload).type !== 'pen') throw invalid('La gomme ne change que des traits.');
+      const object = JSON.parse(row.payload);
+      if (object.type !== 'pen') throw invalid('La gomme ne change que des traits.');
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un trait de ce dessin est verrouillé.');
     }
   }
 

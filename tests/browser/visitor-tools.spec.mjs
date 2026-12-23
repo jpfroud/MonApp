@@ -784,3 +784,19 @@ test('a click in the text of a selected object places the caret, except in a tex
     expect(await words(linked.id)).toBe(linked.text);
   });
 });
+
+test('a guest cuts a stroke pasted by a member and leaves a mixed group whole', async ({ browser }) => {
+  const pen = (y, extra) => ({ id: newId(), type: 'pen', x: -200, y, w: 400, h: 0, points: [{ x: 0, y: 0 }, { x: 400, y: 0 }], color: '#223344', strokeWidth: 4, ...extra });
+  const groupId = newId();
+  const pasted = pen(-60, { locked: false });
+  const grouped = pen(60, { groupId });
+  const note = { id: newId(), type: 'sticky', x: 260, y: 40, w: 160, h: 160, text: 'Groupé', color: '#fff1a5', groupId };
+  await visit(browser, { objects: [pasted, grouped, note] }, async ({ guest, objects, stage }) => {
+    await visitorTool(guest, 'draw').click();
+    await guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: 'Gomme', exact: true }).click();
+    await stage.drag([0, -90], [0, 90]);
+    await expect.poll(async () => (await objects('pen')).length).toBe(3);
+    expect((await objects('pen')).find(({ id }) => id === grouped.id)).toMatchObject({ w: 400, groupId });
+    await expect(guest.getByText('Un trait d’une zone fermée ou d’un groupe mixte ne se coupe pas. Choisissez « Trait entier » pour l’effacer.', { exact: true })).toBeVisible();
+  });
+});
