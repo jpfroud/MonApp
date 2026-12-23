@@ -1,0 +1,140 @@
+import { drawingOffset, pictogramColor, pictogramPrefix } from '../../server/icons/color.mjs';
+
+/** Le tracé d’une icône, sur une grille de 24. Il vient toujours de la liste fermée du serveur, jamais du tableau. */
+type Tracing = { d: string; path?: Path2D };
+export type PlacedIcon = { color: string; tracing: Tracing };
+type Drawing = { data: string; tracing?: Tracing; asked?: Promise<void>; refused?: boolean; failures: number; retryAt: number };
+
+/** Longueur au-delà de laquelle une image n’est pas une icône posée. */
+const maxLength = 6_000;
+const keptUrls = 5_000;
+const batchSize = 48;
+/** Attente avant de redemander un tracé qui n’est pas venu : hors ligne, ou serveur d’une version précédente. */
+const patience = [15_000, 60_000, 300_000];
+
+const icons = new Map<string, { color: string; drawing: Drawing } | null>();
+const drawings = new Map<string, Drawing>();
+const tracings = new Map<string, Tracing>();
+const listeners = new Set<() => void>();
+let queue: Drawing[] = [];
+/** Faux dans un tableau intégré à un autre site : sa politique de sécurité n’autorise que son propre contenu. */
+let reachable = true;
+export function keepIconImages() { reachable = false; }
+
+let next: Promise<void> | undefined;
+
+function iconOf(url: string) {
+  if (!reachable || url.length > maxLength || !url.startsWith(pictogramPrefix)) return null;
+  let icon = icons.get(url);
+  if (icon !== undefined) return icon;
+  const color = pictogramColor(url);
+  if (icons.size >= keptUrls) {
+    icons.clear();
+    drawings.clear();
+  }
+  if (!color) icon = null;
+  else {
+    const data = url.slice(drawingOffset);
+    const drawing = drawings.get(data) ?? { data, failures: 0, retryAt: 0 };
+    drawings.set(data, drawing);
+    icon = { color, drawing };
+  }
+  icons.set(url, icon);
+  return icon;
+}
+
+/** Demande ensemble les tracés réclamés par un même dessin du tableau. */
+function ask(drawing: Drawing) {
+  queue.push(drawing);
+  next ??= new Promise<void>(resolve => { setTimeout(resolve); }).then(() => {
+    const asked = queue;
+    queue = [];
+    next = undefined;
+    return trace(asked);
+  });
+  drawing.asked = next;
+}
+
+async function trace(asked: readonly Drawing[]) {
+  for (let from = 0; from < asked.length; from += batchSize) {
+    const batch = asked.slice(from, from + batchSize);
+    try {
+      const { recognizeIcon, sameDrawing } = await import('./recognize-icon.ts');
+      const named = batch.map(drawing => ({ drawing, id: recognizeIcon(drawing.data) }));
+      const missing = new Set(named.flatMap(({ id }) => id && !tracings.has(id) ? [id] : []));
+      if (missing.size) {
+        const response = await fetch('/api/icons?ids=' + [...missing].sort().join(','), { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+        if (!response.ok) throw new Error('Tracés d’icônes indisponibles.');
+        const { paths } = await response.json() as { paths: Record<string, unknown> };
+        for (const id of missing) {
+          const d = Object.hasOwn(paths, id) ? paths[id] : undefined;
+          // Un point est un trait de longueur nulle, que certains canevas ne dessinent pas.
+          if (typeof d === 'string' && /^[a-z\d .-]+$/iu.test(d)) tracings.set(id, { d: d.replace(/h0(?![\d.])/gu, 'h.001') });
+        }
+      }
+      for (const { drawing, id } of named) {
+        const tracing = id === undefined ? undefined : tracings.get(id);
+        if (tracing && sameDrawing(drawing.data, id!, tracing.d)) drawing.tracing = tracing;
+        else drawing.refused = true;
+      }
+    } catch {
+      for (const drawing of batch) drawing.retryAt = Date.now() + patience[Math.min(drawing.failures++, patience.length - 1)];
+    }
+    for (const drawing of batch) drawing.asked = undefined;
+    for (const listener of listeners) listener();
+  }
+}
+
+/** Le tracé d’une icône posée. `undefined` pour toute autre image, une icône retouchée, ou un tracé qui n’est pas encore là : l’image du tableau sert alors. */
+export function placedIcon(url: string | undefined): PlacedIcon | undefined {
+  const icon = url ? iconOf(url) : null;
+  if (!icon) return;
+  const { color, drawing } = icon;
+  if (drawing.tracing) return { color, tracing: drawing.tracing };
+  if (!drawing.refused && !drawing.asked && Date.now() >= drawing.retryAt) ask(drawing);
+}
+
+/** Attend les tracés des icônes d’un export. Au-delà du délai, l’export garde l’image. */
+export async function loadPlacedIcons(objects: readonly { type: string; url?: string }[], delay = 5_000) {
+  const waited = new Set<Promise<void>>();
+  for (const { type, url } of objects) {
+    const icon = type === 'image' && url ? iconOf(url) : null;
+    if (!icon || icon.drawing.tracing || icon.drawing.refused) continue;
+    if (!icon.drawing.asked) ask(icon.drawing);
+    waited.add(icon.drawing.asked!);
+  }
+  if (!waited.size) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([Promise.all(waited), new Promise(resolve => { timer = setTimeout(resolve, delay); })]);
+  clearTimeout(timer);
+}
+
+export function onPlacedIcons(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Dessine l’icône dans un carré, à la finesse du canevas. */
+export function strokePlacedIcon(context: CanvasRenderingContext2D, { color, tracing }: PlacedIcon, x: number, y: number, side: number) {
+  tracing.path ??= new Path2D(tracing.d);
+  context.save();
+  context.translate(x, y);
+  context.scale(side / 24, side / 24);
+  context.lineWidth = 2;
+  context.lineCap = context.lineJoin = 'round';
+  context.setLineDash([]);
+  context.strokeStyle = color;
+  context.stroke(tracing.path);
+  context.restore();
+}
+
+/** Attributs SVG du trait d’une icône, sur une grille de 24. */
+export const placedIconMarkup = ({ color, tracing }: PlacedIcon) =>
+  `<path d="${tracing.d}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+/** Source d’une balise `img` : l’icône en SVG si son tracé est connu, sinon l’image du tableau. */
+export function sharpSource(url: string) {
+  const icon = placedIcon(url);
+  return icon ? 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 24 24">${placedIconMarkup(icon)}</svg>`) : url;
+}
