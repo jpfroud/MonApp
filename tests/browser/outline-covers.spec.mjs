@@ -13,7 +13,7 @@ const scene = () => {
   const area = { id: randomUUID(), type: 'frame', text: 'Décision', x: 0, y: 0, w: 420, h: 300 };
   return { area, inside: { id: randomUUID(), type: 'sticky', text: 'On garde le pilote', x: 60, y: 80, w: 140, h: 140, frameParentId: area.id },
     answer: { id: randomUUID(), type: 'sticky', text: 'Réponse 42', x: 520, y: 0, w: 140, h: 140 },
-    question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 140, h: 140 } };
+    question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 100, h: 100 } };
 };
 
 test('whoever facilitates hides a step for everyone, from the first image, until it is revealed', async ({ browser, baseURL, page: owner }) => {
@@ -64,18 +64,35 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await expect(search.getByRole('button', { name: /Question libre/u })).toBeVisible();
     await expect(search.getByText(/pilote|Réponse 42/u)).toHaveCount(0);
     const covered = await curtains(editor).first().boundingBox();
-    const inner = { x: covered.x + covered.width * .3, y: covered.y + covered.height * .5 };
+    // À côté du panneau des post-it, qui recevrait le clic, et assez loin du bord pour que le post-it naisse sous le rideau.
+    const inner = { x: covered.x + covered.width * .65, y: covered.y + covered.height * .5 };
+    const closed = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
     await editor.mouse.dblclick(inner.x, inner.y);
     await expect(selectionMenu(editor)).toHaveCount(0);
     await expect(editor.getByRole('textbox', { name: /Texte/u })).toHaveCount(0);
     await armTool(editor, 'n');
     await editor.mouse.click(inner.x, inner.y);
-    await expect(editor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.')).toBeVisible();
+    await expect(editor.getByText(closed, { exact: true })).toBeVisible();
+    const count = async () => (await (await owner.request.get(board.path)).json()).objects.length;
+    expect(await count()).toBe(4);
 
     // L’éditeur suit le plan sans y toucher. Désigné animateur, il révèle aussitôt l’étape pour tout le monde.
     const editorPlan = await openPlan(editor, board.id);
     await expect(editorPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
     await expect(editorPlan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
+    // Il ne cache rien non plus sous un rideau : le post-it revient à sa place, avec la raison. Dans une zone masquée, personne ne le peut.
+    const curtain = await curtains(editor).first().boundingBox();
+    const at = (x, y) => [curtain.x + x * curtain.width / area.w, curtain.y + y * curtain.height / area.h];
+    for (const [to, reason] of [[[210, 150], closed],
+      [[answer.x + 70, answer.y + 70], 'Ce geste cacherait un contenu sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.']]) {
+      await editor.mouse.move(...at(question.x + 50, question.y + 50));
+      await editor.mouse.down();
+      await editor.mouse.move(...at(...to), { steps: 8 });
+      await editor.mouse.up();
+      await expect(editor.getByText(reason, { exact: true })).toBeVisible();
+    }
+    const { x, y } = (await (await owner.request.get(board.path)).json()).objects.find(({ id }) => id === question.id);
+    expect({ x, y }).toEqual({ x: question.x, y: question.y });
     await facilitateByApi(owner, board.id, editor);
     await button(editorPlan, 'Révéler Décision').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(1);
@@ -85,7 +102,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await button(readerPlan, 'Liste').click();
     await expect(readerPlan.getByText(instruction, { exact: true })).toBeVisible();
     await expect((await openBoardSearch(editor)).getByRole('button', { name: /On garde le pilote/u })).toBeVisible();
-    expect((await (await owner.request.get(board.path)).json()).objects).toHaveLength(4);
+    expect(await count()).toBe(4);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
