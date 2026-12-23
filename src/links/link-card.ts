@@ -1,7 +1,7 @@
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { normalizeObjectLink } from '../../server/object-link.mjs';
 import type { BoardObject, Point } from '../model.ts';
-import { siteOf, splitWebAddresses } from './web-address.ts';
+import { addressEnd, siteOf, splitWebAddresses } from './web-address.ts';
 
 export const canevifCardTitle = 'Tableau Canevif';
 export const linkCardTitleLimit = 80;
@@ -32,6 +32,33 @@ export function canevifLink(href: string, origin: string): CanevifLink | undefin
 /** Lien vers cette page de Canevif qui peut porter un jeton. */
 export const secretLink = (href: string) => canevifLink(href, window.location.origin)?.kind === 'other';
 
+const trailingMarks = new Set('.,;:!?…\'’*)]');
+export const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule sur le tableau pour en faire une carte.';
+
+/**
+ * Lien collé que d’autres peuvent lire. Une adresse de ce Canevif, même en `http`, n’est gardée que si elle désigne un tableau ;
+ * une adresse d’un autre site qui en cache une (redirection d’une messagerie) est refusée.
+ */
+export function sharedLink(href: string, origin: string) {
+  if (!origin || origin === 'null') return href;
+  const url = new URL(href);
+  const hostname = new URL(origin).hostname;
+  if (url.hostname.replace(/\.$/u, '') === hostname) {
+    const own = new URL(url.pathname + url.search + url.hash, origin).href;
+    return canevifLink(own, origin)?.kind === 'board' || url.pathname === '/' && !url.search && !url.hash ? own : undefined;
+  }
+  let hidden = href;
+  for (let turn = 0; turn < 4; turn += 1) {
+    if (hidden.toLowerCase().includes(hostname)) return;
+    try {
+      const next = decodeURIComponent(hidden);
+      if (next === hidden) break;
+      hidden = next;
+    } catch { break; }
+  }
+  return href;
+}
+
 /**
  * Remplace par « Tableau Canevif » toute adresse de ce site qui peut porter un jeton, avec ou sans `https://`.
  * Le texte d’un objet part aux lecteurs, aux visiteurs, à la recherche et aux exports.
@@ -40,7 +67,7 @@ export function withoutSecretLinks(text: string, origin: string) {
   if (!origin || origin === 'null') return text;
   const site = new URL(origin).host.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}.@-])(?:https?://)?${site}(?=[/?#])[^\\s<>"«»“”]*`, 'giu'), found => {
-    const address = found.replace(/[.,;:!?…'’*)\]]+$/u, '');
+    const address = found.slice(0, addressEnd(found, trailingMarks));
     const rest = address.replace(/^https?:\/\//iu, '').replace(/^[^/?#]*/u, '');
     if (!rest || rest === '/') return found;
     let secret = true;

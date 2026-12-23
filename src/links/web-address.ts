@@ -27,6 +27,13 @@ export function siteOf(href: string) {
   return new URL(href).host;
 }
 
+const closingMarks = new Set('.,;:!?…\'’*');
+/** Fin d’une adresse sans la ponctuation qui la suit. Lu à rebours : une longue suite de signes ne coûte qu’un passage. */
+export function addressEnd(text: string, marks: ReadonlySet<string> = closingMarks, end = text.length) {
+  while (end > 0 && marks.has(text[end - 1])) end -= 1;
+  return end;
+}
+
 export type TextPart = { text: string; href?: string };
 
 /** Découpe un texte autour de ses adresses `http(s)` ; la ponctuation qui suit une adresse reste dehors. */
@@ -34,12 +41,16 @@ export function splitWebAddresses(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let last = 0;
   for (const match of text.matchAll(/(?<![\p{L}\p{N}])https?:\/\/[^\s<>"«»“”]+/giu)) {
-    let address = match[0].replace(/[.,;:!?…'’*]+$/u, '');
-    while (/[)\]]$/u.test(address)) {
-      const [open, close] = address.endsWith(')') ? ['(', ')'] : ['[', ']'];
-      if (address.split(open).length >= address.split(close).length) break;
-      address = address.slice(0, -1).replace(/[.,;:!?…'’*]+$/u, '');
+    let end = addressEnd(match[0]);
+    const count = (mark: string) => match[0].slice(0, end).split(mark).length;
+    if (/[)\]]/u.test(match[0][end - 1])) {
+      const spare = { ')': count(')') - count('('), ']': count(']') - count('[') };
+      for (let last = match[0][end - 1]; (last === ')' || last === ']') && spare[last] > 0; last = match[0][end - 1]) {
+        spare[last] -= 1;
+        end = addressEnd(match[0], closingMarks, end - 1);
+      }
     }
+    const address = match[0].slice(0, end);
     const href = normalizeObjectLink(address);
     if (!href) continue;
     if (match.index > last) parts.push({ text: text.slice(last, match.index) });

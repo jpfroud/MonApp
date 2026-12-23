@@ -1,3 +1,4 @@
+import { stillImage } from './images/gif.ts';
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
@@ -70,7 +71,7 @@ function rasterSource(value?: string) {
     switch (match[1].toLowerCase()) {
       case 'png': return bytes.startsWith('\x89PNG\r\n\x1a\n') ? value : undefined;
       case 'jpeg': return bytes.startsWith('\xff\xd8\xff') ? value : undefined;
-      case 'gif': return /^GIF8[79]a/.test(bytes) ? value : undefined;
+      case 'gif': return /^GIF8[79]a/.test(bytes) ? stillImage(value) : undefined;
       case 'webp': return bytes.startsWith('RIFF') && bytes.slice(8, 12) === 'WEBP' ? value : undefined;
       case 'avif': return bytes.slice(4, 8) === 'ftyp' ? value : undefined;
     }
