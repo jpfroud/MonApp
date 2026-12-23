@@ -115,7 +115,7 @@ function OwnershipPanel({ boardId, accountId, members, onTransferred }: Props) {
       </div>
       {step === 'confirm' && target && <div className="board-ownership-confirm" role="group" aria-labelledby={confirmation}>
         <p id={confirmation}><strong>Transférer la propriété à {target.name}{target.email && ` (${target.email})`} ?</strong></p>
-        <p>Cette personne gérera les accès, les invitations et l’archivage du tableau. Vous deviendrez éditeur. Les liens d’invitation existants seront invalidés.</p>
+        <p>Cette personne gérera les accès, les invitations et l’archivage du tableau. Vous deviendrez éditeur. Les liens d’invitation existants seront invalidés et l’accès général repassera à « Restreint ».</p>
         <div className="board-ownership-actions">
           <button ref={cancel} type="button" className="button button-secondary board-ownership-button" disabled={busy} onClick={() => setStep('pick')}>Annuler le transfert</button>
           <button type="button" className="button button-danger board-ownership-button" disabled={busy} onClick={() => void confirmTransfer()}>{busy ? 'Transfert en cours…' : 'Confirmer le transfert'}</button>

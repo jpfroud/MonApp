@@ -25,3 +25,13 @@
 **Vérifier.** Animateur, éditeur, lecteur, visiteur, une arrivée en cours de route. Point 1 : frappe au moment exact du lancement, note neuve, note commune, cellule de tableau ; aucun texte tapé après ne part chez les autres, lu sur le réseau. Vote : 0, 1 et 200 objets, objet supprimé ou verrouillé pendant le vote. Cinquante personnes qui réagissent vite. Un refus testé côté serveur par commande d’animateur. 390 px, clavier. Relecture par `enterprise-reviewer`, et `enterprise-security-reviewer` pour les points 1, 2, 7 et 8.
 
 **Résultat.** À remplir par la sous-session.
+
+**Reprise (23 décembre 2026).** Point 1 lu, rien de codé : aucun fichier de l'application n'a changé pour ce lot. Lu dans le code, pas encore reproduit à l'écran. Les numéros de ligne donnés plus haut sont dépassés ; ceux-ci valent sur `ac65519a`.
+
+- **Où la page l'apprend** : messages `private-workshop-changed` et `snapshot` (`src/App.tsx`, 6716 et 6576). La seule suite donnée à une saisie est dans `src/Canvas.tsx`, 3865 : un texte simple continue dans le même champ, donc dans la note commune ; un texte mis en forme s'arrête, à copier.
+- **Texte invisible** : `data-rich-preview` se règle dans `placeTextCaret` (`src/Canvas.tsx`, 5748), à partir de `draftLabel`. À reproduire d'abord : vérifier s'il est bien retiré quand la mise en forme s'arrête.
+- **Serveur** : seule la création d'un post-it est refusée pendant une manche (`server/store.mjs`, 1735, `sticky_private_workshop`). La modification du texte d'un post-it commun passe. Une page qui n'a pas encore reçu l'annonce envoie donc à tous ce qui est tapé dans l'intervalle : corriger la page seule ne suffit pas.
+- **À réutiliser** : `keepRefusedStickies` (`src/App.tsx`, 4675) fait déjà passer une note refusée, sa saisie et son champ dans une note privée, avec `takeText` et `reclaim(notes, true)`.
+- **Piste, à valider** : à l'annonce, garder le texte déjà envoyé dans la note commune et porter la suite dans une note privée voisine ; une note encore en création est retirée du tableau, après l'enregistrement de la note privée pour ne rien perdre. Côté serveur, refuser un texte de post-it envoyé avant que la page ait vu la manche, sans bloquer une page plus ancienne ni la modification voulue d'une note commune.
+- **Essais à changer** : `tests/browser/private-workshop.spec.mjs`, 462, attend aujourd'hui « Commun, sans coupure » sur le tableau et un brouillon mis en forme à copier. Celui de la cellule et du visiteur (523) attend que la cellule s'enregistre pendant la manche : la fiche ne dit pas de le changer.
+- **Ensuite** : relecture par `enterprise-security-reviewer`, puis points 2 à 8 dans l'ordre.

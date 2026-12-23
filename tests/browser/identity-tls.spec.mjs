@@ -327,6 +327,21 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
       .toEqual({ priorIntentSafe: true, sessionIntent: false, permanentIntent: false });
     await playback.getByRole('button', { name: 'Lire les zones', exact: true }).click();
     await expect(playback.getByRole('status')).toHaveText(`Zone 1 sur 1 · ${frameTitle}`);
+
+    // Un simple lien de tableau survit lui aussi à la connexion d’entreprise, sans partir chez le fournisseur.
+    observeReplayAuthorization = false;
+    await page.goto('/');
+    await chooseAccountCommand(page, 'Se déconnecter');
+    await expect(signIn).toBeVisible();
+    await page.goto(`/?board=${replayBoardId}`);
+    await expect(page.getByText('Identifiez-vous pour ouvrir ce tableau.', { exact: false })).toBeVisible();
+    const [boardAuthorization] = await Promise.all([
+      page.waitForRequest(request => request.url().startsWith(`${issuer}/authorize?`)), signIn.click(),
+    ]);
+    expect(boardAuthorization.url().includes(replayBoardId)).toBe(false);
+    await expect(page).toHaveURL(`${origin}/?board=${replayBoardId}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    expect(await page.evaluate(() => sessionStorage.getItem('monapp-board-sign-in'))).toBeNull();
     expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBe(false);
   } finally {
     await context?.close();

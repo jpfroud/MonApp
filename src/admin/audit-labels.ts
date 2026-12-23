@@ -48,6 +48,8 @@ export const auditLabels: Record<string, string> = {
   'board.invite.created': 'Invitation au tableau créée',
   'board.invite.redeemed': 'Invitation au tableau utilisée',
   'board.invite.cancelled': 'Invitation au tableau annulée',
+  'board.general_access.changed': 'Accès général du tableau modifié',
+  'board.general_access.joined': 'Entrée par le lien du tableau',
   'board.version.renamed': 'Version d’un tableau renommée',
   'board.version.deleted': 'Version supprimée d’un tableau',
   'board.member.role_changed': 'Accès au tableau modifié',

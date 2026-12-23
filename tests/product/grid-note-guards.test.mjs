@@ -80,14 +80,14 @@ test('one command settles a bounded number of notes', () => {
   const written = [];
   let read = 0;
   const writes = createGridAreaWrites({ readObject: (_, id) => objects.get(id), withPermits: (_, __, write) => write(), heldByUndo: () => false,
-    readNotes: (_, grid) => { read += 1; return [...objects.values()].filter(object => object.frameParentId === grid.id); } });
+    holdsOthers: () => false, readMembers: (_, grid) => { read += 1; return [...objects.values()].filter(object => object.frameParentId === grid.id); } });
   const removeFirst = indexes => {
     const operations = indexes.map(index => ({ kind: 'delete', objectId: `${index}-n1` }));
     const changes = writes.observe('tableau', operations);
     return () => writes.settle('tableau', changes, update => written.push(update));
   };
   const all = Array.from({ length: count }, (_, index) => index);
-  assert.throws(removeFirst(all), { code: 'invalid_request', message: /trop de post-it/u });
+  assert.throws(removeFirst(all), { code: 'invalid_request', message: /trop d’objets/u });
   assert.equal(written.length, 0, 'refusé avant la première écriture');
   assert.equal(read, needed, 'et sans ranger les grilles suivantes');
   removeFirst(all.slice(count - needed + 1))();
@@ -164,7 +164,7 @@ test('a grid moved by fractions is still duplicated and restored from a version,
 test('a grid only takes notes it can keep in every copy of the board', { timeout: 12_000 }, async t => {
   const { owner, open, expectOrder } = await gridBoard(t, ids(2).map(id => sticky(id)));
   const author = await open(owner);
-  for (const fields of [{ fromId: 'n1' }, { toId: 'n1' }, { rotation: 10 }, { groupId: 'groupe' }, { type: 'text' }]) {
+  for (const fields of [{ fromId: 'n1' }, { toId: 'n1' }, { rotation: 10 }, { groupId: 'groupe' }, { type: 'frame' }]) {
     const reply = await author.operate({ kind: 'create', object: inGrid('intrus', fields) });
     assert.equal(reply.code, 'grid_area_managed', JSON.stringify(fields));
   }
@@ -295,7 +295,7 @@ test('a note recovered beside a grid at the edge of the board stays within it', 
   assert.equal(copy.status, 201, 'un réimport sait encore le relire');
 });
 
-test('a text or a turned note returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {
+test('a text returns under the notes of an area that has become a grid, a turned note beside it', { timeout: 12_000 }, async t => {
   const zone = { id: 'zone', type: 'frame', text: 'Zone', x: 1500, y: 100, w: 400, h: 400 };
   const [note, text] = [sticky('note', { x: 1520, y: 120, frameParentId: zone.id }), { id: 'texte', type: 'text', text: 'Libre', x: 1520, y: 300, w: 120, h: 40, frameParentId: zone.id }];
   const leaning = sticky('penchee', { x: 1700, y: 300, rotation: 15, frameParentId: zone.id });
@@ -316,10 +316,11 @@ test('a text or a turned note returns beside its area once that area has become 
     assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
   }
   const { byId } = await read();
-  for (const id of ['texte', 'penchee']) {
-    assert.equal(byId.get(id).frameParentId, undefined);
-    assert.ok(byId.get(id).x >= byId.get('zone').x + byId.get('zone').w);
-  }
+  const [grid, back] = [byId.get('zone'), byId.get('texte')];
+  assert.equal(byId.get('penchee').frameParentId, undefined);
+  assert.ok(byId.get('penchee').x >= grid.x + grid.w);
+  const settled = layoutGridArea(grid, [byId.get('note')], [back]);
+  assert.deepEqual([back.frameParentId, back.x, back.y >= settled.below, grid.h], ['zone', 1520, true, settled.h]);
   assert.deepEqual(byId.get('zone').gridArea.noteIds, ['note']);
 });
 

@@ -131,7 +131,8 @@ test('a layout change refuses stale, locked, and unsupported contents without wr
     ['ordre inconnu', [area, ...notes], command => { command.next.noteIds = ['a', 'b', 'x']; }],
     ['déjà libre', [area, ...notes], command => { command.next.noteIds = null; }],
     ['verrouillé', [area, ...notes.slice(0, 2), { ...notes[2], locked: true }], () => {}, 'object_locked'],
-    ['autre objet', [area, ...notes.slice(0, 2), { ...notes[2], type: 'rect' }], () => {}, 'area_layout_unavailable'],
+    ['zone dans la zone', [area, ...notes.slice(0, 2), { ...notes[2], type: 'frame' }], () => {}, 'area_layout_unavailable'],
+    ['forme rangée comme un post-it', [area, ...notes.slice(0, 2), { ...notes[2], type: 'rect' }], () => {}],
   ]) {
     await t.test(label, async t => {
       const f = await fixture(t, objects);
@@ -143,5 +144,44 @@ test('a layout change refuses stale, locked, and unsupported contents without wr
       if (code) assert.equal(refused.data.code, code);
       assert.deepEqual((await f.snapshot()).objects, scene.objects);
     });
+  }
+});
+
+test('a mixed area becomes a grid with its other objects below, and undo returns them', async t => {
+  const others = [
+    { id: 'texte', type: 'text', text: 'Consigne', x: 130, y: 110, w: 120, h: 30, frameParentId: area.id },
+    { id: 'forme', type: 'rect', text: '', x: 300, y: 330, w: 80, h: 60, frameParentId: area.id },
+  ];
+  const f = await fixture(t, [area, ...notes, ...others]);
+  const initial = await f.snapshot();
+  const reply = await f.apply(f.owner, toGrid(initial));
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  const grid = await f.snapshot();
+  // Trois post-it de 100 tiennent sur un rang : les autres objets commencent sous lui, l’un après l’autre.
+  assert.deepEqual([find(grid, 'texte').x, find(grid, 'texte').y, find(grid, 'forme').x, find(grid, 'forme').y], [130, 244, 300, 298]);
+  assert.equal(find(grid, area.id).h, 298 + 60 + 20 - 100);
+  assert.deepEqual(find(grid, area.id).gridArea.noteIds, ['a', 'b', 'c']);
+  const back = { id: randomUUID(), draftScope: grid.draftScope, ...reply.data.receipt.inverse };
+  const undone = await f.apply(f.owner, back);
+  assert.equal(undone.status, 200, JSON.stringify(undone.data));
+  const byId = scene => Object.fromEntries(scene.objects.map(object => [object.id, object]));
+  const free = await f.snapshot();
+  assert.deepEqual(byId(free), byId(initial));
+  const redone = await f.apply(f.owner, { id: randomUUID(), draftScope: free.draftScope, ...undone.data.receipt.inverse });
+  assert.equal(redone.status, 200, JSON.stringify(redone.data));
+  assert.deepEqual(byId(await f.snapshot()), byId(grid));
+});
+
+test('an area holding another area, a split group or a locked shape stays free', async t => {
+  const shape = { id: 'forme', type: 'rect', text: '', x: 130, y: 320, w: 80, h: 60, frameParentId: area.id };
+  for (const [objects, code] of [
+    [[{ id: 'petite', type: 'frame', text: '', x: 120, y: 320, w: 60, h: 60, frameParentId: area.id }], 'area_layout_unavailable'],
+    [[{ ...shape, locked: true }], 'object_locked'],
+    [[{ ...shape, groupId: 'g' }, { ...shape, id: 'seule', x: 900, frameParentId: undefined, groupId: 'g' }], 'frame_layout_changed'],
+  ]) {
+    const f = await fixture(t, [area, ...notes, ...objects.map(({ frameParentId, ...object }) => ({ ...object, ...(frameParentId && { frameParentId }) }))]);
+    const refused = await f.apply(f.owner, toGrid(await f.snapshot()));
+    assert.equal(refused.status, 409, JSON.stringify(refused.data));
+    assert.equal(refused.data.code ?? refused.data.error?.code ?? refused.data.error, code, JSON.stringify(refused.data));
   }
 });

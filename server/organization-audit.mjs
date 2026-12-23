@@ -39,7 +39,7 @@ export const eventTypes = new Set([
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
-  'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.member.role_changed', 'board.group.role_changed',
+  'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.general_access.changed', 'board.general_access.joined', 'board.member.role_changed', 'board.group.role_changed',
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
 const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);

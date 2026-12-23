@@ -96,7 +96,7 @@ export function RemoveRoomDialog({ room, rooms, accountId, restoreFocus, close, 
         {boards > 0 && <li>{gained ? count(gained, 'Une personne gagne', 'personnes gagnent') : 'Personne ne gagne'} l’accès à un tableau ; {lost ? count(lost, 'une personne le perd', 'personnes le perdent') : 'personne ne le perd'}.</li>}
         {promoted > 0 && <li>{count(promoted, 'Une personne aura', 'personnes auront')} plus de droits sur un tableau.</li>}
         {demoted > 0 && <li>{count(demoted, 'Une personne aura', 'personnes auront')} moins de droits sur un tableau.</li>}
-        {boards > 0 && <li>Les invitations en attente et les liens visiteurs de ces tableaux s’arrêtent.</li>}
+        {boards > 0 && <li>Les invitations en attente et les liens visiteurs de ces tableaux s’arrêtent. Leur accès général repasse à « Restreint ».</li>}
         {archived > 0 && <li>Leur propriétaire peut toujours restaurer les tableaux archivés.</li>}
         {!fits && <li><strong>« {target?.name} » n’a pas assez de place. Choisissez un autre salon.</strong></li>}
       </ul>}
@@ -146,7 +146,7 @@ export function LeaveOrganizationDialog({ organization, accountId, restoreFocus,
         <li>{shared ? `${count(shared, '1 tableau partagé', 'tableaux partagés')} avec vous.` : 'Aucun tableau partagé avec vous.'}</li>
         {transferred.length > 0 && <li>{count(transferred.length, 'Votre tableau, qui devient celui', 'tableaux à vous, qui deviennent ceux')} de {heir}&nbsp;:
           <ul className="departure-boards" tabIndex={transferred.length > 5 ? 0 : undefined} aria-label="Tableaux transmis">{transferred.map((board, index) => <li key={index}>{board.name}{board.archived && ' (archivé)'}</li>)}</ul>
-          Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent.</li>}
+          Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. Leur accès général repasse à « Restreint ».</li>}
         <LostNotes notes={notes}/>
       </ul>
       <p className="field-hint">Vos tableaux personnels restent dans votre compte. Pour revenir, il faudra une nouvelle invitation.</p>
