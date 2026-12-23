@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, presentTogether, registerByApi } from './support.mjs';
+import { chooseBarCommand, grantByApi, presentTogether, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
@@ -95,7 +95,7 @@ async function prepareFirstRound(host, readers, openFirst = true) {
   for (const { page } of readers) await button(page, 'Rejoindre la présentation').click();
   await expect(current(host)).toHaveValue(first.id);
 
-  await button(host, 'Quiz de la présentation').press('Enter');
+  await chooseBarCommand(host, 'Quiz de la présentation', 'keyboard');
   await expect(panel(host)).toBeFocused();
   await button(panel(host), 'Nouveau classement de quiz').press('Enter');
   for (const frame of [first, second]) {
@@ -326,7 +326,7 @@ test('a presentation publishes a keyboard-accessible quiz leaderboard with an op
     await expect(panel(reader).getByRole('table').getByRole('row').last()).toContainText(/Joueur [a-f0-9]{16}/u);
     await button(panel(reader), 'Fermer').press('Escape');
     await expect(button(reader, 'Quiz de la présentation')).toBeFocused();
-    await button(page, 'Voile de projection').click();
+    await chooseBarCommand(page, 'Mettre la projection en pause');
     await expect(panel(privateReader)).toHaveCount(0);
     expect((await (await page.request.get(`/api/boards/${board.id}`)).json()).revision).toBe(0);
   } finally { await Promise.all([mobile.close(), other.close()]); }

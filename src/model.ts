@@ -491,7 +491,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -616,7 +616,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; objectConversionLooks?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }

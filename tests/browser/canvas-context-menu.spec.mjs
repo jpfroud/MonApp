@@ -200,7 +200,7 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
   const { canvas, view, writes } = await openBoard(page, boardId);
   const initialView = view();
   await rightAt(canvas, initialView, { x: -220, y: 120 });
-  await action(boardActions(page), 'Ajouter une zone en grille').click();
+  await (await contextCommand(boardActions(page), 'Ajouter une zone en grille')).click();
   await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.gridArea)).toBe(true);
   // La grille se pose sous le pointeur : la vue reste où elle est.
   expect(view()).toEqual(initialView);
@@ -257,7 +257,7 @@ test('a clipboard read started on the canvas is discarded after leaving that edi
   });
 
   await rightAt(canvas, view(), { x: 0, y: 20 });
-  await action(boardActions(page), 'Ajouter un post-it').click();
+  await (await contextCommand(boardActions(page), 'Ajouter un post-it')).click();
   const editor = page.getByTestId('canvas-text-editor');
   await editor.fill('Note créée après le retour au tableau');
   await editor.press('Control+Enter');
@@ -282,7 +282,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
       return (await snapshot(reader, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
     }
     await rightAt(editorBoard.canvas, editorBoard.view(), points[0]);
-    await action(boardActions(page), labels[0]).press('Enter');
+    await (await contextCommand(boardActions(page), labels[0])).press('Enter');
     await expect.poll(() => frameAt('Zone')).toMatchObject({ w: 750, h: 635 });
     const free = await frameAt('Zone');
     expect(Math.abs(free.x - points[0].x)).toBeLessThanOrEqual(1);
@@ -290,7 +290,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     expect(free.gridArea).toBeUndefined();
 
     await rightAt(editorBoard.canvas, editorBoard.view(), points[1]);
-    await action(boardActions(page), labels[1]).click();
+    await (await contextCommand(boardActions(page), labels[1])).click();
     await expect.poll(() => frameAt('Zone en grille')).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await frameAt('Zone en grille');
     expect(Math.abs(grid.x - points[1].x)).toBeLessThanOrEqual(1);
@@ -301,7 +301,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     await rightAt(readerBoard.canvas, readerBoard.view(), { x: -420, y: 205 });
     const readonly = boardActions(reader);
     await expect(readonly).toBeVisible();
-    for (const label of labels) await expect(action(readonly, label)).toHaveCount(0);
+    for (const label of labels) await expect(await contextCommand(readonly, label)).toHaveCount(0);
     expect(await snapshot(reader, boardId)).toEqual(confirmed);
   } finally { await guest.close(); }
 });
@@ -328,13 +328,13 @@ test('background area commands require the entire rectangle inside a fixed canva
   ];
   for (const { label, error } of options) {
     await rightAt(canvas, view(), { x: 300, y: -200 });
-    await action(boardActions(page), label).click();
+    await (await contextCommand(boardActions(page), label)).click();
     await expect(page.getByText(error, { exact: true })).toBeVisible();
     expect(await snapshot(page, boardId)).toEqual(before);
   }
   for (const { label, title, x, y, w, h } of options) {
     await rightAt(canvas, view(), { x, y });
-    await action(boardActions(page), label).click();
+    await (await contextCommand(boardActions(page), label)).click();
     const placed = async () => (await snapshot(page, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
     await expect.poll(placed).toMatchObject({ w, h });
     const object = await placed();
@@ -723,7 +723,7 @@ test('a short right-click adds and edits a note at the pointer, then duplicates 
   await expect(boardMenu).toBeVisible();
   await expect(action(boardMenu, 'Tout afficher')).toBeVisible();
   await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Afficher la grille', exact: true })).toBeVisible();
-  await action(boardMenu, 'Ajouter un post-it').click();
+  await (await contextCommand(boardMenu, 'Ajouter un post-it')).click();
   await expect(boardMenu).toHaveCount(0);
   const editor = page.getByTestId('canvas-text-editor');
   await expect(editor).toBeFocused();
@@ -804,7 +804,7 @@ test('adding a heading from the background menu opens native text at the pointer
     const { canvas, view } = await openBoard(page, boardId);
     const point = { x: -225, y: -82 };
     await rightAt(canvas, view(), point);
-    await action(boardActions(page), 'Ajouter un titre').click();
+    await (await contextCommand(boardActions(page), 'Ajouter un titre')).click();
     const editor = page.getByTestId('canvas-text-editor');
     await expect(editor).toBeFocused();
     await editor.fill('Préparer la revue');
@@ -828,7 +828,7 @@ test('adding a heading from the background menu opens native text at the pointer
     const readBoard = await openBoard(reader, boardId);
     await readBoard.canvas.press('Shift+F10');
     await expect(action(boardActions(reader), 'Tout afficher')).toBeVisible();
-    await expect(action(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
+    await expect(await contextCommand(boardActions(reader), 'Ajouter un titre')).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await readBoard.canvas.press('Control+Alt+KeyH');
     await readBoard.canvas.press('Control+Alt+KeyT');
@@ -837,7 +837,7 @@ test('adding a heading from the background menu opens native text at the pointer
 
     await rightAt(canvas, view(), { x: 365, y: 0 });
     const menu = boardActions(page);
-    await expect(action(menu, 'Ajouter un titre')).toBeVisible();
+    await expect(await contextCommand(menu, 'Ajouter un titre')).toBeVisible();
     await expect.poll(() => boundsReceived).toEqual([]);
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const { draftScope, revision } = await (await page.request.get(`/api/boards/${boardId}`)).json();
@@ -846,7 +846,7 @@ test('adding a heading from the background menu opens native text at the pointer
     });
     expect(bounded.status()).toBe(200);
     await expect.poll(() => boundsReceived).toEqual([{ width: 420, height: 360 }]);
-    await action(menu, 'Ajouter un titre').click();
+    await (await contextCommand(menu, 'Ajouter un titre')).click();
     await expect(page.getByText('Choisissez un point dans la zone visible pour ajouter le titre.', { exact: true })).toBeVisible();
     expect(await snapshot(page, boardId)).toEqual({ revision, objects: [title] });
   } finally { await readerContext.close(); }
@@ -1683,7 +1683,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('End');
-  await expect(boardMenu.getByRole('menuitem', { name: 'Télécharger', exact: true })).toBeFocused();
+  await expect(boardMenu.getByRole('menuitem', { name: 'Importer', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(boardMenu).toHaveCount(0);
   await expect(canvas).toBeFocused();
@@ -2015,7 +2015,7 @@ test('a reader can open the contextual actions without acquiring any board mutat
     await rightAt(canvas, view(), { x: -250, y: -125 });
     const boardMenu = boardActions(reader);
     await expect(boardMenu).toBeVisible();
-    await expect(action(boardMenu, 'Ajouter un post-it')).toHaveCount(0);
+    await expect(await contextCommand(boardMenu, 'Ajouter un post-it')).toHaveCount(0);
     await expect(action(boardMenu, 'Coller ici')).toHaveCount(0);
     await expect(action(boardMenu, 'Tout afficher')).toBeEnabled();
     await reader.keyboard.press('Escape');

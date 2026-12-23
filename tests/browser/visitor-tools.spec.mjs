@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectBoardFocused } from './support.mjs';
+import { contextCommand, expectBoardFocused } from './support.mjs';
 import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -304,8 +304,9 @@ test('a guest keeps only the tools the facilitator leaves to participants, one t
     await expect(editor(guest)).toHaveCount(0);
     await stage.canvas.press('Shift+F10');
     const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
-    await expect(menu.getByRole('menuitem', { name: 'Ajouter un titre', exact: true })).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: 'Ajouter un post-it', exact: true })).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Ajouter un titre')).toBeVisible();
+    await expect(await contextCommand(menu, 'Ajouter un post-it')).toHaveCount(0);
+    await guest.keyboard.press('Escape');
     await guest.keyboard.press('Escape');
 
     // Chaque case ne retire que son outil, à la même place que chez les membres.

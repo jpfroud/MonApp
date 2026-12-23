@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseBarCommand, chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, leaveFullscreen, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -50,7 +50,6 @@ test('presenting fills the screen, and its bar rests until the pointer or the ke
   await open(page, board.id);
   await button(page, 'Présenter').click();
   await shown(page, 'Ouverture');
-  await expect(button(page, 'Quitter le plein écran')).toBeVisible();
   expect(await page.evaluate(() => document.fullscreenElement?.matches('.board-app'))).toBe(true);
 
   const controls = bar(page).locator('.presentation__controls');
@@ -70,8 +69,7 @@ test('presenting fills the screen, and its bar rests until the pointer or the ke
   await expect(controls).toHaveCSS('opacity', '1');
 
   // Quitter le plein écran ne quitte pas la présentation. Échap range d’abord le laser.
-  await button(page, 'Quitter le plein écran').click();
-  await expect(button(page, 'Plein écran')).toBeVisible();
+  await leaveFullscreen(page);
   await shown(page, 'Atelier');
   await button(page, 'Pointeur laser').click();
   await expect(button(page, 'Pointeur laser')).toHaveAttribute('aria-pressed', 'true');
@@ -617,3 +615,72 @@ test('an instruction whose address may imitate another site warns before it open
   await (await opened).close();
   await expect(warning).toHaveCount(0);
 });
+
+for (const [size, viewport, tools, tucked] of [
+  ['grand écran', { width: 1440, height: 900 }, ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation'], []],
+  ['téléphone', { width: 390, height: 844 }, [], ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation']],
+]) {
+  test(`la barre tient sur une ligne et garde l’essentiel, le reste est dans son menu, sur ${size}`, async ({ page, browser, baseURL }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const wide = viewport.width > 840;
+    // Sur téléphone, une page n’a pas toujours le plein écran ; dans Firefox il changerait aussi la largeur de l’essai.
+    if (!wide) await page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }));
+    const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    try {
+      const reader = await context.newPage();
+      const [, email] = await Promise.all([registerByApi(page, 'Lou Animation'), registerByApi(reader, 'Zoé Lecture')]);
+      const steps = [zone('Ouverture', 0), zone('Atelier', 520)];
+      const board = await plannedBoard(page, steps, steps);
+      await grantByApi(page, board.id, email, 'commenter');
+      await Promise.all([open(page, board.id), open(reader, board.id)]);
+      await presentTogether(page);
+      await button(reader, 'Rejoindre la présentation').click();
+      await expect(bar(reader).getByRole('combobox', { name: 'Étape présentée', exact: true })).toBeVisible();
+
+      const names = view => bar(view).locator('.presentation__controls').getByRole('button')
+        .evaluateAll(all => all.map(item => item.getAttribute('aria-label') ?? item.textContent));
+      const menuButton = 'Autres commandes de présentation';
+      expect(await names(page)).toEqual(['Étape précédente', 'Étape suivante', 'Faire suivre', ...tools, menuButton, 'Terminer la présentation']);
+      for (const view of [page, reader]) {
+        const box = await bar(view).locator('.presentation__controls').boundingBox();
+        expect(box.height).toBeLessThan(50);
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      }
+
+      // Au clavier : le menu s’ouvre, se parcourt, et rend le clavier à son bouton.
+      await button(page, menuButton).press('Enter');
+      const menu = page.getByRole('menu', { name: menuButton, exact: true });
+      await expect(menu.locator('button').first()).toBeFocused();
+      const commands = await menu.locator('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')));
+      for (const name of [...tucked, 'Réagir', 'Notes du présentateur', 'Quiz de la présentation', 'Commentaires des participants', 'Passer la main',
+        'Mettre la projection en pause', 'Ouvrir le canevas', ...(wide ? ['Quitter le plein écran'] : [])]) expect(commands).toContain(name);
+      await page.keyboard.press('ArrowDown');
+      await shown(page, 'Ouverture');
+      if (testInfo.project.name === 'chromium') {
+        await page.screenshot({ path: testInfo.outputPath('barre-conduire.png') });
+        await reader.screenshot({ path: testInfo.outputPath('barre-suivre.png') });
+      }
+      // En plein écran, Échap appartient au navigateur.
+      if (wide) {
+        await menu.getByRole('menuitem', { name: 'Quitter le plein écran', exact: true }).press('Enter');
+        await expect(menu).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+        await button(page, menuButton).press('Enter');
+        await expect(menu).toBeVisible();
+      }
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await expect(button(page, menuButton)).toBeFocused();
+
+      // Le quiz s’ouvre depuis le menu, et le rend en se fermant.
+      await chooseBarCommand(page, 'Quiz de la présentation', 'keyboard');
+      const quiz = page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
+      await expect(quiz).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(quiz).toHaveCount(0);
+      await expect(button(page, menuButton)).toBeFocused();
+      await expect(button(reader, 'Réagir')).toBeVisible();
+    } finally { await context.close(); }
+  });
+}

@@ -1,19 +1,30 @@
 import { normalizeEditableLabelFormat } from './board-rich-text.mjs';
-import { shownFigure } from './drawing-looks.mjs';
-import { boardObjectInput, identifier, invalid, requireRecord } from './validation.mjs';
+import { figureShapes, shownFigure } from './drawing-looks.mjs';
+import { boardObjectInput, identifier, invalid, isShapeKind, requireRecord } from './validation.mjs';
 
 export function isConversionShapeType(type) {
   return type === 'rect' || type === 'ellipse';
 }
 
-export function isConvertibleBoardObject(object) {
+/** Rectangle, rectangle arrondi ou ellipse : les seules formes que les versions précédentes savent convertir. */
+export function isPlainShape(object) {
+  if (!isConversionShapeType(object.type) || shownFigure(object)) return false;
+  return object.shape == null || (object.type === 'ellipse' ? object.shape === 'ellipse'
+    : object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+}
+
+/** `looks` : toutes les formes, quand la page et le serveur savent les convertir. */
+export function isConvertibleBoardObject(object, looks = false) {
   if (!object || object.groupId || object.locked || object.rotationActive || object.fromId || object.toId
     || object.prototypeTargetId || object.prototypeBranch || object.prototypeControl) return false;
   if (object.type === 'text' || object.type === 'sticky') return true;
   if (!isConversionShapeType(object.type) || object.rotation || object.rotationActive || Object.hasOwn(object, 'mindMapParentId')) return false;
-  if (shownFigure(object)) return false;
-  return object.shape == null || (object.type === 'ellipse' ? object.shape === 'ellipse'
-    : object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+  return looks || isPlainShape(object);
+}
+
+/** Une forme qui en prend une autre reste une forme : ni son angle, ni son groupe, ni sa carte mentale n’y font obstacle. */
+export function isReshapableBoardObject(object) {
+  return Boolean(object) && isConversionShapeType(object.type) && !object.locked && !object.prototypeControl;
 }
 
 export function isShapeConversionSource(object) {
@@ -36,6 +47,7 @@ export function noteParagraphStyle(object) {
 export function shapeNoteStyle(object) {
   return {
     ...(object.type === 'ellipse' && object.shape === undefined && { shape: 'ellipse' }),
+    ...(!isPlainShape(object) && object.shape !== undefined && { shape: null }), ...(object.figure !== undefined && { figure: null }),
     ...(object.textAlign === undefined && { textAlign: 'left' }),
     ...(object.color && object.stroke === undefined && { stroke: object.color }),
     ...(object.color && object.fill === undefined && { fill: '#fff1a5' }),
@@ -55,14 +67,15 @@ export function shapeParagraphStyle(object) {
   };
 }
 
-export function formatAsShape(object, target) {
-  const shape = target === 'ellipse' ? 'ellipse' : 'rectangle';
+export function formatAsShape(object, target, look) {
+  const shape = look ?? { shape: target === 'ellipse' ? 'ellipse' : 'rectangle' };
+  if (isConversionShapeType(object.type)) return { ...shape, ...(!shape.figure && object.figure !== undefined && { figure: null }) };
   if (object.type === 'text') {
-    return { shape, ...(object.color !== undefined && { color: null }),
+    return { ...shape, ...(object.color !== undefined && { color: null }),
       ...(object.color && object.textColor === undefined && { textColor: object.color }) };
   }
   const width = object.strokeWidth ?? 1;
-  return { shape, ...(object.fill === undefined && { fill: object.color ?? '#fff1a5' }),
+  return { ...shape, ...(object.fill === undefined && { fill: object.color ?? '#fff1a5' }),
     ...(object.color !== undefined && { color: null }),
     ...(object.stroke === undefined && { stroke: width > 1 ? '#534761' : '#25244614' }),
     ...(object.strokeWidth === undefined && { strokeWidth: width }),
@@ -73,9 +86,36 @@ export function formatAsShape(object, target) {
 /** Ce qu’un post-it accepte de perdre en changeant de type ; sans cette liste, la conversion est refusée comme avant. */
 const noteReleases = ['tags', 'reactions'];
 
+/** Forme d’arrivée ; `null` quand on revient en arrière ou que l’on quitte les formes. */
+function conversionLook(look, target) {
+  if (look === null) return null;
+  const { shape, figure } = requireRecord(look);
+  if (Object.keys(look).length !== 1 + (figure !== undefined) || !isConversionShapeType(target) || !isShapeKind(shape)
+    || figure !== undefined && (!Object.hasOwn(figureShapes, figure) || figureShapes[figure] !== shape)) {
+    throw invalid('La forme demandée est invalide.');
+  }
+  return { shape, ...(figure !== undefined && { figure }) };
+}
+
+export const conversionBatchLimit = 200;
+
+/** Plusieurs objets changent de type ensemble : tous, ou aucun. */
+export function objectConversionBatchInput(value) {
+  const { items } = requireRecord(value);
+  if (Object.keys(value).length !== 1 || !Array.isArray(items) || !items.length || items.length > conversionBatchLimit) {
+    throw invalid('La commande de conversion est invalide.');
+  }
+  const inputs = items.map(objectConversionInput);
+  if (new Set(inputs.map(({ requestId }) => requestId)).size !== inputs.length || new Set(inputs.map(({ currentObject }) => currentObject.id)).size !== inputs.length
+    || inputs.some(({ draftScope, look }) => draftScope !== inputs[0].draftScope || look === undefined)) {
+    throw invalid('La commande de conversion est invalide.');
+  }
+  return inputs;
+}
+
 export function objectConversionInput(value) {
-  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = requireRecord(value);
-  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined)
+  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look } = requireRecord(value);
+  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined) + (look !== undefined)
     || releases !== undefined && (!Array.isArray(releases) || !releases.length || new Set(releases).size !== releases.length
       || !releases.every(release => noteReleases.includes(release)))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || previousId === requestId) {
@@ -84,9 +124,11 @@ export function objectConversionInput(value) {
   const object = boardObjectInput(currentObject);
   const permitted = object.type === 'sticky' ? target === 'text' || isConversionShapeType(target)
     : object.type === 'text' ? target === 'sticky' || isConversionShapeType(target)
-      : isConversionShapeType(object.type) && (target === 'sticky' || target === 'text');
+      : isConversionShapeType(object.type) && (target === 'sticky' || target === 'text'
+        || target === object.type && look !== undefined && (look !== null || previousId !== undefined));
   if (!permitted) throw invalid('Ce changement de type est invalide.');
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true, highlights: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,
-    ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }) };
+    ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }),
+    ...(look !== undefined && { look: conversionLook(look, target) }) };
 }

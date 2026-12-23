@@ -174,14 +174,14 @@ test('the table card can keep the first row as data and a format that does not f
   await expect.poll(async () => (await snapshot(page, id)).objects.map(object => parseTableText(object.text)))
     .toEqual([[['Colonne 1', 'Colonne 2'], ['Sujet', 'Ordre'], ['Nouvelle idée', '=1+2']]]);
 
-  expect(await paste(canvas, Array.from({ length: 24 }, (_, index) => `Ligne ${index + 1}`).join('\n'))).toBe(true);
+  expect(await paste(canvas, Array.from({ length: 100 }, (_, index) => `Ligne ${index + 1}`).join('\n'))).toBe(true);
   await expect(headers).toBeChecked();
   await expect(headers).toBeDisabled();
   await expect(headers).toHaveAccessibleDescription('Garde les lignes et les colonnes. Une ligne d’en-têtes en plus n’y tient pas.');
   await page.keyboard.press('Escape');
-  expect(await paste(canvas, Array.from({ length: 50 }, (_, index) => `Idée ${index + 1}`).join('\n'))).toBe(true);
+  expect(await paste(canvas, Array.from({ length: 50 }, (_, index) => `Idée ${index + 1}`).join('\n\n\n'))).toBe(true);
   await expect(format(page, 'Coller en tableau')).toBeDisabled();
-  await expect(windowOf(page)).toContainText('24 lignes et 10 colonnes au plus');
+  await expect(windowOf(page)).toContainText('100 lignes et 26 colonnes au plus');
   await expect(format(page, 'Coller en post-it')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await snapshot(page, id)).objects.filter(object => object.type === 'sticky')).toHaveLength(50);

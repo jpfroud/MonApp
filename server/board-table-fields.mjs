@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeTableRowLayout } from './table-row-layout.mjs';
-import { tableColumnLimit } from './table-text.mjs';
+import { ordinaryTable } from './table-text.mjs';
 import { normalizeTableFieldLayout, tableFieldLayoutWithoutFormulas, tableFormulaDefinitions, validateTableFieldCells,
   withTableFormulaDefinitions } from './table-field-data.mjs';
 
@@ -11,7 +11,7 @@ export const boardTableFieldsSchema = `
     created_revision INTEGER NOT NULL,
     text_digest TEXT NOT NULL CHECK (length(text_digest) = 64),
     fields TEXT NOT NULL CHECK (json_valid(fields) AND json_type(fields) = 'array'
-      AND json_array_length(fields) BETWEEN 1 AND ${tableColumnLimit}),
+      AND json_array_length(fields) BETWEEN 1 AND ${ordinaryTable.columns}),
     PRIMARY KEY (board_id, object_id),
     FOREIGN KEY (board_id, object_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
   ) STRICT, WITHOUT ROWID;

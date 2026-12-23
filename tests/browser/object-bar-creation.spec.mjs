@@ -139,13 +139,15 @@ test('the other types of a shape are reached and chosen with the keyboard alone'
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   const sticky = typeChoice(page, 'Post-it'), paragraph = typeChoice(page, 'Paragraphe');
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  const reach = async locator => {
-    for (let step = 0; step < 80 && !await focused(locator); step += 1) await page.keyboard.press('Tab');
+  // Les autres types précèdent les formes : on y remonte depuis la forme actuelle.
+  const reach = async (locator, key = 'Shift+Tab') => {
+    for (let step = 0; step < 80 && !await focused(locator); step += 1) await page.keyboard.press(key);
     await expect(locator).toBeFocused();
   };
   await reach(sticky);
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
   await expect(paragraph).toBeFocused();
+  await reach(page.getByRole('group', { name: 'Changer la forme', exact: true }).getByRole('button').last(), 'Tab');
   // Après le dernier choix, le panneau se ferme et rend le clavier à son bouton.
   await page.keyboard.press('Tab');
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, presentTogether, registerByApi } from './support.mjs';
+import { chooseBarCommand, createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, presentTogether, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -307,6 +307,14 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await hold([' '], () => drag(at(0, 300), at(-150, 300)));
         await expect.poll(() => Math.round(views.at(-1).x - x)).toBe(150);
       },
+      'Mode concentration : moins de barres': async () => {
+        const focused = page.getByRole('button', { name: 'Mode concentration', exact: true, pressed: true });
+        await canvas.press('Shift+F');
+        await expect(focused).toBeVisible();
+        await canvas.press('Shift+F');
+        await expect(focused).toHaveCount(0);
+        await canvas.focus();
+      },
       'Regarder un objet de près': async () => {
         const preview = page.getByTestId('canvas-object-preview');
         await canvas.press('Control+Alt+0');
@@ -603,7 +611,7 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
     await canvas.press('?');
     await expect(shortcutsPanel(guest)).toHaveCount(0);
     await button(guest, 'Rejoindre la présentation').click();
-    await button(host, 'Ouvrir le canevas').click();
+    await chooseBarCommand(host, 'Ouvrir le canevas');
     const opened = guest.getByRole('status').filter({ hasText: 'Camille Atelier a ouvert le canevas.' });
     await expect(opened).toBeVisible();
     await openList(guest);

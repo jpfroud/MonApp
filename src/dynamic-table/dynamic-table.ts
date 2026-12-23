@@ -1,5 +1,6 @@
 import type { BoardObject } from '../model';
-import { numericCell, parseTableText, serializeTableText, tableRowLimit, type TableRows } from '../table.ts';
+import { numericCell, parseTableText, serializeTableText, type TableRows } from '../table.ts';
+import { tableCapacity } from '../table-capacity.ts';
 import type { TableContentChange } from '../table-structure';
 import { hiddenRanks } from '../table-view.ts';
 import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
@@ -137,9 +138,9 @@ export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly
   const hidden = hiddenRanks(style.hidden?.rows, rows.length), lead = leadColumn(style, rows[0].length);
   const free = rows.flatMap((row, index) => index && !hidden.has(index) && !row.some(cell => cell.trim()) && !style.merges.some(merge => merge.row <= index && index < merge.row + merge.rows) ? [index] : []);
   const missing = Math.max(0, texts.length - free.length);
-  if (rows.length + missing > tableRowLimit) {
-    const room = free.length + tableRowLimit - rows.length;
-    return room ? `Ce tableau n’a plus que ${room} ligne${room > 1 ? 's' : ''} : déposez moins de post-it.` : `Ce tableau a déjà ses ${tableRowLimit - 1} lignes.`;
+  if (rows.length + missing > tableCapacity.rows) {
+    const room = free.length + tableCapacity.rows - rows.length;
+    return room ? `Ce tableau n’a plus que ${room} ligne${room > 1 ? 's' : ''} : déposez moins de post-it.` : `Ce tableau a déjà ses ${tableCapacity.rows - 1} lignes.`;
   }
   const next = [...rows.map(row => [...row]), ...Array.from({ length: missing }, () => rows[0].map(() => ''))];
   const places = [...free, ...Array.from({ length: missing }, (_, index) => rows.length + index)];

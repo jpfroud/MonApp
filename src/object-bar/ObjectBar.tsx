@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Move } from 'lucide-react';
 import type { CommandEnvironment, CommandQueue, DropReason, QueuedCommand } from '../command-queue';
+import { navigateByPlace } from '../board-shell/grid-navigation';
 import { useCommandQueue } from '../use-command-queue';
 import { isBackToBoard } from '../keyboard/back-to-board';
 import { outdatedPress, usePressAction } from '../use-press-action';
@@ -513,8 +514,7 @@ export function useReadyChoices(choices: readonly BarChoice[], readiness: Readin
   return choices.map(choice => ({ ...choice, run: () => choose(choice.label) }));
 }
 
-/** `tabbable` : dans un panneau, chaque choix s’atteint aussi avec Tab ; un menu se parcourt aux flèches. */
-export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarChoice[]; tabbable?: boolean; done: () => void }) {
+export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; done: () => void }) {
   const press = usePressAction();
   return choices.map((choice, index) => {
     const separated = index > 0 && choice.group !== choices[index - 1].group;
@@ -522,7 +522,7 @@ export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarC
     const { interrupted } = choice;
     return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
       role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
-      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={tabbable ? undefined : -1}
+      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
       {...pressing} onPointerDown={event => {
         pressing.onPointerDown?.(event);
         if (interrupted && !choice.disabled && event.isPrimary && event.button === 0) watchInterruption(event.currentTarget, interrupted);
@@ -536,10 +536,12 @@ export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarC
 }
 
 /** Bouton ouvrant une liste de choix ; `inline` les aligne en icônes, comme l’alignement du texte. */
-export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, toggles, menuLabel, inline, align, chevron, choices }: ButtonProps & {
+export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, toggles, menuLabel, inline, grid, align, chevron, choices }: ButtonProps & {
   id: string;
   menuLabel?: string;
   inline?: boolean;
+  /** Icônes rangées en grilles : le groupe de chaque choix est alors le titre de la sienne. */
+  grid?: boolean;
   align?: Placement;
   chevron?: boolean;
   choices: readonly BarChoice[];
@@ -562,11 +564,26 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
         else show(event.detail === 0);
       }}>{icon}{text && <span>{text}</span>}{chevron && <ChevronDown size={11} strokeWidth={2.4} aria-hidden="true"/>}</button>
     {expanded && <PanelSurface id={panelId} role="menu" trigger={trigger} label={menuLabel ?? label} align={align}
-      className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
+      className={inline ? 'object-bar__icons' : grid ? 'shape-switch' : 'object-bar__menu'} onKeyDown={grid ? navigateByPlace : moveInMenu}>
       {inline ? ready.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
         {...press(() => { done(); choice.run(); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={ready} done={done}/>}
+        : grid ? <ChoiceGrid choices={ready} done={done}/> : <ChoiceList choices={ready} done={done}/>}
     </PanelSurface>}
   </>;
+}
+
+/** Choix montrés par leur dessin, une grille par groupe ; le choix actuel est sur fond noir. `tabbable` : dans un panneau, Tab les atteint aussi. */
+export function ChoiceGrid({ choices, tabbable, done }: { choices: readonly BarChoice[]; tabbable?: boolean; done: () => void }) {
+  const press = usePressAction();
+  const groups = new Map<string, BarChoice[]>();
+  for (const choice of choices) groups.set(choice.group ?? '', [...groups.get(choice.group ?? '') ?? [], choice]);
+  return Array.from(groups, ([label, items]) => <div key={label} className="shape-switch__group">
+    {label && <p aria-hidden="true">{label}</p>}
+    <div className="shape-switch__grid" role="group" aria-label={label || undefined}>
+      {items.map(choice => <button key={choice.label} type="button" className="object-bar__button" role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'}
+        aria-checked={choice.checked} aria-label={choice.label} title={choice.label} disabled={choice.disabled} tabIndex={tabbable ? undefined : -1}
+        {...press(() => { done(); choice.run(); }, choice.disabled)}>{choice.icon}</button>)}
+    </div>
+  </div>);
 }
