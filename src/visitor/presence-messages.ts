@@ -19,7 +19,7 @@ export interface VisitorPresentation {
 }
 
 export type VisitorPresenceMessage =
-  | { type: 'visitor-self'; id: string; color: string }
+  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true }
   | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
   | { type: 'visitor-cursors'; cursors: [id: string, x: number, y: number][] }
   | { type: 'visitor-followers'; count: number; people: VisitorPerson[] }

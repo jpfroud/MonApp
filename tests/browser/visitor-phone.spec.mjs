@@ -162,6 +162,7 @@ test('on a phone touching the note tool writes at once, and a long press opens t
 
     const count = writes.length;
     await visitorTool(guest, 'photo').tap();
+    await guest.getByRole('menuitem', { name: 'Prendre une photo', exact: true }).tap();
     await expect.poll(() => choosers.length).toBe(1);
     await choosers[0].setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pixel });
     await expect.poll(async () => (await objects()).at(-1).type).toBe('image');

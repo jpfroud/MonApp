@@ -778,12 +778,16 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Les gestes', lines: [
           'Glissez avec un doigt pour vous déplacer, pincez avec deux pour zoomer.',
           'Touchez un objet pour le sélectionner, touchez-le deux fois pour écrire dedans.',
-          'Le bouton …, au bout de la barre de l’objet, remplace le clic droit.',
+          'Un appui long ouvre le menu de l’objet, ou celui du tableau : il remplace le clic droit. Le bouton …, au bout de la barre de l’objet, ouvre le même menu.',
+          '« Choisir plusieurs », dans ce menu : touchez chaque objet, puis « Terminé ».',
+          'Un appui long sur un endroit libre propose aussi « Coller ici » et « Rétablir ».',
+          'Pendant un vote, l’appui long retire un vote.',
         ] },
         { title: 'Les commandes', lines: [
           'En bas : « Post-it », « Dessiner », « Photo », « Texte » et « Commentaire ». « Plus d’outils » contient le reste.',
           '« Post-it » en pose un, prêt à écrire. Un appui long sur ce bouton propose les couleurs et les formats.',
-          '« Photo » prend une photo ou en choisit une, et la pose sur le tableau.',
+          '« Photo » prend une photo ou en choisit plusieurs, et les pose sur le tableau.',
+          'Quand vous dessinez au stylet, un doigt déplace la vue.',
           '« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.',
         ] },
         { title: 'Sur une grande tablette', lines: [
