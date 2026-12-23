@@ -65,3 +65,17 @@ test('un croquis tourné hors de sa zone la quitte dans le même lot', { timeout
   assert.equal((await send(leaving.map(operation => ({ ...operation, id: randomUUID() })))).type, 'op');
   assert.deepEqual([...(await read()).values()].filter(({ type }) => type === 'pen').map(({ frameParentId, h }) => [frameParentId ?? null, h]), [[null, 100], [null, 100]]);
 });
+
+test('un texte agrandi avec sa zone garde sa lettre à l’échelle dans le même lot', { timeout: 20_000 }, async t => {
+  const zone = { id: 'zone', type: 'frame', x: 0, y: 0, w: 400, h: 200, text: 'Zone' };
+  const text = { id: 'texte', type: 'text', text: 'Titre', x: 20, y: 20, w: 100, h: 30, fontSize: 20, frameParentId: 'zone' };
+  const { read, send } = await board(t, [zone, text]);
+  const patches = { zone: { x: 0, y: 0, w: 800, h: 400 }, texte: { x: 40, y: 40, w: 200, h: 60, fontSize: 40 } };
+  const operations = Object.entries(patches).map(([objectId, patch]) => ({ id: randomUUID(), kind: 'update', objectId, patch }));
+  assert.equal((await send(operations)).type, 'op');
+  const { w, fontSize, frameParentId } = (await read()).get('texte');
+  assert.deepEqual([w, fontSize, frameParentId], [200, 40, 'zone']);
+  // Seule, une taille de lettre reste une mise en forme : elle ne se mêle pas à un déplacement.
+  const reply = await send([{ id: randomUUID(), kind: 'update', objectId: 'zone', patch: { x: 5 } }, { id: randomUUID(), kind: 'update', objectId: 'texte', patch: { x: 5, fontSize: 12 } }]);
+  assert.equal(reply.type, 'batch-error');
+});

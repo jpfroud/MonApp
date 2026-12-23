@@ -2701,7 +2701,7 @@ interface SyncState {
   connectorCells: boolean;
   pasteChanges: boolean;
   strokeCuts: boolean;
-  turnBatches: boolean;
+  turnBatches: boolean; scaleBatches: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -4988,7 +4988,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, turnBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
@@ -6636,7 +6636,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.connectorCells = false;
         state.pasteChanges = false;
         state.strokeCuts = false;
-        state.turnBatches = false;
+        state.turnBatches = false; state.scaleBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -7048,7 +7048,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.connectorCells = data.connectorCells === true;
             state.pasteChanges = data.pasteChanges === true;
             state.strokeCuts = data.strokeCuts === true;
-            state.turnBatches = data.turnBatches === true;
+            state.turnBatches = data.turnBatches === true; state.scaleBatches = data.scaleBatches === true;
             if (!state.pasteChanges) {
               setUndoHistory(entries => withoutLostForms(entries, 'undo'));
               setRedoHistory(entries => withoutLostForms(entries, 'redo'));
@@ -20888,7 +20888,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           areaGrids={sync.areaGrids}
           gridOthers={sync.gridAreaOthers}
           areaLockedContent={sync.areaLockedContent}
-          tableContents={sync.tableContents}
+          scaleBatches={sync.scaleBatches} tableContents={sync.tableContents}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}
