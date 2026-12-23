@@ -72,7 +72,7 @@ test('un objet supprimé pendant une réponse laisse son fil en place, et annule
     await expect(answer(card(guest))).toHaveValue('Je peux les accueillir.');
     await guest.keyboard.press('Enter');
     await expect(message(card(guest), 'Je peux les accueillir.')).toBeVisible();
-    await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
+    await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages, non lu');
     expect((await places()).size).toBe(1);
 
     // Annuler rend l’objet et ses fils, réponse comprise ; ni le brouillon suivant ni une modification ne s’interrompent.

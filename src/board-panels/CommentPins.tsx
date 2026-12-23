@@ -40,8 +40,8 @@ export interface CommentPinsHandle {
 
 type Press = { id: string; pointer: number; x: number; y: number; armed: boolean; timer: number };
 
-const pinName = ({ id, authorName, count }: CanvasCommentPin) => id === 'new' ? 'Nouveau commentaire'
-  : `Ouvrir le fil de ${authorName} : ${count} message${count > 1 ? 's' : ''}`;
+const pinName = ({ id, authorName, count, unread }: CanvasCommentPin) => id === 'new' ? 'Nouveau commentaire'
+  : `Ouvrir le fil de ${authorName} : ${count} message${count > 1 ? 's' : ''}${unread ? ', non lu' : ''}`;
 
 function setHidden(element: HTMLElement, hidden: boolean) {
   if (element.hidden !== hidden) element.hidden = hidden;
@@ -53,7 +53,7 @@ function moveTo(element: HTMLElement, x: number, y: number) {
 }
 
 /** Pastilles des fils ouverts, à taille constante, et carte du fil gardée à côté de la sienne. */
-export default function CommentPins({ ref, pins, card, focusRequest, placing, surface, open, move, aim, reposition, scroll }: {
+export default function CommentPins({ ref, pins, card, focusRequest, placing, surface, open, menu, move, aim, reposition, scroll }: {
   ref: Ref<CommentPinsHandle>;
   pins: readonly CanvasCommentPin[];
   card?: { id: string; place?: CommentPlace; element: HTMLElement | null };
@@ -62,6 +62,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
   placing: boolean;
   surface: () => HTMLElement | null;
   open?: (id: string) => void;
+  menu?: (id: string, anchor: HTMLButtonElement) => void;
   move?: (id: string, place: CommentPlace) => void;
   aim: (pointer: PlacementPointer) => CommentAim | undefined;
   /** Demande au canevas de rappeler `position` à la prochaine image. */
@@ -297,6 +298,15 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     if (dropped?.aim) move?.(dropped.id, dropped.aim.place);
   }
 
+  function pinMenu(id: string, anchor: HTMLButtonElement, held: boolean) {
+    // Au doigt, l’appui long sert à glisser la pastille.
+    if (press.current && !held) return;
+    suppressClick.current = held;
+    stop();
+    preview(undefined, 0);
+    menu?.(id, anchor);
+  }
+
   /** Le clavier rendu à la pastille par sa carte ne rouvre pas l’aperçu de ce qui vient d’être lu. */
   function focusPin(event: FocusEvent<HTMLButtonElement>, id: string) {
     if (restoringFocus.current || event.relatedTarget?.closest('.comment-card') || !event.currentTarget.matches(':focus-visible')) return;
@@ -306,6 +316,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
   return <><div className="canvas-comment-pins" ref={layer}>
     <div className="comment-drop-target" ref={target} hidden/>
     {pins.map(pin => <Pin key={pin.id} pin={pin} active={pin.id === card?.id} surface={surface} suppressClick={suppressClick} open={open}
+      menu={menu && ((anchor, held) => pinMenu(pin.id, anchor, held))}
       describedBy={previewed === pin ? previewName : undefined} onFocus={event => focusPin(event, pin.id)} onBlur={() => preview(undefined, 0)}
       handlers={{ onPointerDown: event => pressPin(event, pin), onPointerMove: dragPin, onPointerUp: dropPin, onPointerCancel: stop, onLostPointerCapture: stop,
         onPointerEnter: event => { if (event.pointerType !== 'touch' && !event.buttons && pin.id !== 'new') preview(pin.id); },
@@ -318,12 +329,13 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
 
 type PinHandler = (event: ReactPointerEvent<HTMLButtonElement>) => void;
 
-function Pin({ pin, active, surface, suppressClick, open, describedBy, onFocus, onBlur, handlers }: {
+function Pin({ pin, active, surface, suppressClick, open, menu, describedBy, onFocus, onBlur, handlers }: {
   pin: CanvasCommentPin;
   active: boolean;
   surface: () => HTMLElement | null;
   suppressClick: RefObject<boolean>;
   open?: (id: string) => void;
+  menu?: (anchor: HTMLButtonElement, held: boolean) => void;
   /** Aperçu affiché à côté de la pastille. */
   describedBy?: string;
   onFocus: (event: FocusEvent<HTMLButtonElement>) => void;
@@ -331,7 +343,7 @@ function Pin({ pin, active, surface, suppressClick, open, describedBy, onFocus, 
   handlers: Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onPointerEnter' | 'onPointerLeave', PinHandler>;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { id, place, count, authorName, color, movable } = pin;
+  const { id, place, count, authorName, color, movable, unread } = pin;
 
   useLayoutEffect(() => {
     const element = button.current;
@@ -342,7 +354,8 @@ function Pin({ pin, active, surface, suppressClick, open, describedBy, onFocus, 
     aria-haspopup={id === 'new' ? undefined : 'dialog'} aria-expanded={id === 'new' ? undefined : active}
     data-testid="canvas-comment-pin" data-comment-id={id} data-object-id={'objectId' in place ? place.objectId : undefined}
     data-active={active || undefined} data-movable={movable || undefined} aria-describedby={describedBy} onFocus={onFocus} onBlur={onBlur}
-    onContextMenu={event => event.preventDefault()} {...handlers}
+    data-unread={unread || undefined}
+    onContextMenu={event => { event.preventDefault(); if (id !== 'new') menu?.(event.currentTarget, event.ctrlKey); }} {...handlers}
     // Déplacer la bulle en cours n’interrompt pas la saisie.
     onMouseDown={id === 'new' ? event => event.preventDefault() : undefined}
     onClick={event => {

@@ -4,6 +4,7 @@ import { underCoverNotice } from '../outline/covers';
 import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
+import { useCommentReads } from './comment-reads';
 
 /** Nom du brouillon, de la carte et de la pastille du commentaire qui s’écrit sur le canevas. */
 export const newComment = 'new';
@@ -24,6 +25,8 @@ export interface BoardCommentsOptions {
   boardId: string;
   user: { id: string; name: string };
   comments: readonly Comment[];
+  /** Tous les commentaires, y compris sous une étape masquée : leur lecture se garde. */
+  known: readonly Comment[];
   drafts: CommentDrafts;
   /** Commentaire désigné par un lien : il reste lisible même supprimé. */
   linkedId?: string;
@@ -66,7 +69,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, comments, known, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
@@ -85,14 +88,20 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
   const [moving, setMoving] = useState<{ id: string; place: CommentPlace }>();
   const pinFocus = useRef<string | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const [pinMenu, setPinMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
+  const { unread, read, forget } = useCommentReads(user.id, boardId, known, live);
   const boardPath = `/boards/${encodeURIComponent(boardId)}`;
   const visible = onCanvas && !covered;
   const follows = useCommentFollows({ path: `${boardPath}/comment-follows`, accountId: user.id, revision: followRevision,
-    enabled: panelOpen || card?.kind === 'thread', request });
+    enabled: panelOpen || card?.kind === 'thread' || Boolean(pinMenu), request });
 
   const threads = useMemo(() => commentThreads(comments, linkedId).filter(({ root }) => !root.objectId || !hiddenObjects.has(root.objectId)),
     [comments, hiddenObjects, linkedId]);
   const openThread = card?.kind === 'thread' ? threads.find(({ root }) => root.id === card.id) : undefined;
+  // Un fil ouvert, sur le tableau ou dans le volet, se lit au fur et à mesure.
+  const readThread = openThread ?? (active && threads.find(({ root }) => root.id === active.id));
+  useEffect(() => { if (readThread) read(readThread); }, [read, readThread]);
   const draftPlace = card?.kind === 'new' ? card.place : undefined;
   const cardId = card && (card.kind === 'new' ? newComment : card.id);
   const canResolve = useCallback(({ root }: CommentThread) => canComment && (canEdit || root.userId === user.id), [canComment, canEdit, user.id]);
@@ -104,13 +113,14 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
       const { root } = thread;
       const place = moving?.id === root.id ? moving.place : commentPlace(root);
       const messages = threadMessages(thread);
-      if (root.resolved || !place || !messages.length || !live && root.id !== cardId) return [];
+      if (root.resolved || !place || !messages.length || (hidden || !live) && root.id !== cardId) return [];
       return [{ id: root.id, place, count: messages.length, authorName: messages[0].authorName, color: memberColor(messages[0].userId),
-        createdAt: messages[0].createdAt, preview: messages[0].text.replace(/\s+/gu, ' ').trim().slice(0, 280), movable: canMove(thread) }];
+        createdAt: messages[0].createdAt, preview: messages[0].text.replace(/\s+/gu, ' ').trim().slice(0, 280), movable: canMove(thread),
+        ...(unread.has(root.id) && { unread: true }) }];
     });
     if (draftPlace) shown.push({ id: newComment, place: draftPlace, count: 0, authorName: user.name, color: memberColor(user.id), movable: places });
     return shown;
-  }, [canMove, cardId, draftPlace, live, moving, places, threads, user.id, user.name, visible]);
+  }, [canMove, cardId, draftPlace, hidden, live, moving, places, threads, unread, user.id, user.name, visible]);
 
   const cardPlace = useMemo(() => draftPlace ?? (openThread && commentPlace(openThread.root)), [draftPlace, openThread]);
   const canvasCard = useMemo(() => cardId ? { id: cardId, place: cardPlace, element: cardElement }
@@ -155,6 +165,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   useLayoutEffect(() => setActive(current => current && threads.some(({ root }) => root.id === current.id) ? current : undefined), [threads]);
 
   function openCard(subject: CardSubject) {
+    // Écrire ou lire un fil rend les autres : une pastille posée ne doit pas disparaître aussitôt.
+    setHidden(false);
     setActive(undefined);
     setCard({ ...subject, opening: ++openings.current });
   }
@@ -214,9 +226,38 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
       openCard({ kind: 'thread', id: root.id });
       return;
     }
+    setHidden(false);
     setCard(null);
     setActive({ id: root.id, focus: reply });
   }
+  const closePinMenu = useCallback(() => setPinMenu(undefined), []);
+  function openPinMenu(id: string, anchor: HTMLButtonElement) {
+    if (visible && live && allowed() && id !== newComment) setPinMenu({ id, anchor });
+  }
+
+  /** Le fil se ferme : ouvert, il se relirait aussitôt. */
+  function markUnread(id: string) {
+    if (cardId === id) {
+      if (holdsRevision()) return;
+      closeCard(true);
+    }
+    setActive(current => current?.id === id ? undefined : current);
+    forget(id);
+  }
+
+  const canHide = onCanvas;
+  function toggleHidden() {
+    if (!canHide) return;
+    if (!hidden && card) {
+      if (holdsRevision()) return;
+      keepDraft();
+      setCard(null);
+    }
+    setHidden(!hidden);
+    notify(hidden ? 'Commentaires affichés.' : 'Commentaires masqués pour vous. Maj+C les affiche de nouveau.');
+    if (!hidden) focusCanvas();
+  }
+
   /** Rend le fil ouvert dans le volet ; avec un nom, seulement si c’est encore celui-là. */
   const deactivate = useCallback((id?: string) => setActive(current => id && current?.id !== id ? current : undefined), []);
 
@@ -298,6 +339,7 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   }
 
   return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, keepDraft, follows, user, canComment, canEdit, places, privateRound, selectedId,
+    unread, markRead: read, markUnread, hidden, canHide, toggleHidden, pinMenu, openPinMenu, closePinMenu,
     canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendFromPanel, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
