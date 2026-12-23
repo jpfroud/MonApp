@@ -177,7 +177,19 @@ Tous vérifiaient l'ancien refus : `canvas-context-menu:493`, `canvas-selection-
 
 **Échecs à 250 ms.** Deux étaient des commandes perdues, corrigées dans le code : `search-panel:51` et `content-library:434`. Les autres parcours agissaient avant que leur page ait reçu l'information. Ils attendent maintenant ce que la page a reçu, sans assertion retirée : `followBoard` dans `tests/browser/support.mjs`, `undoReady`, `redoReady` ou l'élément visible.
 
-@@CONTROLES@@
+| Contrôle de la seconde tranche | Résultat |
+|---|---|
+| Types, construction, suite produit, sur le code poussé | 2 758 réussis, 0 échec, 63 sans objet ici |
+| Sur le code poussé : 12 fichiers sous Chromium, dont `slow-results` et `board-files`, puis 3 de plus | Réussis ; deux essais comparaient la vue publiée à l'identique, alors que le lot 27 y ajoute la taille de l'écran : adaptés |
+| Sur le code poussé, Firefox et WebKit : `slow-results`, `table-rich-cell`, `auto-grid-next`, `auto-grid-create` | 23 réussis dans chaque moteur |
+| Avant la dernière fusion, 22 fichiers sous les trois moteurs | Réussis, sauf `auto-grid-next`, même cause, corrigé puis rejoué |
+| 250 ms, toutes les réponses retardées, 16 fichiers, avant les fusions | 134 réussis, 0 échec, 1 sans objet |
+| 250 ms, 8 fichiers, avant la dernière fusion | 100 réussis ; `auto-grid-next` en échec pour la même cause, pas rejoué avec retard ensuite |
+| Volet de recherche regardé à 1440 et 390 px | Le motif d'abandon était recouvert par « Texte remplacé. » : corrigé |
+
+Chaque essai neuf de cette tranche échoue sans sa correction, sauf ceux ajoutés après la relecture (« une vidéo retenue », double demande de grille et de remplacement), pas rejoués sur l'ancien code. `content-library:820` échouait aussi sans retard, avant ce travail : corrigé.
+
+Relecture indépendante : deux constats importants (vidéo qui prenait la sélection ou se posait deux fois, disposition inversée par une double demande) et trois mineurs, tous corrigés. **Pas relu par un tiers :** ces corrections et les conflits des trois fusions suivantes, dont la pose des pages d'un PDF refaite par le lot 37. **Pas rejoué :** la suite navigateur entière, laissée à la CI, et 800 ms.
 
 ### Limites connues
 
