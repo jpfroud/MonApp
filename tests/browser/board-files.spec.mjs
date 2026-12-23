@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
 
+// Sous WebKit, un service worker cache les requêtes à la coupure simulée.
+test.use({ serviceWorkers: 'block' });
+
 const canvasOf = page => page.getByTestId('board-canvas');
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const uploads = page => page.getByRole('list', { name: 'Fichiers en cours d’ajout', exact: true });
@@ -130,7 +133,9 @@ test('les pages d’un PDF se posent à droite de sa tuile, s’annulent et se r
   await send(page, 'paste', [['Dossier.pdf', pdf(5)]]);
   await expect.poll(async () => (await tilesOf(page, id)).length).toBe(1);
   const [tile] = await tilesOf(page, id);
-  await openTile(page, tile);
+  const { x, y } = await centerOf(page, tile);
+  await page.mouse.click(x, y);
+  await page.keyboard.press('Enter');
   await button(page.getByRole('dialog', { name: 'Document PDF', exact: true }), 'Extraire les pages').click();
   const range = page.getByLabel('Pages à placer', { exact: true });
   await expect(range).toHaveValue('1-5');
