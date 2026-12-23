@@ -34,6 +34,9 @@ li:has(> button[aria-current='true']) > .outline-step-number { color: #fff; back
 .outline-empty .field-hint { color: var(--ink); font-weight: 600; }
 /* Toujours sous la main, même quand le plan défile. */
 .outline-footer { position: sticky; bottom: 0; margin-top: auto; padding-top: 10px; background: inherit; }
+.outline-footer { display: grid; gap: 8px; }
+.outline-add-hint { margin: 0; color: var(--muted); font-size: .82rem; text-align: center; }
+.outline-add-hint:empty { display: none; }
 .outline-footer .button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; }
 .presentation-outline-position[data-busy] { animation: outline-busy 1ms .6s both; }
 @keyframes outline-busy { from { visibility: hidden; } }

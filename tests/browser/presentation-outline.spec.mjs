@@ -11,7 +11,7 @@ async function cameraError(page, { x, y, zoom }, center) {
   return Math.hypot(x + (free.x - free.width / 2) / zoom - center.x, y + (free.y - free.height / 2) / zoom - center.y) * zoom;
 }
 const addToOutline = page => contextCommand(actions(page), 'Plan de présentation');
-const emptyPlan = 'Aucun repère dans le plan de présentation.';
+const emptyPlan = 'Aucune étape dans le plan de présentation.';
 
 async function openPlan(page) {
   await button(page, 'Options du tableau').click();
@@ -72,7 +72,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
 
     const title = '<b>Décision collective</b>';
-    const input = editorPlan.getByRole('textbox', { name: 'Titre du repère' });
+    const input = editorPlan.getByRole('textbox', { name: 'Titre de l’étape' });
     const readerActions = await openOutlineActions(readerPlan, paragraph.text);
     await expect(readerActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
     await expect(readerActions.getByRole('menuitem', { name: 'Renommer', exact: true })).toHaveCount(0);
@@ -82,7 +82,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     await expect(input).toHaveValue(paragraph.text);
     await input.fill(title);
     await input.press('Enter');
-    await expect(editorPlan.getByRole('status')).toHaveText('Titre du repère enregistré.');
+    await expect(editorPlan.getByRole('status')).toHaveText('Titre de l’étape enregistré.');
     await expect(outlineActionsTrigger(editorPlan, title)).toBeFocused();
     await expect(button(readerPlan, `Cadrer ${title}`)).toBeVisible();
     await expect(readerPlan.locator('b')).toHaveCount(0);
@@ -123,7 +123,7 @@ test('renaming a paragraph step updates both outline views without changing its 
     await button(editorPlan, 'Remplacer la saisie par le titre actuel').click();
     await expect(input).toHaveValue(concurrentTitle);
     await button(editorPlan, 'Revenir au texte de l’objet').click();
-    await expect(editorPlan.getByRole('status')).toHaveText('Titre du repère réinitialisé.');
+    await expect(editorPlan.getByRole('status')).toHaveText('Titre de l’étape réinitialisé.');
     await expect(button(readerPlan, `Cadrer ${updatedText}`)).toBeVisible();
     await expect(readerPlan.locator('.presentation-outline-tile-title')).toHaveCount(0);
     expect(await scene()).toEqual({ ...before, revision: commit.revision, objects: [{ ...before.objects[0], text: updatedText }] });
@@ -492,7 +492,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
 
     async function expectOrder(plan, expected) {
-      const rows = plan.getByRole('list', { name: 'Repères du plan de présentation' });
+      const rows = plan.getByRole('list', { name: 'Étapes du plan de présentation' });
       const entries = rows.getByRole('button', { name: /^Cadrer / });
       await expect(entries).toHaveCount(expected.length);
       for (const [index, label] of expected.entries()) await expect(entries.nth(index)).toHaveAccessibleName('Cadrer ' + label);
@@ -518,7 +518,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     const down = outlineActionsTrigger(editorPlan, labels[0]);
     await chooseOutlineAction(editorPlan, labels[0], 'Descendre', 'keyboard');
     const movedDown = [labels[1], labels[0], labels[2]];
-    await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère descendu dans le Plan.' })).toBeVisible();
+    await expect(editorPlan.getByRole('status').filter({ hasText: 'Étape descendue dans le plan.' })).toBeVisible();
     await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedDown)));
     await expect(down).toBeFocused();
 
@@ -526,7 +526,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
     const moveActions = await openOutlineActions(editorPlan, labels[2], 'keyboard');
     await moveActions.getByRole('menuitem', { name: 'Monter', exact: true }).press('Space');
     const movedUp = [labels[1], labels[2], labels[0]];
-    await expect(editorPlan.getByRole('status').filter({ hasText: 'Repère monté dans le Plan.' })).toBeVisible();
+    await expect(editorPlan.getByRole('status').filter({ hasText: 'Étape montée dans le plan.' })).toBeVisible();
     await Promise.all([editorPlan, readerPlan].map(plan => expectOrder(plan, movedUp)));
     await expect(up).toBeFocused();
     delayedRead.resolve();

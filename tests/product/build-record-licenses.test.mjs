@@ -72,6 +72,8 @@ test('build record lists the copied icon drawings, whatever Lucide is installed,
     ['pkg:npm/lucide-react@1.83.0', [{ license: { id: 'ISC' } }, { license: { id: 'MIT' } }]],
     ['pkg:npm/lucide-react@9.0.0', [{ license: { id: 'ISC' } }]],
   ]);
+  assert.deepEqual(bom.components.flatMap(({ name, properties }) => properties?.map(({ value }) => [name, value]) ?? []),
+    [['@iconify-json/twemoji', 'server/emojis'], ['@tabler/icons', 'server/icons'], ['emojibase-data', 'src/emoji'], ['lucide-react', 'server/icons']]);
   for (const [file, component] of [['lucide-react-1.83.0.txt', 'lucide-react@1.83.0'], ['tabler-icons-3.52.0.txt', '@tabler/icons@3.52.0'],
     ['emojibase-data-18.0.0.txt', 'emojibase-data@18.0.0'], ['iconify-twemoji-1.2.5.txt', '@iconify-json/twemoji@1.2.5']]) {
     const { [file]: text, ...others } = iconNotices;

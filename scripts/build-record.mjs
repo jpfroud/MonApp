@@ -14,18 +14,18 @@ const reviewedExpressions = new Map([
 ]);
 // Dessins recopiés dans server/icons par scripts/generate-icon-library.mjs : leur version ne suit pas celle des paquets installés.
 const vendoredComponents = [{
-  name: 'lucide-react', version: '1.83.0', licenses: ['ISC', 'MIT'],
+  name: 'lucide-react', version: '1.83.0', directory: 'server/icons', licenses: ['ISC', 'MIT'],
   notice: { path: 'dist/licenses/lucide-react-1.83.0.txt', sha256: 'b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57' },
 }, {
-  name: '@tabler/icons', version: '3.52.0', licenses: ['MIT'],
+  name: '@tabler/icons', version: '3.52.0', directory: 'server/icons', licenses: ['MIT'],
   notice: { path: 'dist/licenses/tabler-icons-3.52.0.txt', sha256: 'b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db' },
 }, {
   // Noms des émojis recopiés dans src/emoji par scripts/generate-emoji-list.mjs.
-  name: 'emojibase-data', version: '18.0.0', licenses: ['MIT', 'Unicode-3.0'],
+  name: 'emojibase-data', version: '18.0.0', directory: 'src/emoji', licenses: ['MIT', 'Unicode-3.0'],
   notice: { path: 'dist/licenses/emojibase-data-18.0.0.txt', sha256: 'ed4ce308e36222a8fef17fe4a2bd0cd22d5571dd14f602a483e0a7be1b9de645' },
 }, {
   // Dessins des émojis recopiés dans server/emojis par scripts/generate-emoji-drawings.mjs.
-  name: '@iconify-json/twemoji', version: '1.2.5', licenses: ['CC-BY-4.0'],
+  name: '@iconify-json/twemoji', version: '1.2.5', directory: 'server/emojis', licenses: ['CC-BY-4.0'],
   notice: { path: 'dist/licenses/iconify-twemoji-1.2.5.txt', sha256: '930f5b1a7d7ef29faa0f81f485f15e1258f7df21dcece3aeb62dad9c9ea96edb' },
 }];
 const [root] = JSON.parse(readFileSync(0, 'utf8'));
@@ -66,12 +66,12 @@ function files(directory) {
 }
 
 inventory(root.dependencies);
-for (const { name, version, licenses, notice } of vendoredComponents) {
+for (const { name, version, directory, licenses, notice } of vendoredComponents) {
   const reference = packageUrl(name, version);
   checkNotice(name, version, notice);
   components.set(reference, {
     type: 'library', name, version, purl: reference, 'bom-ref': reference, licenses: licenses.map(id => ({ license: { id } })),
-    properties: [{ name: 'monapp:vendored', value: 'server/icons' }],
+    properties: [{ name: 'monapp:vendored', value: directory }],
   });
 }
 const destination = '.local/build-record';

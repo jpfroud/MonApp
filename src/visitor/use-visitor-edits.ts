@@ -248,7 +248,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       }
       if (!(error instanceof VisitorRequestError)) throw error;
       if (lostAccess(error)) {
-        if (error.code === 'visitor_read_only') return live.current.refresh(true);
+        if (error.code === 'visitor_read_only') {
+          // Le droit du lien vient de changer : le geste attend la relecture, puis revient à l’invité.
+          state.waitForRead = live.current.reads + 1;
+          live.current.refresh(true);
+          return;
+        }
         return live.current.closeVisit();
       }
       if (error.code === 'visitor_edit_changed' && entry.rereads < 2 && (entry.rebase || !entry.edits.some(writesText))) {

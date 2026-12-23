@@ -126,7 +126,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     await presentation.press('Enter');
     if (compact) await menu.getByRole('menuitem', { name: 'Plan de présentation', exact: true }).press('Enter');
     const steps = presentationOutlinePanel(page);
-    await expect(steps.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+    await expect(steps.getByText('Aucune étape dans le plan de présentation.')).toBeVisible();
     if (!compact) await expect(steps.getByRole('heading', { name: 'Plan de présentation' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(steps).toHaveCount(0);

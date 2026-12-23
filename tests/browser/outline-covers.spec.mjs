@@ -197,7 +197,7 @@ test('a refused curtain replaces the last message of the plan', async ({ browser
     const elsewhere = plan.getByText('Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.', { exact: true });
     await expect(elsewhere).toHaveCount(0);
     expect((await page.request.post(`${board.path}/read-grants`, { headers: board.headers, data: { label: 'Export du soir', lifetime: '1h' } })).status()).toBe(201);
-    const list = plan.getByRole('list', { name: 'Repères du plan de présentation', exact: true });
+    const list = plan.getByRole('list', { name: 'Étapes du plan de présentation', exact: true });
     const top = (await list.boundingBox()).y;
     await button(plan, 'Masquer Question libre').click();
     await expect(elsewhere).toBeVisible();
@@ -248,8 +248,8 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     };
     const enter = async (token, role) => {
       const received = visitor.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/board' && response.status() === 200);
-      await visitor.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
-      await button(visitor, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
+      await visitor.goto(`/visiteur#visiteur=${token}`);
+      await button(visitor, 'Entrer en visiteur').click();
       return (await received).text();
     };
 

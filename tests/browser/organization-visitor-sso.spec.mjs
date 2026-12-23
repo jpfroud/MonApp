@@ -209,18 +209,19 @@ test('under mandatory sign-in the owner opens visits on purpose: a phone visitor
     await expect(signedOut.locator('#connection-status')).toContainText('En direct');
     expect((await (await signedOut.request.get('/api/auth/me')).json()).user.id).toBe(member.user.id);
 
-    // Lecture seule : un nouveau lien, l’ancien se ferme.
+    // Lecture seule : la même adresse, et la personne présente reste, sans ses outils.
     await outside(share).getByRole('combobox').selectOption({ label: 'Peut voir' });
-    await button(share, 'Créer un nouveau lien').click();
-    await expect(unavailable(visitor)).toBeVisible();
+    await expect(visitorAddress(share)).toHaveValue(address);
+    await expect(visitorTool(visitor, 'sticky')).toHaveCount(0);
+    await expect(visitor.getByRole('heading', { name: 'Atelier commun', exact: true })).toBeVisible();
     const reader = await tab();
-    await reader.goto(await visitorAddress(share).inputValue());
-    await button(reader, 'Ouvrir en lecture seule').click();
+    await reader.goto(address);
+    await button(reader, 'Entrer en visiteur').click();
     await expect(reader.getByRole('heading', { name: 'Atelier commun', exact: true })).toBeVisible();
     await expect(visitorTool(reader, 'sticky')).toHaveCount(0);
 
     await send(owner, 'PUT', `${path}/visitor-options`, { visitorsUnderSso: false, maxHours: 168, expectedRevision: 1 });
-    await expect(unavailable(reader)).toBeVisible();
+    for (const page of [reader, visitor]) await expect(unavailable(page)).toBeVisible();
     await expect(outside(share).getByText('Fermé : l’organisation impose sa propre connexion.')).toBeVisible();
     const { events } = await send(owner, 'GET', `${path}/audit`);
     expect(events.map(({ type }) => type)).toEqual(expect.arrayContaining(['organization.visitor_sso.allowed', 'organization.visitor_sso.closed']));

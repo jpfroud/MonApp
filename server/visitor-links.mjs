@@ -124,10 +124,16 @@ export function visitorLinkIssue(input) {
     role, noteComments, maxSessions };
 }
 
-/** Durée comptée à partir de maintenant ; phrase remplacée, posée, ou retirée par `null`. */
+/** Durée comptée à partir de maintenant ; phrase remplacée, posée, ou retirée par `null` ; ou droit du lien, seul. */
 export function visitorLinkChange(input) {
   const { durationHours, expiresAt, passphrase, ...rest } = requireRecord(input);
   const dated = durationHours !== undefined || expiresAt !== undefined;
+  if (rest.role !== undefined) {
+    const { role, noteComments = false, ...others } = rest;
+    if (dated || passphrase !== undefined || Object.keys(others).length || (role !== 'read' && role !== 'contribute')
+      || typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) throw invalid('Réglage du lien visiteur invalide.');
+    return { role, noteComments };
+  }
   if (Object.keys(rest).length || dated === (passphrase !== undefined)) throw invalid('Réglage du lien visiteur invalide.');
   return { end: dated ? linkEnd(durationHours, expiresAt) : undefined,
     passphrase: typeof passphrase === 'string' ? visitorPassword(passphrase, { creating: true }) : passphrase };
@@ -273,9 +279,7 @@ export function visitorCookie(token, maxAgeSeconds) {
   return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Secure; Max-Age=${maxAgeSeconds}`;
 }
 
-export function isContributionVisitorSession(sessionHash) {
-  return Boolean(sessionHash?.startsWith(contributionSessionPrefix) || sessionHash?.startsWith(organizationContributionPrefix));
-}
+const entersToContribute = sessionHash => sessionHash.startsWith(contributionSessionPrefix) || sessionHash.startsWith(organizationContributionPrefix);
 
 /** `reads` : lectures par minute et par adresse. Une salle entière de visiteurs partage la sienne et demande plus. */
 export function createVisitorRateLimits({ now = Date.now, reads = 400 } = {}) {
@@ -330,6 +334,13 @@ function linkDomain(contribution, protectedLink, organization = false) {
   const type = contribution ? 'contribution-link' : 'link';
   return `${organization ? 'organization-' : ''}${protectedLink ? 'protected-' : ''}${type}`;
 }
+/** Marque d’un lien dont le droit a changé depuis sa création. Une image antérieure ne la connaît pas et refuse le lien. */
+const changedMark = contribution => contribution ? 'changed-contribute.' : 'changed-read.';
+const linkHash = (token, contribution, protectedLink, organization, changed) =>
+  `${changed ? changedMark(contribution) : ''}${hash(linkDomain(contribution, protectedLink, organization), token)}`;
+/** Toutes les empreintes qu’une adresse peut avoir en base. */
+const linkHashes = token => [false, true].flatMap(changed => [false, true].flatMap(organization => [false, true].flatMap(contribution =>
+  [false, true].map(protectedLink => linkHash(token, contribution, protectedLink, organization, changed)))));
 
 function portableObject(canonical) {
   const { cardAssigneeId, linkUrl, ...object } = detachVideoAttachment(canonical);
@@ -408,8 +419,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const byToken = db.prepare(`SELECT l.id, l.expires_at, l.token_hash, l.board_id, l.owner_id, s.salt, s.digest,
     o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution, cap.max_sessions ${activeBoard}
     LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} ${capacityJoin}
-    WHERE l.token_hash IN (?, ?, ?, ?, ?, ?, ?, ?) AND l.expires_at > ?`);
-  const guestSession = db.prepare(`SELECT l.id AS link_id, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
+    WHERE l.token_hash IN (${linkHashes('').map(() => '?').join(', ')}) AND l.expires_at > ?`);
+  const guestSession = db.prepare(`SELECT l.id AS link_id, l.token_hash, MIN(s.expires_at, l.expires_at) AS expires_at, b.id, b.name, b.revision, b.owner_id,
     o.organization_id, g.organization_id AS guard_organization_id, c.link_id IS NOT NULL AS contribution,
     cm.link_id IS NOT NULL AS note_comments ${activeBoard}
     JOIN board_visitor_sessions s ON s.link_id = l.id ${contributionJoin}
@@ -420,6 +431,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const insertContribution = db.prepare('INSERT INTO board_visitor_contribution_links (link_id) VALUES (?)');
   const insertCapacity = db.prepare('INSERT INTO board_visitor_link_capacities (link_id, max_sessions) VALUES (?, ?)');
   const insertSession = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+  const deleteContribution = db.prepare('DELETE FROM board_visitor_contribution_links WHERE link_id = ?');
+  const setTokenHash = db.prepare('UPDATE board_visitor_links SET token_hash = ? WHERE id = ?');
   const setExpiry = db.prepare('UPDATE board_visitor_links SET expires_at = ? WHERE id = ?');
   const setSecret = db.prepare(`INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)
     ON CONFLICT (link_id) DO UPDATE SET salt = excluded.salt, digest = excluded.digest`);
@@ -432,6 +445,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   // Un lien prolongé survit aux visites de sa première durée : elles ne prennent plus de place.
   const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ? AND expires_at > ?');
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
+  const shortenSessions = db.prepare('UPDATE board_visitor_sessions SET expires_at = :end WHERE expires_at > :end');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
   const readAuthor = db.prepare('SELECT author_id FROM board_visitor_contribution_authors WHERE session_hash = ?');
@@ -575,11 +589,16 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       && organizationPolicy.authorized(linkId, boardId, row.owner_id, row.contribution ? 'contribute' : 'read');
   }
 
+  /**
+   * Le droit vient du lien, relu ici à chaque appel. Le témoin garde celui de l’entrée : il ne peut en différer
+   * que si le propriétaire a changé le droit de ce lien.
+   */
   function activeSession(sessionHash, linkPin, time) {
     const session = sessionHash ? guestSession.get(sessionHash, time, time) : null;
     const organization = sessionHash?.startsWith(organizationReadPrefix) || sessionHash?.startsWith(organizationContributionPrefix);
-    const contribution = isContributionVisitorSession(sessionHash);
-    if (!session || Boolean(session.contribution) !== contribution || (contribution && !contributionEnabled)
+    const contribution = Boolean(session?.contribution);
+    if (!session || (contribution !== entersToContribute(sessionHash) && !session.token_hash.startsWith(changedMark(contribution)))
+      || (contribution && !contributionEnabled)
       || (linkPin !== null && session.link_id !== linkPin) || (contribution && !accountActive(session.owner_id))
       || Boolean(session.organization_id) !== organization || !authorizedLocation(session, session.link_id, session.id)) return null;
     return session;
@@ -618,14 +637,13 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   }
 
   // Un lien créé sans phrase peut en recevoir une ensuite. L’inverse reste fermé : un lien protégé sans sa phrase n’ouvre rien.
-  const matchesLink = (row, token, isProtected, organization) => row.token_hash === hash(linkDomain(row.contribution, isProtected, organization), token)
-    || Boolean(isProtected) && row.token_hash === hash(linkDomain(row.contribution, false, organization), token);
+  const matchingLink = (row, token, isProtected, organization) => (isProtected ? [true, false] : [false])
+    .flatMap(bornProtected => [false, true].map(changed => ({ bornProtected, changed })))
+    .find(({ bornProtected, changed }) => row.token_hash === linkHash(token, row.contribution, bornProtected, organization, changed));
+  const matchesLink = (...link) => matchingLink(...link) !== undefined;
 
   function linkForToken(token, time) {
-    const row = byToken.get(hash('link', token), hash('protected-link', token),
-      hash('contribution-link', token), hash('protected-contribution-link', token),
-      hash('organization-link', token), hash('organization-protected-link', token),
-      hash('organization-contribution-link', token), hash('organization-protected-contribution-link', token), time);
+    const row = byToken.get(...linkHashes(token), time);
     if (!row || (row.contribution && !contributionEnabled) || !matchesLink(row, token, row.salt, row.organization_id)
       || !authorizedLocation(row, row.id, row.board_id)) throw notAvailable();
     return row;
@@ -910,6 +928,33 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           noteComments: row.contribution && visitorComments.permitted(linkId) });
       });
     },
+    /**
+     * Même adresse, autre droit : les visites en cours continuent avec celui-ci. Un lien fermé pour une autre raison ne rouvre pas,
+     * et un lien dont l’adresse ne se recalcule plus se remplace.
+     */
+    changeRole(boardId, actorId, linkId, { role, noteComments = false }, principal) {
+      return transaction(() => {
+        authorizeOwner(boardId, actorId, 'read', principal);
+        const row = boardLink.get(boardId, now());
+        if (row?.id !== linkId) throw new RequestError(409, 'visitor_link_changed', 'Ce lien a changé entre-temps. Actualisez le lien visiteur.');
+        const guard = authorizeOwner(boardId, actorId, role, principal);
+        const contribution = role === 'contribute';
+        if (Boolean(row.contribution) !== contribution) {
+          const token = linkKey.recall(linkId);
+          const known = token && matchingLink(row, token, row.protected, guard);
+          // Un lien de contribution fermé avec l’option ne rouvre pas en lecture.
+          if (!known || row.contribution && !contributionEnabled || guard && !organizationPolicy.authorized(linkId, boardId, actorId, row.contribution ? 'contribute' : 'read')) {
+            throw new RequestError(409, 'visitor_link_replacement_required', 'Le droit de ce lien ne peut plus changer. Créez un nouveau lien.');
+          }
+          setTokenHash.run(linkHash(token, contribution, known.bornProtected, Boolean(guard), true), linkId);
+          if (contribution) insertContribution.run(linkId);
+          else deleteContribution.run(linkId);
+          if (noteComments) visitorComments.permit(linkId);
+          if (guard) organizationPolicy.rebind(linkId, guard);
+        }
+        return linkSummary({ ...row, contribution, noteComments: contribution && visitorComments.permitted(linkId) });
+      });
+    },
     revoke(boardId, actorId, linkId, principal) {
       return transaction(() => {
         authorizeOwner(boardId, actorId, 'read', principal);
@@ -1029,7 +1074,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
             state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id) };
             boards.set(session.id, state);
           }
-          return { ...state, writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
+          return { ...state, contribution: Boolean(session.contribution), writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
       }, 'DEFERRED');
     },
@@ -1058,7 +1103,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     votingBoard(sessionHash, linkId, scope) {
       if (!linkId || !scope || scope !== contributionScope(sessionHash ?? '')) throw accessUnavailable();
       const session = authorizedSession(sessionHash, linkId, now());
-      if (!session.contribution) throw accessUnavailable();
+      if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
       return session.id;
     },
     canWatchComments(sessionHash, linkId, scope, anchor) {
@@ -1179,6 +1224,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         return sessionHash ? deleteSession.run(sessionHash).changes > 0 : false;
       });
     },
-    prune() { return deleteExpiredLinks.run(now()).changes; },
+    prune() {
+      const time = now();
+      // Une image antérieure donne à la visite la durée entière du lien.
+      shortenSessions.run({ end: time + longestSession });
+      return deleteExpiredLinks.run(time).changes;
+    },
   };
 }

@@ -60,7 +60,8 @@ export function useInvitations({ boardId, accountId, request, enabled }: { board
       const id = created.id ?? token;
       remember(accountId, id, { token, email, message });
       const invitation = { id, role, expiresAt, token, email, message };
-      setInvitations(current => [...current, invitation]);
+      // Une relecture partie avant la réponse a pu la rapporter déjà.
+      setInvitations(current => [...current.filter(item => item.id !== id), invitation]);
       refresh();
       return invitation;
     },

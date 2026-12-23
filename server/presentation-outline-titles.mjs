@@ -10,7 +10,7 @@ export const outlineTitleSchema = outlineMetadataSchema('board_outline_titles', 
 export function outlineTitleInput({ generation, expectedTitleVersion, text }) {
   if (!Number.isSafeInteger(generation) || (expectedTitleVersion !== null
     && (typeof expectedTitleVersion !== 'string' || !outlineMetadataVersion.test(expectedTitleVersion)))) {
-    throw invalid('Version de titre ou de repère invalide.');
+    throw invalid('Version de titre ou d’étape invalide.');
   }
   if (text !== null && (typeof text !== 'string' || text.length > titleLimit || !text.isWellFormed() || nonTitleCharacters.test(text))) {
     throw invalid(`Le titre accepte jusqu’à ${titleLimit} caractères sur une ligne.`);

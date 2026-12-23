@@ -11,7 +11,7 @@ import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const options = page => button(page, 'Options du tableau');
-const unavailable = 'Ce repère n’est plus disponible dans le plan de présentation.';
+const unavailable = 'Cette étape n’est plus disponible dans le plan de présentation.';
 
 async function fixture(page, baseURL) {
   await registerByApi(page, 'Lou Présentation');
@@ -155,7 +155,7 @@ test('enchaîner deux cadrages dans le volet garde les tuiles, le focus et la sc
   await page.keyboard.press('Escape');
   await expect(outlineActionsTrigger(plan, board.note.text)).toBeFocused();
   await chooseOutlineAction(plan, board.note.text, 'Renommer', 'keyboard');
-  const title = plan.getByRole('textbox', { name: 'Titre du repère' });
+  const title = plan.getByRole('textbox', { name: 'Titre de l’étape' });
   await title.fill(board.note.text + 'x');
   await title.press('End');
   await title.press('Backspace');
@@ -280,7 +280,7 @@ test('le lien copié au clavier dans le plan latéral zone la zone intérieure s
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize().width);
   if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('plan-lateral.png') });
   await chooseOutlineAction(plan, 'Décision', 'Copier le lien', 'keyboard');
-  await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();
+  await expect(plan.getByText('Lien de l’étape copié.', { exact: true })).toBeVisible();
   const address = await page.evaluate(() => window.copiedStep);
   expect(address).toBe(board.address);
   const menu = await openOutlineActions(plan, 'Décision', 'keyboard');
@@ -335,12 +335,12 @@ test('à 340 px le menu rend le focus avec Échap et un refus de copie laisse un
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await chooseOutlineAction(plan, 'Décision', 'Copier le lien');
-  const address = plan.getByRole('textbox', { name: 'Adresse du repère', exact: true });
+  const address = plan.getByRole('textbox', { name: 'Adresse de l’étape', exact: true });
   await expect(address).toHaveValue(board.address);
   await address.press('Control+a');
   expect(await address.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(board.address);
-  await expect(plan.getByText('Lien du repère copié.')).toHaveCount(0);
-  const list = plan.getByRole('list', { name: 'Repères du plan de présentation' });
+  await expect(plan.getByText('Lien de l’étape copié.')).toHaveCount(0);
+  const list = plan.getByRole('list', { name: 'Étapes du plan de présentation' });
   expect(await list.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await button(plan, 'Fermer le lien').press('Enter');
   await expect(trigger).toBeFocused();
@@ -400,7 +400,7 @@ test('le plan reste latéral même après le retrait du dernier repère', async 
   await expect(outlineActionsTrigger(plan, 'Décision')).toBeVisible();
   const left = (await plan.boundingBox()).x;
   await chooseOutlineAction(plan, 'Décision', 'Retirer du plan');
-  await expect(plan.getByText('Aucun repère dans le plan de présentation.')).toBeVisible();
+  await expect(plan.getByText('Aucune étape dans le plan de présentation.')).toBeVisible();
   await expect(button(plan, 'Fermer le volet')).toBeFocused();
   expect((await plan.boundingBox()).x).toBe(left);
 });
@@ -411,7 +411,7 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
   const plan = await open(page, board.url, true);
   await button(plan, 'Déplier Atelier').click();
   await chooseOutlineAction(plan, 'Décision', 'Copier le lien');
-  const address = plan.getByLabel('Adresse du repère');
+  const address = plan.getByLabel('Adresse de l’étape');
   await expect(address).toHaveValue(board.address);
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => new Promise(resolve => { window.completeCopy = resolve; });
@@ -419,7 +419,7 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
   await chooseOutlineAction(plan, 'Atelier', 'Copier le lien');
   try { await expect(address).toHaveCount(0); }
   finally { await page.evaluate(() => window.completeCopy()); }
-  await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();
+  await expect(plan.getByText('Lien de l’étape copié.', { exact: true })).toBeVisible();
 });
 
 test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
