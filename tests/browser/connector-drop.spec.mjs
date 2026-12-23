@@ -57,6 +57,27 @@ async function open(page, id) {
   return { canvas, drag, pairs, bounds, view: () => views.at(-1) };
 }
 
+test('un clic sur un point de liaison propose la suite à un pas de ce côté, et rien si la place est prise', async ({ page }) => {
+  const from = source();
+  const { id, snapshot } = await seed(page, from, source({ x: -220, y: 110, text: 'Dessous' }));
+  const { canvas } = await open(page, id);
+  const area = await canvas.boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  await page.mouse.click(...at(-150, 0));
+  // Le point du bas touche presque l’autre forme : aucun choix, aucun trait.
+  await page.mouse.click(...at(-150, 64));
+  await expect(palette(page)).toHaveCount(0);
+  await page.mouse.click(...at(-66, 0));
+  await expect(palette(page)).toBeVisible();
+  await button(palette(page), 'Rectangle').click();
+  await expect.poll(async () => (await snapshot()).objects.length).toBe(4);
+  const { objects } = await snapshot();
+  const line = objects.find(({ type }) => type === 'connector');
+  const next = objects.find(object => object.id === line.toId);
+  expect(line.fromId).toBe(from.id);
+  expect(next).toMatchObject({ x: from.x + from.w + 96, y: from.y, w: from.w, h: from.h, type: 'rect' });
+});
+
 test('la palette reste disponible après un déplacement confirmé après affichage', async ({ page }) => {
   const note = source({ type: 'sticky' });
   const { id, snapshot } = await seed(page, note);

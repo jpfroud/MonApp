@@ -81,6 +81,7 @@ import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { fadeLongText } from './note-overflow';
+import { hidesText } from './plain-text-lines.ts';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -197,6 +198,8 @@ function hoveredLine(line: BoardObject, zoom: number) {
   hoveredLines.set(line, { zoom, line: shown });
   return shown;
 }
+/** Écart entre un objet et la forme proposée d’un clic sur son point de liaison. */
+const clickedPointStep = 96;
 const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
@@ -377,7 +380,7 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
   context.fillRect(0, 0, width, height);
 }
 
-type WrappedLabel = { lines: string[]; widths: number[]; baseline: number };
+type WrappedLabel = { hides: boolean; lines: string[]; widths: number[]; baseline: number };
 const wrappedLabels = new Map<string, WrappedLabel>();
 /** Une police arrivée après coup change les largeurs. */
 function forgetMeasures() {
@@ -392,7 +395,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
   return text.length > 2000 ? label : remember(wrappedLabels, key, label);
 }
 
@@ -1275,7 +1278,11 @@ function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject,
   if (format && drawRichCanvasText(context, object, text, format, labelBox, ink, zoom,
     background ? { surface: background, ink: textBackgroundInk(background) } : paper)) return;
   const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => lineWidth(context, font, value)) : text;
-  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centersShapeLabel(object));
+  const centered = centersShapeLabel(object);
+  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centered);
+  if (!centered || labelBox.width <= 0 || labelBox.height <= 0) return;
+  const { lines, hides } = wrappedLabel(context, font, label, labelBox, fontSize, fontSize * 1.35);
+  if (hides) fadeLongText(context, labelBox, lines.length, fontSize * 1.35, objectBodyFill(object));
 }
 
 const outlineWidth = (object: BoardObject) => object.strokeWidth
@@ -1929,7 +1936,7 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
-      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean;
+      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean; pressed?: Point;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number }; areas?: AreaScene };
 
 type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
@@ -2230,7 +2237,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   }
   const bpmn = bpmnObjectGeometry(object);
   const labelArea = richShape || bpmn ? shapeLabelArea(object, bpmn?.label) : { box: object, bounded: false };
-  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn, surface);
+  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object.text === draft ? object : { ...object, text: draft }, !!bpmn, surface);
   // Sous un symbole BPMN, le champ suit les lignes saisies, avec une de plus : ce qui est posé dessous reste à portée.
   const written = bpmn && outsideLabelBounds({ ...object, text: draft || ' ' });
   const box = bounds(written ? { ...labelArea.box, h: Math.min(labelArea.box.h, written.h + fontSize * 1.35) } : labelArea.box);
@@ -9049,7 +9056,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const memberDrop = !guest && typeof HTMLElement.prototype.showPopover === 'function'
         ? current.current.prepareConnectorDrop?.(object) : undefined;
       const edge = rotateShapePoint(object, sideMiddle(object, side));
-      interaction.current = { kind: 'create', id: crypto.randomUUID(), type: 'connector', start: edge, end: start, path: [edge], fromPoint: true,
+      interaction.current = { kind: 'create', id: crypto.randomUUID(), type: 'connector', start: edge, end: start, pressed: start, path: [edge], fromPoint: true,
         sourceId: object.id, sourceSide: guest ? undefined : side, memberDrop, ...(guest?.connector && from && { connector: { epoch: guest.connector.epoch, from } }) };
       canvas.style.cursor = 'crosshair';
       event.preventDefault();
@@ -10091,7 +10098,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
-      const click = isCreationClick(action, released.zoom);
+      let click = isCreationClick(action.pressed ? { start: action.pressed, end: action.end } : action, released.zoom);
+      if (click && action.fromPoint && action.memberDrop && action.sourceSide) {
+        // Un clic sur un point, sans tirer : les mêmes choix, à un pas de ce côté. Rien si la place est prise.
+        const [step] = connectorSidePoints(action.sourceSide);
+        action.end = { x: action.start.x + step.x * clickedPointStep, y: action.start.y + step.y * clickedPointStep };
+        if (hitTest(action.end, true)) return;
+        click = false;
+      }
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = { id: 'note', type: 'sticky', text: 'C’est quand même pas mal', x: 0, y: 0, w: 188, h: 160, fontSize: 24, textAlign: 'right' };
-const shape = { id: 'forme', type: 'rect', text: 'Une forme', x: 260, y: 0, w: 188, h: 160, fontSize: 20 };
+const shape = { id: 'forme', type: 'frame', text: 'Une zone', x: 260, y: 0, w: 188, h: 160, fontSize: 20 };
 const update = (objectId, patch) => ({ id: randomUUID(), kind: 'update', objectId, patch });
 
 test('a sticky note can return to automatic size without storing a null style', { timeout: 15_000 }, async t => {
@@ -68,4 +68,27 @@ test('a sticky note can return to automatic size without storing a null style', 
   assert.equal((await op(host, update(note.id, { fontSize: null }))).code, 'object_locked');
   assert.equal((await op(host, update(note.id, { fontSize: 36 }))).code, 'object_locked');
   assert.deepEqual(await scene(), { revision: manual.revision, objects: [{ ...note, fontSize: 32, locked: true }, shape] });
+});
+
+test('une forme retrouve la taille qui montre tout son texte', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null, secureCookies: false });
+  t.after(async () => { try { await app.close(); } finally { await database.close(); } });
+  const owner = await account(app.url, 'Autrice de forme');
+  const call = (path, method = 'GET', body) => request(app.url, path, { method, body, cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } });
+  const forms = ['rect', 'ellipse'].map(type => ({ id: type, type, text: 'Une forme', x: 0, y: 0, w: 184, h: 104, fontSize: 40 }));
+  const imported = await call('/api/boards/import', 'POST', { name: 'Taille des formes', objects: forms });
+  assert.equal(imported.status, 201);
+  const { id } = imported.data.board;
+  const live = connectBoard(app.url, id, owner.cookie, [['account', owner.id]]);
+  await live.open;
+  const { draftScope } = await live.next(event => event.type === 'snapshot');
+  for (const form of forms) {
+    const change = update(form.id, { fontSize: null });
+    live.send({ type: 'op', op: change, draftScope });
+    const answer = await live.next(event => event.opId === change.id || event.op?.id === change.id);
+    assert.equal(answer.type, 'op', answer.message);
+  }
+  const { data } = await call(`/api/boards/${id}`);
+  assert.deepEqual(data.objects, forms.map(({ fontSize: _, ...form }) => form));
 });

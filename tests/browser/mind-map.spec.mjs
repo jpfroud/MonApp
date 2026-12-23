@@ -98,14 +98,14 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     const branches = svg => [...svg.matchAll(/<path d="([^"]+)" fill="none" stroke="#[\da-f]{6}" stroke-width="2\.5"/g)].map(match => match[1]);
     const ownerBranches = branches(await svgFrom(page, 'carte-editeur.svg'));
     expect(ownerBranches).toHaveLength(2);
-    // Le trait va d’un bord à l’autre, sur la droite qui joint les centres ; la pointe suit dans le même tracé.
-    const from = { x: root.x + root.w / 2, y: root.y + root.h / 2 };
-    const to = { x: child.x + 45 + child.w / 2, y: child.y + 30 + child.h / 2 };
+    // La courbe quitte le parent par le milieu du côté tourné vers l’enfant et arrive au milieu du côté d’en face.
+    const from = { x: root.x + root.w, y: root.y + root.h / 2 };
+    const to = { x: child.x + 45, y: child.y + 30 + child.h / 2 };
+    const middle = (from.x + to.x) / 2;
+    const expected = [from.x, from.y, middle, from.y, middle, to.y, to.x, to.y];
     const reaches = path => {
-      const [x1, y1, x2, y2] = path.match(/^M (\S+) (\S+) L (\S+) (\S+)/).slice(1).map(Number);
-      const off = (x, y) => Math.abs((to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x)) / Math.hypot(to.x - from.x, to.y - from.y);
-      const onEdge = ({ x, y }, left, top, box) => Math.abs(Math.max(Math.abs(left - x) / (box.w / 2), Math.abs(top - y) / (box.h / 2)) - 1) < .02;
-      return off(x1, y1) < .1 && off(x2, y2) < .1 && onEdge(from, x1, y1, root) && onEdge(to, x2, y2, child);
+      const curve = path.match(/^M (\S+) (\S+) C (\S+) (\S+),? (\S+) (\S+),? (\S+) (\S+)/)?.slice(1).map(Number.parseFloat);
+      return Boolean(curve?.every((value, index) => Math.abs(value - expected[index]) < .1));
     };
     expect(ownerBranches.filter(reaches)).toHaveLength(1);
     await selectFromSearch(reader, /Retours équipe Besoins/, { properties: true });

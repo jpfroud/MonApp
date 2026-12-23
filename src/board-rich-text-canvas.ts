@@ -11,6 +11,7 @@ import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRich
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
 import { drawLineMark, remember, writesText } from './distant-text.ts';
 import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
+import { fitsShapeText, smallestShapeTextSize } from './shape-text-size.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
   wrapsBetweenCharacters } from './sticky-text-layout.ts';
 
@@ -128,7 +129,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   const fallback = sticky ? stickyTextFont : boardFont;
   const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper),
     automatic: hasAutomaticInk(object) };
-  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor, base.automatic]);
+  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor, base.automatic]);
   const last = layouts.get(object.id);
   if (last?.format === format && last.key === key && last.layout.source === source) return last.layout;
 
@@ -192,7 +193,13 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
 
   const fitText = list.size && !source.trim() ? '•' : source;
-  const size = sticky ? fitStickyTextSize(fitText, object, box.width, box.height, wrap) : base.fontSize;
+  // Des passages en gras ou une liste prennent plus de place que le texte simple.
+  function fitShapeText() {
+    let fitted = base.fontSize;
+    if (fitsShapeText(object)) while (fitted > smallestShapeTextSize && !wrap(fitted).complete) fitted = Math.max(smallestShapeTextSize, fitted - 1);
+    return fitted;
+  }
+  const size = sticky ? fitStickyTextSize(fitText, object, box.width, box.height, wrap) : fitShapeText();
   const leading = size * ratio;
   const wrapping = size > 0 && box.width > 0 && box.height > 0 ? wrap(size) : undefined;
   let ascent = size * 0.8, descent = size * 0.2;
@@ -232,7 +239,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
     }
     return { ...range, width, segments, list: item };
   }) ?? [];
-  const layout = { source, lines: placed, overflows: sticky && wrapping?.complete === false, size, leading, ascent, descent, align: base.textAlign, fallback, listWidths, markerStyle,
+  const layout = { source, lines: placed, overflows: (sticky || centersShapeLabel(object)) && wrapping?.complete === false, size, leading, ascent, descent, align: base.textAlign, fallback, listWidths, markerStyle,
     offset: (sticky ? wrapping?.complete : centersShapeLabel(object)) ? Math.max(0, (box.height - placed.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2 };
   remember(layouts, object.id, { format, key, layout }, 4096);
