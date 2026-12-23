@@ -68,8 +68,8 @@ test('the limits given by the help are those of the application', () => {
   says('minuteur', 'Deux heures au plus');
   // Un test ne peut pas importer les limites suivantes : leur déclaration fait foi.
   const declared = (file, declaration) => assert.ok(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').includes(declaration), `${file} : ${declaration}`);
-  declared('src/facilitation/private-mode-api.ts', 'perPerson: 20,');
-  says('mode-prive', '20 au plus');
+  declared('src/facilitation/private-mode-api.ts', 'perPerson: 200,');
+  says('mode-prive', '200 au plus');
   declared('server/versions.mjs', 'const maxVersions = 20;');
   says('historique', 'sous un nom, 20 au plus');
   declared('server/versions.mjs', 'const automaticLifetime = 90 * 24 * automaticInterval;');
