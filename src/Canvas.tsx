@@ -1976,6 +1976,13 @@ function boardRasterBleed(bounds: Box, scale: number) {
   return { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
 }
 
+/** Objets qu’une partie cadrée montre, comme le dessin d’une image : un fichier qui garde les textes ne doit pas porter les autres. */
+export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[]) {
+  const indexed = new Map(referenceScene.map(object => [object.id, object]));
+  const box = { x, y, width: w, height: h };
+  return (object: BoardObject) => rasterObjectVisible(object, box, indexed);
+}
+
 function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>) {
   if (object.type !== 'frame' || frameTitleInside(object)) return objectIsVisible(object, bleed, indexed);
   const titleHeight = (object.fontSize ?? 14) + 8;

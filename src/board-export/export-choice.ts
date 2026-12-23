@@ -66,6 +66,17 @@ export function possibleChoice(choice: ExportChoice, offer: ExportOffer): Export
   };
 }
 
+/** Choix à l’ouverture : une sélection demandée l’emporte sur un dernier format qui ne sait pas la porter. */
+export function openingChoice(kept: ExportChoice, opening: Partial<ExportChoice> | undefined, offer: ExportOffer): ExportChoice {
+  const choice = { ...kept, ...opening };
+  return choice.content === 'selection' && !offeredContents(choice.format, offer).includes('selection') ? { ...choice, format: 'png' } : choice;
+}
+
+/** La sélection voulue n’existe plus : la fenêtre le dit, au lieu d’élargir l’export à tout le tableau. */
+export function lostSelection({ format, content }: ExportChoice, offer: ExportOffer) {
+  return content === 'selection' && formats[format].contents.includes('selection') && !offeredContents(format, offer).includes('selection');
+}
+
 /** Nom de la commande, qui dit le contenu et le format : c’est aussi celui de la palette d’actions. */
 export function exportCommand(format: ExportFormat, content: ExportContent, framesOnly = false): string {
   if (format === 'json') return 'Exporter le tableau (JSON)';

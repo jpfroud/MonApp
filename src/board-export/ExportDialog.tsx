@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { laidOverText, linkedCopiesText, outsidePagesText } from '../export-coverage';
 import type { PageArea } from '../pdf-page-tiles';
 import { Dialog } from '../ui';
-import { exportCommand, filledFormat, formatHint, formatLabel, imageSizes, keepExportChoice, offeredContents, offeredFormats, possibleChoice,
+import { exportCommand, filledFormat, formatHint, formatLabel, imageSizes, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice,
   rasterSize, readExportChoice, sizedFormat, type ExportChoice, type ExportContent, type ExportOffer, type ImageFill, type ImageSize } from './export-choice';
 import './export-dialog.css';
 
@@ -33,13 +33,15 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
   run: (choice: ExportChoice) => void;
   close: () => void;
 }) {
-  const [wanted, setWanted] = useState<ExportChoice>(() => ({ ...readExportChoice(), ...opening }));
+  const [wanted, setWanted] = useState<ExportChoice>(() => openingChoice(readExportChoice(), opening, offer));
   const first = useRef<HTMLInputElement>(null);
   const choice = possibleChoice(wanted, offer);
   const { format, content, size, fill } = choice;
-  const change = (next: Partial<ExportChoice>) => setWanted({ ...choice, ...next });
+  const change = (next: Partial<ExportChoice>) => setWanted(current => ({ ...current, ...next }));
   const contents = offeredContents(format, offer);
-  const drawing = format === 'pdf' || format === 'pptx' || format === 'pptx-editable';
+  const lost = lostSelection(wanted, offer);
+  const long = format === 'pdf' || format === 'pptx' || format === 'pptx-editable' || format === 'png' && size === 'high';
+  const held = lost || long && busy;
   const separateFrames = format === 'pdf' && content === 'selection' && framesOnly;
   const box = sizedFormat(format) && !(content === 'part' && !area) ? measure(content) : undefined;
   const toFrame = content === 'part' && !area;
@@ -54,14 +56,16 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
   const notes = [
     left > 0 && `Par zone : ${outsidePagesText(left)}`,
     separateFrames && gaps.laidOver > 0 && laidOverText(gaps.laidOver),
+    format === 'svg' && content === 'part' && 'Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.',
+    lost && 'La sélection n’existe plus. Choisissez ce qu’il faut exporter.',
     gaps.linked > 0 && content !== 'selection' && linkedCopiesText(gaps.linked),
-    gaps.covered && content !== 'selection' && 'Les étapes masquées du plan sont exportées avec leur contenu.',
-    drawing && busy && 'Un export est déjà en cours.',
+    gaps.covered && (content === 'board' || content === 'zones') && 'Les étapes masquées du plan sont exportées avec leur contenu.',
+    long && busy && 'Un export est déjà en cours.',
   ].filter(Boolean);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (drawing && busy) return;
+    if (held) return;
     keepExportChoice(choice);
     if (toFrame) pickArea(choice);
     else run(choice);
@@ -78,7 +82,7 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
       </fieldset>
       {contents.length > 1 && <fieldset className="export-choices">
         <legend>Contenu</legend>
-        {contents.map(name => <label key={name}><input type="radio" name="export-content" value={name} checked={name === content}
+        {contents.map(name => <label key={name}><input type="radio" name="export-content" value={name} checked={!lost && name === content}
           onChange={() => change({ content: name })}/><span>{contentNames[name]}</span></label>)}
         {content === 'part' && area && <button type="button" className="button button-secondary" onClick={() => pickArea(choice)}><Crop size={15} aria-hidden="true"/> Recadrer</button>}
       </fieldset>}
@@ -100,7 +104,7 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
       {notes.length > 0 && <div className="export-notes" role="status">{notes.map(note => <p key={String(note)}>{note}</p>)}</div>}
       <div className="dialog-actions">
         <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={drawing && busy}>{toFrame ? 'Cadrer la partie' : exportCommand(format, content, framesOnly)}</button>
+        <button className="button button-primary" disabled={held}>{toFrame ? 'Cadrer la partie' : exportCommand(format, content, framesOnly)}</button>
       </div>
     </form>
   </Dialog>;

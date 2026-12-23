@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportCommand, imageSizes, keepExportChoice, offeredContents, offeredFormats, possibleChoice, rasterSize, readExportChoice } from '../../src/board-export/export-choice.ts';
+import { exportCommand, imageSizes, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice, rasterSize, readExportChoice } from '../../src/board-export/export-choice.ts';
 import { drawnArea, movedArea, worldArea } from '../../src/board-export/export-area.ts';
 
 const nothing = { selection: 0, drawnSelection: false, zones: 0, slides: true, editable: false, diagram: false };
@@ -20,6 +20,18 @@ test('a choice that no longer fits falls back to one the window shows', () => {
   assert.deepEqual(possibleChoice({ ...choice, format: 'pdf', content: 'zones', fill: 'transparent' }, nothing), { ...choice, format: 'pdf' });
   assert.equal(exportCommand('pdf', 'selection', true), 'Exporter les zones sélectionnées en PDF');
   assert.equal(exportCommand('pptx', 'zones'), 'Exporter les zones en PowerPoint');
+});
+
+test('a wanted selection never widens to the whole board', () => {
+  const selected = { ...nothing, selection: 1, drawnSelection: true, zones: 2, editable: true };
+  for (const format of ['json', 'pptx-editable']) {
+    assert.deepEqual(openingChoice({ ...choice, format }, { content: 'selection' }, selected), { ...choice, content: 'selection' });
+  }
+  assert.equal(openingChoice({ ...choice, format: 'svg' }, { content: 'selection' }, selected).format, 'svg');
+  assert.equal(openingChoice({ ...choice, format: 'json' }, undefined, selected).format, 'json');
+  assert.equal(lostSelection({ ...choice, content: 'selection' }, selected), false);
+  assert.equal(lostSelection({ ...choice, content: 'selection' }, nothing), true);
+  assert.equal(lostSelection(choice, nothing), false);
 });
 
 test('an image keeps its shape and stops at the announced side', () => {

@@ -318,7 +318,7 @@ test('the activity log reads a whole board page by page and names what was remov
   assert.equal(rest.more, undefined);
   assert.deepEqual([...first.history, ...rest.history].map(({ revision }) => revision), Array.from({ length: 105 }, (_, index) => 105 - index));
 
-  for (const query of ['?before=0', '?before=-1', '?before=abc', '?before=1&before=2', '?before=99999999999999999']) {
+  for (const query of ['?before=0', '?before=-1', '?before=abc', '?before=1&before=2', '?kind=deleted&before=5', '?before=99999999999999999']) {
     assert.equal((await history(board, owner, query)).status, 400, query);
   }
   const outsider = await create('Autre tableau', []);

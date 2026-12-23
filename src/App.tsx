@@ -4269,6 +4269,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Image haute ou PDF en préparation. */
   const pictureExport = useRef<AbortController | null>(null);
   const [exportProgress, setExportProgress] = useState<{ label: string; percent?: number }>();
+  /** Un seul export long à la fois ; un abandon garde la place jusqu’à la fin de l’étape en cours. */
+  const exporting = exportingPdf || exportingPptx || exportProgress !== undefined;
   const [exportArea, setExportArea] = useState<BoardCoverRegion>();
   const [exportOpening, setExportOpening] = useState<{ choice?: Partial<ExportChoice>; origin?: HTMLElement | null }>({});
   useEffect(() => () => {
@@ -13059,6 +13061,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objects: BoardObject[]; area?: BoardCoverRegion; suffix: string;
     /** Une sélection ne sort pas d’un atelier privé, d’une présentation ou d’un sous-groupe. */
     selection?: true;
+    /** Partie cadrée : `area` coupe le dessin, et un SVG laisse les objets du dehors. */
+    framed?: true;
   };
 
   function exportOutput(subject: ExportSubject) {
@@ -13106,6 +13110,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function exportImage(subject = wholeBoard(), size: ImageSize = 'normal', fill: ImageFill = 'white') {
     setMenu(false);
     const { side, scale } = imageSizes[size];
+    if (size === 'high' && exporting) return;
     const high = size === 'high' ? beginPictureExport('Préparation de l’image') : undefined;
     try {
       const output = exportOutput(subject);
@@ -13153,9 +13158,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   async function exportSelectionImage(ids: readonly string[], format: 'png' | 'svg') {
-    if (!captureVisualExport().roomAvailable()) return;
-    try { await (format === 'svg' ? exportSvg : exportImage)(selectionSubject(ids)); }
-    catch (error) { setNotice(errorText(error)); }
+    try {
+      if (!captureVisualExport().roomAvailable()) return;
+      await (format === 'svg' ? exportSvg : exportImage)(selectionSubject(ids));
+    } catch (error) { setNotice(errorText(error)); }
   }
 
   async function exportFrameImage(frame: BoardObject, format: 'jpg' | 'svg' = 'jpg') {
@@ -13178,9 +13184,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const output = exportOutput(subject);
       const { objects: content, area } = subject;
+      const visible = subject.framed && area ? canvasModule.visibleInArea(area, objects) : undefined;
       const textBackgrounds = output.textBackgroundsFor(content, area);
       const { renderRichBoardSvg } = await import('./board-svg');
-      output.download(await renderRichBoardSvg(content, { area, referenceScene: objects, textBackgrounds, tagColors }, scene.richTextFormats), 'svg');
+      output.download(await renderRichBoardSvg(content, { area, referenceScene: objects, textBackgrounds, tagColors, visible }, scene.richTextFormats), 'svg');
       if (!subject.selection) reportExport();
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -13284,7 +13291,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Tout le tableau sur une page ; `byFrame` demande une page par zone de la présentation. */
   async function exportPdf(byFrame = false, subject = wholeBoard(), fill: ImageFill = 'white') {
-    if (exportingPdf || pptxExport.current) return;
+    if (exporting || pptxExport.current) return;
     setMenu(false);
     setExportingPdf(true);
     const work = beginPictureExport('Préparation du PDF');
@@ -13325,18 +13332,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   async function exportSelectedFrames(frames: BoardObject[], fill: ImageFill = 'white') {
-    if (exportingPdf || pptxExport.current) return;
+    if (exporting || pptxExport.current) return;
     setExportingPdf(true);
     const work = beginPictureExport('Préparation du PDF');
     try {
       const look = exportLook(fill);
-      const output = captureVisualExport();
+      const output = exportOutput({ objects, suffix: '-zones', selection: true });
       const { renderSelectedFramesPdf } = await import('./board-pdf');
-      const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene, side) => {
+      const pdf = await renderSelectedFramesPdf(withoutCovered(objects, coveredSteps.hidden), frames, (page, area, referenceScene, side) => {
         return renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area), side, look);
-      }, work.progress);
+      }, work.progress, objects);
       work.signal.throwIfAborted();
-      output.download(pdf, `${board.name}-zones.pdf`);
+      output.download(pdf, 'pdf');
       const laidOver = objectsLaidOver(objects, frames).length;
       if (laidOver) setNotice(laidOverText(laidOver));
     } catch (error) { if (!work.signal.aborted) setNotice(errorText(error)); }
@@ -13354,12 +13361,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Tout le tableau sur une diapositive ; `byFrame` en demande une par zone, comme la version modifiable. */
   async function exportPptx(editable = false, byFrame = editable, subject = wholeBoard(), fill: ImageFill = 'white') {
-    if (exportingPdf || pptxExport.current || !contentReady || (editable && !canExportEditablePowerPoint)) return;
+    if (exporting || pptxExport.current || !contentReady || (editable && !canExportEditablePowerPoint)) return;
     const controller = new AbortController();
     pptxExport.current = controller;
     setMenu(false);
     setNotice('');
     setExportingPptx(true);
+    const label = 'Préparation de la présentation PowerPoint';
+    setExportProgress({ label });
     const exportObjects = subject.objects;
     const formats = scene.richTextFormats;
     try {
@@ -13430,6 +13439,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (const [index, frame] of areas.entries()) {
         controller.signal.throwIfAborted();
         requireExportAccess(epoch);
+        if (index) setExportProgress({ label, percent: Math.round(100 * index / areas.length) });
         const area = frame ? frameBox(frame) : subject.area;
         const render = (side?: number) => renderBoardPage(exportObjects, area, objects, formats, output.textBackgroundsFor(exportObjects, area), side, look);
         const rendered = await (frame ? render() : largestImage(render));
@@ -13446,6 +13456,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (pptxExport.current === controller) {
         pptxExport.current = null;
         setExportingPptx(false);
+        setExportProgress(undefined);
       }
     }
   }
@@ -17308,7 +17319,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter l’organigramme en CSV', action: () => void exportOrgChartSelection() }] : []),
     ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
     ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
-    ...(!exportingPdf && !exportingPptx ? [
+    ...(!exporting ? [
       ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les zones sélectionnées en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
       { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
       ...(hasFrames ? [{ icon: 'download' as const, label: 'Exporter les zones en PDF', action: () => void exportPdf(true) }] : []),
@@ -17448,9 +17459,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function reviewExportArea(area?: BoardCoverRegion) {
-    if (area) setExportArea(area);
     setExportPicking(false);
     setDialog('export');
+    if (!area) return;
+    const limits = !showOutsideCanvas && declaredCanvasBounds;
+    if (!limits) return setExportArea(area);
+    // Ce que l’écran cache hors des limites du tableau ne sort pas non plus.
+    const x = Math.max(area.x, limits.x), y = Math.max(area.y, limits.y);
+    const w = Math.min(area.x + area.w, limits.x + limits.w) - x, h = Math.min(area.y + area.h, limits.y + limits.h) - y;
+    if (w > 0 && h > 0) setExportArea({ x, y, w, h });
+    else setNotice('Le cadre est hors des limites du tableau.');
   }
 
   function runExport({ format, content, size, fill }: ExportChoice) {
@@ -17465,7 +17483,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let subject = wholeBoard();
     try {
       if (content === 'selection') subject = selectionSubject(selectedIds);
-      if (content === 'part' && exportArea) subject = { ...subject, area: exportArea, suffix: '-partie' };
+      if (content === 'part' && exportArea) {
+        // Le cadre se trace sur ce que l’écran montre : ni étape masquée, ni branche repliée, ni objet transparent.
+        const shown = withoutCovered(unfoldedView.objects, coveredSteps.hidden).filter(object => object.opacity !== 0);
+        subject = { objects: shown, area: exportArea, suffix: '-partie', framed: true };
+      }
     } catch (error) { return setNotice(errorText(error)); }
     if (format === 'png') void exportImage(subject, size, fill);
     else if (format === 'svg') void exportSvg(subject);
@@ -17492,7 +17514,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return <ExportDialog refusal={canReplicateContent ? undefined : exportRefusal}
       offer={{ selection: selectedIds.length, drawnSelection: canExportCanvasSelection, zones: slideFrames.length, slides: contentReady,
         editable: canExportEditablePowerPoint, diagram: canExportDiagramSelection }}
-      framesOnly={exportableFrames.length > 0} busy={exportingPdf || exportingPptx} area={exportArea} measure={measured}
+      framesOnly={exportableFrames.length > 0} busy={exporting} area={exportArea} measure={measured}
       gaps={{ zones: objectsOutsidePages(objects, slideFrames).length, editable: canExportEditablePowerPoint ? objectsOutsideBranches(objects, slideFrames).length : 0,
         laidOver: objectsLaidOver(objects, exportableFrames).length, linked: objects.filter(object => linkedCopyIds.has(object.id)).length, covered: coveredIds.size > 0 }}
       boardColor={boardBackgrounds[board.background ?? defaultBoardBackground]} opening={exportOpening.choice} restoreFocus={exportOpening.origin}
@@ -18364,7 +18386,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/> Exporter la zone en JPEG</button>
               <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/> Exporter la zone en SVG</button>
             </>}
-            {exportableFrames.length > 0 && <button type="button" className="button button-secondary" disabled={exportingPdf || exportingPptx}
+            {exportableFrames.length > 0 && <button type="button" className="button button-secondary" disabled={exporting}
               onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/> Exporter les zones sélectionnées en PDF</button>}
           </div>}
           styleActions={(canCopySelectionStyle || canApplySelectionStyle) && <div className="property-actions">
@@ -18583,9 +18605,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setTool('select');
         setToolPanel('library');
       }}>Ouvrir la bibliothèque</button>}
-    </div> : exportProgress || exportingPptx ? <div className="toast">
-      <span role="status">{notice || `${exportProgress?.label ?? 'Préparation de la présentation PowerPoint'}…`}</span>
-      {exportProgress?.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
+    </div> : exportProgress ? <div className="toast">
+      <span role="status">{notice || `${exportProgress.label}…`}</span>
+      {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
     </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || 'Certaines copies liées s’affichent sans toute leur mise en forme.'}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}

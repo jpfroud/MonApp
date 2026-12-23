@@ -49,6 +49,7 @@ export function historyFilter(params) {
 export function historyBefore(params) {
   const [before, ...others] = params.getAll('before');
   if (before === undefined) return undefined;
+  if (params.getAll('kind').some(Boolean)) throw invalid('La liste des suppressions ne se reprend pas à une révision.');
   const revision = Number(before);
   if (others.length || !/^[1-9]\d{0,15}$/.test(before) || !Number.isSafeInteger(revision)) throw invalid('Révision de reprise invalide.');
   return revision;
@@ -57,9 +58,7 @@ export function historyBefore(params) {
 /** Lignes du journal rendues à la fois. */
 export const historyPage = 100;
 
-/** Ce qu’il faut pour nommer un objet disparu, sans son texte ; `r` est sa copie gardée pour la récupération. */
-export const removedObject = `CASE WHEN r.payload IS NULL THEN NULL ELSE json_patch(json_object('type', json_extract(r.payload, '$.type')),
-  json_object('shape', json_extract(r.payload, '$.shape'), 'mindMap', CASE WHEN json_type(r.payload, '$.mindMapParentId') IS NULL THEN NULL ELSE json('true') END)) END`;
+/** Ce qu’il faut pour nommer un objet, sans son texte. */
 export function describedObject(object) {
   if (!object?.type) return undefined;
   return { type: object.type, ...(object.shape && { shape: object.shape }), ...(object.mindMapParentId !== undefined && { mindMap: true }) };
@@ -98,6 +97,10 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
   const find = db.prepare(`SELECT r.object_id, r.payload FROM board_object_preimages r
     JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id
     WHERE r.board_id = ? AND r.delete_revision = ? AND r.expires_at > ? AND o.deleted = 1 AND o.created_revision < r.delete_revision`);
+  const describe = db.prepare(`SELECT json_extract(payload, '$.type') AS type, json_extract(payload, '$.shape') AS shape,
+    json_type(payload, '$.mindMapParentId') AS parent FROM board_object_preimages WHERE board_id = ? AND delete_revision = ?`);
+  // Une copie gardée ne change jamais et peut peser lourd : le journal, relu toutes les deux secondes, ne la lit qu’une fois.
+  const descriptions = new Map();
   const latest = db.prepare(`SELECT delete_revision FROM board_object_preimages
     WHERE board_id = ? AND object_id = ? AND expires_at > ?`);
   const clearObject = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ? AND object_id = ?');
@@ -119,6 +122,19 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       insert.run(boardId, objectId, deleteRevision, now() + deletedObjectRecoveryWindowMs, bytes, payload);
     },
     find(boardId, deleteRevision, cutoff = now()) { return find.get(boardId, deleteRevision, cutoff); },
+    /** Type d’un objet supprimé dont la copie est encore gardée. */
+    describe(boardId, deleteRevision) {
+      const key = `${boardId}:${deleteRevision}`;
+      let description = descriptions.get(key);
+      if (!description) {
+        const found = describe.get(boardId, deleteRevision);
+        if (!found?.type) return undefined;
+        description = { type: found.type, ...(found.shape && { shape: found.shape }), ...(found.parent && { mindMap: true }) };
+        if (descriptions.size >= 5_000) descriptions.delete(descriptions.keys().next().value);
+        descriptions.set(key, description);
+      }
+      return description;
+    },
     latestRevision(boardId, objectId, cutoff = now()) { return latest.get(boardId, objectId, cutoff)?.delete_revision; },
     clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
     clearBoard(boardId) { clearBoard.run(boardId); },

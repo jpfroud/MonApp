@@ -1,12 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { planBoard } from './planned-board.mjs';
 import { chooseExport, createBoardByApi, openAtStartView, openExport, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const radio = (scope, name) => scope.getByRole('radio', { name });
 const windowOf = page => page.getByRole('dialog', { name: 'Exporter', exact: true });
 const note = (x, y, fields = {}) => ({ id: randomUUID(), type: 'sticky', text: '', x, y, w: 160, h: 100, color: '#d03a54', ...fields });
+
+/** Le menu contextuel d’un objet mène à la fenêtre, sur la sélection. */
+async function openFromSelection(page) {
+  await page.getByRole('menu', { name: 'Actions de la sélection', exact: true }).getByRole('menuitem', { name: 'Télécharger', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Autres formats', exact: true }).click();
+  await expect(windowOf(page)).toBeVisible();
+}
+
+/** Retient la prochaine image de ce type : l’export reste en cours. */
+const holdImage = (page, mime) => page.evaluate(wanted => {
+  const { prototype } = HTMLCanvasElement;
+  const encode = prototype.toBlob;
+  prototype.toBlob = function (callback, type, quality) {
+    if (type !== wanted) return encode.call(this, callback, type, quality);
+    prototype.toBlob = encode;
+    window.releaseExport = () => encode.call(this, callback, type, quality);
+  };
+}, mime);
 
 async function open(page, name, objects, board = {}) {
   await registerByApi(page, 'Aline Export');
@@ -74,9 +93,7 @@ test('a framed part and a selection leave the rest of the board out', async ({ p
   const at = (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
 
   await page.mouse.click(...at(0, 0), { button: 'right' });
-  const actions = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await actions.getByRole('menuitem', { name: 'Télécharger', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Autres formats', exact: true }).click();
+  await openFromSelection(page);
   const dialog = windowOf(page);
   await expect(radio(dialog, 'La sélection (1 objet)')).toBeChecked();
   await chooseExport(dialog, 'Exporter la sélection en PNG');
@@ -107,15 +124,7 @@ test('a long export shows its progress and can be given up, then started again',
   const files = [];
   page.on('download', file => files.push(file.suggestedFilename()));
   // Le navigateur garde l’image en suspens : l’abandon arrive pendant le travail.
-  await page.evaluate(() => {
-    const { prototype } = HTMLCanvasElement;
-    const encode = prototype.toBlob;
-    prototype.toBlob = function (callback, type, quality) {
-      if (type !== 'image/jpeg') return encode.call(this, callback, type, quality);
-      prototype.toBlob = encode;
-      window.releaseExport = () => encode.call(this, callback, type, quality);
-    };
-  });
+  await holdImage(page, 'image/jpeg');
   const dialog = await openExport(page, 'Exporter en PDF');
   await button(dialog, 'Exporter en PDF').click();
   await expect(dialog).toHaveCount(0);
@@ -144,4 +153,98 @@ test('the window fits a phone and works from the keyboard', async ({ page }) => 
   await expect(button(dialog, 'Exporter en PDF')).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+});
+
+test('an SVG of a framed part carries nothing from outside the frame', async ({ page }) => {
+  const [near, far] = [note(-80, -50, { text: 'Visible ici' }), note(1200, 0, { text: 'Salaires confidentiels' })];
+  const step = note(-300, -50, { w: 180, text: 'Réponse masquée' });
+  const under = note(-290, -40, { w: 60, h: 40, text: 'Sous le rideau' });
+  const id = await open(page, 'Partie en SVG', [near, far, step, under]);
+  await (await planBoard(page, id, [step])).cover('hide', step);
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
+  const dialog = await openExport(page, 'Exporter en SVG');
+  await radio(dialog, 'Une partie à cadrer').check();
+  await button(dialog, 'Cadrer la partie').click();
+  const box = await page.getByRole('group', { name: 'Cadre de la partie à exporter', exact: true }).boundingBox();
+  await page.mouse.move(box.x + box.width / 2 - 320, box.y + box.height / 2 - 70);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2 + 70, { steps: 4 });
+  await page.mouse.up();
+  await button(page, 'Garder ce cadre').click();
+  await expect(dialog.getByText('Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.', { exact: true })).toBeVisible();
+  const text = (await download(page, button(dialog, 'Exporter cette partie en SVG'))).bytes.toString('utf8');
+  expect(text).toContain('Visible');
+  for (const word of ['Salaires', 'confidentiels', 'masquée', 'rideau']) expect(text).not.toContain(word);
+});
+
+test('a PDF of a selected frame leaves out the content of a hidden step', async ({ page }) => {
+  const outer = { id: randomUUID(), type: 'frame', text: 'Question', x: -300, y: -200, w: 600, h: 400 };
+  const answer = note(40, -40, { frameParentId: outer.id });
+  const shown = note(-260, -40, { frameParentId: outer.id, color: '#2255cc' });
+  const id = await open(page, 'Zone et solution', [outer, answer, shown]);
+  await (await planBoard(page, id, [answer])).cover('hide', answer);
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2 - 290, box.y + box.height / 2 - 210, { button: 'right' });
+  await openFromSelection(page);
+  await chooseExport(windowOf(page), 'Exporter les zones sélectionnées en PDF');
+  const { bytes } = await download(page, button(windowOf(page), 'Exporter les zones sélectionnées en PDF'));
+  const jpeg = bytes.subarray(bytes.indexOf(Buffer.from('ffd8ff', 'hex')), bytes.lastIndexOf(Buffer.from('ffd9', 'hex')) + 2);
+  const [red, blue] = await page.evaluate(async source => {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    return [[208, 58, 84], [34, 85, 204]].map(ink => {
+      let count = 0;
+      for (let at = 0; at < data.length; at += 4) if (ink.every((value, index) => Math.abs(value - data[at + index]) < 14)) count++;
+      return count;
+    });
+  }, `data:image/jpeg;base64,${jpeg.toString('base64')}`);
+  expect(blue).toBeGreaterThan(5000);
+  expect(red).toBe(0);
+});
+
+test('a selection stays the content whatever the last format was, and one that goes away is never widened', async ({ page }) => {
+  const [first, other] = [note(-80, -50), note(300, 0)];
+  const id = await open(page, 'Sélection perdue', [first, other]);
+  await page.evaluate(() => localStorage.setItem('canevif-export', JSON.stringify({ format: 'json', content: 'board', size: 'normal', fill: 'white' })));
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await openFromSelection(page);
+  const dialog = windowOf(page);
+  await expect(radio(dialog, 'PNG')).toBeChecked();
+  await expect(radio(dialog, 'La sélection (1 objet)')).toBeChecked();
+  await radio(dialog, 'JSON').check();
+  await radio(dialog, 'SVG').check();
+  await expect(radio(dialog, 'La sélection (1 objet)')).toBeChecked();
+
+  const elsewhere = await page.context().newPage();
+  await openAtStartView(elsewhere, id);
+  await elsewhere.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await elsewhere.keyboard.press('Delete');
+  await expect(dialog.getByText('La sélection n’existe plus. Choisissez ce qu’il faut exporter.', { exact: true })).toBeVisible();
+  await expect(dialog.locator('.button-primary')).toBeDisabled();
+  await radio(dialog, 'Tout le tableau').check();
+  await expect(button(dialog, 'Exporter en SVG')).toBeEnabled();
+});
+
+test('a high-size image waits for the export already running', async ({ page }) => {
+  await open(page, 'Deux exports', [note(-80, -50)]);
+  await holdImage(page, 'image/jpeg');
+  const dialog = await openExport(page, 'Exporter en PDF');
+  const arrival = page.waitForEvent('download');
+  await button(dialog, 'Exporter en PDF').click();
+  await page.waitForFunction(() => typeof window.releaseExport === 'function');
+  await openExport(page, 'Exporter en PNG');
+  await radio(dialog, /^Haute/u).check();
+  await expect(dialog.getByText('Un export est déjà en cours.', { exact: true })).toBeVisible();
+  await expect(button(dialog, 'Exporter en PNG')).toBeDisabled();
+  await page.evaluate(() => window.releaseExport());
+  expect((await arrival).suggestedFilename()).toMatch(/\.pdf$/u);
+  await expect(button(dialog, 'Exporter en PNG')).toBeEnabled();
 });

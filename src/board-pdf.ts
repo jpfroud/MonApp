@@ -43,13 +43,13 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
 }
 
 export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer,
-  progress?: PdfProgress): Promise<Blob> {
+  progress?: PdfProgress, referenceScene: readonly BoardObject[] = objects): Promise<Blob> {
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
   if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
   if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
   return encodeBoardPdf(frames.map(frame => {
     const content = frameContentSelection(objects, [frame.id]);
-    return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, objects, side) };
+    return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, referenceScene, side) };
   }), progress);
 }
 

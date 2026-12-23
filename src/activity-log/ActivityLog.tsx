@@ -62,7 +62,8 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       try {
         const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`,
           'GET', undefined, undefined, { 'X-MonApp-Account': accountId });
-        if (active) {
+        // Une suite en route garde son point de départ : la relecture attend le tour d’après.
+        if (active && !loading.current) {
           setLog(previous => {
             const joined = previous?.expanded ? joinPages(page, previous.entries) : undefined;
             return joined ? { entries: joined, more: previous!.more, expanded: true } : { entries: page.history, more: page.more === true, expanded: false };
@@ -93,7 +94,6 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history?before=${last}`,
         'GET', undefined, controller.signal, { 'X-MonApp-Account': accountId });
       if (controller.signal.aborted) return;
-      // Le début a pu être relu entre-temps ; la page ne se pose que juste après la ligne d’où elle est partie.
       setLog(previous => previous?.entries.at(-1)?.revision !== last ? previous
         : { entries: [...previous.entries, ...page.history], more: page.more === true, expanded: true });
       setError('');
