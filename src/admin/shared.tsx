@@ -44,7 +44,7 @@ export function Feedback({ error, refresh }: { error: string; refresh?: () => vo
 }
 
 /** Relue à chaque ouverture. Une panne garde la dernière lecture ; un accès retiré la vide. */
-export function useRead<T>(path: string, key: string, accountId: string, open: boolean) {
+export function useRead<T>(path: string, key: string, accountId: string, open: boolean, revision = 0) {
   const reading = useRef<AbortController | null>(null);
   const [state, setState] = useState<{ data: T | null; failure: ApiError | null }>({ data: null, failure: null });
   const refresh = useCallback(() => {
@@ -64,7 +64,7 @@ export function useRead<T>(path: string, key: string, accountId: string, open: b
   useEffect(() => {
     refresh();
     return () => reading.current?.abort();
-  }, [refresh]);
+  }, [refresh, revision]);
   useRevalidation(refresh);
   return { ...state, refresh };
 }

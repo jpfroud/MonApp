@@ -108,6 +108,7 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   f.write(migrationPath, 'account color palette migration for the container');
   f.write('scripts/migrate-facilitator-lock-v3.mjs', 'V3 facilitator lock migration for the container');
   f.write('scripts/migrate-visitor-history-v13.mjs', 'visitor history V13 migration for the container');
+  f.write('scripts/migrate-workspace-administration.mjs', 'workspace administration migration for the container');
   const lockPreparationPath = 'scripts/prepare-facilitator-lock-return.mjs';
   f.write(lockPreparationPath, 'offline facilitator lock preparation for the container');
   f.write('scripts/managed-release-preflight.mjs', 'the packaged rollback gate');

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { OwnershipOffer } from '../admin/Administrators';
 import { accountRequest } from '../admin/shared';
-import { spaceInitial, type Organization } from './home-data';
+import { administers, spaceInitial, spaceRoleLabels, type Organization } from './home-data';
 import { ApiError, organizationsPath } from './workspace-api';
 
 type Numbers = { members: { total: number }; boards: { active: number } };
@@ -28,11 +29,11 @@ function useNumbers(ids: string, accountId: string) {
 }
 
 /** Tous ses espaces de travail : ce que l’on y est, et de quoi y entrer, les administrer ou les quitter. */
-export default function SpacesView({ organizations, accountId, open, manage, leave, verifyIdentity }: {
+export default function SpacesView({ organizations, accountId, open, manage, leave, changed, verifyIdentity }: {
   organizations: readonly Organization[]; accountId: string; open: (organization: Organization) => void; manage: (organization: Organization) => void;
-  leave: (organization: Organization, trigger: HTMLButtonElement) => void; verifyIdentity?: (trigger: HTMLButtonElement) => void;
+  leave: (organization: Organization, trigger: HTMLButtonElement) => void; changed: () => void; verifyIdentity?: (trigger: HTMLButtonElement) => void;
 }) {
-  const readings = useNumbers(organizations.filter(({ role }) => role === 'owner').map(({ id }) => id).join(' '), accountId);
+  const readings = useNumbers(organizations.filter(administers).map(({ id }) => id).join(' '), accountId);
   const proof = [...readings.values()].some(reading => 'proof' in reading && reading.proof);
   return <>
     {proof && verifyIdentity && <button type="button" className="button button-secondary spaces-verify" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
@@ -42,11 +43,12 @@ export default function SpacesView({ organizations, accountId, open, manage, lea
       return <li key={id}>
         <i aria-hidden="true">{spaceInitial(name)}</i>
         <div><h2><bdi>{name}</bdi></h2>
-          <p>{role === 'owner' ? 'Propriétaire' : 'Membre'}{role === 'owner' && <> · {!reading ? 'Lecture…' : 'error' in reading ? reading.error
-            : `${plural(reading.members.total, 'membre', 'membres')} · ${plural(reading.boards.active, 'tableau', 'tableaux')}`}</>}</p></div>
+          <p>{spaceRoleLabels[role]}{administers(organization) && <> · {!reading ? 'Lecture…' : 'error' in reading ? reading.error
+            : `${plural(reading.members.total, 'membre', 'membres')} · ${plural(reading.boards.active, 'tableau', 'tableaux')}`}</>}</p>
+          {organization.administrators && <OwnershipOffer organization={organization} accountId={accountId} changed={changed}/>}</div>
         <span><button type="button" className="button button-secondary" aria-label={`Ouvrir ${name}`} onClick={() => open(organization)}>Ouvrir</button>
-          {role === 'owner' ? <button type="button" className="button button-secondary" aria-label={`Gérer ${name}`} onClick={() => manage(organization)}>Gérer</button>
-            : <button type="button" className="button button-secondary" aria-label={`Quitter ${name}`} onClick={event => leave(organization, event.currentTarget)}>Quitter</button>}</span>
+          {administers(organization) && <button type="button" className="button button-secondary" aria-label={`Gérer ${name}`} onClick={() => manage(organization)}>Gérer</button>}
+          {role !== 'owner' && <button type="button" className="button button-secondary" aria-label={`Quitter ${name}`} onClick={event => leave(organization, event.currentTarget)}>Quitter</button>}</span>
       </li>;
     })}</ul>
   </>;

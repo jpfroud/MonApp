@@ -109,3 +109,5 @@ ul.admin-consequences { padding-left: 19px; list-style: disc; }
   .admin-tiles > li > * { padding: 13px 14px; }
   .admin-checks > li { display: grid; }
 }
+
+.admin-reserved { min-width: 0; margin: 0; padding: 0; border: 0; }

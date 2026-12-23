@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getApiError } from '../model';
-import type { Organization, Room, RoomRecord } from './home-data';
+import { administers, type Organization, type Room, type RoomRecord } from './home-data';
 
 export const organizationsPath = '/api/organizations';
 
@@ -122,7 +122,7 @@ export function useWorkspaces(accountId: string) {
 
   const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
     [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true })).map(room => ({
-      ...room, organizationName: organization.name, canCreate: organization.role === 'owner' || room.role === 'editor',
+      ...room, organizationName: organization.name, canCreate: administers(organization) || room.role === 'editor',
     }))) : null, [items, reading]);
 
   function addRoom(room: RoomRecord) {
