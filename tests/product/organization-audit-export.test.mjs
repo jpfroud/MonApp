@@ -1,3 +1,4 @@
+import { createAdministratorRegister } from '../../server/organization-administrators.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -29,7 +30,7 @@ function fixture(t) {
       throw error;
     }
   }
-  const audit = createOrganizationAudit(db, { transaction });
+  const audit = createOrganizationAudit(db, { transaction, administrators: createAdministratorRegister(db, () => false) });
   const addUser = db.prepare('INSERT INTO users VALUES (?, ?, ?)');
   const addOrganization = db.prepare('INSERT INTO organizations VALUES (?, ?)');
   const addMember = db.prepare('INSERT INTO organization_members VALUES (?, ?, ?)');
@@ -190,6 +191,9 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal]);
   assert.ok(!audit.exportCsv(organization, owner, query('type=board.member.role_changed', true)).includes(share), 'chaque réserve a sa limite');
   flood('space.renamed', '30000000');
-  assert.equal(lines(), 30_001, 'trois réserves pleines, et la classification intacte');
-  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events, [], 'seule l’administration de l’espace use sa réserve');
+  assert.equal(lines(), 30_002, 'trois réserves pleines ; la classification et le retrait intacts');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
+    'renommer des salons en boucle n’efface ni un retrait ni une nomination');
+  flood('organization.administrator.added', '40000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events, [], 'seuls les changements de responsabilité usent leur réserve');
 });

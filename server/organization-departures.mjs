@@ -1,5 +1,6 @@
 import { archiveRecoveryWindow } from './board-archive.mjs';
 import { boardSpaceMoveImpact } from './board-space-move.mjs';
+import { selfAdvantage } from './organization-administrators.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 const changed = () => new RequestError(409, 'departure_changed', 'La situation a changé depuis cet aperçu. Vérifiez-la avant de confirmer.');
@@ -50,8 +51,13 @@ export function createOrganizationDepartures(db, {
     }
   }
 
+  function opensFor(userId, plan) {
+    const impact = boardSpaceMoveImpact(plan.rows.filter(row => row.userId === userId), roleLevels);
+    return Boolean(impact.gained || impact.promoted);
+  }
+
   function inspectRemoval(spaceId, userId, principal, destinationId) {
-    const space = organizations.requireOwnedSpace(spaceId, userId, principal);
+    const space = organizations.requireAdministeredSpace(spaceId, userId, principal);
     const rows = statement.spaceBoards.all(spaceId);
     const destination = destinationId === null ? null : organizations.requireSiblingSpace(space, userId, destinationId);
     const boards = rows.filter(board => !board.archived).map(({ id }) => statement.board.get(id));
@@ -61,6 +67,9 @@ export function createOrganizationDepartures(db, {
       const impact = boardSpaceMoveImpact([row], roleLevels);
       for (const [change, people] of Object.entries(access)) if (impact[change]) people.add(row.userId);
     }
+    // Vider un salon dans un autre où l’on a un accès ouvrirait ses tableaux ; une archive suit et rouvrirait de même une fois restaurée.
+    if (space.organization_role !== 'owner' && (access.gained.has(userId) || access.promoted.has(userId)
+      || rows.some(({ id, archived }) => archived && opensFor(userId, organizations.planBoardMove(statement.board.get(id), destination))))) throw selfAdvantage();
     const room = destination && plans.length ? plans[0].plan.destinationBoardLimit - plans[0].plan.destinationActiveBoards : Infinity;
     const members = spaceGroupGrants.roster(spaceId);
     const basis = ['space-removal', userId, principal?.sessionHash, spaceId, destination, rows, members, plans.map(({ plan }) => [plan.rows, plan.destinationActiveBoards])];
@@ -97,10 +106,13 @@ export function createOrganizationDepartures(db, {
 
   /** Retrait décidé par le propriétaire de l’espace : des nombres pour lui, jamais un titre qu’il n’a pas le droit de lire. */
   function inspectHandover(organizationId, actorId, memberId, heirId, principal) {
-    organizations.requireMembership(organizationId, actorId, principal, true);
+    const actor = organizations.requireMembership(organizationId, actorId, principal, 'administrator');
     if (memberId === actorId) throw new RequestError(403, 'forbidden', 'Vous ne pouvez pas vous retirer vous-même de cet espace.');
-    const member = statement.member.get(organizationId, memberId);
-    if (!member) throw new RequestError(404, 'organization_member_not_found', 'Cette personne n’est plus membre de l’espace.');
+    const role = organizations.roleOf(organizationId, memberId);
+    if (role === 'owner') throw new RequestError(403, 'forbidden', 'Le propriétaire de l’espace ne peut pas être retiré. Il le cède d’abord.');
+    // Recevoir soi-même les contenus d’une autre personne est un avantage que seul le propriétaire peut se donner.
+    if (heirId === actorId && actor.role !== 'owner') throw selfAdvantage();
+    if (!role) throw new RequestError(404, 'organization_member_not_found', 'Cette personne n’est plus membre de l’espace.');
     if (heirId === memberId || !statement.member.get(organizationId, heirId) || !accountActive(heirId)) {
       throw refused('departure_heir_unavailable', 'La personne choisie ne peut pas recevoir ces tableaux. Choisissez un autre membre actif de l’espace.');
     }
@@ -108,17 +120,17 @@ export function createOrganizationDepartures(db, {
     const shared = statement.shared.all(memberId, organizationId);
     const prepared = owned.filter(({ id }) => frameStages.hasPreparedBoard(id)).map(({ id }) => id);
     const notes = privateNotes(memberId, [...owned, ...shared].map(({ id }) => id));
-    const basis = ['organization-handover', actorId, principal?.sessionHash, organizationId, memberId, member.role, heirId,
+    const basis = ['organization-handover', actorId, principal?.sessionHash, organizationId, memberId, role, heirId,
       owned.map(({ id, archived }) => [id, archived]), prepared, notes];
     // Second reçu, sans la liste des tableaux : sans lui, une personne qui modifie sans cesse les siens empêcherait son retrait.
     const wholeBasis = ['organization-handover-whole', actorId, principal?.sessionHash, organizationId, memberId, heirId];
-    return { member, owned, prepared, notes, basis, wholeBasis };
+    return { role, owned, prepared, notes, basis, wholeBasis };
   }
 
   return {
     renameSpace(spaceId, userId, name, principal) {
       return transaction(() => {
-        const space = organizations.requireOwnedSpace(spaceId, userId, principal);
+        const space = organizations.requireAdministeredSpace(spaceId, userId, principal);
         const isChanged = space.name !== name;
         if (isChanged) {
           statement.rename.run(name, spaceId);
@@ -223,13 +235,13 @@ export function createOrganizationDepartures(db, {
           if (error instanceof RequestError && error.code === 'organization_member_not_found') throw changed();
           throw error;
         }
-        const { member, owned, prepared, basis, wholeBasis } = state;
+        const { role, owned, prepared, basis, wholeBasis } = state;
         confirm(time, token, whole ? wholeBasis : basis);
         const createdAt = new Date(time).toISOString();
         for (const id of prepared) frameStages.clearBoard(id);
         for (const { id } of owned) transferBoard(id, memberId, heirId, createdAt, actorId);
         const change = organizations.dropMember(organizationId, memberId);
-        audit.record(organizationId, { type: 'organization.member.removed', actorId, subjectId: memberId, previousRole: member.role, createdAt });
+        audit.record(organizationId, { type: 'organization.member.removed', actorId, subjectId: memberId, previousRole: role, createdAt });
         const active = owned.filter(board => !board.archived).map(({ id }) => id);
         return { transferred: owned.length > 0, changed: true, notificationsChanged: change.notificationsChanged,
           boardIds: [...new Set([...change.boardIds, ...active])], revokedBoardIds: [...new Set([...change.revokedBoardIds, ...active])] };
