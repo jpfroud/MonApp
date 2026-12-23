@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectBoardFocused, openAtStartView, openBoardSearch, registerByApi, slowReceipts, undoReady } from './support.mjs';
+import { expectBoardFocused, gridAreaByApi, openAtStartView, openBoardSearch, registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const surface = page => page.getByTestId('board-canvas');
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -25,7 +25,7 @@ async function open(page, objects) {
   const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
   const scene = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
   return {
-    network, at,
+    network, board, at,
     texts: async () => (await scene()).map(({ text }) => text),
     /** Met la première note en gras ; le geste suivant l’enregistre, et le serveur se tait. */
     async embolden() {
@@ -115,15 +115,78 @@ test('des lettres après Échap, puis une ligne : tout s’ajoute à la même no
   await expect.poll(texts).toEqual(['Première', 'Seconde undeux\ntrois fois']);
 });
 
-test('dans une carte mentale, Entrée tapée d’avance ajoute une branche, pas une ligne', async ({ page }) => {
-  const root = { id: 'racine', type: 'rect', shape: 'rounded-rectangle', text: 'Stratégie', x: -90, y: -40, w: 180, h: 80, mindMapParentId: null };
-  const { network, at, texts, saving } = await open(page, [root]);
+for (const [name, leave] of [
+  ['une autre note choisie', (page, at) => page.mouse.click(...at(140, 64))],
+  ['la même note, après Échap', page => page.keyboard.press('Escape')],
+]) {
+  test(`frappe tout effacée, ${name} : un Retour arrière de trop ne supprime pas la note, et elle reste fermée`, async ({ page }) => {
+    const { network, at, texts, embolden, saving } = await open(page, pair);
+    await embolden();
+    await leave(page, at);
+    await saving();
+    await page.keyboard.type('x');
+    for (let press = 0; press < 3; press++) await page.keyboard.press('Backspace');
+    await page.keyboard.type('y');
+    await page.keyboard.press('Control+z');
+    network.resume();
+    await expect(waiting(page)).toBeFocused();
+    await expect(editor(page)).toHaveCount(0);
+    expect(await texts()).toEqual(['Première', 'Seconde ']);
+  });
+}
+
+test('quitter un texte par l’en-tête, puis taper : la frappe revient à la note restée choisie', async ({ page }) => {
+  const { network, texts, embolden, saving } = await open(page, [note('a')]);
+  await embolden();
+  await page.locator('#connection-status').click();
+  await saving();
+  await page.keyboard.type('suite');
+  network.resume();
+  await expect(editor(page)).toHaveValue('Premièresuite');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Premièresuite']);
+});
+
+const root = { id: 'racine', type: 'rect', shape: 'rounded-rectangle', text: 'Stratégie', x: -90, y: -40, w: 180, h: 80, mindMapParentId: null };
+
+/** Tab dans un nœud mis en forme : la branche attend que le serveur l’ait enregistré. */
+async function awaitBranch(page, { network, at, saving }) {
   await page.mouse.dblclick(...at(0, 0));
   await expect(editor(page)).toBeFocused();
   await page.keyboard.press('Control+b');
   network.hold();
   await page.keyboard.press('Tab');
   await saving();
+}
+
+test('branche demandée, puis recherche ouverte avant la réponse : la recherche garde le curseur', async ({ page }) => {
+  const board = await open(page, [root]);
+  await awaitBranch(page, board);
+  const search = (await openBoardSearch(page)).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await search.focus();
+  await page.keyboard.type('mot');
+  board.network.resume();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('mot');
+  expect(await board.texts()).toEqual(['Stratégie']);
+});
+
+test('branche demandée, puis autre objet choisi avant la réponse : la frappe va à cet objet', async ({ page }) => {
+  const board = await open(page, [root, note('b', { x: 200, text: 'Seconde ' })]);
+  await awaitBranch(page, board);
+  await page.mouse.click(...board.at(300, 64));
+  await page.keyboard.type('note');
+  board.network.resume();
+  await expect(editor(page)).toHaveValue('Seconde note');
+  await page.keyboard.press('Escape');
+  await expect.poll(board.texts).toEqual(['Stratégie', 'Seconde note']);
+});
+
+test('dans une carte mentale, Entrée tapée d’avance ajoute une branche, pas une ligne', async ({ page }) => {
+  const board = await open(page, [root]);
+  const { network, texts } = board;
+  await awaitBranch(page, board);
   await page.keyboard.type('Un');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Deux');
@@ -224,5 +287,22 @@ test.describe('au téléphone', () => {
     await page.keyboard.type('Deux');
     await page.keyboard.press('Escape');
     await expect.poll(texts).toEqual(['Première', 'Une', 'Deux']);
+  });
+
+  test('Post-it, touché au-dessus d’une zone en grille pendant un enregistrement : la note s’y ajoute sans message', async ({ page }) => {
+    const { network, board, texts, saving } = await open(page, [note('a', { x: -90, y: -60, w: 120, h: 120 }), note('b', { x: -90, y: 260, w: 120, h: 120 })]);
+    await gridAreaByApi(page, board.id, ['a'], { x: -110, y: -120, w: 300, text: 'Zone' });
+    const sticky = page.getByRole('button', { name: 'Post-it (N)', exact: true });
+    await page.touchscreen.tap(195, 844 / 2 + 340);
+    await page.keyboard.press('Enter');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('Control+b');
+    network.hold();
+    await sticky.tap();
+    await saving();
+    network.resume();
+    await expect.poll(async () => (await texts()).sort()).toEqual(['', 'Première', 'Première', 'Zone']);
+    await expect(editor(page)).toHaveValue('');
+    await expect(page.getByText('Terminez la saisie en cours avant d’en commencer une autre.', { exact: true })).toHaveCount(0);
   });
 });

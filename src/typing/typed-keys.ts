@@ -47,7 +47,7 @@ export function isTypedKey(event: PressedKey, mac = onMac()) {
 export function typedAhead(text: string | undefined, event: PressedKey & { repeat: boolean }, mac?: boolean) {
   const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
   if (isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
-  if (text === undefined || !text && key === 'Escape' || shiftKey && key === 'Tab' || startsComposition(event)) return;
+  if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || shiftKey && key === 'Tab' || startsComposition(event)) return;
   if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
   if (altKey || ctrlKey || metaKey) return;
   const closed = /[\t\x1b]$/u.test(text);

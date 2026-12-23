@@ -2324,7 +2324,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
   const typing = useTypingField({
-    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => nextTypingTarget()?.id,
+    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id : undefined,
     edited: () => {
       if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
       const { selectedIds } = current.current;
@@ -4196,8 +4196,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!note && !receipt) return;
     stickyToOpen.current = null;
     if (receipt && (!receipt.consume() || !note)) {
-      current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
       catchFocus();
+      current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
       return;
     }
     if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
@@ -4917,7 +4917,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function writeSticky(choice: StickyChoice) {
     if (editing.current) {
-      typing.afterSave(() => { writeSticky(choice); return Boolean(editing.current); });
+      typing.afterSave(() => { writeSticky(choice); return true; });
       return;
     }
     // La vue revient peut-être encore de la note précédente : la suivante se pose au centre de la vue d’arrivée.
@@ -8696,6 +8696,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               event.preventDefault();
               const relation = event.key === 'Tab' ? 'child' : 'sibling';
               const addBranch = () => {
+                // Parti ailleurs pendant l’enregistrement : la branche ne prend ni le curseur ni la sélection.
+                if (document.activeElement !== editor.current) return;
                 const created = current.current.canEdit && hasEditableTextTarget(field.object)
                   && (relation === 'child' || field.object.mindMapParentId !== null) && current.current.onMindMapBranch?.(field.object.id, relation);
                 if (!created) surface.current?.focus({ preventScroll: true });

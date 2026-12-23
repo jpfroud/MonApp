@@ -12,7 +12,7 @@ type TypingSurface = {
   target: () => string | undefined;
   /** Saisie ouverte. `saving` : le serveur ne l’a pas encore confirmée, ou la note suivante va s’ouvrir. */
   edited: () => { id: string; saving: boolean } | undefined;
-  /** Objet choisi pendant que cette saisie est encore ouverte. */
+  /** Objet choisi pendant que cette saisie est encore ouverte ; absent si la suite s’ouvre d’elle-même. */
   next: () => string | undefined;
   /** Ouvre la saisie ; faux si l’objet la refuse. */
   open: () => boolean;
@@ -118,9 +118,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         return true;
       }
       if (!started) lose();
-      const next: Ahead = started ?? { from: edited.id, to, open: to ? reopen(to) : undefined };
-      // Tout effacé : l’objet choisi n’a plus à s’ouvrir.
-      ahead = text || !next.to ? { ...next, text: text || undefined } : undefined;
+      // Un texte tout effacé reste gardé : un Retour arrière de trop supprimerait l’objet choisi.
+      ahead = { ...(started ?? { from: edited.id, to, open: to ? reopen(to) : undefined }), text };
       return true;
     };
     const insert = (text: string) => {
@@ -166,6 +165,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         return;
       }
       ahead = undefined;
+      if (to && !text) return;
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
       else if (text || openNext && !to) latest.current.refuse(Boolean(text));
     };
@@ -255,8 +255,9 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       const atRest = resting(event.target);
       if (event.defaultPrevented) return;
       // Après Tab, le champ garde le curseur jusqu’à la note suivante ; dans une grille, il passe entre-temps par la page.
-      if ((event.target === field.current || event.target === document.body) && edited()?.saving) {
-        if (keep(event)) event.stopImmediatePropagation();
+      const onPage = event.target === document.body;
+      if ((onPage || event.target === field.current) && edited()?.saving) {
+        if (keep(event, onPage ? latest.current.next() : undefined)) event.stopImmediatePropagation();
         return;
       }
       if (!atRest && event.target !== canvas.current) return;
@@ -289,6 +290,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
 
     return () => {
       controller.abort();
+      ahead = undefined;
       window.clearTimeout(timer);
       window.clearTimeout(holdTimer);
       control.current = idle;
