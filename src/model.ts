@@ -571,6 +571,8 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     layerStepBatches?: true;
     followControls?: true; reactionBursts?: true;
     stickyClearBatches?: true;
+    stickyClearLook?: true;
+    stickyContentSwap?: true;
     stickyTagBatches?: true;
     commentPlaces?: true;
     boardTags?: BoardTagRegistry;
@@ -740,6 +742,8 @@ export interface CanvasProps {
   onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
+  /** Bouton « Réagir » au coin du post-it survolé ; `openId` désigne celui dont la palette est ouverte. */
+  noteReaction?: { openId?: string; open: (id: string, origin: HTMLButtonElement) => void; close: () => void };
   /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */
   stickyReactionNames?: { observedRevision: number; show: (target: StickyReactionHover | null) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
@@ -875,8 +879,12 @@ export interface CanvasProps {
   lineEndDrag?: string;
   /** Le libellé de cette ligne, ou de cette liaison de carte mentale, se glisse le long du trait. */
   lineLabelDrag?: LineLabelDrag;
+  /** Ouvre le croquis d’un post-it sans texte ; faux si la saisie de texte doit s’ouvrir à la place. */
+  onEditStickySketch?: (note: BoardObject) => boolean;
   stickySketchMode?: {
     note: BoardObject;
+    /** Le croquis remplacera le texte : il ne se montre plus dès l’ouverture. */
+    replacesText?: boolean;
     saving: boolean;
     isCurrent: () => boolean;
     finish: (strokes?: StickySketch | null) => Promise<void>;

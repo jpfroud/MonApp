@@ -16,7 +16,7 @@ async function fixture(page, { grouped = false, mixed = false } = {}) {
   const frame = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -300, y: -140, w: 550, h: 270 };
   const group = grouped ? { groupId: randomUUID(), frameParentId: frame.id } : {};
   const first = { id: randomUUID(), type: 'sticky', text: 'Projet alpha\nPhase suivante', ...group,
-    x: -246, y: -80, w: 184, h: 156, fill: '#bde9e1', strokeWidth: 2, fontSize: 16,
+    x: -246, y: -80, w: 184, h: 156, fill: '#bde9e1', strokeWidth: 2, fontSize: 16, fontWeight: 'bold', textAlign: 'left', textColor: '#aa3322',
     tags: ['Priorité', 'À lire'], linkUrl: 'https://example.test/guide', stickySketch: [[[200, 300], [750, 300]]] };
   const second = { id: randomUUID(), text: 'Bilan final', x: 10, y: -80, w: 156, h: 156, ...group,
     ...(mixed ? { type: 'rect' } : { type: 'sticky', shape: 'ellipse', fill: '#f5c8d3', tags: ['Synthèse'],
@@ -55,9 +55,13 @@ async function open(page, board) {
   return { canvas, position };
 }
 
+/** Vidé, un post-it reprend sa taille et son style d’origine ; il garde son papier, son contour et son format. */
 function emptied(before, delta, ids) {
-  return { revision: before.revision + delta, textFormats: [], objects: before.objects.map(object =>
-    ids.includes(object.id) ? { ...object, text: '', tags: [], linkUrl: null } : object) };
+  return { revision: before.revision + delta, textFormats: [], objects: before.objects.map(object => {
+    if (!ids.includes(object.id)) return object;
+    const { fontSize, fontWeight, textAlign, textColor, ...kept } = object;
+    return { ...kept, text: '', tags: [], linkUrl: null, w: object.shape === 'ellipse' ? 160 : 267, h: 160 };
+  }) };
 }
 
 test('le clic droit vide le groupe, puis une seule annulation restitue les deux post-it en direct', async ({ page, browser, baseURL }) => {
@@ -253,6 +257,28 @@ for (const mode of ['sélection mixte', 'serveur antérieur']) {
     expect(writes).toEqual([]);
   });
 }
+
+test('un serveur sans remise à zéro du style vide et rétablit seulement le contenu', async ({ page }) => {
+  const board = await fixture(page);
+  const { before, archive, first } = board;
+  await page.routeWebSocket(url => url.pathname === board.path + '/live', client => {
+    const server = client.connectToServer();
+    server.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type !== 'snapshot') return client.send(raw);
+      expect(message.stickyClearLook).toBe(true);
+      delete message.stickyClearLook;
+      client.send(JSON.stringify(message));
+    });
+  });
+  const { canvas, position } = await open(page, board);
+  await canvas.click({ position });
+  await canvas.press('Control+Backspace');
+  await expect.poll(archive).toEqual({ revision: before.revision + 1, textFormats: [], objects: before.objects.map(object =>
+    object.id === first.id ? { ...object, text: '', tags: [], linkUrl: null } : object) });
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(archive).toEqual({ ...before, revision: before.revision + 2 });
+});
 
 test('sortir du bouton pendant l’appui annule le geste même avec capture du pointeur', async ({ page }) => {
   const board = await fixture(page);
