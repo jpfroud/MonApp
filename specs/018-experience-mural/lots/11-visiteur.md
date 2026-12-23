@@ -38,30 +38,26 @@
 - Écrans regardés à 1440 et 390 px, côté membre et côté visiteur.
 - Relecture de sécurité par un agent, en deux fois : rien de bloquant. La seconde a été écourtée pour économiser le quota ; elle n’a pas lu `use-visitor-edits.ts`, `edits.ts`, `scene.ts`, ni les écritures par lots des membres dans `store.mjs`. Aucune validation humaine.
 
-## Reprise
+**Séance, 23 décembre 2026.** Code : `server/visitor-audience.mjs`, `server/visitor-presence.mjs`, `server/outline-covers.mjs`, `src/visitor/use-visitor-stage.ts`, `src/visitor/VisitorPresentation.tsx`.
 
-État du 23 décembre 2026, 3 h UTC. La première tranche et la présence sont sur la branche. La suite commence par un correctif, à appliquer sur la branche à jour puis à supprimer dans le même commit : `git apply --3way --index docs/plans/pause/lot-11-seance.patch`.
+- **Objets cachés** : un visiteur ne change plus rien d’un objet caché par une étape masquée, même par requête fabriquée. L’étape elle-même ne fait que se déplacer, et son contenu la suit ou suit la zone qui le porte. Un visiteur ne commente pas non plus un post-it caché. Le refus vaut aussi pour les commandes des anciennes pages, et pour l’annulation d’un texte tant que l’étape est masquée.
+- **Minuteur** : compte à rebours, pause, fin et son choisi par l’animation. Il continue pendant une coupure. Personne ne le règle depuis cette page.
+- **Présentation** : « {nom} présente les zones. » invite à la rejoindre. La barre des membres s’affiche, sans ses commandes de conduite. Le tableau ne se modifie pas pendant ce temps. L’invitation écartée se retrouve en haut, sous « Rejoindre ». Une coupure ramène à l’étape atteinte entre-temps.
+- **Laser et réactions** : un visiteur voit les deux et réagit.
+- **Vote et mode privé** : une manche privée arrête la présentation et ferme les réactions ; qui arrive en plein vote le voit aussitôt.
+- **Lien en lecture** : minuteur et étape présentée seulement, sans nom, sans liste, sans envoi. Une étape masquée s’y annonce comme telle.
+- **Défaut corrigé** : sous HTTPS, le premier message d’un envoi groupé faisait croire la liaison encombrée. Les suivants, curseurs, liste ou réactions, attendaient ou se perdaient.
+- Une lecture de la base qui échoue s’écrit une fois dans les journaux.
 
-Il contient la séance côté serveur : minuteur, laser, réactions et étape présentée. 37 tests sur 38 passent, avec ceux de la présence. « a reading guest watches the session without reacting » échoue : un lien en lecture n’a plus de présence. Choix recommandé pour ce lien : recevoir le minuteur et l’étape présentée, sans liste des personnes ni envoi ; adapter l’essai.
+**Contrôles de la séance, 23 décembre 2026.**
 
-La page reste à écrire :
+- Types et construction sans erreur. Suite serveur complète : 2 603 tests, 2 540 passés, aucun échec, 63 ignorés faute de service externe.
+- Après la fusion des zones, `visitor-stage`, `visitor-presence`, `visitor-covers`, `visitor-live`, `presentation-bar` et `workshop-live-timer` sous Chromium, Firefox et WebKit : 41 parcours sur 41 dans chacun. Les autres parcours sont à lire dans la CI.
+- Écrans regardés à 1440 et 390 px, liens « Peut modifier » et « Peut voir ».
+- Relecture de sécurité par un agent, fichiers laissés de côté la dernière fois compris : un constat bloquant et deux importants, corrigés avec leurs essais négatifs. L’étape masquée elle-même pouvait changer de taille ou de mise en forme, un objet caché pouvait suivre une zone sans rapport, et une réaction passait dans l’instant qui suit l’ouverture d’une manche privée. Deux constats mineurs corrigés aussi : le commentaire sur un post-it caché, et une panne de lecture muette. Ces corrections n’ont pas été relues. Aucune validation humaine.
+- Constat mineur laissé : si l’objet présenté glisse sous une étape masquée sans changer d’étape, un lien en lecture ne l’apprend qu’à l’étape suivante. Non relus : le vote d’un visiteur sur un objet caché, le stockage des commentaires et la charge réelle.
 
-- Un nouveau `src/visitor/use-visitor-stage.ts`. `observe`, dans `use-visitor-live.ts`, ne sert qu’un abonné : en accepter plusieurs, et ajouter les nouveaux messages à `presenceTypes`.
-- Minuteur : `workshopLiveDeadline` et `LiveTimer`, avec `toggle` facultatif. Le lot 14 annonce que le son du minuteur s’entend aussi chez les visiteurs ; ce n’est pas encore vrai, leur page n’a jamais reçu le minuteur.
-- Laser : `updateLaserTrails`, `clearLaserTrails` et `laserOverlay` du canevas. Réactions : `BoardReactions`, `Celebration` et `reactions` de `PresenceBar`.
-- Présentation : un bandeau « {nom} présente les zones. » invite à la rejoindre, puis `Presentation` avec `shared`. Pendant qu’on la suit : ni modification, ni curseur, ni suivi de vue. En sortir recadre le tableau.
-- Parcours sous les trois moteurs, écrans et les deux relectures.
-
-Puis « Reste à faire », dans l’ordre. L’option V13 et la contribution des visiteurs restent désactivées par défaut.
-
-**Petits points de la relecture de sécurité, non bloquants :**
-
-- Un visiteur qui contribue peut, par une requête fabriquée, changer le texte ou la couleur d’un objet caché. Refuser ces écritures quand la personne n’a pas de compte, avec un test dans `visitor-covers.test.mjs`. Dit dans TM-059 en attendant.
-- `outline-covered-view.mjs` laisse `groupId` sur un objet visible groupé avec un objet caché : le retirer.
-- Ajouter le test d’un lien qui passe de « Peut modifier » à « Peut voir » pendant une visite ouverte.
-- Une lecture de la base qui échoue cache les curseurs sans laisser de trace dans les journaux.
-
-**Pas encore vérifié :** la suppression par un visiteur d’un post-it commenté, son fil et l’annulation (lot 08) ; un visiteur qui arrive en plein vote ; un lien en lecture pendant une séance ; une image réutilisée depuis le tableau ; une image déposée depuis le bureau ; une salle de 120 personnes.
+**Pas encore vérifié :** la suppression par un visiteur d’un post-it commenté, son fil et l’annulation (lot 08) ; une image réutilisée depuis le tableau ; une image déposée depuis le bureau ; une salle de 120 personnes. Le droit d’un lien ne se change pas en place : passer à « Peut voir » demande un nouveau lien, et retirer l’ancien ferme la visite, ce qu’essaie déjà `visitor-presence.test.mjs`.
 
 ## Décisions prises en autonomie
 
@@ -97,6 +93,13 @@ Puis « Reste à faire », dans l’ordre. L’option V13 et la contribution des
 | Les réglages de grille, de points de liaison et de pinceau, et la dernière taille de post-it, durent le temps de la visite | Les garder dans le navigateur | Poste partagé | `VisitorWorkspace` |
 | Une annulation refusée par une étape masquée reste dans la pile et dit pourquoi | La retirer de la pile, comme un geste devenu impossible | L’étape peut se montrer à nouveau, comme un tableau plein peut se vider | `passingRefusals` dans `visitor-links.mjs` |
 | Tant qu’une étape est masquée, un lecteur relit le tableau à chaque changement au lieu de recevoir la différence | Retirer le contenu masqué de la différence | La différence ne sait pas ce qu’un déplacement couvre ou découvre ; la lecture complète le sait déjà | `projectionDelta` dans `visitor-links.mjs` |
+| Un visiteur ne déplace pas non plus un objet caché seul, même sous son rideau ; un essai qui l’admettait attend maintenant le refus | Ne refuser que le texte et le style | Une seule règle, plus facile à vérifier : ce qu’on ne voit pas, on ne le change pas | `guard` dans `outline-covers.mjs` |
+| Un visiteur peut encore créer un objet sous un rideau par requête fabriquée | Le refuser aussi | Cela ne change aucun objet caché, et les membres le peuvent aussi. Noté dans TM-059 | `watch`, quand l’objet naît |
+| Un lien en lecture lit « Une présentation est en cours. », sans nom | Nommer la personne, comme pour un contributeur | Ce lien ne dit pas qui est là | `visitor-audience.mjs` |
+| Une étape masquée présentée laisse la vue d’un lecteur où elle est, avec « Étape masquée » dans la barre | Cadrer la zone neutre | Il faudrait donner un identifiant que ce lecteur ne reçoit pas | `VisitorPresentation.tsx` |
+| Une présentation menée depuis le tableau se suit comme les autres, en lecture | Laisser le visiteur modifier, comme un membre | Un seul mode à comprendre ; la quitter rend la main | `VisitorPresentation.tsx` |
+| Une même présentation reprend seule après une coupure | Reproposer l’invitation | La personne avait déjà choisi de la suivre | `joined` dans `use-visitor-stage.ts` |
+| Le direct d’un lien en lecture, donc le minuteur, reste servi seulement si la contribution des visiteurs est permise sur le serveur | L’ouvrir dans tous les cas | Cette option règle déjà toute la liaison en direct ; l’ouvrir étendrait l’exposition par défaut sans accord du propriétaire | `visitorLive` dans `server/index.mjs` |
 | Les six anciens fichiers de parcours sont remplacés | Les adapter | Ils pilotaient l’ancien écran | Historique Git |
 
 Même comportement que les membres, vérifié côte à côte : un objet verrouillé apparaît fermé, un connecteur se détache quand son objet disparaît, un nœud supprimé laisse ses branches, un message sans suite s’efface seul, une liaison dont le départ a disparu est abandonnée.
@@ -130,7 +133,7 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
 
 Du plus visible au moins visible.
 
-1. **Séance.** Minuteur, laser, réactions en direct et présentation commune ne parviennent pas aux visiteurs. À ouvrir message par message, en lecture.
+1. **Séance.** Laser en main d’un visiteur, commentaires et activités pendant une présentation, titres du plan dans la barre. À décider par le propriétaire : servir le minuteur à un lien en lecture quand la contribution est désactivée sur le serveur.
 2. **Charge d’une salle.** Le direct ne décrit que les changements simples de texte et de géométrie ; après un autre geste, chaque page relit le tableau. Piste : étendre `projectionDelta` (`server/visitor-links.mjs`) aux créations, aux suppressions et à tous les champs, avec la projection de `readSnapshot`, puis remesurer à 120 personnes.
 3. **Objets.** Poser un lien, réagir à un post-it, tourner, grouper, convertir une forme, fond de texte, styles de carte mentale, connecteur lâché dans le vide, post-it inséré dans une grille automatique, dupliquer un objet dont l’outil est retiré (un membre le peut : la commande devrait nommer sa source, comme `repeatsObject`), « Changer le collage », cellules d’un tableau aux colonnes typées.
 4. **Outils absents.** Rechercher, importer un fichier autre qu’une image, et dans « Plus d’outils » : Carte, Document, Bloc de code, Graphique, maquette, copie liée, post-it en série.

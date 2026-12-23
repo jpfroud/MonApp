@@ -1,5 +1,6 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { startsCycle } from './follow-control.mjs';
+import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
 import { coordinate, invalid } from './validation.mjs';
 import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
 
@@ -7,27 +8,44 @@ const flushInterval = 100;
 /** Un nouveau nom part à tout le tableau : au plus un toutes les deux secondes, le dernier choisi l’emporte. */
 const renameInterval = 2_000;
 const cursorSilence = 30_000;
+const guestPrefix = 'visiteur-';
 /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
-export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, rosterBytes: 12 * 1024 };
-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release']);
+export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
+const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction']);
 
 export const isVisitorPresence = message => messageTypes.has(message?.type);
 
 const rounded = value => Math.round(value * 10) / 10;
 /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
 const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
-  refresh() {}, changed() {}, moved() {}, followed() {}, left() {} };
+  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {} };
 
 /**
  * Présence des visiteurs : la seule passerelle entre leur salle et celle des membres.
  *
- * Elle ne laisse passer qu’un nom affiché, un dessin ou une couleur, une place et une vue. Les identifiants qu’elle donne
- * ne valent que pour ce tableau et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
+ * Elle ne laisse passer qu’un nom affiché, un dessin ou une couleur, une place et une vue, puis ce que la séance montre à tous :
+ * minuteur, pointeur laser, réactions en direct et étape présentée. Les identifiants qu’elle donne ne valent que pour ce tableau
+ * et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
  * Rien n’est enregistré. `suspended` : une manche privée cache les curseurs ; `paused` : elle ou un vote arrête le suivi.
  */
-export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+export function createVisitorPresence({ colorOf, timer: timerOf = () => null, report = () => {}, now = Date.now, ...reads }) {
   // Une lecture de la base qui échoue cache les curseurs et arrête le suivi : la minuterie, elle, continue.
-  const closed = read => boardId => { try { return read(boardId); } catch { return true; } };
+  // Dix passages par seconde : une panne ne s’écrit qu’une fois dans les journaux.
+  const watched = (read, otherwise) => {
+    let failing = false;
+    return (...input) => {
+      try {
+        const value = read(...input);
+        failing = false;
+        return value;
+      } catch (error) {
+        if (!failing) report(error);
+        failing = true;
+        return otherwise;
+      }
+    };
+  };
+  const closed = read => watched(read, true);
   const [suspended, paused] = [closed(reads.suspended), closed(reads.paused)];
   const key = randomBytes(32);
   const boards = new Map();
@@ -42,7 +60,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
   function boardOf(boardId) {
     let board = boards.get(boardId);
     if (!board) {
-      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), roster: true, cursors: true, hidden: cursorsHidden(boardId) };
+      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, hidden: cursorsHidden(boardId) };
       boards.set(boardId, board);
       timer ??= setInterval(flush, flushInterval).unref();
       members.refresh(boardId);
@@ -108,13 +126,13 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     const { presence, presence: { boardId } } = client;
     const identity = { name: withoutAddress(cleanVisitorName(name)), animal };
     const board = boardOf(boardId);
-    const id = `visiteur-${digest('visiteur', boardId, presence.sessionHash)}`;
+    const id = guestPrefix + digest('visiteur', boardId, presence.sessionHash);
     let guest = board.guests.get(id);
     if (guest) {
       // Le nom se garde par onglet : en ouvrir un second, encore sans nom, ne rebaptise pas la personne.
       if (presence.guest || identity.name || !guest.identity.name) guest.next = identity;
     } else {
-      guest = { id, identity, color: colorOf(id.slice(9)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
+      guest = { id, identity, color: colorOf(id.slice(guestPrefix.length)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
       board.guests.set(id, guest);
       board.roster = true;
       members.changed(boardId);
@@ -124,7 +142,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     guest.clients.add(client);
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
-    presence.late = { roster: true, cursors: true, followers: true };
+    presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
     presence.tell({ type: 'visitor-self', id, color: guest.color });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
@@ -172,6 +190,21 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     if (id === board.byUser.get(members.holding(boardId))) presence.tell({ type: 'visitor-follow-hold', id, active: true });
   }
 
+  /** Comme chez les membres, un lien en lecture voit les réactions sans en envoyer. Une réaction trop rapprochée se perd. */
+  function react({ presence: { guest, boardId, writes } }, kind) {
+    requireLiveReaction(kind);
+    if (!writes()) return;
+    const board = boards.get(boardId);
+    const time = now();
+    if (time - (guest.reactedAt ?? -Infinity) < liveReactionLimits.interval || board.reactions.size >= liveReactionLimits.waiting) return;
+    // La liaison n’apprend l’ouverture d’une manche privée qu’à son passage suivant.
+    if (suspended(boardId)) return;
+    guest.reactedAt = time;
+    const reaction = { id: randomUUID(), name: visitorName(guest.identity), kind };
+    board.reactions.set(guest.id, { ...reaction, person: guest.id });
+    members.reacted(boardId, { ...reaction, userId: guest.id });
+  }
+
   const person = ({ id, name, color }) => ({ id, name: withoutAddress(name), color });
   const stranger = ({ id, identity, color }) => ({ id, name: visitorName(identity), color, animal: identity.animal });
 
@@ -194,6 +227,28 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     return { type: 'visitor-cursors', cursors: cursors.slice(0, visitorPresenceLimits.cursors).map(({ id, x, y }) => [id, rounded(x), rounded(y)]) };
   }
 
+  /** L’étape que suit un public : sa zone ou son objet, son rang, et le nom de qui présente. */
+  function presentationMessage(boardId, board) {
+    const shown = members.presentation(boardId);
+    if (!shown) return { type: 'visitor-presentation', presentation: null };
+    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host } = shown;
+    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(canvas && { canvas }), ...(veiled && { veiled }),
+      ...(outlineTarget && { target: outlineTarget.id }), host: { id: board.byUser.get(host.id) ?? null, name: withoutAddress(host.name) } } };
+  }
+
+  /** Un tracé ou une réaction ne dure qu’un instant : une liaison encombrée le manque, sans le recevoir plus tard. */
+  function stream(board, message) {
+    const payload = JSON.stringify(message);
+    for (const { presence } of board.clients) presence.offer(payload);
+  }
+
+  function publishReactions(board) {
+    if (!board.reactions.size) return;
+    const reactions = [...board.reactions.values()].slice(-visitorPresenceLimits.reactions);
+    board.reactions.clear();
+    stream(board, { type: 'visitor-reactions', reactions });
+  }
+
   /** `offer` rend faux tant que la liaison n’a pas tout envoyé : l’état le plus récent repart alors au passage suivant. */
   function publish(board, kind, message) {
     const changed = board[kind];
@@ -201,7 +256,9 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     let current;
     for (const { presence } of board.clients) {
       if (!changed && !presence.late[kind]) continue;
-      presence.late[kind] = !presence.offer(current ??= JSON.stringify(message()));
+      current ??= message();
+      // Le minuteur se lit dans la base : une lecture qui échoue se refait au passage suivant.
+      presence.late[kind] = !current || !presence.offer(current);
     }
   }
 
@@ -222,6 +279,8 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
       for (const { late, offer } of followers) if (moved.has(id) || late.view) late.view = !offer(JSON.stringify({ type: 'visitor-follow-view', id, view }));
     }
   }
+
+  const timerMessage = watched(boardId => JSON.stringify({ type: 'visitor-timer', timer: timerOf(boardId) ?? null }));
 
   function flush() {
     const time = now();
@@ -249,8 +308,11 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
       if (board.followers.size && paused(boardId)) for (const id of [...board.followers.keys()]) endFollowers(board, id, 'paused');
       publishViews(boardId, board);
       publishFollowers(boardId, board);
-      publish(board, 'roster', () => rosterMessage(board));
-      publish(board, 'cursors', () => cursorsMessage(board));
+      publish(board, 'roster', () => JSON.stringify(rosterMessage(board)));
+      publish(board, 'cursors', () => JSON.stringify(cursorsMessage(board)));
+      publish(board, 'timer', () => timerMessage(boardId));
+      publish(board, 'presentation', () => JSON.stringify(presentationMessage(boardId, board)));
+      publishReactions(board);
     }
   }
 
@@ -266,8 +328,8 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
     connect(room) { members = { ...none, ...room }; },
 
     // Côté visiteurs : une liaison admise peut se présenter ; avant cela, elle ne reçoit rien et personne ne la voit.
-    attach(client, { boardId, sessionHash, offer, tell }) {
-      client.presence = { client, boardId, sessionHash, offer, tell, following: null, late: {} };
+    attach(client, { boardId, sessionHash, writes, offer, tell }) {
+      client.presence = { client, boardId, sessionHash, writes, offer, tell, following: null, late: {} };
     },
     receive(client, message) {
       const { presence } = client;
@@ -280,6 +342,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
       if (type === 'visitor-view' && fields === 4) return look(client, message);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
       if (type === 'visitor-release' && fields === 1) return release(presence.boardId, presence.guest.id, 'released');
+      if (type === 'visitor-reaction' && fields === 2) return react(client, message.kind);
       throw invalid('Message de présence invalide.');
     },
     detach(client) {
@@ -363,6 +426,30 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
       const guide = board?.people.get(board.byUser.get(userId));
       if (!guide) return;
       for (const { presence } of target === undefined ? board.clients : board.guests.get(target)?.clients ?? []) invitation(presence, guide, mode);
+    },
+    /** Le minuteur change, ou l’étape présentée : chaque visiteur reçoit l’état du moment au passage suivant. */
+    timerChanged(boardId) {
+      const board = boards.get(boardId);
+      if (board) board.timer = true;
+    },
+    presentationChanged(boardId) {
+      const board = boards.get(boardId);
+      if (board) board.presentation = true;
+    },
+    /** Réactions des membres ; celles des visiteurs sont déjà dans leur propre envoi. */
+    reacted(boardId, reactions) {
+      const board = boards.get(boardId);
+      for (const { id, userId, name, kind } of board ? reactions : []) {
+        if (!userId.startsWith(guestPrefix)) board.reactions.set(userId, { id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), kind });
+      }
+    },
+    laser(boardId, trails) {
+      const board = boards.get(boardId);
+      if (board) stream(board, { type: 'visitor-laser', trails: trails.map(({ id, userId, color, points }) => ({ id, person: board.byUser.get(userId) ?? null, color, points })) });
+    },
+    laserCleared(boardId, ids) {
+      const board = boards.get(boardId);
+      if (board) stream(board, { type: 'visitor-laser-clear', ids });
     },
     has: (boardId, id) => Boolean(boards.get(boardId)?.guests.has(id)),
     view: (boardId, id) => boards.get(boardId)?.guests.get(id)?.view,

@@ -2071,7 +2071,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
           const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
-          curtain?.watch(object, next);
+          curtain?.watch(object, next, noteFormatChanged === true);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
           objectThreads.displace(boardId, object, next);
           if (coverGuard === undefined) curtain?.check();
@@ -5122,6 +5122,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     hiddenTools: workshopTools.hiddenFromParticipants,
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     visitorComments,
+    hidesObject: presentationOutline.hides,
     requireCommentTarget: (boardId, objectId, generation) => requireVisitorReceiptTarget(boardId, objectId, generation, 'update', 'sticky'),
     readBackground: boardAppearance.read, readStartView: startViews.read, readTags,
     iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),

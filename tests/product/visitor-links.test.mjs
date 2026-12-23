@@ -1047,8 +1047,9 @@ test('a guest can neither take a note out from under a curtain nor delete a hidd
   await submit(move(answer, { x: 40, y: 60 }, { x: 900, y: 60 }), 'presentation_outline_step_hidden');
   await submit({ kind: 'undo', targetOperationId }, 'presentation_outline_step_hidden');
   await submit({ kind: 'delete', objectId: step.id, observedRevision: before.revision, expectedCreatedRevision: generation(step) }, 'presentation_outline_step_hidden');
+  // Même sans quitter le rideau : ce qu’un visiteur ne voit pas, il ne le change pas.
+  await submit(move(answer, { x: 40, y: 60 }, { x: 60, y: 200 }), 'presentation_outline_step_hidden');
   assert.deepEqual((await read()).objects, before.objects);
-  await submit(move(answer, { x: 40, y: 60 }, { x: 60, y: 200 }));
 });
 
 test('a contributor commits and replays bounded notes without acquiring a member identity', { timeout: 25_000 }, async t => {
