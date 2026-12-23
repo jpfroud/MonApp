@@ -194,8 +194,8 @@ import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
-import { clearContentLibrary, readLibraryScene } from './content-library/library-data';
-import LibraryPanel, { type LibraryChoice } from './content-library/LibraryPanel';
+import { clearContentLibrary, readLibraryScene, type LibraryItem } from './content-library/library-data';
+import LibraryPanel from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
 import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
@@ -264,6 +264,7 @@ import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags';
+import { restingStyle } from './resting-style';
 import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, historicalNoteTagLimit, leadWithBoardTags, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
@@ -3391,13 +3392,12 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
         ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } };
   }
-  const defaultColor = previous.type === 'sticky' ? objectBodyFill(previous) : '#bde9e1';
   const copiedStyle = styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground);
   const defaults: Partial<BoardObject | Extract<BoardOperation, { kind: 'update' }>['patch']> = {
-    text: '', color: defaultColor, fill: isShape(previous) ? objectBodyFill(previous) : defaultColor, stroke: previous.color ?? '#8065e9',
+    text: '', ...restingStyle(previous),
     fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
-    strokeWidth: previous.type === 'sticky' ? 1 : isShape(previous) ? 1.8 : 2.5, textColor: defaultTextColor(previous),
-    fontWeight: 'normal', fontStyle: 'normal', textAlign: previous.type === 'sticky' ? 'center' : 'left',
+    textColor: defaultTextColor(previous),
+    fontWeight: 'normal', fontStyle: 'normal',
     linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
     ...(previous.type === 'table' && { points: [], fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 }),
@@ -9205,13 +9205,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
     && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
     && !breakoutNavigation.current ? sync.draftScope ?? null : null;
-  const { progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
-    boardId: initialBoard.id, accountId: user.id, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
-    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status !== 'live' ? 'offline' : canEdit ? 'ready' : 'busy',
+  const { pending: scenePlacementPending, progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, withdraws: withdrawsScene, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
+    boardId: initialBoard.id, accountId: user.id, revision, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
+    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status !== 'live' ? 'offline' : canEdit && !navigationFrame ? 'ready' : 'busy',
     settled: async ids => (await Promise.all(ids.map(id => objectSettled(sync, id)))).every(Boolean),
     restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id),
       (object, field) => [undefined, sync.textBackgrounds.get(object.id)].flatMap(under => [false, true].map(pasted => undoneValue(object, field, background, under, pasted)))),
     record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
+    returned: ({ scene: { objects }, draftScope }, revision) => {
+      const series = new Map(objects.flatMap(({ id, type }) => type === 'image' ? [[id, { draftScope, revision }] as const] : []));
+      // Inscrit avant tout autre changement, le repère d’une icône suit aussi ses déplacements.
+      if (sync.revision === revision) for (const [id, entry] of series) sync.pictogramSeries.set(id, entry);
+      return { created: sync.lockHistory.confirmReturn(revision - objects.length + 1, revision), series };
+    },
     selection: () => selectionContext.current,
     placed: ({ scene, draftScope }, revision, selection) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
       scope: draftScope, epoch: replication.current.epoch, selection }),
@@ -13712,7 +13718,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
-    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
+    || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting || scenePlacementPending;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
     properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Journal d’activité', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection], shortcuts: 'Raccourcis clavier' };
@@ -15132,7 +15138,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   };
 
   /** Un contenu de la bibliothèque arrive au-dessus du tableau et entre dans la zone où il tombe. */
-  const placeLibraryChoice: PlaceChoice<LibraryChoice> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
+  const placeLibraryChoice: PlaceChoice<LibraryItem> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
     refusal: 'Déposez le contenu à l’intérieur du canevas.',
     create: ({ x, y }) => {
       if (!canPlaceFromPanel || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current) return false;
@@ -15149,6 +15155,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
+        if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
       });
       if (!started) return false;
@@ -17430,7 +17437,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
@@ -18177,7 +18184,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       omitted={libraryChoice.omitted} covered={libraryChoice.covered} capture={() => captureScene(() => libraryContent(libraryChoice.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}
-      close={() => { setDialog(null); focusBoardSurface(); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
+      close={abandoned => { setDialog(null); focusBoardSurface(); if (abandoned) setNotice('Enregistrement abandonné.'); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}
     {dialog === 'area-removal' && <AreaRemovalDialog {...areaRemoval} onClose={() => { setDialog(null); focusBoardSurface(); }}
       onRemove={content => { setDialog(null); removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}

@@ -1,13 +1,14 @@
-/** La même valeur, chaque original remplacé par sa copie ; elle est rendue telle quelle quand elle n’en cite aucun. */
+/** Ce tableau ou cet objet, chaque élément passé par `change` ; il est rendu tel quel quand rien ne change. */
+export function rebuilt(value: object, change: (item: unknown, key: string) => unknown): unknown {
+  const entries = Object.entries(value).map(([key, item]) => [key, item, change(item, key)] as const);
+  if (entries.every(([, item, next]) => item === next)) return value;
+  return Array.isArray(value) ? entries.map(([, , next]) => next) : Object.fromEntries(entries.map(([key, , next]) => [key, next]));
+}
+
+/** La même valeur, chaque original remplacé par sa copie. */
 function withCopies(value: unknown, copies: ReadonlyMap<string, string>): unknown {
   if (typeof value === 'string') return copies.get(value) ?? value;
-  if (Array.isArray(value)) {
-    const next = value.map(item => withCopies(item, copies));
-    return next.some((item, index) => item !== value[index]) ? next : value;
-  }
-  if (!value || typeof value !== 'object') return value;
-  const entries = Object.entries(value).map(([key, item]) => [key, item, withCopies(item, copies)] as const);
-  return entries.some(([, item, next]) => item !== next) ? Object.fromEntries(entries.map(([key, , next]) => [key, next])) : value;
+  return value !== null && typeof value === 'object' ? rebuilt(value, item => withCopies(item, copies)) : value;
 }
 
 /**
