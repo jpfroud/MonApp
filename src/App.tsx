@@ -132,6 +132,7 @@ import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
+import { useTyping } from './typing/use-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
@@ -4570,6 +4571,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const { allowed: cursorChatAllowed, draft: cursorChatDraft, messages: cursorChatMessages, open: openCursorChat,
     close: closeCursorChat, update: updateCursorChat, submit: submitCursorChat, applyPolicy: applyCursorChatPolicy, clearMessages: clearCursorChatMessages,
     reset: resetCursorChat, movePointer: moveCursorChatPointer, receive: receiveCursorChat } = useCursorChat(socket, viewCenter);
+  const typing = useTyping(socket, () => ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current || Boolean(activeDiagram.current),
+    id => !settledObjects([id], false));
+  const typingSupported = useRef(false);
   const lastViewSent = useRef<{ view: BoardView; time: number; connection: WebSocket } | null>(null);
   const viewTimer = useRef(0);
   const followingRef = useRef<BoardParticipant | null>(null);
@@ -5817,6 +5821,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         presentationOutline: '1',
         presentationOutlineOrder: '1',
         outlineCovers: '1',
+        typingPreviews: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
@@ -6125,6 +6130,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setFollowControls(current => ({ ...noFollowControls, available: current.available }));
         setReactions([]);
         resetCursorChat();
+        typing.applyPolicy(null);
+        typing.clear();
         laserOverlay.current.trails = [];
         laserOverlay.current.repaint?.();
         setStatus('offline');
@@ -6711,6 +6718,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             cursorChatPrivate.current = Boolean(data.privateRoundActive);
             setPrivateRoundActive(cursorChatPrivate.current);
             if (cursorChatPrivate.current) clearCursorChatMessages();
+            typingSupported.current = data.typingPreviews === true;
+            typing.setPrivate(cursorChatPrivate.current);
+            typing.clear();
             setPrivateWorkshopRevision(value => value + 1);
             setAccessRequestRevision(value => value + 1);
             applyRole(data.board.role, data.draftScope);
@@ -6850,6 +6860,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (cursorChatPrivate.current !== data.active) privateRoundEpoch.current++;
             cursorChatPrivate.current = data.active;
             clearCursorChatMessages();
+            typing.setPrivate(data.active);
+            typing.clear();
             setPrivateRoundActive(data.active);
             setPrivateWorkshopRevision(value => value + 1);
             break;
@@ -6859,7 +6871,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'workshop-tools':
             if (receivedSnapshot && !state.terminal) receiveWorkshopTools(data.workshopTools);
             return;
-          case 'cursor-chat-policy': applyCursorChatPolicy(data.epoch); return;
+          case 'cursor-chat-policy':
+            applyCursorChatPolicy(data.epoch);
+            typing.applyPolicy(typingSupported.current ? data.epoch : null);
+            return;
+          case 'typing':
+            if (!cursorChatPrivate.current && receivedSnapshot) typing.receive(data, user.id);
+            return;
           case 'cursor-chat':
             if (!cursorChatPrivate.current) receiveCursorChat(data.updates, data.removed);
             return;
@@ -7230,7 +7248,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
-    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, dismissBoardCall, sendBoardCall, updateReplicationAccess,
+    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
     publishComments, acceptComment, keepRefusedStickies, returnRefusedText, returnTypedText]);
 
@@ -7893,6 +7911,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const hidden = !ownCursorHiddenRef.current;
     ownCursorHiddenRef.current = hidden;
     setOwnCursorHidden(hidden);
+    typing.refresh();
     if (!hidden) {
       lastPresence.current = -Infinity;
       return;
@@ -18681,7 +18700,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}

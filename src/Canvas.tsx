@@ -103,6 +103,8 @@ import { selectedRanges, type TableCellsControl, type TableCellSelection } from 
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import { markedName } from '../server/visitor-identity.mjs';
+import { drawTypingMark } from './typing/draw-typing-mark';
+import { writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
@@ -853,6 +855,24 @@ function withoutCellText(object: BoardObject, { row, column }: TableCell) {
   const table = { ...object, text: `monapp-table/1\n${JSON.stringify(next)}` };
   editedTables.set(object, { address, table });
   return table;
+}
+
+/** L’objet tel que le montre la frappe d’une autre personne, sans mise en forme. Rien si elle n’a encore rien changé. */
+function withTyping(object: BoardObject, typed?: readonly TypingPreview[]): BoardObject | undefined {
+  const preview = typed?.[typed.length - 1];
+  if (!preview || Boolean(preview.cell) !== (object.type === 'table')) return;
+  if (preview.cell) {
+    const { row, column } = preview.cell;
+    const { rows } = layoutTable(object, bounds(object));
+    if (rows[row]?.[column] === undefined || rows[row][column] === preview.text) return;
+    return writtenObject(object, preview, () => ({ ...object, text: `monapp-table/1\n${JSON.stringify(rows.map((cells, index) => index === row
+      ? cells.map((text, position) => position === column ? preview.text : text) : cells))}` }));
+  }
+  if (fieldText(object) === preview.text) return;
+  return writtenObject(object, preview, () => {
+    const next = { ...object, text: preview.text };
+    return object.type === 'text' ? { ...next, ...growText(next, fittedTextHeight(next)) } : next;
+  });
 }
 
 function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number, formats: TableCellTextFormats, frame?: number): LinkedCellLink | undefined {
@@ -2571,6 +2591,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
       const editingId = editing.current?.object.id;
+      const typingPreviews = current.current.typing?.overlay.byObject;
       let fill = '';
       let opacity = 1;
       let branchesDrawn = !mindMapBranches.current.length;
@@ -2609,9 +2630,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         } else {
           const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
           const copy = syncedCopies?.get(placed.id);
+          const typed = copy || editingId === object.id ? undefined : withTyping(object, typingPreviews?.get(placed.id));
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
-          drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
-            labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
+          drawObject(context, labelDraft ? labelDraft.object : typed ?? object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
+            labelDraft ? labelDraft.format : typed ? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
             copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
@@ -2752,6 +2774,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.lineWidth = 1.5;
       context.strokeRect(x, y, w, h);
       context.restore();
+    }
+    if (current.current.showCursors !== false) {
+      for (const [id, writers] of current.current.typing?.overlay.byObject ?? []) {
+        const placed = objects.get(id);
+        if (!placed || !objectIsVisible(placed, view, objects, camera.zoom)) continue;
+        const object = withTyping(placed, writers) ?? placed;
+        const straight = lineObject(object);
+        const shown = shownFrame(object);
+        const box = straight ? objectBounds(object, objects, camera.zoom) : { x: shown.x, y: shown.y, width: shown.w, height: shown.h };
+        drawTypingMark(context, { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom },
+          straight ? 0 : shapeRotationDegrees(object), writers, BOARD_FONT);
+      }
     }
     let toolbarAnchor: Box | null = null;
     let parentTop: number | undefined;
@@ -4205,6 +4239,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw(false);
   }, [props.peers, props.showCursors]);
+
+  useEffect(() => {
+    const overlay = props.typing?.overlay;
+    if (!overlay) return;
+    const repaint = () => requestDraw();
+    overlay.repaint = repaint;
+    repaint();
+    return () => {
+      if (overlay.repaint === repaint) overlay.repaint = undefined;
+    };
+  }, [props.typing]);
+
+  useEffect(() => {
+    if (props.typing?.overlay.byObject.size) requestDraw();
+  }, [props.showCursors]);
 
   useEffect(() => {
     const overlay = props.cursorOverlay;
@@ -6095,6 +6144,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     editing.current = next;
     setEdit(next);
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value });
+    else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
   }
@@ -9394,6 +9445,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
           select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo} preview={previewTableObject}
+        typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}

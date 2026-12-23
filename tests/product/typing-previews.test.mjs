@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { WebSocket } from 'ws';
+import { createTypingPreviews, typingInput, typingLifetime, typingRoomTextLimit, typingStreamLimit, typingTextLimit } from '../../server/typing-previews.mjs';
+import { sticky, visitorServer } from '../support/visitor-guests.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
+
+const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
+
+async function ok(promise) {
+  const { status, data } = await promise;
+  assert.ok(status < 300, JSON.stringify(data));
+  return data;
+}
+
+async function fixture(t, objects) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null });
+  const sockets = [];
+  t.after(async () => {
+    await Promise.all(sockets.map(socket => socket.close()));
+    await app.close();
+    await database.close();
+  });
+  const [owner, editor, second, reader] = await Promise.all(['Lou', 'Jo', 'Sam', 'Ari'].map(name => account(app.url, name)));
+  const call = (actor, path, method = 'GET', body) => request(app.url, path,
+    { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...negotiated } });
+  const { board: { id } } = await ok(call(owner, '/api/boards/import', 'POST', { name: 'Frappe', objects }));
+  const path = `/api/boards/${id}`;
+  const grant = (actor, role) => ok(call(owner, `${path}/share`, 'POST', { email: actor.email, role }));
+  for (const [actor, role] of [[editor, 'editor'], [second, 'editor'], [reader, 'viewer']]) await grant(actor, role);
+  async function open(actor, supported = true) {
+    const live = connectBoard(app.url, id, actor.cookie, [['account', actor.id], ...(supported ? [['typingPreviews', '1']] : [])]);
+    sockets.push(live);
+    live.wire = '';
+    live.socket.on('message', raw => {
+      const text = raw.toString();
+      live.wire += `${text}\n`;
+      const message = JSON.parse(text);
+      if (message.type === 'cursor-chat-policy') live.epoch = message.epoch;
+    });
+    await live.open;
+    live.snapshot = await live.next(({ type }) => type === 'snapshot');
+    await live.next(({ type }) => type === 'cursor-chat-policy');
+    live.type = (target, text, fields) => live.send({ type: 'typing', epoch: live.epoch, objectId: target.id, text, ...fields });
+    live.sees = (text, timeout) => live.next(({ type, updates }) => type === 'typing' && updates.some(update => update.text === text), timeout)
+      .then(({ updates }) => updates.find(update => update.text === text));
+    live.loses = stream => live.next(({ type, removed, reset, updates }) => type === 'typing'
+      && (removed.includes(stream.id) || reset && !updates.some(({ id }) => id === stream.id)));
+    return live;
+  }
+  async function cover(action, source) {
+    const outline = `${path}/presentation-outline`;
+    const scene = await ok(call(owner, path));
+    const plan = async () => (await ok(call(owner, outline))).outline;
+    let step = (await plan()).steps.find(({ id }) => id === source.id);
+    if (!step) {
+      await ok(call(owner, outline, 'PATCH', { action: 'add', objectId: source.id, kind: source.type, observedRevision: scene.revision,
+        expectedVersion: (await plan()).version, draftScope: scene.draftScope }));
+      step = (await plan()).steps.find(({ id }) => id === source.id);
+    }
+    await ok(call(owner, `${outline}/covers`, 'PATCH', { action, objectId: source.id, generation: step.generation, draftScope: scene.draftScope }));
+  }
+  return { app, id, path, owner, editor, second, reader, call, grant, open, cover, workshop: body => ok(call(owner, `${path}/private-workshop`, 'POST', body)) };
+}
+/** Un aller-retour après ce que la page vient d’envoyer, puis deux envois groupés. */
+const quiet = () => new Promise(resolve => { setTimeout(resolve, 450); });
+const nowhere = (lives, text) => { for (const live of lives) assert.ok(!live.wire.includes(text), `« ${text} » est parti sur le réseau`); };
+
+test('typing reaches live readers without ever becoming a change, and stops with the field, the right or the connection', { timeout: 30_000 }, async t => {
+  const note = object('sticky', 'Avant');
+  const f = await fixture(t, [note]);
+  const [writer, host, reader, former] = await Promise.all([f.open(f.editor), f.open(f.owner), f.open(f.reader), f.open(f.second, false)]);
+  assert.equal(writer.snapshot.typingPreviews, true);
+  assert.equal(former.snapshot.typingPreviews, undefined);
+  writer.type(note, 'Boussole\u0007 en\n\tcours', { userId: f.owner.id, name: 'Faux' });
+  const stream = await reader.sees('Boussole en\n\tcours');
+  assert.deepEqual([stream.userId, stream.name, stream.objectId], [f.editor.id, f.editor.name, note.id]);
+  await host.sees(stream.text);
+
+  reader.send({ type: 'typing', epoch: writer.epoch, objectId: note.id, text: 'Lecteur sans droit' });
+  writer.send({ type: 'typing', epoch: randomUUID(), objectId: note.id, text: 'Ancienne règle' });
+  await quiet();
+  nowhere([writer, host, reader, former], 'Lecteur sans droit');
+  nowhere([writer, host, reader, former], 'Ancienne règle');
+  nowhere([former], 'Boussole');
+  assert.ok(![writer, reader].some(({ wire }) => wire.includes('"type":"error"')), 'un aperçu refusé reste sans réponse');
+
+  const late = await f.open(f.reader);
+  assert.ok(!JSON.stringify(late.snapshot).includes('Boussole'));
+  assert.equal((await late.sees(stream.text)).id, stream.id, 'qui arrive reçoit ce qui s’écrit déjà');
+  const saved = await ok(f.call(f.owner, f.path));
+  assert.equal(saved.objects[0].text, 'Avant');
+  assert.equal(saved.revision, writer.snapshot.revision);
+  assert.deepEqual((await ok(f.call(f.owner, '/api/search', 'POST', { query: 'Boussole' }))).results, []);
+
+  // Le texte enregistré arrive toujours avant l’effacement de son aperçu.
+  const operation = { id: randomUUID(), kind: 'update', objectId: note.id, patch: { text: stream.text }, expectedText: 'Avant' };
+  writer.send({ type: 'op', op: operation });
+  writer.send({ type: 'typing', epoch: writer.epoch });
+  await reader.loses(stream);
+  assert.ok(reader.wire.indexOf(operation.id) > 0 && reader.wire.indexOf(operation.id) < reader.wire.indexOf(`"removed":["${stream.id}"]`));
+
+  writer.type(note, 'Droit bientôt retiré');
+  const second = await host.sees('Droit bientôt retiré');
+  await f.grant(f.editor, 'viewer');
+  await host.loses(second);
+  await f.grant(f.editor, 'editor');
+  const returning = await f.open(f.editor);
+  returning.type(note, 'Onglet bientôt fermé');
+  const third = await host.sees('Onglet bientôt fermé');
+  returning.socket.terminate();
+  await host.loses(third);
+});
+
+test('a private round clears every preview and lets none through, for facilitators, readers and reconnections', { timeout: 30_000 }, async t => {
+  const note = object('sticky', 'Commun');
+  const f = await fixture(t, [note]);
+  await designate(f.app.url, f.id, f.owner, f.second);
+  const [writer, host, facilitator, reader] = await Promise.all([f.open(f.editor), f.open(f.owner), f.open(f.second), f.open(f.reader)]);
+  writer.type(note, 'Avant la manche');
+  const stream = await reader.sees('Avant la manche');
+  const { epoch } = writer;
+  // La frappe continue pendant tout le lancement, avec l’ancienne règle puis la nouvelle.
+  let count = 0;
+  const typing = setInterval(() => {
+    writer.send({ type: 'typing', epoch, objectId: note.id, text: `frappe-${++count}-fin` });
+    writer.send({ type: 'typing', epoch: writer.epoch, objectId: note.id, text: `frappe-${count}-fin` });
+  }, 15);
+  const others = [host, facilitator, reader];
+  await new Promise(resolve => { setTimeout(resolve, 300); });
+  const { round } = await f.workshop({ action: 'start', anonymous: false, allowOthersToClose: false });
+  const returning = await f.open(f.reader);
+  await quiet();
+  clearInterval(typing);
+  assert.ok(count > 20);
+  for (const live of others) {
+    await live.loses(stream);
+    const started = live.wire.indexOf('"type":"private-workshop-changed","active":true');
+    assert.ok(started > 0);
+    assert.ok(!/frappe-\d+-fin/u.test(live.wire.slice(started)), 'aucun texte après le lancement');
+  }
+  assert.ok(!/frappe-\d+-fin/u.test(returning.wire));
+  await f.workshop({ action: 'close', roundId: round.id });
+  await writer.next(message => message.type === 'private-workshop-changed' && !message.active);
+  await quiet();
+  const seen = others.map(({ wire }) => wire.length);
+  writer.send({ type: 'typing', epoch, objectId: note.id, text: 'Règle d’avant la manche' });
+  await quiet();
+  others.forEach((live, index) => assert.ok(!live.wire.slice(seen[index]).includes('Règle d’avant')));
+  writer.type(note, 'Après la manche');
+  await reader.sees('Après la manche');
+});
+
+test('nothing typed under a hidden step, on a locked or on a missing object leaves the server', { timeout: 30_000 }, async t => {
+  const area = object('frame', 'Étape', { x: 0, y: 0, w: 900, h: 700 });
+  const inside = object('sticky', 'Dedans', { x: 100, y: 100 });
+  const outside = object('sticky', 'Dehors', { x: 2000, y: 100 });
+  const table = object('table', `monapp-table/1\n${JSON.stringify([['a', 'b'], ['c', 'd']])}`, { x: 3000 });
+  const drawing = object('sticky', 'Verrouillé', { x: 4000, locked: true });
+  const f = await fixture(t, [area, inside, outside, table, drawing]);
+  const [writer, host, reader] = await Promise.all([f.open(f.editor), f.open(f.owner), f.open(f.reader)]);
+  const everyone = [writer, host, reader];
+  writer.type(inside, 'Visible encore');
+  const stream = await reader.sees('Visible encore');
+  await f.cover('hide', area);
+  await Promise.all([host.loses(stream), reader.loses(stream)]);
+  writer.type(inside, 'Sous le rideau');
+  await quiet();
+  const returning = await f.open(f.reader);
+  await quiet();
+  nowhere([...everyone, returning], 'Sous le rideau');
+  // Le champ reste ouvert : le même texte apparaît quand l’étape se révèle.
+  writer.type(inside, 'Écrit puis révélé');
+  await quiet();
+  nowhere([...everyone, returning], 'Écrit puis révélé');
+  await f.cover('reveal', area);
+  await reader.sees('Écrit puis révélé');
+
+  for (const [target, text] of [[drawing, 'Texte verrouillé'], [{ id: randomUUID() }, 'Texte sans objet'], [table, 'Table sans cellule']]) {
+    writer.type(target, text);
+    await quiet();
+    nowhere(everyone, text);
+  }
+  writer.type(outside, 'Fausse cellule', { cell: { row: 0, column: 0 } });
+  await quiet();
+  nowhere(everyone, 'Fausse cellule');
+  writer.type(table, 'Dans la cellule', { cell: { row: 1, column: 0 } });
+  assert.deepEqual((await reader.sees('Dans la cellule')).cell, { row: 1, column: 0 });
+
+  writer.type(outside, 'Bientôt supprimé');
+  const last = await reader.sees('Bientôt supprimé');
+  host.send({ type: 'op', op: { id: randomUUID(), kind: 'delete', objectId: outside.id } });
+  await reader.loses(last);
+});
+
+test('a guest sees what is typed like a member, and nothing during a private round or under a hidden step', { timeout: 30_000 }, async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('lou.atelier@example.test');
+  const note = sticky(0, 0);
+  const boardId = await server.board(owner, 'Frappe', [note]);
+  const guest = await server.guest(await server.link(owner, boardId));
+  const [live, old] = [await guest.live(), await guest.live()];
+  for (const page of [live, old]) {
+    page.send({ type: 'visitor-identity', name: 'Ana', animal: 'cat' });
+    assert.equal((await page.next(({ type }) => type === 'visitor-self')).typing, 1);
+  }
+  live.send({ type: 'visitor-typing-watch' });
+  const board = `/api/boards/${boardId}`;
+  const call = (path, method, body) => ok(server.call(path, { ...owner, method, body, headers: negotiated }));
+  const scene = await call(board);
+  const plan = async () => (await call(`${board}/presentation-outline`)).outline;
+  await call(`${board}/presentation-outline`, 'PATCH', { action: 'add', objectId: note.id, kind: 'sticky', observedRevision: scene.revision,
+    expectedVersion: (await plan()).version, draftScope: scene.draftScope });
+  const [step] = (await plan()).steps;
+  const cover = action => call(`${board}/presentation-outline/covers`, 'PATCH', { action, objectId: note.id, generation: step.generation, draftScope: scene.draftScope });
+  const member = await server.member(owner, boardId);
+  const policy = await member.next(({ type }) => type === 'cursor-chat-policy');
+  const type = text => member.send({ type: 'typing', epoch: policy.epoch, objectId: note.id, text });
+  type('Vu du visiteur');
+  const shown = await live.next(message => message.type === 'visitor-typing');
+  assert.equal(shown.text, 'Vu du visiteur');
+  assert.ok(!JSON.stringify(shown).includes('example.test') && !JSON.stringify(shown).includes(owner.id));
+  await cover('hide');
+  await live.next(message => message.type === 'visitor-typing-end' && message.ids.includes(shown.id));
+  type('Sous le rideau');
+  await quiet();
+  type('Révélé');
+  await cover('reveal');
+  const revealed = await live.next(message => message.type === 'visitor-typing' && message.text === 'Révélé');
+  assert.ok(!JSON.stringify(live.frames).includes('Sous le rideau'));
+  await call(`${board}/private-workshop`, 'POST', { action: 'start', anonymous: false, allowOthersToClose: false });
+  type('Pendant la manche');
+  await live.next(message => message.type === 'visitor-typing-end' && message.ids.includes(revealed.id), live.frames.indexOf(revealed));
+  const closed = once(old.ws, 'close');
+  old.ws.close();
+  await closed;
+  await quiet();
+  const returning = await guest.live();
+  returning.send({ type: 'visitor-identity', name: 'Ana', animal: 'cat' });
+  returning.send({ type: 'visitor-typing-watch' });
+  await quiet();
+  assert.ok(!returning.frames.some(({ type }) => type.startsWith('visitor-typing')));
+  assert.ok(!JSON.stringify(live.frames).includes('Pendant la manche'));
+  assert.ok(!old.frames.some(({ type }) => type.startsWith('visitor-typing')));
+  assert.equal(live.ws.readyState, WebSocket.OPEN);
+});
+
+test('previews are bounded in size, number and rate, keep the last text and expire without news', () => {
+  const read = (fields, bytes = 100) => typingInput({ type: 'typing', objectId: 'a', ...fields }, bytes);
+  assert.equal(read({ text: 'x'.repeat(typingTextLimit) }).text.length, typingTextLimit);
+  assert.equal(read({ text: 'x'.repeat(typingTextLimit + 1) }), undefined);
+  assert.equal(read({ text: 'x' }, 60_000), undefined);
+  assert.equal(read({ text: '\ud800' }).text, '\ufffd');
+  for (const fields of [{ text: 4 }, { objectId: {} }, { objectId: '../x' }, { text: 'x', cell: { row: -1, column: 0 } }, { text: 'x', cell: 'a' }]) assert.equal(read(fields), undefined);
+
+  const actor = id => ({ session: { user: { id, name: id } }, presence: { color: '#006e6c' } });
+  const previews = createTypingPreviews();
+  const clients = Array.from({ length: typingStreamLimit + 1 }, (_, index) => actor(`p${index}`));
+  for (const client of clients) previews.update(client, read({ text: 'début' }), 0);
+  assert.equal(previews.flush(0, () => true).updates.length, typingStreamLimit);
+  const [first] = clients;
+  for (let time = 1; time < 200; time++) previews.update(first, read({ text: `frappe ${time}` }), time);
+  assert.equal(previews.flush(199, () => true), null);
+  assert.deepEqual(previews.flush(200, () => true).updates.map(({ text }) => text), ['frappe 199']);
+  previews.update(first, read({ text: 'l'.repeat(3000) }), 400);
+  assert.equal(previews.flush(400, () => true), null, 'un long texte part au plus une fois par seconde');
+  assert.equal(previews.flush(1100, () => true).updates.length, 1);
+  // Un signal sans texte garde l’aperçu ; celui d’un autre objet n’y change rien.
+  previews.update(first, read({}), typingLifetime - 100);
+  previews.update(clients[1], typingInput({ objectId: 'b' }, 20), typingLifetime - 100);
+  assert.equal(previews.flush(typingLifetime, () => true).removed.length, typingStreamLimit - 1);
+  assert.equal(previews.flush(typingLifetime * 2, () => true).removed.length, 1);
+  assert.equal(previews.idle, true);
+
+  for (const client of clients) previews.update(client, read({ text: 'x'.repeat(typingTextLimit) }), 0);
+  assert.equal(previews.flush(0, () => true).updates.length, typingRoomTextLimit / typingTextLimit);
+});

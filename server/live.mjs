@@ -4,6 +4,7 @@ import { createBoardCalls } from './board-calls.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
+import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
@@ -184,6 +185,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function sendSnapshot(client, snapshot) {
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
+    // La page efface ses aperçus à chaque état complet : elle les reçoit de nouveau ensuite.
+    if (client.typingPreviews) client.room.typingPending.add(client);
     const richText = client.richTextSupported;
     if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
       return disconnect(client, 'Board access ended');
@@ -222,6 +225,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.followControls && { followControls: true }),
+      ...(client.typingPreviews && { typingPreviews: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true,
@@ -485,6 +489,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     unfollow(client);
     clearLaser(client);
     room.cursorChat?.clear(client);
+    room.typing?.clear(client);
+    room.typingPending.delete(client);
     const tabs = room.clientsByUser.get(userId);
     tabs.delete(client);
     if (!tabs.size) {
@@ -501,6 +507,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
       visitorPresence?.members(client.boardId, []);
+      visitorPresence?.typed(client.boardId, []);
     }
     const connections = sessions.get(client.session.hash);
     connections?.delete(client);
@@ -1041,8 +1048,57 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function refreshCursorChat(client) {
     if (cursorChatAllowed(client) === Boolean(client.cursorChatEpoch)) return;
-    if (client.cursorChatEpoch) client.room.cursorChat?.clear(client);
+    if (client.cursorChatEpoch) {
+      client.room.cursorChat?.clear(client);
+      client.room.typing?.clear(client);
+    }
     sendCursorChatPolicy(client);
+  }
+
+  /** Un aperçu refusé s’ignore sans réponse : la frappe continue, et son enregistrement dira ce qui ne va pas. */
+  function receiveTyping(client, input, byteLength) {
+    if (!cursorChatAllowed(client) || !client.cursorChatEpoch || input.epoch !== client.cursorChatEpoch) return;
+    const update = typingInput(input, byteLength);
+    if (!update) return;
+    client.room.typing ??= createTypingPreviews();
+    client.room.typing.update(client, update, performance.now());
+  }
+
+  function readTyping(room) {
+    const time = Date.now();
+    try {
+      const shows = store.typingTargets(room.boardId);
+      return room.typing.flush(performance.now(), stream => !stream.client.closed && stream.client.session.expiresAt > time
+        && cursorChatAllowed(stream.client) && shows(stream));
+    } catch (error) {
+      // Sans contrôle possible, rien ne se montre.
+      console.error('MonApp typing previews:', error.code ?? error.name);
+      room.typing.clearAll();
+      return room.typing.flush(performance.now(), () => false);
+    }
+  }
+
+  function flushTyping(room) {
+    const { typing, typingPending } = room;
+    if (!typing) return typingPending.clear();
+    const frame = readTyping(room);
+    // Le texte enregistré part avant que son aperçu s’efface : il prend sa place sans que l’ancien revienne un instant.
+    if (frame?.removed.length) {
+      flushCanvasWrites();
+      flushOperations(room);
+    }
+    const payload = frame && JSON.stringify(frame);
+    let full;
+    for (const client of room.clients) {
+      const late = typingPending.has(client);
+      if (!client.typingPreviews || !late && !payload || !canReceiveContribution(client)) continue;
+      // Qui reçoit lentement saute des envois, effacements compris : tout l’état du moment les remplace dès que sa liaison se vide.
+      const message = late ? () => full ??= JSON.stringify(typing.current()) : payload;
+      if (send(client, message, true) === ephemeralBackpressure) typingPending.add(client);
+      else typingPending.delete(client);
+    }
+    const reachedGuests = visitorPresence?.typed(room.boardId, typing.shown()) ?? true;
+    if (typing.idle && !typingPending.size && reachedGuests) room.typing = undefined;
   }
 
   function receiveCursorChat(client, input, byteLength) {
@@ -1087,6 +1143,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const room of rooms.values()) {
       followControl.flush(room, Date.now());
       flushViews(room);
+      flushTyping(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
@@ -1562,6 +1619,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return;
       }
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
+      if (input.type === 'typing') return receiveTyping(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
       if (visitorComments && isVisitorCommentWatch(input)) {
@@ -1759,7 +1817,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       let room = rooms.get(boardId);
       if (!room) {
         room = {
-          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
+          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), typingPending: new Set(), operations: [], operationBytes: 0,
           privateRoundActive: snapshot.privateRoundActive,
           reactions: new Map(), reactionTimes: new Map(),
           followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),
@@ -1900,6 +1958,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationComments: commentsSupported,
         presentationOutline: outlineSupported,
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
+        typingPreviews: url.searchParams.get('typingPreviews') === '1',
         outlineCovers: outlineSupported && outlineCovers.length === 1 && outlineCovers[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
         presentationOutlineFrames: outlineFrames,
@@ -2226,6 +2285,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         room.privateRoundActive = active;
         if (active) {
           room.cursorChat?.clearAll();
+          room.typing?.clearAll();
           pauseFollowing(room);
           for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
           for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
@@ -2296,7 +2356,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         }
         followControl.refreshAnimator(client);
         if (!client.animator) clearLaser(client);
-        if (!isEditing) room.cursorChat?.clear(client);
+        if (!isEditing) {
+          room.cursorChat?.clear(client);
+          room.typing?.clear(client);
+        }
         if (room.sharedPresentation) presentations.revalidate(client, isEditing);
         let members;
         if (roleChanged && (!sceneUnchanged || ownershipChanged)) {

@@ -1,0 +1,120 @@
+import { randomUUID } from 'node:crypto';
+
+export const typingTextLimit = 8192;
+export const typingLongText = 2000;
+/** Sans nouvelle de la page qui écrit, son aperçu s’efface : réseau coupé, onglet figé. */
+export const typingLifetime = 5000;
+export const typingStreamLimit = 120;
+/** Texte montré à la fois dans un tableau, toutes personnes comprises : il borne ce que reçoit une personne qui arrive. */
+export const typingRoomTextLimit = 256 * 1024;
+/** Un caractère s’écrit en six octets au plus dans un message JSON. */
+const messageLimit = typingTextLimit * 6 + 512;
+/** Un peu moins que l’écart entre deux envois d’une page (250 ms, puis 1 s) : le suivant n’attend jamais un tour de plus. */
+const publishInterval = 200;
+const longPublishInterval = 900;
+const tableSide = 1000;
+const hiddenControls = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
+const idPattern = /^[\w-]{1,128}$/u;
+const position = value => Number.isSafeInteger(value) && value >= 0 && value < tableSide;
+
+/**
+ * Lit un message de frappe. `undefined` : à ignorer, sans réponse. Sans objet, la personne n’écrit plus ;
+ * sans texte, elle garde son champ ouvert.
+ */
+export function typingInput(input, byteLength) {
+  if (byteLength > messageLimit) return undefined;
+  const { objectId, text, cell } = input;
+  if (objectId === undefined) return {};
+  if (typeof objectId !== 'string' || !idPattern.test(objectId)) return undefined;
+  if (text === undefined) return { objectId };
+  if (typeof text !== 'string' || text.length > typingTextLimit) return undefined;
+  if (cell !== undefined && !(cell && position(cell.row) && position(cell.column))) return undefined;
+  return { objectId, text: text.toWellFormed().replace(hiddenControls, ''), ...(cell && { cell: { row: cell.row, column: cell.column } }) };
+}
+
+/**
+ * Texte en cours de frappe dans un tableau. Il reste en mémoire et ne devient jamais une modification. Chaque personne n’a qu’un aperçu,
+ * celui de l’onglet où elle écrit. `flush` relit pour chacun s’il peut partir : un refus l’efface chez les autres, et il revient si l’objet
+ * redevient visible.
+ */
+export function createTypingPreviews() {
+  const streams = new Map();
+  const removed = new Set();
+  let length = 0;
+
+  function withdraw(stream) {
+    if (stream.published) removed.add(stream.id);
+    stream.published = false;
+    stream.dirty = true;
+  }
+  function remove(userId, stream) {
+    withdraw(stream);
+    length -= stream.text.length;
+    streams.delete(userId);
+  }
+  const project = ({ id, client, objectId, cell, text }) => ({
+    id, userId: client.session.user.id, name: client.session.user.name, color: client.presence.color, objectId, ...(cell && { cell }), text,
+  });
+  /** Le même objet tant que l’aperçu n’a pas changé. */
+  const shown = () => [...streams.values()].flatMap(stream => stream.published ? [stream.shown] : []);
+  const samePlace = (stream, { objectId, cell }) => stream.objectId === objectId
+    && stream.cell?.row === cell?.row && stream.cell?.column === cell?.column;
+
+  return {
+    get idle() { return !streams.size && !removed.size; },
+    update(client, input, time) {
+      const { id: userId } = client.session.user;
+      let stream = streams.get(userId);
+      const { objectId, cell, text } = input;
+      if (text === undefined) {
+        if (stream?.client !== client) return;
+        if (stream.objectId === objectId) stream.expiresAt = time + typingLifetime;
+        else if (objectId === undefined) remove(userId, stream);
+        return;
+      }
+      if (stream && (stream.client !== client || !samePlace(stream, input))) {
+        remove(userId, stream);
+        stream = undefined;
+      }
+      if (length - (stream?.text.length ?? 0) + text.length > typingRoomTextLimit) {
+        // Un texte en retard tromperait : mieux vaut n’en montrer aucun.
+        if (stream) remove(userId, stream);
+        return;
+      }
+      if (!stream) {
+        if (streams.size >= typingStreamLimit) return;
+        streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', publishedAt: -Infinity, published: false, dirty: true });
+      }
+      length += text.length - stream.text.length;
+      stream.dirty ||= stream.text !== text;
+      stream.text = text;
+      stream.expiresAt = time + typingLifetime;
+    },
+    clear(client) {
+      const { id: userId } = client.session.user;
+      const stream = streams.get(userId);
+      if (stream?.client === client) remove(userId, stream);
+    },
+    clearAll() {
+      for (const [userId, stream] of streams) remove(userId, stream);
+    },
+    /** À appeler juste avant d’envoyer : `allows` dit si l’aperçu peut encore partir. Rend ce qui a changé, ou rien. */
+    flush(time, allows) {
+      const updates = [];
+      for (const [userId, stream] of streams) {
+        if (stream.expiresAt <= time) { remove(userId, stream); continue; }
+        if (!allows(stream)) { withdraw(stream); continue; }
+        if (!stream.dirty || time - stream.publishedAt < (stream.text.length > typingLongText ? longPublishInterval : publishInterval)) continue;
+        Object.assign(stream, { dirty: false, published: true, publishedAt: time, shown: project(stream) });
+        updates.push(stream.shown);
+      }
+      if (!updates.length && !removed.size) return null;
+      const frame = { type: 'typing', updates, removed: [...removed] };
+      removed.clear();
+      return frame;
+    },
+    /** Tout ce que montrent les autres écrans, pour qui arrive ou a manqué un envoi. Seulement après `flush`, qui vient de le contrôler. */
+    current: () => ({ type: 'typing', reset: true, updates: shown(), removed: [] }),
+    shown,
+  };
+}

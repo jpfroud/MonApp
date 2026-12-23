@@ -1,0 +1,226 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
+
+const viewport = { width: 1300, height: 840 };
+const field = page => page.locator('.monapp-canvas__editor');
+async function setDisplayOption(page, name, shown) {
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  const option = (await showBoardOptionsGroup(page, 'Affichage')).getByRole('button', { name, exact: true });
+  await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', String(shown));
+  const options = page.locator('#board-options-panel');
+  await page.keyboard.press('Escape');
+  // Échap referme d’abord le groupe ouvert.
+  if (await options.isVisible()) await page.keyboard.press('Escape');
+  await expect(options).toBeHidden();
+}
+const cells = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+
+/** Anne écrit, Bruno regarde : le texte reçu se lit sur son réseau, et son tableau se compare à l’image près. */
+async function together(page, browser, object, { role = 'editor', prepare } = {}) {
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+  const other = await context.newPage();
+  const received = [];
+  const errors = [];
+  for (const view of [page, other]) view.on('pageerror', error => errors.push(error.message));
+  other.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+  await prepare?.(page);
+  await page.setViewportSize(viewport);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Anne Saisie');
+  const bruno = await registerByApi(other, 'Bruno Lecture');
+  const item = { id: randomUUID(), x: -100, y: -100, w: 200, h: 200, ...object };
+  const created = await page.request.post('/api/boards/import', { data: { name: 'Voir écrire', objects: [item] } });
+  expect(created.status()).toBe(201);
+  const { board: { id } } = await created.json();
+  await grantByApi(page, id, bruno, role);
+  await openAtStartView(page, id);
+  await openAtStartView(other, id, undefined, page);
+  const canvas = other.getByTestId('board-canvas');
+  const picture = async () => (await canvas.screenshot()).toString('base64');
+  const steady = async () => {
+    let last = await picture();
+    await expect.poll(async () => { const before = last; last = await picture(); return last === before; }).toBe(true);
+    return last;
+  };
+  const at = async (x, y) => {
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    return [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+  };
+  const frames = () => received.flatMap(raw => { try { return [JSON.parse(raw)]; } catch { return []; } });
+  const updates = () => frames().filter(({ type }) => type === 'typing').flatMap(({ updates }) => updates);
+  return { bruno, context, errors, id, item, other, picture, steady, received, updates,
+    cursors: shown => setDisplayOption(other, 'Afficher les curseurs', shown),
+    text: async () => (await (await page.request.get('/api/boards/' + id)).json()).objects.find(({ id }) => id === item.id)?.text,
+    seen: words => expect.poll(() => updates().some(({ text }) => text.includes(words)), { timeout: 5000 }).toBe(true),
+    gone: () => expect.poll(() => {
+      const shown = new Set();
+      for (const frame of frames()) {
+        if (frame.type !== 'typing') continue;
+        if (frame.reset) shown.clear();
+        for (const { id } of frame.updates) shown.add(id);
+        for (const id of frame.removed) shown.delete(id);
+      }
+      return shown.size;
+    }, { timeout: 9000 }).toBe(0),
+    async write(x = 0, y = 0) {
+      await page.mouse.dblclick(...await at(x, y));
+      await expect(field(page)).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+End');
+    },
+    async finish() {
+      await page.mouse.click(...await at(420, 300));
+      await expect(field(page)).toHaveCount(0);
+    } };
+}
+
+for (const [name, object] of [
+  ['un post-it', { type: 'sticky', color: '#fff1aa', text: 'Idees' }],
+  ['un texte', { type: 'text', color: '#20243a', text: 'Idees' }],
+  ['une forme', { type: 'rect', color: '#20243a', text: 'Idees' }],
+  ['un noeud vide', { type: 'rect', color: '#20243a', text: '', mindMapParentId: null }],
+]) test(`le texte tapé dans ${name} apparaît chez l’autre, puis l’enregistrement prend sa place sans changer l’image`, async ({ page, browser }) => {
+  const { context, errors, other, cursors, picture, steady, seen, gone, text, write, finish } = await together(page, browser, object);
+  try {
+    await cursors(false);
+    await other.mouse.move(5, 5);
+    const before = await steady();
+    await write();
+    await page.keyboard.type(' en train de naitre');
+    await seen('en train de naitre');
+    const during = await steady();
+    expect(during).not.toBe(before);
+    expect(await text()).toBe(object.text);
+    // La personne qui regarde garde le texte enregistré dans son propre tableau : rien n’est modifié.
+    await finish();
+    await expect.poll(text).toBe(`${object.text} en train de naitre`);
+    await gone();
+    await expect.poll(picture).toBe(during);
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('le nom de la personne qui écrit se montre dès l’ouverture du champ, et reste pendant une pause', async ({ page, browser }) => {
+  const { context, other, steady, picture, updates, write, gone } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Idees' }, { role: 'viewer' });
+  try {
+    await other.mouse.move(5, 5);
+    const before = await steady();
+    await write();
+    await expect.poll(() => updates().length).toBeGreaterThan(0);
+    expect(updates()[0]).toMatchObject({ name: 'Anne Saisie', text: 'Idees' });
+    await expect.poll(picture).not.toBe(before);
+    await page.keyboard.type(' long');
+    await expect.poll(() => updates().at(-1).text).toBe('Idees long');
+    const count = updates().length;
+    // Plus que les cinq secondes après lesquelles un aperçu sans nouvelles s’efface.
+    await other.waitForTimeout(6500);
+    expect(updates()).toHaveLength(count);
+    await expect(gone()).rejects.toThrow();
+    await page.keyboard.press('ControlOrMeta+A');
+    await page.keyboard.type('Idees');
+    await page.keyboard.press('Escape');
+    await gone();
+  } finally { await context.close(); }
+});
+
+test('masquer son curseur retire l’aperçu, et le rendre le montre de nouveau', async ({ page, browser }) => {
+  const { context, updates, seen, gone, write } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: '' });
+  try {
+    await setDisplayOption(page, 'Partager mon curseur', false);
+    await write();
+    await page.keyboard.type('Discret');
+    await page.waitForTimeout(800);
+    expect(updates()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await setDisplayOption(page, 'Partager mon curseur', true);
+    await write();
+    await page.keyboard.type(' montre');
+    await seen('montre');
+    await page.close();
+    await gone();
+  } finally { await context.close(); }
+});
+
+test('une manche privée lancée en pleine frappe efface l’aperçu, et la suite ne part jamais', async ({ page, browser }) => {
+  const { context, id, received, updates, seen, gone, write, picture, steady, cursors, other } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Commun' });
+  try {
+    await cursors(false);
+    await other.mouse.move(5, 5);
+    await steady();
+    await write();
+    await page.keyboard.type(' avant');
+    await seen('avant');
+    const typing = page.keyboard.type(' secret secret secret secret', { delay: 40 });
+    const started = await page.request.post(`/api/boards/${id}/private-workshop`, { data: { action: 'start', anonymous: false, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    await typing;
+    await gone();
+    const start = received.findIndex(raw => raw.includes('private-workshop-changed'));
+    expect(start).toBeGreaterThan(0);
+    await page.keyboard.type('encore');
+    await page.waitForTimeout(700);
+    const { round } = await started.json();
+    await page.request.post(`/api/boards/${id}/private-workshop`, { data: { action: 'close', roundId: round.id } });
+    await page.waitForTimeout(700);
+    expect(received.slice(start).filter(raw => raw.includes('"type":"typing"') && raw.includes('"text"'))).toEqual([]);
+    expect(updates().some(({ text }) => text.includes('encore'))).toBe(false);
+    expect(await picture()).toBeTruthy();
+  } finally { await context.close(); }
+});
+
+test('le réseau coupé efface l’aperçu chez l’autre, et le retour le montre avec tout le texte', async ({ page, browser }) => {
+  let down = false;
+  let live;
+  const { context, seen, gone, write, finish, text } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: '' }, {
+    prepare: view => view.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      if (down) { socket.close(); return; }
+      live = socket;
+      socket.connectToServer();
+    }) });
+  try {
+    await write();
+    await page.keyboard.type('Avant');
+    await seen('Avant');
+    down = true;
+    live.close();
+    await gone();
+    await page.keyboard.type(' pendant');
+    down = false;
+    await seen('Avant pendant');
+    await finish();
+    await expect.poll(text).toBe('Avant pendant');
+  } finally { await context.close(); }
+});
+
+test('une cellule, un titre de zone et un libellé de liaison se voient aussi pendant la frappe', async ({ page, browser }) => {
+  const { context, updates, seen, gone, steady, cursors, other } = await together(page, browser, { type: 'table', text: cells([['Un', 'Deux'], ['Trois', 'Quatre']]), w: 400, h: 200, x: -200 });
+  try {
+    await cursors(false);
+    await other.mouse.move(5, 5);
+    const before = await steady();
+    const box = await page.getByTestId('board-canvas').boundingBox();
+    await page.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+    await expect(page.getByTestId('table-cell-editor')).toBeFocused();
+    await page.keyboard.type(' cellule');
+    await seen('cellule');
+    expect(updates().at(-1).cell).toEqual({ row: 0, column: 0 });
+    expect(await steady()).not.toBe(before);
+    await page.keyboard.press('Escape');
+    await gone();
+  } finally { await context.close(); }
+  for (const object of [{ type: 'frame', text: 'Zone', w: 400, h: 300, x: -200 }, { type: 'arrow', text: 'Lien', w: 300, h: 0, x: -150, y: 0 }]) {
+    const view = await browser.newContext({ viewport });
+    const scene = await together(await view.newPage(), browser, object);
+    try {
+      const writer = view.pages()[0];
+      const surface = await writer.getByTestId('board-canvas').boundingBox();
+      const [x, y] = object.type === 'frame' ? [-170, -112] : [0, 0];
+      await writer.mouse.dblclick(surface.x + surface.width / 2 + x, surface.y + surface.height / 2 + y);
+      await expect(field(writer)).toBeFocused();
+      await writer.keyboard.press('ControlOrMeta+End');
+      await writer.keyboard.type(' bis');
+      await scene.seen(`${object.text} bis`);
+    } finally { await scene.context.close(); await view.close(); }
+  }
+});

@@ -1,3 +1,4 @@
+import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { TableCellsControl } from './table-cells/table-cells-model';
 import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
@@ -531,7 +532,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
@@ -573,6 +574,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
+  | ({ type: 'typing' } & TypingFrame)
   | { type: 'room-chat-changed' }
   | { type: 'comment'; comment: Comment }
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
@@ -785,6 +787,8 @@ export interface CanvasProps {
   shape?: ShapeKind;
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
+  /** Textes en cours de frappe : ceux des autres, peints sans toucher aux objets, et le sien, annoncé aux autres. */
+  typing?: TypingControl;
   canEdit: boolean;
   workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
   brushPresets: BrushPresets;
