@@ -2369,7 +2369,8 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
     context.clip();
   }
-  const areas = paintedAreas(referenceScene);
+  // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
+  const areas = paintedAreas(objects);
   for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);

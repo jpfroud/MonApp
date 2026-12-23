@@ -328,3 +328,9 @@ test('a new area takes the locked objects it surrounds, gives them back, and nev
   assert.deepEqual([...undone.values()].map(({ id, x, locked, frameParentId }) => [id, x, Boolean(locked), frameParentId ?? null]),
     [...before.values()].map(({ id, x, locked }) => [id, x, Boolean(locked), null]));
 });
+
+test('a locked area cannot be removed by the gesture that takes its content out', async t => {
+  const [zone, inside] = [area('zone', { locked: true }), note('inside', { frameParentId: 'zone' })];
+  const { refuse } = await workshop(t, [zone, inside]);
+  await refuse([change(inside, { frameParentId: null }), remove(zone)], 'object_locked');
+});

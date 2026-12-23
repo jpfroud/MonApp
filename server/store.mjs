@@ -6128,7 +6128,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       present += 1;
       if (object.type === 'frame' && !table || whole && (object.type === 'table' || inGrid(boardId, object))) areas += 1;
       else if (table ? object.type === 'frame' || inGrid(boardId, object) : !whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
-      if ((whole || table) && object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     }
     if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone, un tableau ou un post-it d’une grille.');
     return movedGridAreas(boardId, operations);

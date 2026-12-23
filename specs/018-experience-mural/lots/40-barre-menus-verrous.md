@@ -109,6 +109,13 @@
 
 **Limites (quatrième tranche).** Une personne qui anime déverrouille avant de déplacer ou de mettre en forme. Pas d’alignement sur une sélection mêlée. « Supprimer malgré le verrou » ne vaut pas pour une zone, un groupe, une grille, une carte mentale, une fiche, un texte mis en forme, une copie liée ni un tableau qui porte des objets : déverrouiller d’abord. « Ajouter au plan » ne se propose que pour un objet verrouillé à la fois.
 
+**Relectures des verrous et de l’encre (23 décembre).**
+
+- Verrous (`enterprise-security-reviewer`, tout le lot) : aucun point bloquant ni important ; aucun chemin trouvé pour lever ou contourner un verrou réservé. Corrigé : une zone verrouillée ne se supprime plus par le lot qui en sort le contenu ; message exact quand un objet verrouillé reste hors d’une zone agrandie.
+- Notés, non corrigés : un lot forgé qui change le texte d’un tableau peut placer ailleurs un objet au verrou de membre posé dessus (`server/table-followers.mjs`) ; ce verrou reste une protection contre les gestes maladroits, puisque tout éditeur peut le lever ; une réaction ajoutée entre la confirmation d’un changement de type et son envoi disparaît avec les autres. Sans essai propre : conversion d’un objet au verrou réservé, visiteur face à ce verrou.
+- Encre (`enterprise-reviewer`) : un point bloquant, corrigé. Un texte exporté sans la zone sombre qui le porte sortait en blanc sur blanc ; l’export ne compte plus que les zones dessinées (SVG, PNG, PDF). Corrigés aussi : titre écrit au-dessus d’une zone, texte privé sur une zone sombre, recherche par couleur, couleur choisie rendue par l’annulation.
+- Coût mesuré du calcul : 5 à 24 ms par image pour 5 000 objets, avec 50 à 500 zones, si tous se voient. Les vignettes d’accueil gardent des traits foncés pour un texte posé sur une zone sombre.
+
 **Reprise.** Dans cet ordre :
 - **Point 7, surlignage** : non commencé. Accord de la session parente : les plages surlignées vont dans une ligne masquée de `board_objects`, comme `:tags` (marquée supprimée, qu’une purge doit épargner), réunies au format à la lecture, avec un drapeau ; aucun changement du schéma SQLite. Raison : la version précédente valide strictement `board_rich_text.format` (`normalizeRuns`), et un champ de plus dans `runStyleKeys` y rendrait le texte non modifiable. L’encre d’un passage surligné suit `inkOnFill`. Essayer le retour vers `21e63d8` et `e45dd7c`, et tous les exports.
 - **Fin du lot** : relecture par `enterprise-reviewer`, y compris les corrections de l’encre, écrans à 1440 et 390 px, T53.

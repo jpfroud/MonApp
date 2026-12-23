@@ -2921,7 +2921,7 @@ function defaultTextColor(object: BoardObject) {
 
 function renderedParagraphInk(object: BoardObject, background: BoardBackground, textBackground?: string) {
   // Sur un arrière-plan choisi, l’encre reste automatique : il peut être retiré ensuite.
-  return textBackground ? canvasInk : labelInkAppearance(object, boardBackgrounds[background]).foreground;
+  return textBackground && hasAutomaticInk(object) ? canvasInk : labelInkAppearance(object, boardBackgrounds[background]).foreground;
 }
 
 function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
@@ -8393,7 +8393,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (code !== 'object_locked' || !commands.retry(order, () =>
           enqueueOperations(others.map(({ id: _id, ...operation }) => newOperation(operation as Parameters<typeof newOperation>[0])),
             true, others.length > 1 ? { area: true } : {}))) return false;
-        setNotice('Un objet réservé aux animateurs est resté hors de la zone.');
+        setNotice('Un objet verrouillé est resté hors de la zone.');
         return true;
       } });
     const order = sync.historyOrder;
@@ -20105,7 +20105,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
-              paper={surfaceLook}/>}
+              paper={surfaceLook} areas={areas}/>}
           </>}
           worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
