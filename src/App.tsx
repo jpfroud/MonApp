@@ -13,6 +13,7 @@ import FontSizeControl, { steppedFontSize } from './object-bar/FontSizeControl';
 import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
 import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
+import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
@@ -4455,6 +4456,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const handoffIntent = useRef(false);
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
+  const [lockedGesture, setLockedGesture] = useState<{ ids: string[]; message: string }>();
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
   const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory, undoHistoryShown] = useShownState<HistoryEntry[]>([]);
@@ -7285,9 +7287,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 4600);
+    // Un message qui porte un bouton laisse le temps de l’atteindre.
+    const timer = window.setTimeout(() => setNotice(''), notice === lockedGesture?.message ? 9000 : 4600);
     return () => window.clearTimeout(timer);
-  }, [notice]);
+  }, [lockedGesture, notice]);
 
   useEffect(() => {
     if (!librarySaved) return;
@@ -12542,8 +12545,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
   }, [sync]);
 
+  /** Un verrou empêche ce geste : le dire une fois, avec de quoi le lever. */
+  const refuseLocked = useCallback((locked: readonly BoardObject[], message: string) => {
+    setLockedGesture({ ids: locked.map(object => object.id), message });
+    setNotice(message);
+  }, []);
+
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;
+    const kept = getSelection().filter(object => object.locked);
+    if (kept.length && kept.length === getSelection().length) {
+      refuseLocked(kept, kept.length === 1 ? 'Cet objet est verrouillé : il n’a pas été supprimé.' : 'Ces objets sont verrouillés : ils n’ont pas été supprimés.');
+      return;
+    }
     const { origin } = commands;
     let removed = withMindMapBranches(getSelection().filter(object => !object.locked));
     if (removed.some(object => object.locked)) {
@@ -12655,8 +12669,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
-    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) replaceSelection([]);
-  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
+    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) {
+      replaceSelection([]);
+      if (kept.length) refuseLocked(kept, kept.length === 1 ? 'Un objet verrouillé est resté.' : `${kept.length} objets verrouillés sont restés.`);
+    }
+  }, [refuseLocked, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
@@ -16034,6 +16051,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** « Verrouiller des objets » et « Déverrouiller des objets » du menu « Animer ». */
   async function changeBoardLocks(objects: BoardObject[], locked: boolean, level: BoardLockLevel) {
     if (applyingProtection || !objects.length) return;
+    if (level === 'facilitator' && !locked) setLockedGesture(undefined);
     const protectable = protectionScope && (!locked || level === 'facilitator') ? objects.filter(hasLockLevels) : [];
     let ordinary = locked && level === 'facilitator' ? [] : objects.filter(object => !protectable.includes(object));
     let expected = objects;
@@ -16054,7 +16072,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!locked) ordinary = [...ordinary, ...others];
       }
       if (ordinary.length) action.write(() => changeOrdinaryBoardLocks(ordinary, locked));
-      setLockReport({ ids: expected.map(object => object.id), locked, note });
+      setLockReport({ ids: expected.map(object => object.id), locked, note, separate: !facilitating });
     } catch (failure) {
       const changed = objects.filter(object => Boolean(sync.objects.get(object.id)?.locked) === locked).length;
       setNotice(`${errorText(failure)} ${changed ? `${changed} sur ${lockQuantity(objects.length)} ${locked ? 'verrouillés' : 'déverrouillés'}` : 'Aucun objet n’a changé'} : relancez la commande pour le reste.`);
@@ -16062,9 +16080,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   // Le résultat s’annonce une fois reçu du serveur, avec le nombre réel d’objets changés.
-  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string }>();
+  // `separate` : sans animer le tableau, on ne lève que les verrous ouverts à tout membre ; le serveur refuse les autres un par un.
+  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string; separate: boolean }>();
   const lockReportDone = lockReport ? lockReport.ids.filter(id => Boolean(sync.objects.get(id)?.locked) === lockReport.locked).length : 0;
   const lockReportComplete = Boolean(lockReport && lockReportDone === lockReport.ids.length);
+  const lockReportSettled = Boolean(lockReport?.separate && lockReport.ids.every(id => !sync.pendingByObject.has(id)));
   const lockReportCount = useRef(0);
   lockReportCount.current = lockReportDone;
   useEffect(() => {
@@ -16076,15 +16096,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(`${ids.length ? `${lockQuantity(ids.length)} ${state}${ids.length > 1 ? 's' : ''}.` : ''}${note}`.trim());
       return;
     }
+    if (lockReportSettled) {
+      const done = lockReportCount.current;
+      const left = ids.length - done;
+      setLockReport(undefined);
+      setNotice(`${done ? `${lockQuantity(done)} déverrouillé${done > 1 ? 's' : ''}. ` : ''}${left === 1 ? 'Un verrou reste : seule une personne qui anime' : `${left} verrous restent : seules les personnes qui animent`} le tableau ${left === 1 ? 'peut' : 'peuvent'} le${left === 1 ? '' : 's'} lever.`);
+      return;
+    }
     const expiry = window.setTimeout(() => {
       setLockReport(undefined);
       setNotice(`${lockReportCount.current} sur ${lockQuantity(ids.length)} ${state}s : relancez la commande pour le reste.`);
     }, 8_000);
     return () => window.clearTimeout(expiry);
-  }, [lockReport, lockReportComplete]);
+  }, [lockReport, lockReportComplete, lockReportSettled]);
 
   function changeOrdinaryBoardLocks(objects: BoardObject[], locked: boolean) {
-    if (sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
+    // Un lot est refusé en entier pour un seul verrou d’animation : qui n’anime pas envoie chaque objet à part.
+    if (facilitating && sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
       && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds) && !inGridArea(object))) {
       void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
         items: objects.map(object => ({ objectId: object.id, locked, expectedLocked: Boolean(object.locked) })) });
@@ -16093,6 +16121,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     for (let index = 0; index < objects.length; index += 200) {
       enqueueOperations(objects.slice(index, index + 200)
         .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })));
+    }
+  }
+  const canUnlockBoard = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !presenting && !presentationOpen && !sharedPresentation
+    && !presentationOffer && !breakoutSession && !privateRoundActive && !navigationFrame;
+  function unlockObjects(ids: readonly string[]) {
+    if (!canUnlockBoard) return;
+    void changeBoardLocks(ids.flatMap(id => {
+      const object = sync.objects.get(id);
+      return object?.locked && !linkedCopyIds.has(id) ? [object] : [];
+    }), false, 'facilitator');
+  }
+  /** « Tout déverrouiller », tous types confondus ; proposé s’il reste un verrou en dehors de `beyond`. */
+  function unlockAllActions(beyond?: readonly BoardObject[]): BoardContextAction[] {
+    if (!canUnlockBoard) return [];
+    const locked = objects.filter(object => object.locked && !linkedCopyIds.has(object.id));
+    const chosen = new Set(beyond?.map(({ id }) => id));
+    return locked.some(object => !chosen.has(object.id))
+      ? [menuItem('Verrou', 'Tout déverrouiller', 'unlock', () => unlockObjects([...sync.objects.keys()]))] : [];
+  }
+  function explainLockedGesture(objectId: string) {
+    const object = sync.objects.get(objectId);
+    if (!canUnlockBoard || !object) return;
+    if (object.locked) refuseLocked([object], 'Cet objet est verrouillé.');
+    else {
+      const holding = [...sync.objects.values()].filter(other => other.locked && other.groupId && other.groupId === object.groupId);
+      if (holding.length) refuseLocked(holding, 'Un objet verrouillé retient ce groupe.');
     }
   }
   const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[]; change: LockLevelChange }>();
@@ -17347,6 +17401,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ]));
       else locks.push(toggle);
     }
+    if (selection.some(object => object.locked)) locks.push(...unlockAllActions(selection));
 
     const drawing: BoardContextAction[] = [];
     const linkCard = readLinkCard(single);
@@ -17461,6 +17516,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
         icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
     if (canReplicateContent) actions.push(menuItem('Export', 'Télécharger', 'download', () => openExport(), { shortcut: 'Control+E Meta+E' }));
+    actions.push(...unlockAllActions());
     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
     }
@@ -17673,7 +17729,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else setSelectionLevel({ ids: selectedIds, level,
         change: { ids: lockSelection.map(object => object.id), order: sync.historyOrder, action: commands.begin() } });
     } : undefined;
-  const requestLockLevel = useQueued(commands, (level: 'member' | 'facilitator') => chooseLockLevelNow ? chooseLockLevelNow(level) : false,
+  const requestLockLevel = useQueued(commands, (level: 'member' | 'facilitator') => {
+    if (!chooseLockLevelNow) return false;
+    rememberLockLevel(user.id, level);
+    return chooseLockLevelNow(level);
+  },
     level => untouchedRule(`verrou ${level}`));
   const chooseLockLevel = chooseLockLevelNow && requestLockLevel;
   const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
@@ -17686,6 +17746,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const toggleSelectedLock = useQueued(commands, toggleLockNow, () => untouchedRule());
   function toggleLockNow() {
     if (!lockTarget && !groupSelection) return false;
+    if (!allLocked && chooseLockLevelNow && lastLockLevel(user.id) === 'facilitator') return chooseLockLevelNow('facilitator');
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -18918,7 +18979,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setToolPanel(null);
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          searchMatchIds={voteFocus ?? searchMatchIds} animators={animators}
+          searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} animators={animators}
           tableCells={tableCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
@@ -19561,6 +19622,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <span role="status">{notice || `${exportProgress.label}…`}</span>
       {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
+    </div> : lockedGesture && notice === lockedGesture.message && canUnlockBoard ? <div className="toast">
+      <span role="status">{notice}</span>
+      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>Déverrouiller</button>
     </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || 'Certaines copies liées s’affichent sans toute leur mise en forme.'}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} memberInvitations={initialSnapshot.memberInvitations === true}
       embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
