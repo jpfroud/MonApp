@@ -1,11 +1,11 @@
-import { invalid, requiredText, RequestError } from './validation.mjs';
+import { invalid, personName, RequestError } from './validation.mjs';
 
 const byPassword = row => !row.password_hash.startsWith('!');
 
 export function profileInput(input) {
   const { name, ...rest } = input ?? {};
   if (Object.keys(rest).length) throw invalid('Profil invalide.');
-  return requiredText(name, 'Le nom', 100);
+  return personName(name);
 }
 
 /** Ce qu’une personne change à son propre compte : son nom et son mot de passe. */
