@@ -250,3 +250,26 @@ test('« Tout remplacer » retenu n’écrit pas un texte saisi après la demand
   await everythingConfirmed(page);
   expect((await texts()).filter(text => text.startsWith('Lot'))).toHaveLength(2);
 });
+
+test('« Gras » ne retire pas le gras qu’une autre personne met pendant l’appui', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { each, id, left, receipts, right, step } = await openBoard(page, member);
+    await guest.goto('/');
+    const bold = button(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), 'Gras');
+    await bold.hover();
+    await page.mouse.down();
+    for (const { id: objectId } of [left, right]) await writeAs(guest, id, { kind: 'update', objectId, patch: { fontWeight: 'bold' } });
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    // Un déplacement en route fait attendre le clic : il partirait de l’état affiché ensuite, pas de celui de l’appui.
+    receipts.hold();
+    await step('Shift+ArrowRight', [10, 0]);
+    await page.mouse.up();
+    receipts.resume();
+    await expect(unapplied(page)).toBeVisible();
+    await everythingConfirmed(page);
+    expect(await each('fontWeight')).toEqual(['bold', 'bold']);
+  } finally { await peer.close(); }
+});
