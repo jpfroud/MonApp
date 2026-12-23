@@ -282,7 +282,10 @@ test('the whole board stays in view when the screen changes size, until someone 
   const board = await plannedBoard(page, [{ id: randomUUID(), type: 'rect', text: '', x: 0, y: 0, w: 3000, h: 1200, color: '#287278' }], []);
   const canvas = page.getByTestId('board-canvas').first();
   const painted = () => canvas.evaluate(surface => {
-    const { width, height, clientWidth } = surface;
+    const { width, height, clientWidth, clientHeight } = surface;
+    // Juste après un changement de taille, le canevas garde l’image d’avant, étirée aux mesures neuves : rien à y lire encore.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (width !== Math.round(clientWidth * ratio) || height !== Math.round(clientHeight * ratio)) return { screen: clientWidth, x: [-1, -1], y: [-1, -1] };
     const { data } = surface.getContext('2d').getImageData(0, 0, width, height);
     const [across, down] = [[], []];
     for (let index = 0; index < data.length; index += 4) {

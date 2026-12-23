@@ -220,6 +220,15 @@ test('every action the list announces to a reader answers', async ({ page: owner
     const said = page.getByTestId('canvas-object-announcement');
     const zoom = async () => Number.parseInt(await page.locator('.zoom-percent').textContent(), 10);
     const start = async () => { await canvas.press('Control+Alt+0'); await expect.poll(zoom).toBe(100); };
+    /** Vue du moment, à 100 %. La page n’envoie la sienne que toutes les 125 ms : la dernière reçue peut dater d’avant un geste.
+     *  Un aller-retour du zoom, qui garde le centre, en fait partir une à jour. */
+    const here = async () => {
+      await canvas.press('+');
+      await expect.poll(() => views.at(-1).zoom).toBeGreaterThan(1);
+      await start();
+      await expect.poll(() => views.at(-1).zoom).toBe(1);
+      return views.at(-1);
+    };
     const hold = async (keys, act) => {
       for (const key of keys) await page.keyboard.down(key);
       await act();
@@ -293,7 +302,7 @@ test('every action the list announces to a reader answers', async ({ page: owner
       'Zoomer sur un point ou une zone': async () => { await canvas.focus(); await hold(['z'], () => click(at(0, 0))); await expect.poll(zoom).toBeGreaterThan(100); await start(); },
       'Dézoomer depuis un point ou une zone': async () => { await canvas.focus(); await hold(['Alt', 'z'], () => click(at(0, 0))); await expect.poll(zoom).toBeLessThan(100); await start(); },
       'Déplacer la vue à la souris': async () => {
-        const { x } = views.at(-1);
+        const { x } = await here();
         await canvas.focus();
         await hold([' '], () => drag(at(0, 300), at(-150, 300)));
         await expect.poll(() => Math.round(views.at(-1).x - x)).toBe(150);
@@ -368,8 +377,8 @@ test('every action the list announces to a reader answers', async ({ page: owner
     // Une action annoncée sans essai ici, ou l’inverse, fait échouer ce parcours. « Déplacer la vue » nomme l’outil et les flèches.
     expect([...new Set(actions)].sort()).toEqual(Object.keys(proofs).sort());
     for (const [action, prove] of Object.entries(proofs)) await test.step(action, prove);
-    const { x } = views.at(-1);
     await none();
+    const { x } = await here();
     await canvas.press('ArrowRight');
     await expect.poll(() => views.at(-1).x).toBeGreaterThan(x);
     expect((await (await page.request.get(`/api/boards/${board}`)).json()).revision).toBe(0);

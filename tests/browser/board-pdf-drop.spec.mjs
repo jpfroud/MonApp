@@ -205,14 +205,24 @@ test('rejects URL or multiple-file PDF drops, readers and bounded boards without
     await expect.poll(ownerEvents.view).toMatchObject(startView);
     await expect.poll(readerEvents.view).toBeTruthy();
 
-    for (const kind of ['url', 'multiple']) {
-      expect((await drag(ownerCanvas, { kind })).handled).toBe(true);
-      await expect(filesDialog(owner)).toBeHidden();
-    }
-    expect((await drag(readerCanvas)).handled).toBe(true);
+    expect((await drag(ownerCanvas, { kind: 'multiple' })).handled).toBe(true);
+    await expect(filesDialog(owner)).toBeHidden();
+    for (const kind of ['pdf', 'url']) expect((await drag(readerCanvas, { kind })).handled).toBe(true);
     await expect(filesDialog(reader)).toBeHidden();
     expect(await fixture.files()).toEqual([]);
     expect(await fixture.scene()).toEqual(before);
+
+    // L’adresse d’un PDF n’en est pas un : elle devient une carte (lot 23), sans fichier ni téléchargement.
+    const outside = [];
+    owner.on('request', request => { if (new URL(request.url()).hostname === 'example.test') outside.push(request.url()); });
+    expect((await drag(ownerCanvas, { kind: 'url' })).handled).toBe(true);
+    await expect(filesDialog(owner)).toBeHidden();
+    await expect.poll(async () => (await fixture.scene()).objects).toEqual([
+      ...before.objects,
+      expect.objectContaining({ type: 'rect', text: 'Plan.pdf\nexample.test', linkUrl: 'https://example.test/plan.pdf' }),
+    ]);
+    expect(await fixture.files()).toEqual([]);
+    expect(outside).toEqual([]);
 
     expect((await owner.request.patch(fixture.path + '/appearance/canvas-bounds', {
       headers: fixture.headers,
