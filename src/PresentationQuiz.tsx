@@ -499,9 +499,9 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
         </div>
       </section>}
       {moderator && run?.status === 'draft' && (abandoning ? <div className="activity-actions">
-        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>Continuer la préparation</button>
+        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>Annuler</button>
         <button type="button" className="button button-secondary" disabled={busy}
-          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Confirmer l’abandon</button>
+          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Abandonner le classement</button>
       </div> : <button className="workshop-text-button" type="button" disabled={busy} onClick={() => setAbandoning(true)}>Abandonner ce classement</button>)}
     </section>}
     {(show || !onClose) && <button ref={trigger} type="button" className="presentation-quiz-toggle" aria-expanded={show} aria-controls={show ? panelId : undefined}

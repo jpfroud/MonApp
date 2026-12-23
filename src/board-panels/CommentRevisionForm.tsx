@@ -116,7 +116,7 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
     <div className="button-row">
       <button ref={cancel} className="button button-secondary" type="button" disabled={busy} onClick={leave}>Annuler</button>
       <button className={`button ${mode === 'delete' ? 'button-danger' : 'button-primary'}`} type="submit" disabled={busy || changed || mode === 'edit' && !text.trim()}
-        aria-label={mode === 'delete' ? 'Confirmer la suppression' : 'Enregistrer le commentaire'}>{mode === 'delete' ? 'Confirmer' : 'Enregistrer'}</button>
+        aria-label={mode === 'delete' ? 'Supprimer le commentaire' : 'Enregistrer le commentaire'}>{mode === 'delete' ? 'Supprimer' : 'Enregistrer'}</button>
     </div>
   </form>;
 }

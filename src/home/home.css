@@ -182,6 +182,8 @@ a.home-entry { text-decoration: none; }
 .board-card-person-details .avatar { flex: none; }
 .board-card-person-details > span:last-child { display: grid; min-width: 0; }
 .board-card-person-details strong { overflow-wrap: anywhere; }
+.board-card-person-details [role="status"] { display: grid; }
+.board-card-person-details a { justify-self: start; margin-top: 4px; color: var(--accent-strong); font-weight: 600; }
 .spaces-verify { justify-self: start; margin-bottom: 14px; }
 .spaces-list { display: grid; max-width: 900px; border: 1px solid var(--home-line); border-radius: 12px; background: #fff; }
 .spaces-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--home-line); }

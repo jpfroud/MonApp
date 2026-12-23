@@ -7,7 +7,7 @@ import BoardPreview from './BoardPreview';
 import { relativeDate } from './home-data';
 
 /** L’avatar dit qui a modifié le tableau, au survol comme au clic, sans l’ouvrir. */
-function EditorAvatar({ name, self, detail }: { name: string; self: boolean; detail: string }) {
+function EditorAvatar({ name, self, detail, page }: { name: string; self: boolean; detail: string; page?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -16,20 +16,24 @@ function EditorAvatar({ name, self, detail }: { name: string; self: boolean; det
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
   }, [open]);
-  return <span ref={root} className="board-card-person" onBlur={() => setOpen(false)} onKeyDown={event => {
+  return <span ref={root} className="board-card-person" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); }
   }}>
     <button type="button" aria-label={`Dernière modification par ${name}`} aria-expanded={open} title={open ? undefined : name} onClick={() => setOpen(value => !value)}><Avatar name={name} small decorative/></button>
-    {open && <span className="board-card-person-details" role="status"><Avatar name={name} decorative/><span><strong>{name}{self && ' (vous)'}</strong><span>{detail}</span></span></span>}
+    {open && <span className="board-card-person-details"><Avatar name={name} decorative/><span><span role="status"><strong>{name}{self && ' (vous)'}</strong><span>{detail}</span></span>
+      {/* Safari ne donne pas le focus à un lien cliqué : sans cela, la bulle se fermerait avant le clic. */}
+      {page && <a href={page} onMouseDown={event => event.preventDefault()}>{self ? 'Voir vos tableaux' : 'Voir ses tableaux'}</a>}</span></span>}
   </span>;
 }
 
 /** Tuile d’un tableau : aperçu, titre, dernier auteur, date et emplacement. */
-export default function BoardTile({ board, accountId, userName, coverUrl, place, role, badge, selected, disabled, favoriteBusy, menuOpen, open, toggleFavorite, toggleMenu, select }: {
+export default function BoardTile({ board, accountId, userName, coverUrl, place, role, badge, selected, disabled, favoriteBusy, menuOpen, open, toggleFavorite, toggleMenu, select, personPage }: {
   board: BoardSummary; accountId: string; userName: string; coverUrl?: string; place: string; role?: string; badge?: ReactNode;
   /** `undefined` hors du mode sélection. */
   selected?: boolean; disabled: boolean; favoriteBusy: boolean; menuOpen: boolean;
   open: (event: MouseEvent<HTMLButtonElement>) => void; toggleFavorite: () => void; toggleMenu: (trigger: HTMLButtonElement) => void; select: () => void;
+  /** Adresse de la page d’une personne ; absente si le serveur ne la connaît pas. */
+  personPage?: (personId: string) => string;
 }) {
   const created = board.createdAt === board.updatedAt;
   const editor = board.lastEditor ?? (created && board.ownerId === accountId ? { id: accountId, name: userName } : undefined);
@@ -50,7 +54,7 @@ export default function BoardTile({ board, accountId, userName, coverUrl, place,
         </span>}
       </span>
     </button>
-    {editor && <EditorAvatar name={editor.name} self={self} detail={when ? `${verb} ${when}` : verb}/>}
+    {editor && <EditorAvatar name={editor.name} self={self} detail={when ? `${verb} ${when}` : verb} page={personPage?.(editor.id)}/>}
     {selected !== undefined ? <label className="board-card-select">
       <input type="checkbox" aria-label={`Sélectionner « ${board.name} »`} checked={selected} disabled={disabled} onChange={select}/>
     </label> : <>
