@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, expectBoardFocused, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, expectBoardFocused, followBoard, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -54,11 +54,12 @@ async function fixture(page, peer, { role = 'viewer', extra = 0, sourceAppearanc
   expect((await page.request.put(path + '/start-view', { data: startView })).status()).toBe(200);
   await grantByApi(page, board.id, email, role);
   const ordinaryCreates = [];
+  const received = followBoard(peer, board.id);
   const [owner, collaborator] = await Promise.all([openBoard(page, board.id, op => {
     if (op?.kind === 'create' && op.object.type === 'sticky') ordinaryCreates.push(op.object.id);
   }), openBoard(peer, board.id)]);
   expect((await snapshot()).board.role).toBe(role);
-  return { grid, gridPath, source, tail, snapshot, owner, collaborator, ordinaryCreates };
+  return { grid, gridPath, source, tail, snapshot, owner, collaborator, ordinaryCreates, received };
 }
 
 async function pointOnCanvas({ canvas, view }, { x, y }) {
@@ -274,6 +275,7 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
     expect(receipts[0].receipt.noteChange.id).toBe(firstSuccessor.id);
     await expect(field).toHaveValue(sourceText);
 
+    await f.received();
     const peerField = await editNote(peer, f.collaborator, firstSuccessor);
     const peerText = 'Idée saisie par le collègue';
     await peerField.fill(peerText);

@@ -426,6 +426,7 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     await member.unroute('**/voting', loseAnswer);
     await member.reload();
     await button(bar(member), 'Reprendre').click();
+    await expect(member.locator('#connection-status')).toContainText('En direct');
     await expect(mark(member, area)).toHaveText('3');
 
     // Un serveur qui refuse les envois mais répond aux lectures ne reçoit pas de rafale.

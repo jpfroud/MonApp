@@ -25,9 +25,16 @@ async function limited({ browser, baseURL, page }, objects, run) {
     // Coupure du réseau : la connexion en cours se ferme et les suivantes attendent son retour.
     const sockets = new Set();
     let down = false;
+    // Dernière limite des outils reçue par la page.
+    let known = 0;
     await guest.routeWebSocket(url => url.pathname === `${path}/live`, socket => {
       if (down) return void socket.close();
-      socket.connectToServer();
+      const server = socket.connectToServer();
+      server.onMessage(message => {
+        const { type, workshopTools } = JSON.parse(String(message));
+        socket.send(message);
+        if ((type === 'workshop-tools' || type === 'snapshot') && workshopTools) known = workshopTools.version;
+      });
       sockets.add(socket);
     });
     const network = async on => {
@@ -43,15 +50,20 @@ async function limited({ browser, baseURL, page }, objects, run) {
       expect(response.status()).toBe(200);
       ({ version } = (await response.json()).workshopTools);
     };
+    /** La page a reçu la dernière limite. */
+    const told = async () => {
+      await expect.poll(() => known).toBe(version);
+      await guest.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
     const read = async type => (await (await page.request.get(path)).json()).objects.filter(object => object.type === type);
     await guest.goto(`/?board=${board.id}`);
     await live(guest);
-    await run({ guest, hide, network, read });
+    await run({ guest, hide, network, read, told });
   } finally { await context.close(); }
 }
 
 test('a tool withdrawn or a lost network never closes the window where someone is writing', async ({ browser, baseURL, page }) => {
-  await limited({ browser, baseURL, page }, [], async ({ guest, hide, network, read }) => {
+  await limited({ browser, baseURL, page }, [], async ({ guest, hide, network, read, told }) => {
     await button(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Plus d’outils').click();
     await guest.getByRole('group', { name: 'Plus d’outils', exact: true }).getByRole('button', { name: /^Post-it en série/u }).click();
     const batch = card(guest, 'Ajouter des notes en série');
@@ -80,6 +92,7 @@ test('a tool withdrawn or a lost network never closes the window where someone i
     await network(true);
     await live(guest);
     await hide('import');
+    await told();
     await button(mermaid, 'Insérer le diagramme').click();
     await expect(mermaid.getByRole('alert')).toContainText(retired);
     await expect(source).toHaveValue('flowchart LR\nA[Demande] --> B[Livraison]');

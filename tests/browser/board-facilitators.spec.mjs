@@ -401,6 +401,12 @@ test('on a phone the owner designates from sharing and the facilitator limits th
     await expect(commands.getByRole('menuitem', { name: 'Plan de présentation', exact: true })).toBeVisible();
     await expect(commands.getByRole('menuitem', { name: 'Animer', exact: true })).toHaveCount(0);
     await guest.keyboard.press('Escape');
+    await expect(async () => {
+      await button(guide, 'Plus de commandes').click();
+      const offered = await guide.getByRole('menuitem', { name: 'Animer', exact: true }).isVisible();
+      await guide.keyboard.press('Escape');
+      expect(offered, 'Le téléphone apprend le droit d’animer').toBe(true);
+    }).toPass();
     await openFacilitation(guide, 'Outils des participants');
     const limits = card(guide, 'Outils des participants');
     await limits.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();

@@ -402,6 +402,27 @@ async function historyReady(view, name) {
   await painted();
 }
 
+/**
+ * Ce que cette page a reçu du tableau, à appeler avant de l’ouvrir : le serveur connaît un changement avant la page d’une autre personne.
+ * La fonction rendue attend que la page affiche l’état actuel du serveur.
+ */
+export function followBoard(view, boardId) {
+  let received = -1;
+  view.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
+    socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (!['snapshot', 'op', 'ops'].includes(message.type)) return;
+      for (const { revision } of message.operations ?? [message]) received = Math.max(received, revision);
+    });
+  });
+  return async () => {
+    const { revision } = await (await view.request.get(`/api/boards/${boardId}`)).json();
+    await expect.poll(() => received, { message: 'La page doit recevoir l’état du serveur' }).toBeGreaterThanOrEqual(revision);
+    await view.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+}
+
 export async function undoReady(view) {
   await historyReady(view, 'Annuler (Ctrl+Z)');
 }
