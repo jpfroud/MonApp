@@ -46,7 +46,9 @@ export function settleGridArea(grid, members, places, { before, placed = new Set
   const { w, h, placements } = layoutGridArea(grid, ordered, carried);
   const settled = w === grid.w && h === grid.h && noteIds.length === grid.gridArea.noteIds.length
     && noteIds.every((id, index) => id === grid.gridArea.noteIds[index]);
+  // L’arrondi d’un déplacement ne compte pas : réécrire tous les post-it ferait refuser l’annulation de leur auteur.
+  const shifts = (from, to) => Math.abs(from - to) > 1e-6;
   return { patch: settled ? undefined : { w, h, gridArea: { version: 1, noteIds } },
     moves: [...placements, ...carried.map(({ id, x, y }) => ({ id, x, y }))]
-      .filter(({ id, x, y }) => byId.get(id).x !== x || byId.get(id).y !== y) };
+      .filter(({ id, x, y }) => shifts(byId.get(id).x, x) || shifts(byId.get(id).y, y)) };
 }

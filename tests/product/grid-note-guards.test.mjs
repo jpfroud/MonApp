@@ -295,7 +295,7 @@ test('a note recovered beside a grid at the edge of the board stays within it', 
   assert.equal(copy.status, 201, 'un réimport sait encore le relire');
 });
 
-test('a text or a turned note returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {
+test('a text returns under the notes of an area that has become a grid, a turned note beside it', { timeout: 12_000 }, async t => {
   const zone = { id: 'zone', type: 'frame', text: 'Zone', x: 1500, y: 100, w: 400, h: 400 };
   const [note, text] = [sticky('note', { x: 1520, y: 120, frameParentId: zone.id }), { id: 'texte', type: 'text', text: 'Libre', x: 1520, y: 300, w: 120, h: 40, frameParentId: zone.id }];
   const leaning = sticky('penchee', { x: 1700, y: 300, rotation: 15, frameParentId: zone.id });
@@ -316,10 +316,11 @@ test('a text or a turned note returns beside its area once that area has become 
     assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
   }
   const { byId } = await read();
-  for (const id of ['texte', 'penchee']) {
-    assert.equal(byId.get(id).frameParentId, undefined);
-    assert.ok(byId.get(id).x >= byId.get('zone').x + byId.get('zone').w);
-  }
+  const [grid, back] = [byId.get('zone'), byId.get('texte')];
+  assert.equal(byId.get('penchee').frameParentId, undefined);
+  assert.ok(byId.get('penchee').x >= grid.x + grid.w);
+  const settled = layoutGridArea(grid, [byId.get('note')], [back]);
+  assert.deepEqual([back.frameParentId, back.x, back.y >= settled.below, grid.h], ['zone', 1520, true, settled.h]);
   assert.deepEqual(byId.get('zone').gridArea.noteIds, ['note']);
 });
 

@@ -67,6 +67,20 @@ export function gatheredOthers(others, below) {
   return others.map(object => ({ ...object, y: object.y + shifts.get(object.id) }));
 }
 
+/**
+ * Bloc des autres objets d’une zone qui devient une grille. Si `places` range déjà les post-it et tient les autres dessous, une annulation
+ * rend une grille : chacun reprend sa place. Sinon, le bloc se resserre.
+ */
+export function othersUnderGrid(frame, notes, others, places) {
+  const { placements, below } = layoutGridArea(frame, notes);
+  const at = new Map(places.map(place => [place.id, place]));
+  const near = (a, b) => Math.abs(a - b) <= 1e-6;
+  const kept = others.map(object => ({ ...object, x: at.get(object.id)?.x ?? object.x, y: at.get(object.id)?.y ?? object.y }));
+  const ranged = placements.length > 0 && placements.every(({ id, x, y }) => at.has(id) && near(at.get(id).x, x) && near(at.get(id).y, y))
+    && kept.every(object => keptBelow(object, below) === object);
+  return ranged ? kept : gatheredOthers(others, below);
+}
+
 /** Largeur sous laquelle la grille couperait ses autres objets : son bord ne passe pas de ce côté-là. */
 export const widthOfOthers = (frame, others) => Math.max(0, ...edges(others).map(box => box.x + box.w - frame.x + padding));
 

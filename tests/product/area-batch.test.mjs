@@ -301,6 +301,8 @@ test('locked objects follow their area and join the one that grows over them, an
   await refuse([change(now.get('inside'), { frameParentId: null }), beside], 'object_locked');
   await refuse([resize(now.get('zone'), 1000), change(now.get('inside'), { frameParentId: null })], 'object_locked');
   await refuse([resize(now.get('zone'), 900), change(now.get('inside'), { frameParentId: null, x: 5, y: 100 })], 'object_locked');
+  // La zone change de taille, mais ne découvre pas l’objet.
+  await refuse([resize(now.get('zone'), 900), change(now.get('inside'), { frameParentId: null })], 'object_locked');
   await apply([resize(now.get('zone'), 640), change(now.get('sealed'), { frameParentId: null })]);
   assert.equal((await scene()).get('sealed').frameParentId ?? null, null);
 });

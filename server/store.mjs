@@ -30,7 +30,7 @@ import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRic
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
 import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatchTooLarge, nativeArchiveFileBytes,
   packNativeArchiveBatch } from './native-archive-batch.mjs';
-import { carriedOthers, fitsUnderGrid, gatheredOthers, layoutGridArea, widthOfOthers } from './grid-area-layout.mjs';
+import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits } from './visitor-board-edits.mjs';
@@ -1537,15 +1537,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return row && !row.deleted ? JSON.parse(row.payload) : undefined;
   }
 
-  /** Un objet verrouillé ne change de zone que si celle qui le prend ou le rend change de taille dans le même lot. */
+  /** Un objet verrouillé ne change de zone que si celle qui le prend s’agrandit sur lui, ou si celle qui le tient se réduit, dans le même lot. */
   function followsAreaResize(object, patch, batch, readObject) {
     if (Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'frameParentId')) return false;
-    return [object.frameParentId, patch.frameParentId].some(id => {
+    const left = object.frameParentId ? readObject(object.frameParentId) : undefined;
+    if (left?.locked) return false;
+    const box = rotatedShapeBounds(object);
+    const resized = id => {
       const change = id && batch.get(id)?.patch;
-      if (!change || !Object.hasOwn(change, 'w') && !Object.hasOwn(change, 'h')) return false;
-      const area = readObject(id);
-      return area?.type === 'frame' && !area.locked && !area.gridArea && ((change.w ?? area.w) !== area.w || (change.h ?? area.h) !== area.h);
-    });
+      const area = change && readObject(id);
+      if (area?.type !== 'frame' || area.locked || area.gridArea) return undefined;
+      const next = { ...area, ...change };
+      return next.w === area.w && next.h === area.h ? undefined : next;
+    };
+    const holds = area => area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
+    const [from, to] = [resized(object.frameParentId), resized(patch.frameParentId)];
+    return Boolean(to && holds(to) || from && !holds(from));
   }
 
   function checkFrameBatch(board, operations, stickyFormat, areaBatch, followers) {
@@ -2497,7 +2504,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const byId = new Map(notes.map(note => [note.id, note]));
         if (byId.size !== next.noteIds.length || next.noteIds.some(id => !byId.has(id))) throw invalid('Contenu de zone invalide.');
         const ordered = next.noteIds.map(id => byId.get(id));
-        const gathered = gatheredOthers(others, layoutGridArea(next, ordered).below);
+        const gathered = othersUnderGrid(next, ordered, others, next.notes);
         const { w, h, placements } = layoutGridArea(next, ordered, gathered);
         result = { ...next, w: coordinate(w, 1e6), h: coordinate(h, 1e6),
           notes: [...placements, ...gathered].map(({ id, x, y }) => ({ id, x: coordinate(x), y: coordinate(y) })) };
@@ -8378,7 +8385,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           // Même identifiant : une zone revenue après ce retrait reprend son contenu, en grille ou là où elle l’entoure encore.
           const remains = parent && !parent.deleted && (parent.created_revision < deletionRevision || gridArea
             || areaHolds(boardId, object.frameParentId, object));
-          let returns = remains && !(gridArea && (!fitsGrid(object) || gridArea.noteIds.length >= gridAreaLimit));
+          let returns = remains && !(gridArea && (object.type === 'sticky' ? !fitsGrid(object) || gridArea.noteIds.length >= gridAreaLimit : !fitsUnderGrid(object)));
           if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }
             catch (error) {

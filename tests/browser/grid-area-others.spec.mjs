@@ -154,3 +154,47 @@ test('« Mettre au premier plan » dit pourquoi une zone entourée reste devant'
   await page.screenshot({ path: test.info().outputPath('premier-plan.png') });
   expect((await board.contents()).length).toBe(2);
 });
+
+test('une grille mêlée suit la zone où elle est posée, puis revient, à une échelle quelconque', async ({ page }) => {
+  const grid = gridOf('Idées', -400.3, -250.7, 300, ['Un', 'Deux'], { size: 100 });
+  const [frame, ...notes] = grid.objects;
+  const board = await areaBoard(page, { gridAreas: [grid.area], objects: [item('frame', 'Atelier', -500, -350, 520, 600), { ...frame, h: 320 }, ...notes,
+    shape('Synthèse', -380, 0, 140, 49.3, { frameParentId: frame.id })] }, { x: 0, y: 0, zoom: .7 });
+  const exact = async () => new Map((await board.archive()).objects.map(({ id, x, y }) => [id, [x, y]]));
+  const before = await exact();
+  const [from, to] = [await board.point({ x: -50, y: 200 }), await board.point({ x: 87.31, y: 153.87 })];
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 8 });
+  await page.mouse.up();
+  const place = async () => (await exact()).get(frame.id)[0];
+  await expect.poll(place).not.toBe(before.get(frame.id)[0]);
+  const after = await exact();
+  const steps = [...before].map(([id, [x, y]]) => [after.get(id)[0] - x, after.get(id)[1] - y]);
+  for (const [x, y] of steps) {
+    expect(x).toBeCloseTo(steps[0][0], 5);
+    expect(y).toBeCloseTo(steps[0][1], 5);
+  }
+  await undo(page);
+  await expect.poll(async () => Math.round(await place())).toBe(-400);
+  for (const [id, [x, y]] of await exact()) {
+    expect(x).toBeCloseTo(before.get(id)[0], 5);
+    expect(y).toBeCloseTo(before.get(id)[1], 5);
+  }
+  await redo(page);
+  await expect.poll(place).toBeCloseTo(after.get(frame.id)[0], 5);
+});
+
+test('« Disposition libre » annulée rend la grille avec ses écarts', async ({ page }) => {
+  const grid = gridOf('Idées', -500, -300, 300, ['Un', 'Deux'], { size: 100 });
+  const [frame, ...notes] = grid.objects;
+  const board = await areaBoard(page, { gridAreas: [grid.area], objects: [{ ...frame, h: 400 }, ...notes, shape('Synthèse', -400, 20, 140, 60, { frameParentId: frame.id })] });
+  const mouse = await pointer(page);
+  const before = await board.contents();
+  await mouse.click(-480, -60);
+  await page.getByRole('button', { name: 'Disposition de la zone', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Disposition libre', exact: true }).click();
+  await expect.poll(async () => (await board.archive()).gridAreas?.length ?? 0).toBe(0);
+  await undo(page);
+  await expect.poll(() => board.contents()).toEqual(before);
+});

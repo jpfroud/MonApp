@@ -7430,7 +7430,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (Math.abs(height - object.h) > 1) enqueue(newOperation({ kind: 'update', objectId: id, patch: growText(object, height) }), false);
   };
   const enqueueSeparately = useCallback((operations: BoardOperation[]) => { enqueueOperations(operations); }, [enqueueOperations]);
-  const enqueueAtomic = useCallback((operations: BoardOperation[], area?: boolean) => enqueueOperations(operations, true, area ? { area: true } : {}), [enqueueOperations]);
+  const enqueueAtomic = useCallback((operations: BoardOperation[], area?: boolean) => {
+    if (!area) return enqueueOperations(operations, true, {});
+    // Une zone agrandie prend les objets verrouillés qu’elle recouvre, sauf ceux que l’animation retient : le geste repart alors sans eux.
+    const others = operations.filter(operation => operation.kind !== 'update' || !getProjectedObject(sync, operation.objectId)?.locked
+      || Object.keys(operation.patch).some(field => field !== 'frameParentId'));
+    if (!others.length || others.length === operations.length) return enqueueOperations(operations, true, { area: true });
+    return enqueueOperations(operations, true, { area: true,
+      reject: (_message, code) => code === 'object_locked' && enqueueOperations(others.map(({ id: _id, ...operation }) => newOperation(operation as Parameters<typeof newOperation>[0])),
+        true, others.length > 1 ? { area: true } : {}) });
+  }, [enqueueOperations, sync]);
 
   useEffect(() => {
     if (!seedDemo || !contentReady || seeded.current || status !== 'live') return;

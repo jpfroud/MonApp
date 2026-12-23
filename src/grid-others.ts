@@ -91,6 +91,9 @@ export function carryGridLines<T extends Change>(changes: readonly T[], lines: G
   };
   const moved = <P extends Partial<Point>>(place: P, by: Point): P => ({ ...place,
     ...(place.x !== undefined && { x: place.x + by.x }), ...(place.y !== undefined && { y: place.y + by.y }) });
+  // Une grille que le même geste déplace emporte son bloc : tout glisse du même pas, rien n’est à reporter.
+  const sliding = new Set(changes.flatMap(change => change.kind === 'update' && gridNamed(change.objectId, read)
+    && (patched(change).x !== undefined || patched(change).y !== undefined) ? [change.objectId] : []));
   return changes.map(change => {
     if (change.kind === 'delete') return change;
     if (change.kind === 'create') {
@@ -99,6 +102,7 @@ export function carryGridLines<T extends Change>(changes: readonly T[], lines: G
     }
     const object = read(change.objectId);
     if (!object || object.type === 'sticky' || object.gridArea) return change;
+    if (object.frameParentId && sliding.has(object.frameParentId)) return change;
     const patch = patched(change);
     const parentId = patch.frameParentId === undefined ? object.frameParentId : patch.frameParentId;
     const guard = change.expectedFrameLayout;

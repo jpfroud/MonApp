@@ -1,6 +1,6 @@
 import type { BoardObject } from './model';
 import { frameBox, gridTitleBand } from '../server/frame-appearance.mjs';
-import { fitsUnderGrid, gatheredOthers, gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
+import { fitsUnderGrid, othersUnderGrid, gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { gridMembers } from '../server/grid-area-settle.mjs';
 import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
 
@@ -57,7 +57,7 @@ export function areaLayoutPlaces({ areaId, next }: AreaLayoutPlan, objects: Read
   if (!next.noteIds) return places;
   const notes = next.noteIds.flatMap(id => objects.get(id) ?? []);
   const { others } = gridMembers(next.notes.flatMap(({ id }) => objects.get(id) ?? []));
-  const gathered = gatheredOthers(others, layoutGridArea(next, notes).below);
+  const gathered = othersUnderGrid(next, notes, others, next.notes);
   const { w, h, placements } = layoutGridArea(next, notes, gathered);
   places.set(areaId, { y: next.y, w, h, gridArea: { version: 1, noteIds: next.noteIds } });
   for (const { id, x, y } of [...placements, ...gathered]) places.set(id, { x, y });

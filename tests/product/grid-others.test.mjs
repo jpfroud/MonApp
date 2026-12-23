@@ -98,6 +98,14 @@ test('undo follows the notes that came or went since', () => {
   assert.deepEqual(carryGridLines(back, lines, id => gone.get(id)), back);
 });
 
+test('undo leaves alone the block of a grid that the same gesture slides', () => {
+  const before = index(gridWith(2, [text('t', 40, 200)]).objects);
+  const lines = gridLinesOf([{ kind: 'update', objectId: 't', patch: { x: 90 } }], id => before.get(id));
+  const after = index([...before.values()].map(object => ({ ...object, x: object.x + 50 })));
+  const undo = [...before.values()].map(({ id, x, y }) => ({ kind: 'update', objectId: id, patch: { x, y }, expectedFrameLayout: { x: x + 50, y, parentId: after.get(id).frameParentId ?? null } }));
+  assert.deepEqual(carryGridLines(undo, lines, id => after.get(id)), undo);
+});
+
 test('the author sees the block settle before the server answers', () => {
   const { objects } = gridWith(3, [text('t', 40, 268)]);
   const confirmed = index(objects);
