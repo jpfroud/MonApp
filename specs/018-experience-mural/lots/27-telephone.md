@@ -36,7 +36,7 @@
 
 **Résultat.** Les sept points sont livrés, membres et visiteurs. Code : `src/board-shell/use-tap-selection.ts`, `MultiSelectBar.tsx`, `PhotoMenu.tsx`, `src/view-fit.ts`, `server/followed-view.mjs` ; gestes dans `src/Canvas.tsx` (`startMenuHold`, `stylusInk`, `touchesRotationGrip`). Une manche privée ne propose plus « Ajouter un titre » dans son menu.
 
-Contrôles du 23 décembre : types ; après fusion du lot 24, 15 fichiers de parcours sous Chromium (153 réussis), les quatre plus touchés sous WebKit et Firefox (35 réussis et 2 ignorés chacun : deux doigts et presse-papiers n’existent que sous Chromium), trois avec 250 ms de retard (34 réussis). Relecture par `enterprise-security-reviewer`, car le lot touche les visiteurs : rien de bloquant ; deux points importants et deux mineurs corrigés.
+Contrôles du 23 décembre, après fusion du lot 24 : types, suite produit (2 683 réussis, 63 ignorés), 15 fichiers de parcours sous Chromium (153 réussis), les quatre plus touchés sous WebKit et Firefox (35 réussis et 2 ignorés chacun : deux doigts et presse-papiers n’existent que sous Chromium), trois avec 250 ms de retard (34 réussis). Relecture par `enterprise-security-reviewer`, car le lot touche les visiteurs : rien de bloquant ; deux points importants et deux mineurs corrigés.
 
 Clavier de l’écran : une note neuve se place dans la moitié haute (lot 20). Pour une note déjà posée plus bas, c’est le navigateur qui la ramène à l’écran ; rien n’a été ajouté.
 
