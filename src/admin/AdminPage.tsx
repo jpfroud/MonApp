@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import DirectoryGroups from '../DirectoryGroups';
 import type { Organization, Room } from '../home/home-data';
 import { organizationsPath, useCollection } from '../home/workspace-api';
@@ -17,6 +17,8 @@ import AuditLog from './AuditLog';
 import { accountRequest, useRead } from './shared';
 import '../workspace-library.css';
 import './admin.css';
+
+const BulkMuralImport = lazy(() => import('../mural-import/BulkMuralImport'));
 
 /** Une rubrique déjà ouverte reste en place, cachée : une saisie en cours survit au passage par une autre rubrique. */
 function Kept({ open, children }: { open: boolean; children: ReactNode }) {
@@ -69,6 +71,11 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       <OrganizationDiscovery open={section === 'donnees'} path={`${path}/data-discovery`} catalogRevision={catalogRevision} request={request}/>
       <OrganizationClassificationAutomation path={`${path}/classification/automation`} request={request}/>
       {section === 'donnees' && <OrganizationRetention mayRelease={organization.role === 'owner'} path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
+    </Kept>
+    <Kept open={section === 'mural'}>
+      {organization.role === 'owner' ? <Suspense fallback={<p className="field-hint" role="status">Chargement…</p>}>
+        <BulkMuralImport organizationId={organization.id} accountId={accountId} refreshRooms={refreshRooms}/></Suspense>
+        : <p className="field-hint">Seul le propriétaire de l’espace importe les tableaux de Mural.</p>}
     </Kept>
     {section === 'journal' && <div className="admin-section"><AuditLog path={path} accountId={accountId} members={members.items} rooms={rooms}
       filters={auditFilters} setFilters={setAuditFilters}/></div>}

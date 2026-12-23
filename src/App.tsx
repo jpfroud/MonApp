@@ -428,6 +428,7 @@ const loadDrawioPageInsert = () => import('./DrawioPageInsert');
 const loadOrgChartImport = () => import('./OrgChartImport');
 const loadOfficeBoardImport = () => import('./OfficeBoardImport');
 const loadPdfBoardImport = () => import('./PdfBoardImport');
+const loadPersonalMuralImport = () => import('./mural-import/PersonalMuralImport');
 const loadDiagramBatchImport = () => import('./DiagramBatchImport');
 
 class ApiRequestError extends Error {
@@ -1323,6 +1324,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [officeImportModule, officeImportLoadError] = useBoardModule(!!officeImport, loadOfficeBoardImport);
   const [pdfImportTrigger, setPdfImportTrigger] = useState<HTMLButtonElement | null>(null);
   const [pdfImportModule, pdfImportLoadError] = useBoardModule(!!pdfImportTrigger, loadPdfBoardImport);
+  const [muralImportTrigger, setMuralImportTrigger] = useState<HTMLButtonElement | null>(null);
+  const [muralImportModule, muralImportLoadError] = useBoardModule(!!muralImportTrigger, loadPersonalMuralImport);
   const [diagramBatch, setDiagramBatch] = useState<{ trigger: HTMLButtonElement; accountId: string; destination: { label: string; spaceId?: string } } | null>(null);
   const [diagramBatchModule, diagramBatchLoadError] = useBoardModule(!!diagramBatch, loadDiagramBatchImport);
   const cancelDiagramBatch = useRef<(() => void) | null>(null);
@@ -1330,6 +1333,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const MermaidImport = mermaidModule?.default;
   const OfficeBoardImport = officeImportModule?.default;
   const PdfBoardImport = pdfImportModule?.default;
+  const PersonalMuralImport = muralImportModule?.default;
   const DiagramBatchImport = diagramBatchModule?.default;
   const [inboxOpen, setInboxOpen] = useState(false);
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1596,6 +1600,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     { label: 'Visio', icon: 'connector', open: trigger => setOfficeImport({ format: 'visio', trigger }) },
     { label: 'Draw.io', icon: 'connector', open: trigger => setOfficeImport({ format: 'drawio', trigger }) },
     { label: 'PDF', icon: 'document', open: setPdfImportTrigger },
+    { label: 'Depuis Mural', icon: 'boards', open: setMuralImportTrigger },
     { label: 'Diagrammes en lot', icon: 'layers', disabled: selectedSpace?.canCreate === false, open: trigger => {
       setDiagramBatch({ trigger, accountId: user.id,
         destination: selectedSpace ? { spaceId: selectedSpace.id, label: selectedSpace.name } : { label: 'Mes tableaux personnels' } });
@@ -2050,6 +2055,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       icon={officeImport.format === 'powerpoint' ? 'play' : 'connector'} wide restoreFocus={officeImport.trigger} dismissible={!nativeImporting} onClose={() => setOfficeImport(null)}>
       {OfficeBoardImport ? <OfficeBoardImport key={officeImport.format} format={officeImport.format} close={() => setOfficeImport(null)} setImporting={setNativeImporting} create={importNativeBoard}/>
         : officeImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’import…</p>}
+    </Dialog>}
+    {muralImportTrigger && <Dialog title="Importer depuis Mural" icon="upload" wide restoreFocus={muralImportTrigger}
+      dismissible={!nativeImporting} onClose={() => setMuralImportTrigger(null)}>
+      {PersonalMuralImport ? <PersonalMuralImport accountId={user.id} close={() => setMuralImportTrigger(null)} setImporting={setNativeImporting} openBoard={openBoard}
+        importPdf={() => { setMuralImportTrigger(null); setPdfImportTrigger(muralImportTrigger); }} imported={() => setLoadAttempt(value => value + 1)}/>
+        : muralImportLoadError ? <p className="form-error" role="alert">Le module d’import n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de l’import…</p>}
     </Dialog>}
     {pdfImportTrigger && <Dialog title="Importer un PDF" icon="upload" wide restoreFocus={pdfImportTrigger}

@@ -121,7 +121,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
 - [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
-- [ ] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
+- [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 
 ## Clôture
 

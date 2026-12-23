@@ -8,6 +8,7 @@ const formats = [
   ['Visio', 'Importer un dessin Visio'],
   ['Draw.io', 'Importer un dessin Draw.io'],
   ['PDF', 'Importer un PDF'],
+  ['Depuis Mural', 'Importer depuis Mural'],
   ['Diagrammes en lot', 'Importer des diagrammes en lot'],
 ];
 const button = (view, name) => view.getByRole('button', { name, exact: true });

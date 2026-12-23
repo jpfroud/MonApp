@@ -147,6 +147,7 @@ import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchem
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
 import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
+import { createMuralBulkImport } from './mural/bulk-import.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
@@ -3397,7 +3398,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return written;
   }
 
-  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
+  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
     gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
@@ -3442,7 +3443,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (searchObjects?.length) librarySearch.addNewObjects(board.id, searchObjects);
     boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
-    if (placement) recordBoardEvent(board.id, auditType, userId, { role: 'owner' });
+    if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
     return boardSummary(board);
   }
 
@@ -4082,6 +4083,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined,
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
+  /** Partagé par l’archivage du propriétaire et l’annulation d’un import en masse ; les droits sont vérifiés avant l’appel. */
+  function archiveBoardRows(boardId, ownerId, actorId) {
+    facilitatorLocks.requireArchiveAllowed(boardId);
+    const archivedAt = archiveNow();
+    const time = new Date(archivedAt).toISOString();
+    const assignmentRecipients = notifications.cardAssignmentBoardRecipients(boardId);
+    statement.archiveBoard.run(time, boardId);
+    boardGroupGrants.clearBoard(boardId);
+    boardArchive.mark(boardId, ownerId, archivedAt);
+    librarySearch.removeBoard(boardId);
+    deletedObjects.clearBoard(boardId);
+    const recipients = clearArchivedBoardState(boardId);
+    recordBoardEvent(boardId, 'board.archived', actorId, { ...(actorId !== ownerId && { subjectId: ownerId }), createdAt: time });
+    return assignmentRecipients.length ? [...new Set([...recipients, ...assignmentRecipients])] : recipients;
+  }
+  const muralBulkImport = createMuralBulkImport(db, {
+    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession, accountActive, organizations, now: archiveNow,
+    spacePeople: spaceId => spaceGroupGrants.roster(spaceId),
+    createBoard: (ownerId, name, objects, options) => boardWithObjects(ownerId, name, normalizeMindMapArchive(objects).map(object => JSON.stringify(object)), options),
+    archiveBoard: archiveBoardRows,
+  });
   const boardRetention = createBoardRetention(db, { transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireOwner: requireOrganizationOwnerWithSso,
     isOwner: (organizationId, userId) => organizations.roleOf(organizationId, userId) === 'owner', requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
@@ -6419,7 +6441,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures, organizationInvites,
+    organizations, organizationDepartures, organizationInvites, muralBulkImport,
     presentationSequences,
     presentationOutline,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
@@ -7850,18 +7872,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const board = requireBoard(boardId, userId, (role) => role === 'owner');
         if (board.owner_id !== userId) throw forbidden();
         requireOrganizationSso(board.organization_id, userId, principal);
-        facilitatorLocks.requireArchiveAllowed(boardId);
-        const archivedAt = archiveNow();
-        const time = new Date(archivedAt).toISOString();
-        const assignmentRecipients = notifications.cardAssignmentBoardRecipients(boardId);
-        statement.archiveBoard.run(time, boardId);
-        boardGroupGrants.clearBoard(boardId);
-        boardArchive.mark(boardId, userId, archivedAt);
-        librarySearch.removeBoard(boardId);
-        deletedObjects.clearBoard(boardId);
-        const recipients = clearArchivedBoardState(boardId);
-        recordBoardEvent(boardId, 'board.archived', userId, { createdAt: time });
-        return assignmentRecipients.length ? [...new Set([...recipients, ...assignmentRecipients])] : recipients;
+        return archiveBoardRows(boardId, userId, userId);
       });
     },
     restoreArchivedBoard(boardId, userId, principal, announcedSpaceId) {

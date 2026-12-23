@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { apiOrigin, createMuralClient, muralOrigins } from '../../tools/mural-export/client.mjs';
 import { exportMurals } from '../../tools/mural-export/export.mjs';
+import { isPublicAddress, publicLookup } from '../../tools/mural-export/public-image.mjs';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -138,6 +139,35 @@ test('l’accès ne part ni vers une image, ni vers une autre adresse', async t 
   for (const address of ['http://images.example.com/a', 'https://127.0.0.1/a', 'https://[::1]/a', 'https://169.254.169.254/a', 'https://serveur.internal/a', 'https://a:b@example.com/', 'file:///etc/passwd', `${origin}/img/ok`]) {
     await assert.rejects(real.image(address), { code: 'IMAGE_ADDRESS' });
   }
+});
+
+test('un nom public qui désigne une machine interne est refusé au moment de la connexion', async () => {
+  for (const address of ['127.0.0.1', '10.1.2.3', '100.64.0.1', '169.254.169.254', '172.31.0.1', '192.168.1.1', '198.18.0.1', '224.0.0.1', '255.255.255.255', '0.0.0.0',
+    '::1', '::', 'fe80::1', 'fe80::1%eth0', 'fd00::1', 'ff02::1', '::ffff:10.0.0.1', '::ffff:8.8.8.8', '2001::1', '2001:db8::1', '2002:a00:1::', '64:ff9b::10.0.0.1', '64:ff9b::a9fe:a9fe', '64:ff9b::', '64:ff9b:1::1', 'x']) {
+    assert.equal(isPublicAddress(address), false, address);
+  }
+  for (const address of ['8.8.8.8', '172.32.0.1', '2606:4700:4700::1111', '64:ff9b::8.8.8.8']) assert.equal(isPublicAddress(address), true, address);
+
+  const answers = [[{ address: '10.0.0.8', family: 4 }], [{ address: '8.8.8.8', family: 4 }, { address: '::1', family: 6 }], []];
+  for (const addresses of answers) {
+    let asked = 0;
+    const client = createMuralClient({ origin: muralOrigins.public, authorization: () => 'Bearer x', wait: async () => assert.fail('un refus ne se retente pas'),
+      resolve: (hostname, options, callback) => { asked += 1; assert.equal(hostname, 'images.example.com'); callback(null, addresses); } });
+    await assert.rejects(client.image('https://images.example.com/a'), { code: 'IMAGE_ADDRESS' });
+    assert.equal(asked, 1);
+  }
+  const given = [{ address: '8.8.8.8', family: 4 }];
+  const lookup = publicLookup(() => new Error('refus'), (hostname, options, callback) => callback(null, given));
+  assert.deepEqual(await new Promise(resolve => lookup('a.example', { all: true }, (error, value) => resolve(value))), given);
+  assert.equal(await new Promise(resolve => lookup('a.example', {}, (error, value) => resolve(value))), '8.8.8.8');
+});
+
+test('une image qui refuse l’accès n’arrête ni l’export ni les tableaux suivants', async t => {
+  const { state, folder, origin } = await fakeMural(t);
+  state.imageStatus = 401;
+  const client = createMuralClient({ origin, authorization: () => 'Bearer jeton-1', wait: async () => {}, renew: async () => assert.fail('l’accès à Mural n’est pas en cause') });
+  const total = await exportMurals({ client, folder });
+  assert.deepEqual([total.saved, total.incomplete, total.failed], [2, 2, 0]);
 });
 
 test('la commande demande l’accord de l’organisation, se connecte par le navigateur et tait ses secrets', { timeout: 30_000 }, async t => {

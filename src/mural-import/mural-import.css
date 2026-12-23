@@ -1,0 +1,35 @@
+.mural-import p { margin: 0; font-size: 14px; line-height: 1.5; }
+.mural-import small { display: block; color: #5f6e7c; font-size: 12.5px; font-weight: 450; }
+.mural-import bdi { overflow-wrap: anywhere; }
+.mural-folder { display: grid; gap: 6px; }
+.mural-folder label { font-weight: 600; }
+.mural-folder input { max-width: 100%; min-height: 38px; font-size: 14px; }
+.mural-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; }
+.mural-progress p { grid-column: 1 / -1; font-variant-numeric: tabular-nums; }
+.mural-progress progress { width: 100%; accent-color: var(--accent-strong); }
+.mural-figures { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 0; }
+.mural-figures dt { color: #51606e; font-size: 13.5px; }
+.mural-figures dd { margin: 0; font-size: 24px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.mural-list { display: grid; gap: 5px; margin: 0; padding-left: 19px; font-size: 14px; list-style: disc; }
+.mural-check { display: flex; align-items: center; gap: 9px; min-height: 32px; }
+.mural-check input { flex: none; width: 18px; height: 18px; margin: 0; }
+.mural-rooms, .mural-passes, .mural-results, .mural-choices { display: grid; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.mural-rooms > li, .mural-passes > li, .mural-results > li { padding: 9px 0; border-top: 1px solid var(--border); }
+.mural-rooms label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); align-items: center; gap: 6px 16px; }
+.mural-rooms select { width: 100%; min-height: 38px; }
+.mural-warning { color: #8a3a26; font-size: 13px; }
+.mural-passes > li, .mural-results > li { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.mural-passes span, .mural-results span { min-width: 0; }
+.mural-passes .button, .mural-results .button { flex: none; }
+.mural-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.mural-personal { display: grid; gap: 14px; }
+.mural-personal h3 { margin: 0 0 4px; font-size: 15px; }
+.mural-personal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.mural-personal .mural-folder label, .mural-personal .text-button { font-size: 14px; }
+.mural-personal legend { font-size: 14px; padding: 0; font-weight: 600; }
+.mural-choices { overflow: auto; max-height: 40vh; }
+@media (max-width: 839px) {
+  .mural-rooms label { grid-template-columns: minmax(0, 1fr); }
+  .mural-check, .mural-rooms select, .mural-import .button { min-height: 44px; }
+  .mural-passes > li { display: grid; }
+}

@@ -353,7 +353,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['selection', 'zones'],
     },
     {
-      id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint',
+      id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint mural migration',
       summary: 'Apportez ce qui existe déjà au lieu de le recopier.',
       parts: [
         { title: 'Dans un tableau', lines: [
@@ -363,6 +363,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Un tableau entier', lines: [
           'Sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer », en crée un depuis un fichier Canevif, PowerPoint, Visio, Draw.io, PDF ou Mermaid.',
+        ] },
+        { title: 'Venir de Mural', lines: [
+          'Au même endroit, « Depuis Mural » reprend vos tableaux à partir du dossier produit par l’outil d’extraction. Demandez ce dossier à la personne qui administre votre espace.',
+          'Post-it, textes, formes, liaisons, zones, images et étiquettes restent modifiables. Commentaires et résultats de vote deviennent des post-it, dans une zone à droite du tableau.',
+          'Les dessins à main levée et les grilles ne sont pas repris ; une icône ou un fichier laisse un cadre à son nom. « Télécharger le compte rendu détaillé » dit ce qui a été simplifié ou perdu, et à quel endroit.',
+          'Le propriétaire d’un espace reprend tous les tableaux d’un coup : dans « Administration », ouvrez « Venir de Mural ».',
         ] },
       ],
       see: ['images', 'lignes-colonnes', 'exporter'],

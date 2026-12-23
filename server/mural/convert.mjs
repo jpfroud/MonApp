@@ -68,6 +68,39 @@ function person(value, hidden = false) {
 }
 
 /**
+ * Rang de chaque élément que Mural cache, directement ou par ce dont il dépend : sa zone ou son contenant, l’élément qu’il commente.
+ * Une dépendance que la réponse ne contient pas compte comme cachée : rien ne dit qu’elle était visible.
+ * La liste entière est lue, même au-delà de ce qui sera repris.
+ */
+function concealedRanks(rawWidgets) {
+  const ranks = new Map();
+  const dependents = new Map();
+  const hidden = [];
+  const reference = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  const elements = rawWidgets.map(record);
+  const known = value => ranks.has(reference(value));
+  for (const [index, { id }] of elements.entries()) if (reference(id)) ranks.set(reference(id), index);
+  for (const [index, data] of elements.entries()) {
+    const needs = [data.parentId, data.type === 'comment' ? data.referenceWidgetId : undefined].map(reference).filter(Boolean);
+    if (data.invisible === true || data.hidden === true || needs.some(id => !known(id))) hidden.push(index);
+    for (const id of needs) {
+      if (!dependents.has(id)) dependents.set(id, []);
+      dependents.get(id).push(index);
+    }
+  }
+  const concealed = new Set(hidden);
+  while (hidden.length) {
+    for (const index of dependents.get(reference(elements[hidden.pop()].id)) ?? []) {
+      if (concealed.has(index)) continue;
+      concealed.add(index);
+      hidden.push(index);
+    }
+  }
+  const hiddenIds = new Set([...concealed].map(index => reference(elements[index].id)));
+  return { concealed, /** Vrai pour une référence cachée ou introuvable. */ conceals: value => Boolean(reference(value)) && (!known(value) || hiddenIds.has(reference(value))) };
+}
+
+/**
  * @param source `{ mural, widgets, tags, votes }`, tels que l’outil d’extraction les écrit.
  * @param options.images images prêtes, par identifiant d’élément Mural : `{ url, cropped }`.
  */
@@ -93,6 +126,7 @@ export function convertMural(source, { images = new Map() } = {}) {
   }
 
   // 1. Relire les éléments et leur donner un identifiant stable d’un import à l’autre.
+  const { concealed, conceals } = concealedRanks(list(rawWidgets));
   const widgets = [];
   const byId = new Map();
   const objectIds = new Set();
@@ -103,7 +137,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     if (objectIds.has(objectId)) objectId = `mx-${index}`;
     objectIds.add(objectId);
     const type = string(data.type);
-    const widget = { key: index, data, type, objectId, style: record(data.style),
+    const widget = { key: index, concealed: concealed.has(index), data, type, objectId, style: record(data.style),
       typeName: typeNames.get(type) ?? 'Élément inconnu', label: line(data.text, 60) || line(data.title, 60) || line(data.message, 60) };
     widgets.push(widget);
     if (id && !byId.has(id)) byId.set(id, widget);
@@ -126,8 +160,6 @@ export function convertMural(source, { images = new Map() } = {}) {
       visited.add(current);
       chain.push(current);
     }
-    // Ce que Mural cache l’est aussi pour tout ce que la zone contient.
-    const concealedCycle = chain.some(({ cycle }) => cycle) && chain.some(({ data }) => data.invisible === true || data.hidden === true);
     for (const current of chain.reverse()) {
       const area = current.cycle ? undefined : areaOf(current);
       const x = number(current.data.x, -1e7, 1e7);
@@ -135,7 +167,6 @@ export function convertMural(source, { images = new Map() } = {}) {
       const w = number(current.data.width, 0, 1e6);
       const h = number(current.data.height ?? 0, 0, 1e6);
       current.placed = true;
-      current.concealed = concealedCycle || current.data.invisible === true || current.data.hidden === true || area?.concealed === true;
       if (x === undefined || y === undefined || w === undefined || h === undefined || area && !area.box) continue;
       const box = { x: x + (area?.box.x ?? 0), y: y + (area?.box.y ?? 0), w, h };
       if (Math.abs(box.x) > 1e7 || Math.abs(box.y) > 1e7) continue;
@@ -148,10 +179,7 @@ export function convertMural(source, { images = new Map() } = {}) {
   const kept = [];
   for (const widget of widgets) {
     if (!typeNames.has(widget.type)) note(widget, 'lost', `Type d’élément inconnu${line(widget.type, 40) && ` : « ${line(widget.type, 40)} »`}.`);
-    else if (widget.concealed || widget.type === 'comment' && byId.get(string(widget.data.referenceWidgetId))?.concealed) {
-      widget.concealed = true;
-      note(widget, 'lost', 'Caché dans Mural : non repris, pour ne pas le montrer à tous.');
-    }
+    else if (widget.concealed) note(widget, 'lost', 'Caché dans Mural, ou lié à un élément caché ou absent : non repris, pour ne pas le montrer à tous.');
     else if (!widget.box) note(widget, 'lost', 'Place ou dimensions illisibles.');
     else kept.push(widget);
   }
@@ -340,7 +368,9 @@ export function convertMural(source, { images = new Map() } = {}) {
       if (widget.box.w > 1e6 || widget.box.h > 1e6) return note(widget, 'lost', 'Tracé démesuré.');
       if (points.length > 2 && data.arrowType !== 'straight') note(widget, 'simplified', 'Coudes et courbes retracés entre les deux extrémités.');
       const label = record(data.label);
-      const labels = list(label.labels).map(entry => plainText(string(record(entry).text)).trim()).filter(Boolean);
+      const besideHidden = conceals(data.startRefId) || conceals(data.endRefId);
+      if (besideHidden && list(label.labels).length) note(widget, 'simplified', 'Libellé retiré : la liaison touche un élément caché ou absent.');
+      const labels = (besideHidden ? [] : list(label.labels)).map(entry => plainText(string(record(entry).text)).trim()).filter(Boolean);
       if (labels.length > 1) note(widget, 'simplified', 'Plusieurs libellés réunis en un seul.');
       const joined = labels.join('\n');
       if (joined.length > 512) note(widget, 'simplified', 'Libellé de liaison coupé à 512 caractères.');
@@ -364,7 +394,7 @@ export function convertMural(source, { images = new Map() } = {}) {
       }
       if (data.mask && !image.cropped) note(widget, 'simplified', 'Image montrée sans son recadrage.');
       const alt = line(data.description, 240) || line(data.title, 240);
-      push(widget, { type: 'image', url: image.url, ...(/[\p{L}\p{N}]/u.test(alt) && { imageAlt: cut(alt.normalize('NFC'), 240) }),
+      push(widget, { type: 'image', url: image.url, ...(/[^\s\p{Default_Ignorable_Code_Point}]/u.test(alt.normalize('NFC')) && { imageAlt: cut(alt.normalize('NFC'), 240) }),
         ...rotation(widget, false), ...link(widget, data.link) });
       const caption = data.showCaption === true ? line(data.caption, 2000) : '';
       if (caption) {

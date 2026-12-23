@@ -27,7 +27,7 @@ Débit : 25 demandes par seconde et par personne, 10 000 par minute et par appli
 | `shape` (69 formes) | Forme identique pour les formes courantes, avec couleurs, contour et texte | Les autres deviennent une forme proche, signalée ; contour pointillé plein |
 | `arrow` | Liaison attachée à ses deux objets, ou flèche libre : tracé, pointes, couleur, motif, libellé | Coudes intermédiaires ; plusieurs libellés réunis |
 | `area` | Zone, zones imbriquées, titre, couleurs, contour | Rangement automatique ; contenu au-delà de 600 objets sorti de la zone, à la même place |
-| `image` | Image, texte alternatif, lien, légende en texte | Sans fichier : cadre à sa place. Recadrage : à faire avant la conversion |
+| `image` | Image, texte alternatif, lien, légende en texte | Sans fichier : cadre à sa place. 300 images au plus par tableau |
 | `icon` | Cadre qui porte son nom | Dessin |
 | `file` | Cadre qui porte son nom | Fichier et lien, qui pourrait ouvrir son contenu |
 | `comment` | Post-it dans une zone « Repris de Mural », à droite : personnes, réponses, « résolu » | Place, fil de commentaires, notifications |
@@ -48,6 +48,7 @@ Débit : 25 demandes par seconde et par personne, 10 000 par minute et par appli
 - `text` d’un élément texte : la réponse contient-elle des balises, comme à sa création ?
 - Type et contenu d’une grille ; schéma complet de la liste des types, lu par résumé seulement.
 - Adresses des images : une redirection est refusée aujourd’hui ; domaine utilisé ; durée de validité.
+- `mask` d’une image recadrée : unité et origine. Un `parentId` qui désigne un élément absent fait écarter l’élément, par prudence : à revoir s’il est courant.
 - `X-RateLimit-Reset` : secondes ou millisecondes (les deux sont lues) ; le renouvellement change-t-il le `refresh_token` ?
 
 ## À faire
@@ -70,29 +71,40 @@ Débit : 25 demandes par seconde et par personne, 10 000 par minute et par appli
 - **Commentaires et votes en post-it à droite du tableau**, plutôt que de vrais fils : un fil aurait un auteur sans compte Canevif. Retour : changer la seule étape 5 de `convert.mjs`.
 - **L’outil exige `--conditions-lues`** et n’accepte que l’adresse de Mural ou celle de cette machine.
 - **Accès en mémoire seulement** : une relance redemande la connexion, l’avancement est gardé.
-- **Aucun changement du schéma SQLite.** `board_import_requests` suffit à une relance sans doublon.
+- **Aucun changement du schéma SQLite.** `board_import_requests` suffit à une relance sans doublon : l’identifiant du reçu vient de l’espace et du tableau Mural, son empreinte porte le passage et la version.
+- **Import en masse réservé au propriétaire de l’espace**, pas aux administrateurs : il crée des tableaux au nom d’autrui. Retour : `requireOwner` dans `bulk-import.mjs`.
+- **Un tableau revient seulement à un membre actif de l’espace.** Sinon il va à l’importateur, dans un salon à part. Personne n’est invité.
+- **Un tableau modifié dans Mural après son import est signalé, jamais remplacé** : le remplacer effacerait le travail fait ici.
+- **L’annulation archive**, et seulement ce que personne n’a utilisé. Toute table liée au tableau compte comme un usage, sauf une liste fermée. Une table future retient donc le tableau par défaut.
+- **Un tableau annulé peut revenir de Mural.** Réimporter puis restaurer l’ancien donne deux tableaux, par deux gestes volontaires.
+- **Personne seule : le même dossier**, sans connexion directe à Mural, qui demanderait un secret d’application côté serveur.
 
 ## Résultat
 
+### Première session
+
 Étapes 1 à 3, 23 décembre 2026.
 
-- `server/mural/convert.mjs` et `html-text.mjs` : conversion pure et compte rendu (importé, simplifié, perdu, avec la place). Rien n’est encore branché dans l’application.
+- `server/mural/convert.mjs` et `html-text.mjs` : conversion pure et compte rendu (importé, simplifié, perdu, avec la place).
 - `tools/mural-export/` : `client.mjs` (débit, reprises, images), `oauth.mjs`, `export.mjs` (dossier), `index.mjs` (commande). Hors de l’image Docker.
 - Essais : `tests/product/mural-convert.test.mjs` et `mural-export.test.mjs`, contre un faux serveur local.
 
-- Relecture par `enterprise-security-reviewer` : un point bloquant (contenu d’une zone cachée repris visible) et cinq importants (élément `hidden`, image qui arrêtait l’export, tableau incomplet jamais repris, champs non filtrés, valeurs qui faisaient refuser le tableau), tous corrigés avec leur essai. Mineurs corrigés aussi, sauf un : une adresse d’image dont le domaine public désignerait une machine interne reste possible, en HTTPS et sans l’accès ; à limiter aux domaines de Mural après le premier essai réel. Les corrections n’ont pas été relues une seconde fois.
+- Relecture par `enterprise-security-reviewer` : un point bloquant (contenu d’une zone cachée repris visible) et cinq importants (élément `hidden`, image qui arrêtait l’export, tableau incomplet jamais repris, champs non filtrés, valeurs qui faisaient refuser le tableau), tous corrigés avec leur essai. Mineurs corrigés aussi, sauf un : une adresse d’image dont le domaine public désignerait une machine interne reste possible, en HTTPS et sans l’accès ; fermé par la seconde session.
 
 - Contrôles : `pnpm check`, `pnpm build`, suite produit sur l’arbre fusionné (2 883 essais : 2 818 réussis, 64 ignorés, 1 échec, l’essai de durée de ce lot, corrigé puis rejoué seul). Aucun essai navigateur : aucun écran n’a changé. Aucun essai contre le vrai Mural.
 
 Limites connues : un tableau dont une image est durablement refusée est relu à chaque passage ; l’outil relit un tableau modifié en entier.
 
+### Seconde session
+
+- **Corrections relues, TM-066 fermé.** L’adresse d’une image est résolue, vérifiée puis imposée à la connexion (`public-image.mjs`) : une machine interne n’est jamais jointe, même par un domaine public. La relecture a aussi trouvé un masquage incomplet et une image refusée qui arrêtait l’export : corrigés.
+- **Import en masse** : `server/mural/bulk-import.mjs`, routes `mural-import/{plan,boards,undo}`, écran « Administration › Venir de Mural » (`src/mural-import/`). Essai à blanc, propriétaires retrouvés, inconnus à part, relance sans doublon, annulation.
+- **Personne seule** : accueil, « Importer », « Depuis Mural », avec compte rendu.
+- **Guide** : [`migration-mural.md`](../../../docs/operations/migration-mural.md), et la rubrique « Importer » de l’aide.
+- **Relecture de l’import en masse** par `enterprise-security-reviewer` : un bloquant (l’annulation pouvait effacer un vote ou une note privée) et trois importants (libellé d’une liaison vers un élément caché, reçu perdu après une annulation, membre d’un salon remplacé à nombre égal), corrigés avec leur essai. Ces dernières corrections n’ont pas été relues une nouvelle fois.
+
+Limites : aucun essai contre le vrai Mural. Derrière un proxy obligatoire, les images manquent. Le dossier garde le texte des éléments cachés. Une image aux dimensions énormes peut ralentir le navigateur. L’essai Firefox de l’administration vise le champ de fichier sans `getByLabel` : la page du pilote tombait quand Axe suivait aussitôt, cause exacte non établie.
+
 ## Reprise
 
-Reste : étapes 4, 5 et 6. Rien à appliquer, tout est poussé.
-
-1. **Import en masse** (étape 4). Lire le dossier dans le navigateur, depuis l’administration d’un espace (`src/admin/`), convertir, réduire les images avec `imageFromFile` (`src/board-files.ts`, 750 000 caractères par image) et recadrer selon `mask` (`encodeImageCrop`) ; passer `{ url, cropped: true }` à `convertMural`. Garder une scène sous 6 Mio : au-delà de 8 Mio un tableau ne s’ouvre plus.
-2. **Serveur** : une route par tableau, réservée au propriétaire de l’espace (`requireOrganizationOwnerWithSso`, en-tête `X-MonApp-Account`). Chercher le propriétaire par son adresse **parmi les membres de l’espace seulement** ; sinon, tableau rangé dans un salon à part, au nom de la personne qui importe. Reçu dans `board_import_requests` avec un identifiant tiré de celui du tableau Mural ; `importBoard` relit ce reçu par `requireBoard`, qui échoue si le propriétaire est quelqu’un d’autre : prévoir une lecture dédiée.
-3. **Essai à blanc** : propriétaires trouvés et inconnus, salons à créer, déjà importés, modifiés depuis, trop grands. **Annulation** : seulement les tableaux de ce passage que personne n’a modifiés.
-4. **Personne seule** (étape 5) : la même lecture de dossier à l’accueil, par `/api/boards/import`.
-5. **Guide** administrateur et utilisateur, avec « Qui peut lire quoi » et la correspondance ci-dessus.
-6. Idées non faites : icônes vers la bibliothèque de Canevif, fichiers en pièces jointes, demande des PDF par l’API Entreprise.
+Lot terminé. Idées non faites : icônes vers la bibliothèque de Canevif, fichiers en pièces jointes, demande des PDF par l’API Entreprise.
