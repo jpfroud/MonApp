@@ -123,6 +123,8 @@ test('les colonnes s’ajoutent, se renomment, se déplacent et se suppriment', 
   await held(page, id).toEqual([['Devis · À faire'], [], []]);
 
   const name = await at(page, title(todo));
+  // La barre du post-it posé passe un instant sur le titre avant de se ranger dessous.
+  await expect.poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null, name)).toBe('board-canvas');
   await page.mouse.dblclick(name.x, name.y);
   await expect(editor(page)).toHaveValue('À faire');
   await page.keyboard.press('Control+a');

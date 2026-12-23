@@ -12,6 +12,8 @@ const lines = entries => activityBatches(activityDays(entries, new Date(start)).
 test('additions that follow each other without a pause make one line', () => {
   assert.deepEqual(lines([entry(9, 0), entry(8, 400), entry(7, 900), entry(6, 60_000)]), [[9, 8, 7], 6]);
   assert.deepEqual(lines([entry(9, 0), entry(8, 400)]), [9, 8], 'deux objets gardent chacun leur ligne');
+  assert.deepEqual(lines([entry(9, 0), entry(8, 1500), entry(7, 3000)]), [[9, 8, 7]], 'une seconde et demie reste une suite');
+  assert.deepEqual(lines([entry(9, 0), entry(8, 1501), entry(7, 3002)]), [9, 8, 7], 'au-delà, une pause');
 });
 
 test('a batch never mixes people, additions with deletions, or recovered objects', () => {

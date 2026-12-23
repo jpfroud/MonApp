@@ -1,7 +1,7 @@
 import { Camera, Hand, Image as ImageIcon, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
-import { emojiImage } from '../board-shell/emojis';
+import { emojiImage } from '../emoji/emoji-image';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
 import PhotoMenu, { photoAnchor } from '../board-shell/PhotoMenu';
 import { canvasSize, fitToView, type PhoneView } from '../view-fit';

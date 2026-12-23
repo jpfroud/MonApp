@@ -204,13 +204,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['formes', 'style'],
     },
     {
-      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji gif texte de remplacement',
+      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji émoji smiley gif texte de remplacement',
       summary: 'Illustrez le tableau, ou gardez-y les documents dont l’équipe a besoin.',
       parts: [
         { title: 'Ajouter une image', lines: [
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
-          'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
+          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé s’agrandit comme une image.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },

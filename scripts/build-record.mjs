@@ -19,6 +19,10 @@ const vendoredComponents = [{
 }, {
   name: '@tabler/icons', version: '3.52.0', licenses: ['MIT'],
   notice: { path: 'dist/licenses/tabler-icons-3.52.0.txt', sha256: 'b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db' },
+}, {
+  // Noms des émojis recopiés dans src/emoji par scripts/generate-emoji-list.mjs.
+  name: 'emojibase-data', version: '18.0.0', licenses: ['MIT', 'Unicode-3.0'],
+  notice: { path: 'dist/licenses/emojibase-data-18.0.0.txt', sha256: 'ed4ce308e36222a8fef17fe4a2bd0cd22d5571dd14f602a483e0a7be1b9de645' },
 }];
 const [root] = JSON.parse(readFileSync(0, 'utf8'));
 const components = new Map();

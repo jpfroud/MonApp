@@ -1,4 +1,5 @@
 import type { BoardObject } from './model';
+import type { PageIcon } from './icon-library/pdf-icons.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameBox } from '../server/frame-appearance.mjs';
@@ -9,7 +10,7 @@ type PageRenderer = (
   area: PageArea,
   referenceScene: readonly BoardObject[],
   maxSide: number,
-) => Promise<{ image: Blob; width: number; height: number }>;
+) => Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[] }>;
 export type PdfProgress = (done: number, total: number) => void;
 type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
@@ -87,9 +88,11 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
   for (const [index, { title, render }] of pages.entries()) {
     const page = layouts[index];
     let ratio = 0;
+    const icons = new Map<string, PageIcon>();
     for (const [position, tile] of page.tiles.entries()) {
       progress?.(done++, total);
-      const { image, width, height } = await render(tile.area, Math.max(tile.width, tile.height));
+      const { image, width, height, icons: apart = [] } = await render(tile.area, Math.max(tile.width, tile.height));
+      for (const icon of apart) icons.set(icon.id, icon);
       if (image.type !== 'image/jpeg' || image.size === 0 ||
         !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error('Le rendu d’une page PDF est indisponible.');
@@ -114,6 +117,12 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
       // Sans nom, jsPDF compare la première moitié des fichiers et confondrait deux images identiques en haut.
       pdf!.addImage(new Uint8Array(await image.arrayBuffer()), 'JPEG', place.x * ratio, place.y * ratio,
         place.width * ratio, place.height * ratio, `page-${index}-${position}`, 'NONE');
+    }
+    // Par-dessus toutes les images de la page : une icône peut en chevaucher plusieurs.
+    if (icons.size) {
+      const { drawPdfIcons } = await import('./icon-library/pdf-icons.ts');
+      const { area } = pages[index];
+      drawPdfIcons(pdf!, icons.values(), area, pdf!.internal.pageSize.getWidth() / area.w);
     }
   }
   return pdf!.output('blob');

@@ -59,7 +59,8 @@ import PhotoMenu, { photoAnchor } from './board-shell/PhotoMenu';
 import { pickPhoto } from './images/pick-photo';
 import { fitToView, keepInView } from './view-fit';
 import { useTapSelection } from './board-shell/use-tap-selection';
-import { emojiImage } from './board-shell/emojis';
+import { focusPanel } from './board-shell/focus-panel';
+import { emojiImage } from './emoji/emoji-image';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
 import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
@@ -353,7 +354,7 @@ import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch,
 import { readFoldedBranches, rememberFoldedBranches } from './mind-map-tools/folded-branches';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
-import ActivityLog from './activity-log/ActivityLog';
+import ActivityLog, { type RecoveryBatch } from './activity-log/ActivityLog';
 import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import { datedVersionName } from './versions/version-name';
@@ -2500,7 +2501,7 @@ type GridStickyFollower = {
   createdRevision?: number;
   replaced?: true;
 };
-interface RecoveryAttempt { scope: string; order: number; committed: boolean; canReveal: () => boolean }
+interface RecoveryAttempt { scope: string; order: number; committed: boolean; canReveal: () => boolean; together?: RecoveryBatch }
 const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
 ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
@@ -4935,8 +4936,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       undo: [{ kind: 'delete', objectId: operation.object.id, expectedCreatedRevision: afterRevision }],
       redo: [{ kind: 'create', object: operation.object }], atomic: false, order: attempt.order, afterRevision,
     };
-    setUndoHistory(history => [...history, restored].sort((first, second) => first.order - second.order).slice(-50));
+    const { together } = attempt;
+    // Un lot récupéré s’annule d’un geste.
+    setUndoHistory(history => {
+      const started = together && history.find(({ order }) => order === attempt.order);
+      return started ? history.map(entry => entry !== started ? entry : { ...entry, undo: [...restored.undo, ...entry.undo],
+        redo: [...entry.redo, ...restored.redo], afterRevision: Math.max(entry.afterRevision ?? 0, afterRevision) })
+        : [...history, restored].sort((first, second) => first.order - second.order).slice(-50);
+    });
     setRedoHistory([]);
+    // La vue ne saute pas d’un objet à l’autre : le lot se dit une fois, à la fin.
+    if (together) return;
     setNotice('Objet récupéré sur le tableau.');
     if (attempt.canReveal()) setRecoveredObject({ id: operation.object.id, revision: afterRevision, attempt });
   }, [sync]);
@@ -11843,7 +11853,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, redoPrivateNote, stepOvertaken]);
   useLayoutEffect(() => { again.current = { undo: performUndo, redo: performRedo }; });
 
-  async function recoverHistoryObject(entry: ActivityEntry, operationId: string) {
+  async function recoverHistoryObject(entry: ActivityEntry, operationId: string, together?: RecoveryBatch) {
     const draftScope = sync.draftScope;
     if (!canEdit || !sync.ready || !sync.writeAllowed || !draftScope || sync.pendingByObject.has(entry.objectId)) {
       throw new Error('Attendez la synchronisation de l’objet avant de le récupérer.');
@@ -11854,7 +11864,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const context = contextWriteSession.current;
     const canReveal = () => context !== undefined && contextWriteSession.current === context
       && selectionContext.current === selection && selection.panel === 'history' && viewCenter.current === view;
-    const attempt = attempts.get(operationId) ?? { scope: draftScope, order: ++sync.historyOrder, committed: false, canReveal };
+    const order = together?.order ?? ++sync.historyOrder;
+    if (together) together.order = order;
+    const attempt = attempts.get(operationId) ?? { scope: draftScope, order, committed: false, canReveal, together };
     attempts.set(operationId, attempt);
     const oldest = attempts.keys().next().value;
     if (attempts.size > 100 && oldest) attempts.delete(oldest);
@@ -14813,7 +14825,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const work = beginPictureExport('Préparation du PDF');
     try {
       const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
-      const look = exportLook(fill);
+      const look = { ...exportLook(fill), iconsApart: new Map() };
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
@@ -14852,7 +14864,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setExportingPdf(true);
     const work = beginPictureExport('Préparation du PDF');
     try {
-      const look = exportLook(fill);
+      const look = { ...exportLook(fill), iconsApart: new Map() };
       const output = exportOutput({ objects, suffix: '-zones', selection: true });
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(withoutCovered(objects, coveredSteps.hidden), frames, (page, area, referenceScene, side) => {
@@ -17351,14 +17363,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (chosenToolPanel === 'library') setLibrarySaved('');
   }, [chosenToolPanel, toolPanelsAvailable]);
   useLayoutEffect(() => {
-    if (!toolPanel || !focusToolPanel.current) return;
+    const byKeyboard = focusToolPanel.current;
     focusToolPanel.current = false;
-    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
-    // Au doigt, la recherche est laissée de côté : le clavier de l’écran s’ouvrirait par-dessus le contenu.
-    const host = toolPanelHost.current;
-    const search = matchMedia('(pointer: coarse)').matches ? null : host?.querySelector<HTMLElement>('.tool-panel__search input');
-    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? search
-      ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    if (!toolPanel) return;
+    focusPanel(toolPanelHost.current, byKeyboard);
   }, [toolPanel]);
 
   const closeToolPanel = useCallback((restoreFocus = false) => {
@@ -19739,7 +19747,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
         boardOwner && { label: 'Historique des versions', icon: <History size={16}/>, opensDialog: true, run: () => setDialog('version-history') },
-        { label: 'Neige', checked: snowing, disabled: stillness, title: stillness ? 'Votre appareil demande moins d’animations.' : 'Pour vous seul', run: () => setSnowing(value => !value) },
+        { label: 'Neige', checked: snowing, disabled: stillness && !snowing, title: stillness ? 'Votre appareil demande moins d’animations.' : 'Pour vous seul', run: () => setSnowing(value => !value) },
       ],
       [
         boardOwner && { label: 'Archiver', icon: <Archive size={16}/>, opensDialog: true, danger: true, run: () => setDialog('archive') },
@@ -20536,7 +20544,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPhotoMenu(undefined);
             if (restoreFocus) photoMenu.focus({ preventScroll: true });
           }}/>}
-          {toolPanel === 'images' && <ImagesPanel objects={objects} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
+          {toolPanel === 'images' && <ImagesPanel objects={objects} accountId={user.id} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
             drop={files => { setToolPanel(null); void dropLocalImages(files, getViewCenter()); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tableChoiceAvailable} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
@@ -20764,7 +20772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
         {panel === 'history' && <ActivityLog boardId={board.id} accountId={user.id} revision={revision} objects={objects} covered={coveredSteps.hidden}
           describe={objectLabel} request={request} canRecover={canEdit && status === 'live'}
-          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}/>}
+          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject} report={setNotice}/>}
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} section={workshopSection} boardId={board.id}
           role={board.role} facilitator={facilitating} shared={sync.facilitation} accountId={user.id}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}

@@ -1,3 +1,4 @@
+import { focusPanel as focusPanelContent } from '../board-shell/focus-panel';
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
@@ -271,11 +272,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setPanel(id);
   }
   useLayoutEffect(() => {
-    if (!panel || !focusPanel.current) return;
+    const byKeyboard = focusPanel.current;
     focusPanel.current = false;
-    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
-    (panelHost.current?.querySelector<HTMLElement>('.tool-panel__body button:enabled')
-      ?? panelHost.current?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    if (panel) focusPanelContent(panelHost.current, byKeyboard);
   }, [panel]);
 
   // Le clavier agit sur le tableau dès l’ouverture.
