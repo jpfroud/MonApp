@@ -147,3 +147,10 @@ test('the cost of the map grows like the number of objects, not faster', () => {
   // Huit fois plus d’objets : 8 en proportion, 64 si chacun parcourait tous les autres.
   assert.ok(large < 10 * small, `${small} lectures, puis ${large}`);
 });
+
+test('des crochets se devinent à leurs seuls traits', () => {
+  const strokes = paint([{ id: 'a', type: 'rect', shape: 'rectangle', figure: 'brackets', x: 0, y: 0, w: 200, h: 100, fill: '#ffffff00', stroke: '#112233' }], 1)
+    .filter(({ kind }) => kind === 'stroke');
+  assert.equal(strokes.length, 2);
+  for (const { path } of strokes) assert.ok(Math.max(...path.map(([x]) => x)) - Math.min(...path.map(([x]) => x)) < 60);
+});

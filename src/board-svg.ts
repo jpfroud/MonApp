@@ -19,7 +19,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
-import { figureDetails, isFigure, shownShape } from './figure-shapes.ts';
+import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
@@ -98,7 +98,7 @@ function shapeElement(object: BoardObject, attrs: string) {
   const place = (vertices: readonly (readonly [number, number])[]) => vertices.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ');
   const details = (isFigure(shape) && figureDetails[shape] || []).map(({ points: drawn, closed }) => closed ? `<polygon points="${place(drawn)}" ${attrs}/>`
     : `<polyline points="${place(drawn)}" ${attrs.replace(/fill="[^"]*"/u, 'fill="none"')}/>`).join('');
-  if (points) return `<polygon points="${place(points)}" ${attrs}/>${details}`;
+  if (points) return `<polygon points="${place(points)}" ${bareFigure(shape) ? attrs.replace(/ stroke="[^"]*"/u, '') : attrs}/>${details}`;
   return `<rect ${rect(object, shape === 'rounded-rectangle' ? 10 : 0)} ${attrs}/>`;
 }
 

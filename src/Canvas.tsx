@@ -105,7 +105,7 @@ import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
-import { figureDetails, isFigure, shownShape } from './figure-shapes';
+import { bareFigure, figureDetails, isFigure, shownShape } from './figure-shapes';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -1365,7 +1365,7 @@ function drawObject(
       }
       if (strokeWidth && (!pictureReady || object.stroke)) {
         if (bpmn) strokeBpmn(context, bpmn, strokeWidth);
-        else {
+        else if (!isShape || !bareFigure(shownShape(object))) {
           if (isFrame) context.setLineDash(frameOutlineDash(object.linePattern ?? 'solid', strokeWidth));
           context.stroke();
           if (isFrame) context.setLineDash([]);
