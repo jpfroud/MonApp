@@ -69,7 +69,7 @@ export default function VotingBar({ voting, objects, touch, shown, steps, openRe
     {fewVoters(round.voters) && <p className="field-hint"><strong>{fewVotersWarning}</strong></p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="facilitation-actions">
-      <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>Continuer</button>
+      <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>Annuler</button>
       <button type="button" className="button button-primary" disabled={busy} onClick={() => void voting.perform({ action: 'close', id: round.id }).then(closed => {
         if (!closed) return;
         setCloseAnchor(null);
