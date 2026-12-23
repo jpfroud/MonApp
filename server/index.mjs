@@ -15,6 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { organizationVisitorOptionsInput } from './organization-visitor-options.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -1159,7 +1160,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1282,6 +1283,23 @@ export function createMonAppServer({
         const input = await readJson(request, false, 1024);
         requirePrincipalSession(request, principal);
         return json(response, 200, { palette: store.organizationColorPalette.change(organizationId, principal, input) });
+      }
+      if (section === 'visitor-options') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'visitor_link_account_changed', 'Rouvrez ce réglage avec le compte actif.');
+        }
+        if (method === 'GET') return json(response, 200, { options: store.organizationVisitorOptions.read(organizationId, principal) });
+        if (visitorOrigin) requireCanonicalOrigin(request, visitorOrigin);
+        const input = organizationVisitorOptionsInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const options = store.organizationVisitorOptions.change(organizationId, principal, input);
+        if (options.revision !== input.expectedRevision) {
+          visitorLive?.invalidate();
+          live.refreshVisitorLinks(organizationId);
+        }
+        return json(response, 200, { options });
       }
       if (section === 'visitor-link-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -2224,13 +2242,13 @@ export function createMonAppServer({
           if (commentCapabilities) requireVisitorCommentAccount(request, user.id);
           const link = store.visitorLinks.current(boardId, user.id, principal);
           const commentAvailable = commentCapabilities && visitorContributionEnabled && store.visitorLinks.eligible(boardId, user.id, 'contribute');
-          const token = link && store.visitorLinks.recall(boardId, user.id, principal);
+          const token = link && store.visitorLinks.recall(boardId, user.id, link.id, principal);
           return json(response, 200, { link, ...(token && { token }), ...(commentAvailable && { noteCommentsAvailable: true }),
-            ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true }) });
+            ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true, maxHours: store.visitorLinks.maximumHours(boardId) }) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          const { lifetime, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
+          const { end, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
           if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
@@ -2242,13 +2260,13 @@ export function createMonAppServer({
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role,
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, end, secret, role,
             { principal, expectedBasis, noteComments, maxSessions }));
         }
         if (method === 'PATCH' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const linkId = identifier(segment(itemId));
-          const { lifetime, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
+          const { end, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
@@ -2256,7 +2274,7 @@ export function createMonAppServer({
           const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
           if (response.destroyed) return;
           requirePrincipalSession(request, principal);
-          const link = store.visitorLinks.change(boardId, user.id, linkId, { lifetime, secret }, principal);
+          const link = store.visitorLinks.change(boardId, user.id, linkId, { end, secret }, principal);
           visitorLive?.invalidate();
           return json(response, 200, { link });
         }

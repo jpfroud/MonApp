@@ -1,3 +1,4 @@
+import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
@@ -20,7 +21,10 @@ const organizationContributionPrefix = 'oc1.';
 const versionPattern = /^[a-f0-9]{64}$/u;
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/iu;
-const durations = new Set([1, 24, 168]);
+/** Une session dure au plus sept jours, même par un lien d’un an : une place abandonnée se libère. */
+const longestSession = 7 * 24 * 60 * 60 * 1000;
+const tooLong = maxHours => new RequestError(409, 'visitor_link_too_long',
+  `Ce lien visiteur peut durer ${maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`} au plus, à partir de sa création.`);
 const oneHour = 60 * 60 * 1000;
 const standardSessionLimit = 50;
 const largeWorkshopSessionLimit = 120;
@@ -95,23 +99,36 @@ export function visitorLinkOrigin(env, secureCookies) {
   return url.origin;
 }
 
+/** Une durée en heures, ou une date. L’heure du serveur et le maximum s’appliquent à l’écriture. */
+function linkEnd(durationHours, expiresAt) {
+  const refused = () => invalid('Durée du lien visiteur invalide.');
+  if ((durationHours === undefined) === (expiresAt === undefined)) throw refused();
+  if (expiresAt === undefined) {
+    if (!Number.isSafeInteger(durationHours) || durationHours < 1 || durationHours > longestMaximumHours) throw refused();
+    return durationHours * oneHour;
+  }
+  const until = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+  if (!Number.isSafeInteger(until) || new Date(until).toISOString() !== expiresAt) throw refused();
+  return { until };
+}
+
 export function visitorLinkIssue(input) {
-  const { durationHours, passphrase, role = 'read', noteComments = false, maxSessions = standardSessionLimit } = requireRecord(input);
-  if (Object.keys(input).some(key => !['durationHours', 'passphrase', 'role', 'noteComments', 'maxSessions'].includes(key)) || !durations.has(durationHours)
+  const { durationHours, expiresAt, passphrase, role = 'read', noteComments = false, maxSessions = standardSessionLimit } = requireRecord(input);
+  if (Object.keys(input).some(key => !['durationHours', 'expiresAt', 'passphrase', 'role', 'noteComments', 'maxSessions'].includes(key))
     || (role !== 'read' && role !== 'contribute') || typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) {
     throw invalid('Durée ou rôle du lien visiteur invalide.');
   }
   if (!sessionLimits.has(maxSessions)) throw invalid('Capacité du lien visiteur invalide.');
-  return { lifetime: durationHours * oneHour, passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }),
+  return { end: linkEnd(durationHours, expiresAt), passphrase: passphrase === undefined ? null : visitorPassword(passphrase, { creating: true }),
     role, noteComments, maxSessions };
 }
 
 /** Durée comptée à partir de maintenant ; phrase remplacée, posée, ou retirée par `null`. */
 export function visitorLinkChange(input) {
-  const { durationHours, passphrase, ...rest } = requireRecord(input);
-  if (Object.keys(rest).length || (durationHours === undefined) === (passphrase === undefined)
-    || (durationHours !== undefined && !durations.has(durationHours))) throw invalid('Réglage du lien visiteur invalide.');
-  return { lifetime: durationHours === undefined ? undefined : durationHours * oneHour,
+  const { durationHours, expiresAt, passphrase, ...rest } = requireRecord(input);
+  const dated = durationHours !== undefined || expiresAt !== undefined;
+  if (Object.keys(rest).length || dated === (passphrase !== undefined)) throw invalid('Réglage du lien visiteur invalide.');
+  return { end: dated ? linkEnd(durationHours, expiresAt) : undefined,
     passphrase: typeof passphrase === 'string' ? visitorPassword(passphrase, { creating: true }) : passphrase };
 }
 
@@ -406,6 +423,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   const setSecret = db.prepare(`INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)
     ON CONFLICT (link_id) DO UPDATE SET salt = excluded.salt, digest = excluded.digest`);
   const deleteLinkSessions = db.prepare('DELETE FROM board_visitor_sessions WHERE link_id = ?');
+  const deleteExpiredSessions = db.prepare('DELETE FROM board_visitor_sessions WHERE link_id = ? AND expires_at <= ?');
   const deleteLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND id = ?');
   const deleteBoard = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ?');
   const deleteOwner = db.prepare('DELETE FROM board_visitor_links WHERE owner_id = ?');
@@ -533,6 +551,15 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     }
     requireCurrentSession(actorId, principal.sessionHash, now());
     return guard;
+  }
+
+  /** Prolongé, un lien garde son adresse : le maximum se compte alors depuis sa création, `since`. */
+  function expiryOf(boardId, end, time, since = time) {
+    const maxHours = organizationPolicy.maximumHours(boardId);
+    const expiresAt = end.until ?? time + end;
+    if (expiresAt <= time) throw invalid('Choisissez une date de fin à venir.');
+    if (expiresAt > time + maxHours * oneHour) throw tooLong(maxHours);
+    return Math.min(expiresAt, since + maxHours * oneHour);
   }
 
   function requireVacantLink(boardId, actorId, time, role, principal) {
@@ -817,11 +844,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       }, 'DEFERRED');
     },
     /** L’adresse du lien en service, pour son propriétaire seul. Rien si elle ne se recalcule plus, ou si le lien ne sert plus. */
-    recall(boardId, actorId, principal) {
+    recall(boardId, actorId, linkId, principal) {
       return transaction(() => {
         const guard = authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
-        if (!row || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
+        if (row?.id !== linkId || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
         const token = linkKey.recall(row.id);
         return token && matchesLink(row, token, row.protected, guard) ? token : null;
       }, 'DEFERRED');
@@ -829,7 +856,9 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     prepareIssue(boardId, actorId, role = 'read', principal) {
       return transaction(() => requireVacantLink(boardId, actorId, now(), role, principal)?.stamp ?? null, 'DEFERRED');
     },
-    create(boardId, actorId, lifetime, secret = null, role = 'read',
+    /** Durée la plus longue offerte à ce tableau, en heures. */
+    maximumHours: boardId => organizationPolicy.maximumHours(boardId),
+    create(boardId, actorId, end, secret = null, role = 'read',
       { principal, expectedBasis, noteComments = false, maxSessions = standardSessionLimit } = {}) {
       if (typeof noteComments !== 'boolean' || (noteComments && role !== 'contribute')) throw invalid('Option de commentaire invalide.');
       if (!sessionLimits.has(maxSessions)) throw invalid('Capacité du lien visiteur invalide.');
@@ -841,7 +870,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const id = randomUUID();
         const token = linkKey.issue(id);
         const contribution = role === 'contribute';
-        const link = { id, created_at: time, expires_at: time + lifetime,
+        const link = { id, created_at: time, expires_at: expiryOf(boardId, end, time),
           protected: Boolean(secret), contribution, noteComments, max_sessions: maxSessions };
         insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret, Boolean(guard)), token), time, link.expires_at);
         if (secret) insertSecret.run(link.id, secret.salt, secret.digest);
@@ -854,11 +883,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     },
     requireLink(boardId, actorId, linkId, principal) { transaction(() => ownedLink(boardId, actorId, linkId, principal), 'DEFERRED'); },
     /** Même adresse, nouveau réglage. Une nouvelle phrase ferme les visites en cours : chacun la saisit. */
-    change(boardId, actorId, linkId, { lifetime, secret }, principal) {
+    change(boardId, actorId, linkId, { end, secret }, principal) {
       return transaction(() => {
         const row = ownedLink(boardId, actorId, linkId, principal);
-        const expiresAt = lifetime === undefined ? row.expires_at : now() + lifetime;
-        if (lifetime !== undefined) setExpiry.run(expiresAt, linkId);
+        const expiresAt = end === undefined ? row.expires_at : expiryOf(boardId, end, now(), row.created_at);
+        if (end !== undefined) setExpiry.run(expiresAt, linkId);
         // L’empreinte de l’adresse dit si le lien est né protégé, et l’adresse n’est pas connue ici.
         if (secret === null) throw new RequestError(409, 'visitor_link_replacement_required', 'Pour retirer la phrase secrète, créez un nouveau lien.');
         if (secret) {
@@ -889,15 +918,16 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       return transaction(() => {
         const time = now();
         const link = linkForToken(token, time);
-        const maxAgeSeconds = Math.floor((link.expires_at - time) / 1000);
+        const sessionEnd = Math.min(link.expires_at, time + longestSession);
+        const maxAgeSeconds = Math.floor((sessionEnd - time) / 1000);
         if (maxAgeSeconds < 1) throw notAvailable();
         const previous = activeSession(previousHash, null, time);
-        const expiresAt = isoDate(link.expires_at);
-        const admission = { linkId: link.id, expiresAt, ...contributionRole(link) };
-        if (previous?.link_id === link.id) return { ...admission, token: null, maxAgeSeconds: 0 };
+        const admission = { linkId: link.id, expiresAt: isoDate(sessionEnd), ...contributionRole(link) };
+        if (previous?.link_id === link.id) return { ...admission, expiresAt: isoDate(previous.expires_at), token: null, maxAgeSeconds: 0 };
         if (link.salt && (verified?.linkId !== link.id || verified.salt !== link.salt || verified.digest !== link.digest)) {
           throw visitorPassphraseRequired();
         }
+        deleteExpiredSessions.run(link.id, time);
         if (sessionCount.get(link.id, time).total >= (link.max_sessions ?? standardSessionLimit)) {
           throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
         }
@@ -907,7 +937,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           : link.contribution ? contributionSessionPrefix : link.salt ? protectedSessionPrefix : '';
         const sessionHash = link.organization_id ? organizationSessionHash(prefix, session)
           : link.contribution ? contributionSessionHash(session) : hash(link.salt ? 'protected-session' : 'session', session);
-        insertSession.run(sessionHash, link.id, link.expires_at);
+        insertSession.run(sessionHash, link.id, sessionEnd);
         return { ...admission, token: `${prefix}${session}`, maxAgeSeconds };
       });
     },
