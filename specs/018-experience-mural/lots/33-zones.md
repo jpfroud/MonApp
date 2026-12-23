@@ -122,4 +122,9 @@
 
 **Contrôles du canevas borné**, 23 décembre 2026 : 382 essais produit des fichiers concernés, aucun échec, 30 ignorés faute de réglage ; sous Chromium, Firefox et WebKit, cinq fichiers de parcours, aucun échec ; douze autres sous Chromium, aucun échec. Pas essayé : une vraie version précédente. Constat laissé : « Tout sélectionner » et le parcours au clavier restent sur le canevas ; un objet sorti se choisit au clic ou par un cadre de sélection tant qu’on le voit, sinon par « Voir hors limites » ou la recherche.
 
+**Relecture de sécurité du canevas borné** (`enterprise-security-reviewer`, lecture seule) : rien de bloquant. Corrigés avec leur essai : montrer une étape du plan pendant une présentation ne tenait pas compte de la place du cadre ; le centre calculé pouvait dépasser la limite du serveur. Notés :
+
+- Une page ouverte avant la mise à jour, qui ne montre pas un cadre placé ailleurs, peut le remplacer par un cadre à l’origine sans conflit. Seul le propriétaire du tableau le peut, et cela se refait en un geste. La refuser demanderait un marqueur dans la requête.
+- Par HTTP, cette ancienne page reçoit quand même le centre ; elle peut alors annoncer un échec au lieu d’un conflit. Pas essayé avec une vraie version précédente.
+
 **À dire dans le guide de la préversion.** La version `856a63a` ne sait ni déplacer ni copier une grille qui tient autre chose que des post-it, et montre à l’origine un canevas borné placé ailleurs.

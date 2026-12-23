@@ -51,7 +51,8 @@ export function canvasAroundContent(objects: readonly BoardObject[], { width, he
     return { x: left, y: top, w: right - left, h: bottom - top };
   };
   const centered = (at: Point): BoardCanvasBounds => {
-    const [x, y] = [Math.round(at.x) || 0, Math.round(at.y) || 0];
+    // Même limite que `server/board-canvas-bounds.mjs` : le centre d’un objet posé tout au bord peut la dépasser.
+    const [x, y] = [at.x, at.y].map(value => Math.min(1e8, Math.max(-1e8, Math.round(value))) || 0);
     return x || y ? { width, height, x, y } : { width, height };
   };
   // Les bords peuvent dépasser quand les milieux tiennent : aucun objet n’est alors dehors, on centre sur les milieux.

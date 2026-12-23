@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { isBoardCanvasBounds } from '../../server/board-canvas-bounds.mjs';
 
 registerHooks({ resolve(specifier, context, next) {
   try { return next(specifier, context); }
@@ -39,4 +40,10 @@ test('une ligne attachée compte là où on la voit', () => {
   const scene = [note('a', 2700, 900), note('b', 3200, 900), line];
   const frame = canvasAroundContent(scene, size);
   assert.equal(objectsOutsideCanvas(scene, frame), 0);
+});
+
+test('le centre reste accepté par le serveur, même pour un objet posé tout au bord', () => {
+  const placed = canvasAroundContent([{ id: 'bord', type: 'sticky', text: '', x: 1e8, y: -1e8, w: 200, h: 200 }], { width: 640, height: 480 });
+  assert.deepEqual(placed, { width: 640, height: 480, x: 1e8, y: -99_999_900 });
+  assert.equal(isBoardCanvasBounds(placed), true);
 });

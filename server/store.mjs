@@ -6283,12 +6283,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId) || replicationRestricted(board)) return null;
         const source = presentationOutline.pinnedObject(boardId, id, generation, kind);
         if (!source || !Number.isFinite(source.w) || !Number.isFinite(source.h) || source.w <= 0 || source.h <= 0) return null;
-        const limits = boardCanvasBounds.read(boardId).bounds;
-        if (limits) {
-          const box = rotatedShapeBounds(source);
-          const { width, height } = limits;
-          if (box.x < -width / 2 || box.y < -height / 2 || box.x + box.w > width / 2 || box.y + box.h > height / 2) return null;
-        }
+        if (!fitsOnCanvas(boardCanvasBounds.read(boardId).bounds, rotatedShapeBounds(source))) return null;
         return { id, generation, sourceRevision: board.revision, ...(kind !== 'sticky' && { kind }) };
       }, 'DEFERRED');
     },
