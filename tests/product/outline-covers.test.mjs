@@ -403,7 +403,8 @@ test('whoever does not facilitate hides nothing either, so any accepted change c
   const area = object('frame', 'Séance', { x: 0, y: 0, w: 600, h: 400 });
   const root = object('frame', 'Corrigé', { x: 40, y: 40, w: 300, h: 300 });
   const step = { ...root, frameParentId: area.id };
-  const answer = object('sticky', 'Réponse', { x: 60, y: 60, w: 100, h: 100, frameParentId: step.id });
+  // Rangée à côté de l’étape et posée dessus : seule sa place la cache, et la liaison avec elle.
+  const answer = object('sticky', 'Réponse', { x: 60, y: 60, w: 100, h: 100, frameParentId: area.id });
   const link = object('connector', 'Barème', { x: 160, y: 110, w: 260, h: 1, fromId: answer.id });
   const free = object('sticky', 'Question', { x: 1_000, y: 60, w: 100, h: 100 });
   const f = await fixture(t, [area, root, answer, link, free]);
