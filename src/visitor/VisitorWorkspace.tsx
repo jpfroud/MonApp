@@ -37,7 +37,7 @@ import Celebration from '../Celebration';
 import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
-import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
+import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
@@ -488,10 +488,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setMenu(false);
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
-  const more = touch && selection.length > 0 && <button key="more" type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
+  const more = touch && selection.length > 0 && <>
+    {selection.some(object => !object.locked) && <BarAction label="Supprimer" icon={<Trash2 size={18} aria-hidden="true"/>} run={() => gestures.remove()}/>}
+    <button type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
     aria-label="Autres actions" title="Autres actions" aria-expanded={Boolean(context?.anchor)}
     onClick={event => { const { left, bottom: top } = event.currentTarget.getBoundingClientRect();
-      openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>;
+      openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>
+  </>;
   const armed = canEdit && !panel && !drawing && (shownTool === 'rect' ? shapeOptions[shape] : lens.get(shownTool));
 
   return <div className={`board-app${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}${focused ? ' is-canvas-only' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-visitor>

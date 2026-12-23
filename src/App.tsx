@@ -17195,8 +17195,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
       {lock}
     </BarGroup>;
-    const more = canvasTouchInput && <SelectionMenuButton key="more" label={selectionMenuLabel} large onActivate={openSelectionMenu}
-      expanded={Boolean(boardContext?.anchor && selectionContextValid)}/>;
     const content = selectedIds.length > 1 ? <>
       {arrangementControls()}
       {formatGroup && (canFormatStickySelection ? noteGroupControls(formatGroup) : canFormatMindMapSelection ? nodeGroupControls() : mixedGroupControls(formatGroup))}
@@ -17211,12 +17209,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)
                 : selected?.type === 'pen' && lockTarget && !selected.locked ? drawingControls(selected)
                   : toolbarReactionNote ? <BarGroup>{reactionControl()}</BarGroup> : null;
-    if (!lead && !content && !more) return;
-    return <>{lead}{content}{more}</>;
+    if (!lead && !content) return;
+    return <>{lead}{content}</>;
   }
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
-  const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
-  const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
+  const barShown = selectionToolbarEnabled && (!boardContext || boardContext.anchor);
+  const barControls = barShown ? selectionControls() : undefined;
+  // Au doigt, la corbeille et le menu restent à droite pendant que les autres commandes défilent.
+  const pinnedControls = barShown && canvasTouchInput ? <>
+    {canEdit && getSelection().some(object => !object.locked) && <BarAction label="Supprimer" icon={<Trash2 size={18} aria-hidden="true"/>} run={() => removeSelected()}/>}
+    <SelectionMenuButton label={selectionMenuLabel} large onActivate={openSelectionMenu} expanded={Boolean(boardContext?.anchor && selectionContextValid)}/>
+  </> : undefined;
+  const selectionToolbar = (barControls || pinnedControls) && <ObjectBar pinned={pinnedControls} focusCanvas={focusBoardSurface} request={barRequest}
     unsettled={() => sync.objectsDirty || scene.objects !== sync.publishedObjects || (scene.richTextFormats ?? sync.richTextFormats) !== sync.richTextFormats
       || (scene.tableTextFormats ?? sync.tableTextFormats) !== sync.tableTextFormats || (scene.textBackgrounds ?? sync.textBackgrounds) !== sync.textBackgrounds
       || Boolean(sync.richTextWrite || sync.richCellWrite || conversionFlight.current || shapeCopyFlight.current)

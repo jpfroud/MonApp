@@ -148,3 +148,34 @@ test.describe('ce que l’appui long laisse en paix', () => {
     expect(pasted.y).toBeGreaterThan(-20);
   });
 });
+
+for (const [size, viewport] of Object.entries({ 320: { width: 320, height: 640 }, 390: { width: 390, height: 844 }, 820: { width: 820, height: 1180 } })) {
+  test.describe(`barre d’objet à ${size} px`, () => {
+    test.use({ viewport, hasTouch: true, reducedMotion: 'reduce' });
+
+    test('la corbeille et « … » restent visibles, et un toucher supprime', async ({ page }) => {
+      const { over, tap, objects, notes } = await open(page);
+      await tap(over(1));
+      const trash = button(objectBar(page), 'Supprimer');
+      const more = objectBar(page).getByRole('button', { name: /^Plus d’actions/u });
+      await expect(trash).toBeVisible();
+      for (const control of [trash, more]) {
+        const box = await control.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+      const row = page.locator('.object-bar__row');
+      if (size !== '820') {
+        await expect(row).toHaveAttribute('data-more-after');
+        await expect(row).not.toHaveAttribute('data-more-before');
+        await page.screenshot({ path: test.info().outputPath('barre.png') });
+        await row.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+        await expect(row).toHaveAttribute('data-more-before');
+        await expect(row).not.toHaveAttribute('data-more-after');
+      } else await page.screenshot({ path: test.info().outputPath('barre.png') });
+      await trash.tap();
+      await expect.poll(async () => (await objects()).map(({ id }) => id)).toEqual([notes[0].id, notes[2].id]);
+    });
+  });
+}
