@@ -42,9 +42,9 @@ docker run --rm --network none -v "$package:/paquet:ro" -v "${TRIVY_CACHE:?}:/ca
   image --cache-dir /cache --offline-scan --skip-db-update --skip-java-db-update --skip-version-check --quiet \
   --format cyclonedx --input /paquet/canevif-linux-amd64.tar > "$out/SBOM-CANEVIF.cdx.json"
 
-# Les liens du guide mènent aux documents de ce commit, qu'il soit lu dans le paquet ou sur GitHub.
+# Les liens du guide mènent aux documents de ce commit, sans attendre la mise en ligne de la préversion.
 site=$(git -C "$repo" remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#https://github.com/\1#; s#\.git$##')
-sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s#\]\(([a-z-]+\.md)\)#](${site}/blob/$tag/docs/operations/\1)#g" \
+sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s~\]\(([a-z-]+\.md(#[^)]*)?)\)~](${site}/blob/$commit/docs/operations/\1)~g" \
   "${PREVERSION_GUIDE:-$source/docs/operations/guide-preversion.md}" | tr -d '\r' | sed -e "/^@CONTROLES@$/{r $checks" -e 'd}' > "$out/GUIDE-ESSAI-BASCULE.md"
 if grep -nE '@[A-Z]+@' "$out/GUIDE-ESSAI-BASCULE.md"; then echo 'Un repère du guide reste à remplir.'; exit 1; fi
 
