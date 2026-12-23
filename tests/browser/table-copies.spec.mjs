@@ -8,6 +8,16 @@ test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 const mime = 'application/x-monapp-selection';
 
+/** Le presse-papiers sans permission : l’événement est envoyé au canevas, avec son contenu ou pour le recevoir. */
+const clipboardEvent = (page, type, content) => canvas(page).evaluate((surface, { type, mime, content }) => {
+  const clipboardData = new DataTransfer();
+  if (content) clipboardData.setData('text/plain', content);
+  const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData });
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  surface.dispatchEvent(event);
+  return clipboardData.getData(mime);
+}, { type, mime, content });
+
 /** Un tableau aux colonnes typées, avec un calcul et une cellule en gras. */
 function typedTable(x, y, w, h, fields) {
   const columns = ['text', 'date', 'decimal', 'decimal'].map(kind => ({ id: randomUUID(), kind }));
@@ -140,7 +150,7 @@ test.describe('sur un écran large', () => {
   test('une zone se coupe avec son tableau mis en forme, revient, et se colle entière', async ({ page }) => {
     const zone = item('frame', 'Suivi', -600, -300, 560, 420);
     const table = typedTable(-560, -220, 440, 220, { frameParentId: zone.id });
-    const board = await setup(page, { objects: [zone, table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const board = await areaBoard(page, { objects: [zone, table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Libre', 100, -200, null], ['Suivi', -600, -300, null], ['Tableau', -560, -220, 'Suivi', complete]];
     await board.expectContents(rows);
     await page.mouse.click(...await board.point({ x: -300, y: 80 }));
@@ -160,7 +170,7 @@ test.describe('sur un écran large', () => {
     const card = item('card', 'Carte', -560, -240, 200, 120, { frameParentId: zone.id });
     const { text, ...mirror } = item('card', '', -320, -240, 200, 120, { frameParentId: zone.id, cardMirrorOf: card.id });
     const table = typedTable(-560, -80, 440, 160, { frameParentId: zone.id });
-    const board = await setup(page, { objects: [zone, card, mirror, table.object], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const board = await areaBoard(page, { objects: [zone, card, mirror, table.object], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Carte', -560, -240, 'Suivi'], ['Carte liée', -320, -240, 'Suivi'], ['Suivi', -600, -300, null], ['Tableau', -560, -80, 'Suivi', complete]];
     await board.expectContents(rows);
     await page.mouse.click(...await board.point({ x: -80, y: -100 }));
@@ -173,7 +183,7 @@ test.describe('sur un écran large', () => {
 
   test('une copie que quelqu’un a commentée reste, et les gestes d’avant s’annulent encore', async ({ page }) => {
     const table = typedTable(-500, -200, 440, 220);
-    const board = await setup(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const board = await areaBoard(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Libre', 100, -200, null], ['Tableau', -500, -200, null, complete]];
     await board.expectContents(rows);
     await page.mouse.click(...await board.point({ x: 180, y: -120 }));

@@ -45,11 +45,12 @@
 - Avec un texte ou une cellule mis en forme, on supprime 100 objets à la fois au plus, comme le serveur sait les rendre ; la page le dit. Avant, elle annonçait 200 et le serveur refusait.
 - **Une copie de post-it entre dans la grille de l’original.** Plusieurs copies forment un bloc après le dernier choisi, dans l’ordre de la grille ; dans une sélection mêlée, seules les copies de post-it rangés y entrent. Écarté : chaque copie après son original, qui sépare ce qu’on vient de copier.
 - Coller range après le dernier post-it choisi, à la fin si la grille est choisie ou couvre le milieu de la vue, et sous le pointeur avec « Coller ici ». Une grille verrouillée laisse la copie sur le tableau ; une grille pleine le dit. Retour en arrière : retirer les deux appels de `src/grid-note-copies.ts`.
+- `Maj+Entrée` termine aussi le titre d’une zone, parce qu’il ne montre qu’une ligne. Écarté : garder le retour à la ligne, qui cachait la suite. Un titre déjà enregistré n’est réécrit que si on le change. Retour en arrière : `fieldText` (`src/Canvas.tsx`).
 - Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** En cours. Livré le 22 décembre 2026 : les points 1 à 3.
+**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : les points 1 à 4.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -62,6 +63,9 @@
 | Supprimer ou couper un tableau aux cellules mises en forme, ou la zone qui le contient | Il part, et une annulation le rend tel quel. |
 | Supprimer une zone en grille | Le même choix que pour une zone libre : « Zone seule » ou « Zone et son contenu », même posée dans une autre zone. Supprimer la zone autour emporte aussi la grille. Une annulation rend tout à sa place. |
 | Dupliquer ou coller un post-it dans une grille | La copie se range juste après l’original, la grille s’étend, une annulation la resserre. |
+| Finir le titre d’une zone | `Entrée` ou `Maj+Entrée` le termine, comme `Échap` ou un clic à côté. Un titre tient sur une ligne : une ligne vide déjà enregistrée ne paraît plus, un texte collé sur plusieurs lignes tient sur une seule. |
 | Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
 
-Reste : les points 4 à 8.
+**Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
+
+Reste : les points 5 à 8.
