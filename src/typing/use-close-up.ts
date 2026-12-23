@@ -34,9 +34,14 @@ export function useCloseUp(edited: string | undefined, view: View) {
       const { target, move } = latest.current;
       if (same(target(), active.camera)) move(active.before);
     };
+    if (!latest.current.touched()) { leave(); return; }
     // Toucher le tableau termine la saisie : ce geste peut aussi déplacer la vue.
-    if (latest.current.touched()) window.addEventListener('pointerup', () => { window.setTimeout(leave); }, { capture: true, once: true });
-    else leave();
+    const controller = new AbortController();
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => {
+      controller.abort();
+      window.setTimeout(leave);
+    }, { capture: true, signal: controller.signal });
+    return () => controller.abort();
   }, [edited]);
 
   return (note: BoardObject, before: Camera, { width, height, top }: Room) => {

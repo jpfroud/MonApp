@@ -1,14 +1,37 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { PresentationQuizProps } from './PresentationQuiz';
 import type { BoardObject } from './model';
+import { useBarReveal } from './presentation/use-bar-reveal';
 import './presentation.css';
 
 const PresentationQuiz = lazy(() => import('./PresentationQuiz'));
 
 interface Props {
   frames: BoardObject[];
+  /** Étape affichée. Le tableau la tient, car le volet Plan la choisit aussi. */
+  currentId: string;
+  onCurrent: Dispatch<SetStateAction<string>>;
+  /** Titres du plan quand la présentation le suit, plutôt que l’ordre des zones. */
+  titles?: ReadonlyMap<string, string>;
+  plan?: { open: boolean; toggle: (origin: HTMLButtonElement) => void };
+  /** Rend le compte à rebours en cours, sinon le bouton reçu, qui permet de le lancer. `onShown` dit lequel des deux est affiché. */
+  renderTimer: (idle: ReactNode, onShown: (shown: boolean) => void) => ReactNode;
+  onTimer?: (origin: HTMLButtonElement) => void;
+  /** Un menu ouvert depuis la barre la garde affichée. */
+  busy?: boolean;
+  onCelebrate?: () => void;
+  /** Consigne de l’étape affichée, au-dessus de la barre. */
+  renderInstruction?: (frame: BoardObject) => ReactNode;
+  /** Reçoit la place de la barre et de la consigne : l’étape se cadre au-dessus. */
+  onDock?: (dock: HTMLDivElement | null) => void;
+  /** La personne vient de lancer la présentation : elle s’ouvre en plein écran. */
+  startFullscreen?: boolean;
   onFocus: (frame: BoardObject) => void;
+  /** Sans étape à montrer, la présentation cadre tout le tableau. */
+  onWhole: () => void;
   onExit: () => void;
+  /** Échap ; range d’abord ce qui est en main, puis quitte. */
+  onEscape: () => void;
   onReact?: (origin: HTMLButtonElement) => void;
   laserActive?: boolean;
   onLaser?: () => void;
@@ -27,12 +50,16 @@ const icons = {
   next: <path d="m9 6 6 6-6 6"/>,
   expand: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>,
   contract: <path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>,
-  close: <path d="m6 6 12 12M18 6 6 18"/>,
   react: <path d="M12 2c0 5.5 4.5 10 10 10-5.5 0-10 4.5-10 10 0-5.5-4.5-10-10-10 5.5 0 10-4.5 10-10Z"/>,
   laser: <><path d="m4 20 3.4-3.4m1.8-1.8L12 12m3-3 1.1-1.1"/><circle cx="18.5" cy="5.5" r="2.5"/></>,
   handoff: <><path d="M4 8h14m-4-4 4 4-4 4m6 4H6m4-4-4 4 4 4"/></>,
   canvas: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h7v6H7zm10 0h1m-1 3h1m-1 3h1"/></>,
   veil: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9v6m4-6v6"/></>,
+  timer: <><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.6 1.8M9.5 3h5"/></>,
+  celebrate: <><path d="m4 20 4.6-12 7.4 7.4z"/><path d="M13 3.5v2.2m6.5 1.8-2.2 1M20.5 14h-2.3M16.6 4l-.6 1.6"/></>,
+  plan: <path d="M9.5 6H20M9.5 12H20M9.5 18H20M4.2 4.8l1.3-.8v4.2M4 11h1.8L4 13.6h1.9M4 16.6h1.8v3.2H4"/>,
+  fold: <path d="m6 9 6 6 6-6"/>,
+  unfold: <path d="m6 15 6-6 6 6"/>,
   comments: <path d="M20 5H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v4l4-4h9a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1ZM7 9h10m-10 4h7"/>,
 };
 
@@ -48,12 +75,14 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
   const index = Math.max(0, frames.findIndex(frame => frame.id === current));
   if (key === 'Home') return frames[0]?.id ?? current;
   if (key === 'End') return frames.at(-1)?.id ?? current;
-  const direction = key === 'ArrowLeft' || key === 'PageUp' ? -1 : 1;
+  const direction = key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' ? -1 : 1;
   return frames[index + direction]?.id ?? current;
 }
 
-export default function Presentation({ frames, onFocus, onExit, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
+export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, busy = false, onCelebrate, renderInstruction, onDock,
+  startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
@@ -64,11 +93,12 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   const lastCommentsFocus = useRef<HTMLElement | null>(null);
   const lastQuizFocus = useRef<HTMLElement | null>(null);
   const previousOrder = useRef(frames.map(frame => frame.id));
-  const callbacks = useRef({ frames, onFocus, onExit, shared });
-  const [frameId, setFrameId] = useState(() => frames[0]?.id ?? '');
+  const callbacks = useRef({ frames, onFocus, onWhole, onEscape, onDock, shared });
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullscreenError, setFullscreenError] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [folded, setFolded] = useState(false);
+  const [dockHeight, setDockHeight] = useState(0);
   const [openCommentsKey, setOpenCommentsKey] = useState<string>();
   const activeIndex = Math.max(0, frames.findIndex(frame => frame.id === (shared?.frameId ?? frameId)));
   const active = shared ? frames.find(frame => frame.id === shared.frameId) : frames[activeIndex];
@@ -78,6 +108,10 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   const previousControl = useRef(controlsShared);
   const canNavigate = !shared || controlsShared;
   const veiled = shared?.veiled === true;
+  const noun = titles ? 'Étape' : 'Zone';
+  const stepName = (frame: BoardObject, index: number) => titles?.get(frame.id) ?? frameLabel(frame, index);
+  // Les notes appartiennent aux zones : une étape du plan peut aussi être un post-it, un texte ou une sous-zone.
+  const notable = active && renderNotes && (!titles || (active.type === 'frame' && active.frameParentId == null));
   const commentsKey = !veiled && comments?.available && active ? comments.key : undefined;
   const commentsOpen = commentsKey !== undefined && commentsKey === openCommentsKey;
   const quizKey = quiz && !veiled && !notesOpen && !commentsOpen
@@ -110,12 +144,30 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   const activeY = active?.y;
   const activeWidth = active?.w;
   const activeHeight = active?.h;
-  callbacks.current = { frames, onFocus, onExit, shared };
+  const planOpen = plan?.open === true;
+  callbacks.current = { frames, onFocus, onWhole, onEscape, onDock, shared };
 
+  useLayoutEffect(() => {
+    const box = dock.current;
+    if (!box) return;
+    callbacks.current.onDock?.(box);
+    const observer = new ResizeObserver(() => setDockHeight(box.offsetHeight));
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      callbacks.current.onDock?.(null);
+    };
+  }, []);
+
+  // Le plan ouvert, la consigne et la barre prennent de la place : l’étape se recadre dans ce qui reste.
   useEffect(() => {
     const frame = callbacks.current.frames.find(item => item.id === activeId);
     if (frame) callbacks.current.onFocus(frame);
-  }, [activeId, activeX, activeY, activeWidth, activeHeight]);
+    else if (!callbacks.current.shared) callbacks.current.onWhole();
+  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight]);
+
+  // Le navigateur refuse le plein écran sans geste récent : la présentation reste alors dans la fenêtre, sans message.
+  useEffect(() => { if (startFullscreen && document.fullscreenEnabled && !document.fullscreenElement) void enterFullscreen().catch(() => {}); }, []);
 
   useEffect(() => {
     const formerFocus = document.activeElement;
@@ -149,7 +201,16 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
     const predecessor = position >= 0 ? previous.slice(0, position).reverse().find(id => remains.has(id)) : undefined;
     const next = successor ?? predecessor ?? current[0] ?? '';
     if (next !== frameId) setFrameId(next);
-  }, [frameId, frames, shared]);
+  }, [frameId, frames, setFrameId, shared]);
+
+  // Le compte à rebours prend la place du bouton qui vient de le lancer : le clavier reste dans la barre.
+  const timerButton = onTimer && <button className="presentation__button" type="button" title="Minuteur" aria-label="Minuteur" onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
+  const [timed, setTimed] = useState(false);
+  const timer = renderTimer(timerButton, setTimed);
+  const bar = useBarReveal(controls, timed || busy || notesOpen || commentsOpen || veiled);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
+  }, [folded, timed]);
 
   useLayoutEffect(() => {
     if (controlsShared !== previousControl.current) controls.current?.focus({ preventScroll: true });
@@ -164,7 +225,11 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   useEffect(() => {
     function navigate(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest('dialog[open], .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open], .board-popover, .board-context-menu, .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
+      // Le volet Plan garde Échap, la saisie, ses menus, le déplacement au clavier et ↑ ↓ dans sa liste. Ailleurs, les flèches changent d’étape.
+      if (event.target instanceof Element && event.target.closest('.side-panel')
+        && (event.key === 'Escape' || event.target.closest('input, textarea, select, [role=menu], .presentation-outline-grip')
+          || (['ArrowUp', 'ArrowDown'].includes(event.key) && event.target.closest('.presentation-sequence-list')))) return;
       if (event.target instanceof Element && event.target.closest('.presentation__comments')) {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -186,11 +251,13 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
-        callbacks.current.onExit();
+        callbacks.current.onEscape();
         return;
       }
       if (event.target === selection.current) return;
-      if (!['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return;
+      // Une longue consigne défile sous les flèches ; ← et → changent toujours d’étape.
+      if (event.target instanceof Element && event.target.closest('.step-instruction') && !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       const { frames: currentFrames, shared: live } = callbacks.current;
@@ -200,33 +267,37 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
 
     window.addEventListener('keydown', navigate, true);
     return () => window.removeEventListener('keydown', navigate, true);
-  }, []);
+  }, [setFrameId]);
+
+  async function enterFullscreen() {
+    const target = controls.current?.closest('.board-app') ?? document.documentElement;
+    fullscreenTarget.current = target;
+    try {
+      await target.requestFullscreen();
+      // La présentation a pu se fermer pendant le passage en plein écran.
+      if (!controls.current && document.fullscreenElement === target) await document.exitFullscreen();
+    } catch (error) {
+      fullscreenTarget.current = null;
+      throw error;
+    }
+  }
 
   async function toggleFullscreen() {
-    const target = controls.current?.closest('.board-app') ?? document.documentElement;
     setFullscreenError(false);
     try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        fullscreenTarget.current = null;
-      } else {
-        fullscreenTarget.current = target;
-        await target.requestFullscreen();
-        if (!controls.current && document.fullscreenElement === target) await document.exitFullscreen();
-      }
-    } catch {
+      if (!document.fullscreenElement) return await enterFullscreen();
+      await document.exitFullscreen();
       fullscreenTarget.current = null;
-      if (controls.current) setFullscreenError(true);
-    }
+    } catch { if (controls.current) setFullscreenError(true); }
   }
 
   const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? 'Projection en pause.' : active ? `Zone ${position + 1} sur ${frameCount} · ${frameLabel(active, position)}` : shared ? 'Chargement de la zone…' : 'Aucune zone à présenter.'}
+        {veiled ? 'Projection en pause.' : active ? `${noun} ${position + 1} sur ${frameCount} · ${stepName(active, position)}` : shared ? 'Chargement de la zone…' : 'Tableau entier'}
       </p>
-      {!veiled && notesOpen && active && renderNotes && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
+      {!veiled && notesOpen && notable && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
         {renderNotes(active)}
       </section>}
@@ -240,36 +311,43 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
       }}>
         <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
       </div>}
-      <div className="presentation__controls">
-        <button className="presentation__button" type="button" title="Zone précédente (←)" aria-label="Zone précédente" disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
-        {active ? (
-          <select className="presentation__select" ref={selection} value={active.id} aria-label="Zone présentée" disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
-            {frames.map((frame, index) => {
-              const frameIndex = canNavigate ? index : position;
-              return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : frameLabel(frame, frameIndex)}</option>;
-            })}
-          </select>
-        ) : <span className="presentation__empty">Aucune zone</span>}
-        {active && <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>}
-        <button className="presentation__button" type="button" title="Zone suivante (→)" aria-label="Zone suivante" disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
-        <span className="presentation__divider" aria-hidden="true"/>
-        {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
-        {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
-        {active && renderNotes && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
-        {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
-          title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
-          onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
-        {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
-          title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
-          onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
-        {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
-        {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
-        {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
-        {document.fullscreenEnabled && (
-          <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
-        )}
-        {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-        <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}><Icon name="close"/></button>
+      <div className="presentation__dock" ref={dock}>
+        <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
+        <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
+          <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
+          {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
+            <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>
+            <select className="presentation__select" ref={selection} value={active.id} aria-label={`${noun} présentée`} disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
+              {frames.map((frame, index) => {
+                const frameIndex = canNavigate ? index : position;
+                return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : stepName(frame, frameIndex)}</option>;
+              })}
+            </select>
+          </span> : <span className="presentation__empty">{shared ? 'Aucune zone' : 'Tableau entier'}</span>}
+          <button className="presentation__button" type="button" title={`${noun} suivante (→)`} aria-label={`${noun} suivante`} disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+          <span className="presentation__divider" aria-hidden="true"/>
+          {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
+          {timer}
+          {onCelebrate && <button className="presentation__button" type="button" title="Célébrer" aria-label="Célébrer" onClick={onCelebrate}><Icon name="celebrate"/></button>}
+          {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
+          {notable && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
+          {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
+            title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
+            onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
+          {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
+            title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
+            onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
+          {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
+          {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
+          {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
+          {document.fullscreenEnabled && (
+            <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
+          )}
+          {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
+          {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+          {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
+          <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
+        </div>
       </div>
       {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
     </div>

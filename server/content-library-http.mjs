@@ -1,5 +1,4 @@
 import { contentLibraryBodyLimit } from './content-library.mjs';
-import { announcedBytes } from './scene-budget.mjs';
 import { RequestError } from './validation.mjs';
 
 const route = /^\/api\/content-library(?:\/([^/]+))?$/u;
@@ -8,7 +7,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isContentLibraryPath = path => route.test(path);
 
 /** Bibliothèque du compte connecté : liste, lecture, enregistrement, nouveau nom et retrait. */
-export async function answerContentLibrary({ request, response, url, user, hash, principal, library, inTurn, json, readJson, segment }) {
+export async function answerContentLibrary({ request, response, url, user, hash, principal, library, withinBudget, json, readJson, segment }) {
   const [, encoded] = route.exec(url.pathname) ?? [];
   const { method } = request;
   if (url.search) throw notFound();
@@ -29,7 +28,7 @@ export async function answerContentLibrary({ request, response, url, user, hash,
   }
   if (method === 'PUT') {
     library.prepare(user.id, hash, id);
-    const { item, created } = await inTurn(user.id, announcedBytes(request, contentLibraryBodyLimit), async () =>
+    const { item, created } = await withinBudget(user.id, request, contentLibraryBodyLimit, async () =>
       library.save(user.id, hash, id, await readJson(request, false, contentLibraryBodyLimit), principal));
     return json(response, created ? 201 : 200, { item });
   }

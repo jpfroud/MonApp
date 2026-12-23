@@ -1,0 +1,28 @@
+.celebration {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.celebration i {
+  position: absolute;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  animation: celebration-fall 2s cubic-bezier(.3, .1, .6, 1) both;
+}
+
+.celebration i:nth-child(3n) { width: 8px; height: 8px; border-radius: 50%; }
+
+@keyframes celebration-fall {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg); }
+  8% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--drift), 78vh) rotate(var(--turn)); }
+}
+
+/* La réaction elle-même reste affichée et annoncée. */
+@media (prefers-reduced-motion: reduce) { .celebration { display: none; } }

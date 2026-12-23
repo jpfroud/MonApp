@@ -19,6 +19,8 @@ const heldLetters = new Set(['c', 'h', 'x', 'z']);
 /** Ces deux signes rapprochent et éloignent la vue, même quand un objet est sélectionné. */
 const zoomSigns = new Set(['+', '-']);
 
+const onMac = () => /mac/iu.test(navigator.platform);
+
 export function isModifierKey({ key }: Pick<PressedKey, 'key'>) {
   return modifiers.has(key);
 }
@@ -29,13 +31,43 @@ export function startsComposition({ key, code, altKey }: Pick<PressedKey, 'key' 
 }
 
 /** Première touche d’une saisie. Espace n’en fait pas partie : il déplace la vue. */
-export function isTypedKey(event: PressedKey, mac = /mac/iu.test(navigator.platform)) {
+export function isTypedKey(event: PressedKey, mac = onMac()) {
   const { key, altKey, ctrlKey, metaKey } = event;
   // « Enter » ou « F5 » est un nom, toujours en ASCII ; certaines écritures donnent un caractère en plusieurs signes.
   const character = Array.from(key).length === 1 || /[^\x20-\x7e]/u.test(key);
   if (!character || key === ' ' || zoomSigns.has(key) || metaKey || event.isComposing) return false;
   if (!altKey && !ctrlKey || event.getModifierState('AltGraph')) return true;
   return mac && altKey && !ctrlKey && !altCommands.test(event.code);
+}
+
+/**
+ * Frappe gardée pendant que la saisie précédente s’enregistre, une touche plus tard. `text` est absent tant que rien n’est écrit.
+ * Tab, Entrée et Échap y restent des touches, à rejouer ; Annuler efface tout. Rend undefined si la touche n’en fait pas partie.
+ */
+export function typedAhead(text: string | undefined, event: PressedKey & { repeat: boolean }, mac?: boolean) {
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
+  if (isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
+  if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || shiftKey && key === 'Tab' || startsComposition(event)) return;
+  if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
+  if (altKey || ctrlKey || metaKey) return;
+  const closed = /[\t\x1b]$/u.test(text);
+  if (key === 'Escape' || key === 'Tab') return closed ? text : text + (key === 'Tab' ? '\t' : '\x1b');
+  if (key === 'Backspace') return closed ? text : Array.from(text).slice(0, -1).join('');
+  if (key === 'Enter') return `${text}\n`;
+  // Espace, « + » et « - » s’écrivent, puisque la saisie est commencée.
+  return Array.from(key).length === 1 ? text + key : text;
+}
+
+/** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */
+export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
+  // Sur Mac, Ctrl+F avance le curseur d’une lettre : seul Cmd+F cherche.
+  return (onMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey) && !altKey && !shiftKey && key.toLowerCase() === 'f'
+    && target instanceof Element && target.matches('.monapp-canvas__editor, .table-cells__field');
+}
+
+/** Aller d’objet en objet au clavier : le champ invisible ferait parler un lecteur d’écran à chaque pas. */
+export function browsesByKey({ key, code, altKey }: Pick<PressedKey, 'key' | 'code' | 'altKey'>) {
+  return key === 'Tab' || altKey && (/^(?:Arrow|Home$|End$)/u.test(key) || code === 'KeyH');
 }
 
 export function holdsGesture({ key, altKey, ctrlKey, metaKey, shiftKey }: PressedKey) {

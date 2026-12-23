@@ -10,7 +10,7 @@ export type OutlineTitleAccess = {
 
 export default function OutlineTitleEditor({ target, sourceLabel, initial, access, onClose, onSaved }: {
   target: OutlineInstructionTarget; sourceLabel: string; initial: OutlineTitleProof; access: OutlineTitleAccess;
-  onClose: () => void; onSaved: (text: string | null) => void;
+  onClose: (restoreFocus?: boolean) => void; onSaved: (text: string | null, restoreFocus: boolean) => void;
 }) {
   const [proof, setProof] = useState(initial);
   const [seed, setSeed] = useState(initial.title ?? sourceLabel);
@@ -40,10 +40,10 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
     }
   }
 
-  function save(text: string | null) {
+  function save(text: string | null, restoreFocus = true) {
     void act(async signal => {
       await access.save(target, proof, text, signal);
-      if (!signal.aborted) onSaved(text);
+      if (!signal.aborted) onSaved(text, restoreFocus);
     });
   }
 
@@ -60,21 +60,23 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
 
   const value = draft.trim() || null;
   const changed = value !== proof.title && value !== seed;
-  return <form className="presentation-outline-instruction presentation-outline-title-editor" onSubmit={event => {
+  // Comme un titre sur le tableau : Entrée ou un clic ailleurs enregistre, Échap abandonne.
+  return <form className="presentation-outline-title-editor" onSubmit={event => {
     event.preventDefault();
     if (changed) save(value);
+    else if (!busy) onClose();
+  }} onBlur={event => {
+    if (busy || (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) return;
+    if (changed && !error) save(value, false);
+    else if (!changed) onClose(false);
   }} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
   }}>
-    <label>Titre du repère<input ref={editor} value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
-      onChange={event => setDraft(event.currentTarget.value)}/></label>
-    <div className="presentation-sequence-controls">
-      <button type="submit" className="button button-primary" disabled={busy || !changed}>Enregistrer le titre</button>
-      {proof.title !== null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => save(null)}>
-        Revenir au texte de l’objet
-      </button>}
-      <button type="button" className="button button-secondary" onClick={onClose}>Fermer l’édition du titre</button>
-    </div>
+    <input ref={editor} aria-label="Titre du repère" value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
+      onChange={event => setDraft(event.currentTarget.value)}/>
+    {proof.title !== null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => save(null)}>
+      Revenir au texte de l’objet
+    </button>}
     {error && <>
       <p className="form-error" role="alert">{error}</p>
       <button type="button" className="button button-secondary" disabled={busy} onClick={reload}>Remplacer la saisie par le titre actuel</button>

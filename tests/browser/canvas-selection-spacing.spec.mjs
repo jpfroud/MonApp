@@ -118,7 +118,7 @@ test('pulling a line gives every column the same gap in steps of 24, undone in o
   await page.mouse.up();
   const wide = notes.map((object, index) => ({ ...object, x: object.x + [0, 72, 144, 0, 72][index] }));
   await expectBoxes(page, board, wide);
-  expect(sent.length).toBeGreaterThan(0);
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
   expect((await scene(page, board)).objects.map(object => object.text).sort()).toEqual(notes.map(object => object.text).sort());
 
   // Les rangées se règlent à part, et se touchent au plus près sans se recouvrir.

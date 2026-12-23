@@ -215,7 +215,7 @@ test('each person writes on the board while the others only receive an outline u
     await expect(found.getByText(secret)).toBeVisible();
     await owner.page.keyboard.press('Escape');
     await openBoardHistory(owner.page);
-    await expect(owner.page.locator('.history-list').getByText(/Participant anonyme/)).toBeVisible();
+    await expect(owner.page.locator('.activity-list').getByText(/Participant anonyme/)).toBeVisible();
     expect(path).toContain('/api/boards/');
   });
 });

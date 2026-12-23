@@ -2251,6 +2251,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cameraMotion = useRef<CameraMotion | null>(null);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
+  const heldFit = useRef<Viewport | null>(null);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
   const dimensions = useRef<CanvasDimensions>({ width: 0, height: 0, ratio: 1 });
   const previousObjects = useRef<BoardObject[]>([]);
@@ -2314,7 +2315,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
   const shapeRichTextSave = useRef<AbortController | null>(null);
-  const stickyToOpen = useRef<{ id: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
+  const stickyToOpen = useRef<{ id: string; from: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   current.current = props;
   const typedObject = useMemo(() => {
@@ -2324,12 +2325,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
   const typing = useTypingField({
-    canvas: surface, field: editor, target: () => typingTarget()?.id, editing: () => Boolean(editing.current),
+    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id : undefined,
+    edited: () => {
+      if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
+      const { selectedIds } = current.current;
+      const next = stickyToOpen.current;
+      return next && selectedIds.length === 1 && selectedIds[0] === next.id ? { id: next.from, saving: true } : undefined;
+    },
     open: () => {
       const object = typingTarget();
       if (object) beginEditing(object, { typed: true });
-      return Boolean(editing.current);
+      return Boolean(object && editing.current);
     },
+    refuse: lost => current.current.onInteractionError?.(lost ? 'Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.'
+      : 'Terminez la saisie en cours avant d’en commencer une autre.'),
     abandon: abandonTyping,
   }, edit ? undefined : typedObject?.id);
   const approach = useCloseUp(edit?.object.id, {
@@ -3662,6 +3671,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         cursorSurface.current.width = canvas.width;
         cursorSurface.current.height = canvas.height;
       }
+      if (heldFit.current && width && height && activePointer.current === null && !touchGesture.current.navigating) {
+        const [held, view] = [heldFit.current, cameraTarget('command')];
+        if (Math.abs(view.x - held.x) < .01 && Math.abs(view.y - held.y) < .01 && Math.abs(view.zoom / held.zoom - 1) < 1e-6) {
+          fit();
+          heldFit.current = viewport.current;
+          return;
+        }
+        heldFit.current = null;
+      }
       if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
         if (previous.width && previous.height) setCamera({
@@ -4059,9 +4077,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     const command = props.cameraCommand;
     if (!command || (command.action === 'center' && command.animate === false)) return;
+    heldFit.current = null;
     if (command.action === 'focus') {
       if (command.bounds) {
-        focusedFrame.current = props.navigationFrame ? null : command.bounds;
+        focusedFrame.current = props.navigationFrame || command.hold === false ? null : command.bounds;
         focusFrame(command.bounds, true);
       }
       return;
@@ -4086,8 +4105,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const { width, height } = dimensions.current;
-    if (command.action === 'fit') fit(undefined, true);
-    else if (command.action === 'reset') fit(1, true);
+    if (command.action === 'fit') {
+      fit(undefined, true);
+      if (command.hold) heldFit.current = cameraTarget('command');
+    } else if (command.action === 'reset') fit(1, true);
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
     } else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
@@ -4164,7 +4185,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const id = props.nodeToEdit;
     if (!id || id === editedRequest.current || !props.canEdit) return;
     const object = objectsById.current.get(id);
-    if (!object || !isMindMapNode(object) && !['sticky', 'text', 'frame', 'table'].includes(object.type)) return;
+    if (!object || !isMindMapNode(object) && !['sticky', 'text', 'card', 'frame', 'table'].includes(object.type)) return;
     if (object.type === 'text' && editing.current?.rich && editing.current.object.id !== id) return;
     editedRequest.current = id;
     if (isMindMapNode(object) || gridAreaParent(object) || object.type === 'text') {
@@ -4176,8 +4197,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (isMindMapNode(object) && camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16
         || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
     }
-    if (object.type === 'table') openNewTable(object);
-    else beginEditing(object);
+    openAtOnce(() => object.type === 'table' ? openNewTable(object) : beginEditing(object));
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
 
   useEffect(() => {
@@ -4189,11 +4209,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!note && !receipt) return;
     stickyToOpen.current = null;
     if (receipt && (!receipt.consume() || !note)) {
+      catchFocus();
       current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
       return;
     }
     if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
-      || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) return;
+      || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) { catchFocus(); return; }
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
       && ownerDocument.activeElement !== editor.current) return;
@@ -4201,7 +4222,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const topLeft = toScreen(note, viewport.current);
     const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
     if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(note);
-    beginEditing(note);
+    openAtOnce(() => beginEditing(note));
   }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
   useLayoutEffect(() => {
@@ -4881,6 +4902,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         onInteractionError?.('Cette version du tableau crée les post-it ronds hors des zones en grille.');
       } else {
         const index = gridAreaInsertionIndex(gridAreaNotes(area), point);
+        // La note s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
+        if (current.current.selectedIds.length) flushSync(() => onSelection([]));
         if (gridAreaControls.edit({ kind: 'create-note', source: area, note, index })) {
           initialViewEstablished.current = true;
           return 'grid';
@@ -4906,7 +4929,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function writeSticky(choice: StickyChoice) {
-    if (editing.current) return;
+    if (editing.current) {
+      typing.afterSave(() => { writeSticky(choice); return true; });
+      return;
+    }
     // La vue revient peut-être encore de la note précédente : la suivante se pose au centre de la vue d’arrivée.
     const before = cameraTarget('command');
     if (cameraMotion.current) setCamera(before);
@@ -5442,14 +5468,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     current.current.tableCells?.change({ id, anchor: cell, focus: cell });
   }
 
-  /** Objet où la première touche écrit : seul sélectionné, visible, sans geste en cours. */
+  /** Objet où la première touche écrit : seul sélectionné, visible, sans saisie ni geste en cours. */
   function typingTarget() {
-    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, selectedMindMapBranchId } = current.current;
+    return editing.current ? undefined : nextTypingTarget();
+  }
+
+  function nextTypingTarget() {
+    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, awaitsRemoval, selectedMindMapBranchId } = current.current;
     if (!canEdit || tool !== 'select' || selectedIds.length !== 1 || voting || prototypeLink || notePlacement || stickySketchMode || selectedMindMapBranchId
-      || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating || pendingSuggestion.current
+      || interaction.current || activePointer.current !== null || touchGesture.current.navigating || pendingSuggestion.current
       || space.current || zoomKey.current || inspectKey.current !== null || connectorKey.current || laserKey.current) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id)) return;
+    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || awaitsRemoval?.(object.id)) return;
     const { width, height } = dimensions.current;
     const start = toScreen(object, viewport.current);
     const end = toScreen({ x: object.x + object.w, y: object.y + object.h }, viewport.current);
@@ -5907,15 +5937,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!sameDraft()) return;
     const cancelled = task.signal.aborted;
-    stopEditing(false);
-    if (cancelled) return;
-    if (!next) {
-      surface.current?.focus({ preventScroll: true });
-      current.current.onInteractionError?.(failure);
-      return;
-    }
-    stickyToOpen.current = { id: next.id, receipt };
-    current.current.onSelection([next.id]);
+    flushSync(() => {
+      stopEditing(false);
+      if (cancelled || !next) return;
+      stickyToOpen.current = { id: next.id, from: object.id, receipt };
+      current.current.onSelection([next.id]);
+    });
+    if (next && !cancelled) return;
+    catchFocus();
+    if (!cancelled) current.current.onInteractionError?.(failure);
+  }
+
+  /** Un champ qui se ferme laisse le curseur sur la page : le tableau le reprend. */
+  function catchFocus() {
+    if (document.activeElement === document.body) surface.current?.focus({ preventScroll: true });
+  }
+
+  /** Affiche la saisie et lui donne le curseur avant la prochaine touche, qui se perdrait entre deux rendus. */
+  function openAtOnce(open: () => void) {
+    queueMicrotask(() => flushSync(open));
   }
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
@@ -5970,10 +6010,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
           if (task?.signal.aborted || editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
           if (task) shapeRichTextSave.current = null;
-          if (result === true) {
+          if (result === true) flushSync(() => {
             stopEditing(false);
+            // Une frappe déjà commencée peut rouvrir cet objet aussitôt : elle doit partir du texte confirmé.
+            current.current.onTextFinished?.();
             afterSave?.();
-          } else if (!editing.current.rich.conflicted) {
+          });
+          else if (!editing.current.rich.conflicted) {
             if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true,
               error: shape ? 'Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.'
                 : object.type === 'text' ? 'La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.'
@@ -7136,7 +7179,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
       const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !pressTextLink(target, ids)
-        && !touching && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
+        && event.pointerType === 'mouse' && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
       if (touching) touch.selection = ids;
       else if (!deferToggle) onSelection(ids);
       if (canEdit && ids.includes(target.id) && canMove(target)) {
@@ -7775,7 +7818,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       onSelection([object.id]);
       if (object.type !== 'pen' && !recognized && !temporaryConnector) onToolChange('select');
       if (action.type === 'table') openNewTable(object);
-      if (action.type === 'text' || action.type === 'frame' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
+      if (action.type === 'text' || action.type === 'card' || action.type === 'frame' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
     }
   }
 
@@ -8506,7 +8549,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
       {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} background={props.background} limits={props.canvasBounds} onNavigate={navigateMinimap}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
@@ -8597,7 +8640,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             const { key, shiftKey } = event;
             if (active?.rich && movePaintedCaret(event)) return;
             const { onUndo } = current.current;
-            if (onUndo && !editorChanged.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z') {
+            const undoing = !editorChanged.current && !event.currentTarget.readOnly
+              && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z';
+            if (undoing && active?.rich?.typing) {
+              // Gras choisi pour la frappe à venir.
+              event.preventDefault();
+              updateRichEdit({ typing: undefined });
+              return;
+            }
+            if (undoing && active?.rich && richDraftChanged(active, active.rich)) {
+              // Mise en forme, liste ou collage, sans frappe : le champ n’en garde pas trace, le texte revient tel qu’à l’ouverture.
+              event.preventDefault();
+              const value = active.object.text ?? '';
+              applyRichInputChange({ value, format: active.rich.session.expectedFormat,
+                selection: value === active.value ? textSelection(event.currentTarget) : { start: value.length, end: value.length } });
+              return;
+            }
+            if (onUndo && undoing) {
               event.preventDefault();
               leaveEditing();
               surface.current?.focus({ preventScroll: true });
@@ -8650,6 +8709,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               event.preventDefault();
               const relation = event.key === 'Tab' ? 'child' : 'sibling';
               const addBranch = () => {
+                // Parti ailleurs pendant l’enregistrement : la branche ne prend ni le curseur ni la sélection.
+                if (document.activeElement !== editor.current) return;
                 const created = current.current.canEdit && hasEditableTextTarget(field.object)
                   && (relation === 'child' || field.object.mindMapParentId !== null) && current.current.onMindMapBranch?.(field.object.id, relation);
                 if (!created) surface.current?.focus({ preventScroll: true });

@@ -132,14 +132,14 @@ export function repeatedLibraryScene(scene: LibraryScene): { scene: LibraryScene
 }
 
 /**
- * Réglages absents à la pose, dont la valeur est celle qu’un geste annulé laisse en clair : couche 0, couleur par défaut…
+ * Réglages absents à la pose, dont la valeur est l’une de celles qu’un geste annulé laisse en clair : couche 0, couleur par défaut…
  * Le serveur ne connaît pas ces valeurs ; il vérifie seulement que le tableau les porte encore avant de retirer le contenu.
  */
 export function restoredDefaults(placed: readonly BoardObject[], current: (id: string) => BoardObject | undefined,
-  undone: (object: BoardObject, field: string) => unknown) {
+  undone: (object: BoardObject, field: string) => unknown[]) {
   return placed.flatMap(object => {
     const fields = Object.entries(current(object.id) ?? {}).filter(([field, value]) => value != null && value !== false
-      && object[field as keyof BoardObject] === undefined && JSON.stringify(value) === JSON.stringify(undone(object, field)));
+      && object[field as keyof BoardObject] === undefined && undone(object, field).some(left => JSON.stringify(value) === JSON.stringify(left)));
     return fields.length ? [{ objectId: object.id, fields: Object.fromEntries(fields) }] : [];
   });
 }

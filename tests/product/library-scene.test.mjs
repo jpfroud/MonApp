@@ -5,6 +5,7 @@ import { attachNativeGridAreas } from '../../server/board-native-grid-areas.mjs'
 import { portableScene } from '../../server/portable-scene.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, restoredDefaults, sceneBounds, suggestedName } from '../../src/content-library/library-scene.ts';
+import { followPlacement } from '../../src/content-library/placement-history.ts';
 import { fullContent, picture } from './portable-content.mjs';
 
 const make = (type, more) => ({ id: randomUUID(), type, x: 0, y: 0, w: 160, h: 160, ...more });
@@ -151,16 +152,40 @@ test('rétablir garde les identifiants, sauf si une carte liée l’interdit', (
   assert.deepEqual([...copies.values()].sort(), again.objects.map(({ id }) => id).sort());
 });
 
+test('les gestes à rétablir après un contenu le visent sous ses nouveaux identifiants, depuis son retour', () => {
+  const guarded = (objectId, observedRevision) => ({ kind: 'update', objectId, patch: { rotation: 30 }, expectedFrameLayout: { w: 1, shapeRotation: { observedRevision, w: 1 } } });
+  const turned = { order: 2, undo: [guarded('note', 12)], redo: [guarded('note', 11)] };
+  const written = { order: 3, undo: [], redo: [], richText: { objectId: 'note', observedRevision: 12, before: { text: 'Un' }, after: { text: 'Deux' } } };
+  const elsewhere = { order: 4, undo: [guarded('ailleurs', 12)], redo: [guarded('ailleurs', 11)] };
+  const other = { order: 5, undo: [], redo: [], scenePlacement: { id: 'pose', scene: { objects: [{ id: 'dedans', frameParentId: 'note' }] } } };
+
+  const same = followPlacement([turned, written, elsewhere, other], [{ id: 'note' }], 20);
+  assert.deepEqual(same[0], { order: 2, undo: [guarded('note', 20)], redo: [guarded('note', 20)] });
+  assert.deepEqual(same[1], { ...written, richText: { ...written.richText, observedRevision: 20 } });
+  // Un geste sur autre chose garde la révision où il l’a vu ; une autre pose ne se recopie pas.
+  assert.equal(same[2], elsewhere);
+  assert.equal(same[3], other);
+
+  const copied = followPlacement([turned, written, elsewhere, other], [{ id: 'copie' }], 20, new Map([['note', 'copie']]));
+  assert.deepEqual(copied[0].redo, [guarded('copie', 20)]);
+  assert.deepEqual(copied[1].richText, { ...written.richText, objectId: 'copie', observedRevision: 20 });
+  assert.equal(copied[2], elsewhere);
+  assert.equal(copied[3].scenePlacement.scene.objects[0].frameParentId, 'copie');
+});
+
 test('seules les valeurs laissées par un geste annulé sont déclarées au serveur', () => {
   const [plain, styled, gone] = [make('sticky'), make('sticky', { opacity: 0.5 }), make('sticky')];
   const current = new Map([
     [plain.id, { ...plain, layer: 0, opacity: 1, textColor: '#123456', locked: false, linkUrl: null, tags: [] }],
     [styled.id, { ...styled, opacity: 1, layer: 4 }],
   ]);
-  const defaults = { layer: 0, opacity: 1, textColor: '#29263d', tags: [] };
-  assert.deepEqual(restoredDefaults([plain, styled, gone], id => current.get(id), (_object, field) => defaults[field]),
-    [{ objectId: plain.id, fields: { layer: 0, opacity: 1, tags: [] } }]);
-  assert.deepEqual(restoredDefaults([plain], () => plain, () => 0), []);
+  const defaults = { layer: [0], opacity: [1], textColor: ['#29263d', '#ffffff'], tags: [[]] };
+  const left = () => restoredDefaults([plain, styled, gone], id => current.get(id), (_object, field) => defaults[field] ?? [undefined]);
+  assert.deepEqual(left(), [{ objectId: plain.id, fields: { layer: 0, opacity: 1, tags: [] } }]);
+  // L’encre laissée dépend de ce que le texte avait sous lui à ce moment-là : chacune des valeurs possibles convient.
+  current.set(plain.id, { ...current.get(plain.id), textColor: '#ffffff' });
+  assert.deepEqual(left(), [{ objectId: plain.id, fields: { layer: 0, opacity: 1, textColor: '#ffffff', tags: [] } }]);
+  assert.deepEqual(restoredDefaults([plain], () => plain, () => [0]), []);
 });
 
 test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendrait pas', async () => {

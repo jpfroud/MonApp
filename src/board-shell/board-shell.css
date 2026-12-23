@@ -260,7 +260,8 @@
 
 /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
 .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),
-.is-presenting :is(.board-header, .board-tools, .board-bottom, .canvas-empty, .side-panel-column) { display: none; }
+.is-presenting :is(.board-header, .board-tools, .board-bottom, .canvas-empty, .side-panel-column:not(.is-plan)) { display: none; }
+.is-presenting .side-panel-column { top: var(--shell-gap); bottom: calc(var(--shell-gap) + 60px); }
 
 /* Mode dessin : seule la barre de dessin reste. */
 .is-drawing :is(.board-header, .board-tools, .board-bottom, .side-panel-column) { visibility: hidden; }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import type { BranchRow as Step } from './outline-branches';
 
 type MoveStep = (id: string, anchorId: string, side: 'before' | 'after', trigger: HTMLButtonElement) => void;
@@ -216,5 +216,6 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
     if (marker.position < marker.source) return marker.position === index ? 'before' : undefined;
     return steps[marker.position].branchEnd === index ? 'after' : undefined;
   }
-  return { list, bind, insertion, message, marker };
+  const dismiss = useCallback(() => { if (!active.current) setMessage(''); }, []);
+  return { list, bind, insertion, message, marker, dismiss };
 }

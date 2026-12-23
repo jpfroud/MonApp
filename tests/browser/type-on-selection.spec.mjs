@@ -22,6 +22,7 @@ async function open(page, objects) {
     id: board.id,
     scene: async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects,
     text: async id => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === id)?.text,
+    at: (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y],
     click: (x, y) => page.mouse.click(area.x + area.width / 2 + x, area.y + area.height / 2 + y),
   };
 }
@@ -43,7 +44,25 @@ test('taper sur un objet sélectionné complète son texte dès le premier carac
   await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('une touche morte et une saisie composée commencent dans l’objet, et un seul « Annuler » efface la saisie', async ({ page }) => {
+test('une saisie composée continue dans le champ où elle a commencé', async ({ page }) => {
+  const { text, click } = await open(page, [note('compose')]);
+  await click(60, 100);
+  await expect(waiting(page)).toBeFocused();
+  // Changer de champ en cours de composition la couperait : l’éditeur doit être ce même élément.
+  await waiting(page).evaluate(field => {
+    window.composing = field;
+    field.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true }));
+  });
+  await expect(editor(page)).toBeFocused();
+  expect(await editor(page).evaluate(field => field === window.composing)).toBe(true);
+  await page.keyboard.insertText('漢');
+  await editor(page).evaluate(field => field.dispatchEvent(new CompositionEvent('compositionend', { data: '漢', bubbles: true })));
+  await expect(editor(page)).toHaveValue('idée 漢');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => text('compose')).toBe('idée 漢');
+});
+
+test('après une touche morte, la lettre accentuée s’écrit dans l’objet, et un seul « Annuler » efface la saisie', async ({ page }) => {
   const { text, click } = await open(page, [note('composee')]);
   await click(60, 100);
   await expect(waiting(page)).toBeFocused();
@@ -129,8 +148,60 @@ test('une lettre maintenue garde son geste, et la même lettre tapée s’écrit
   await expect.poll(() => text('geste')).toBe('idée chez');
 });
 
+test('une lettre répétée par un clavier vif, puis relâchée, s’écrit une fois', async ({ page }) => {
+  const { text, click } = await open(page, [note('vif')]);
+  await click(60, 100);
+  await expect(waiting(page)).toBeFocused();
+  await page.keyboard.down('c');
+  // Appuyer sans relâcher envoie une répétition, comme un clavier réglé au plus court.
+  await page.keyboard.down('c');
+  await page.keyboard.up('c');
+  await expect(editor(page)).toHaveValue('idée c');
+  await page.keyboard.type('hef');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => text('vif')).toBe('idée chef');
+});
+
+test('parcourir les objets au clavier rend le curseur au tableau, et la frappe va à l’objet atteint', async ({ page }) => {
+  const { text, click } = await open(page, [note('gauche', { x: -200 }), note('droite', { x: 60 })]);
+  await click(-140, 100);
+  await expect(waiting(page)).toBeFocused();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(surface(page)).toBeFocused();
+  await expect(waiting(page)).toHaveCount(0);
+  await page.keyboard.type('suite');
+  await expect(editor(page)).toHaveValue('idée suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => text('droite')).toBe('idée suite');
+  expect(await text('gauche')).toBe('idée ');
+});
+
+test('une carte choisie reçoit la frappe dans son titre', async ({ page }) => {
+  const { text, click } = await open(page, [{ id: 'carte', type: 'card', x: 0, y: 0, w: 260, h: 160, text: 'Budget' }]);
+  await click(130, 140);
+  await expect(waiting(page)).toBeFocused();
+  await page.keyboard.type('s du voyage');
+  await expect(editor(page)).toHaveValue('Budgets du voyage');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => text('carte')).toBe('Budgets du voyage');
+});
+
+test.describe('au doigt', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('choisir un objet n’ouvre pas le clavier', async ({ page }) => {
+    const { at, text } = await open(page, [note('doigt', { x: -60, y: -60 })]);
+    await page.touchscreen.tap(...at(0, 0));
+    await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeVisible();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(editor(page)).toHaveCount(0);
+    expect(await page.evaluate(() => document.activeElement.tagName)).not.toBe('TEXTAREA');
+    expect(await text('doigt')).toBe('idée ');
+  });
+});
+
 test('rien ne s’écrit en lecture seule, ni sur un objet verrouillé entre-temps par une autre personne', async ({ page, browser, baseURL }) => {
-  const { id, text, click } = await open(page, [note('partagee')]);
+  const { id, scene, click } = await open(page, [note('partagee'), note('libre', { x: 200 })]);
   await click(60, 100);
   await expect(waiting(page)).toBeFocused();
   const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
@@ -154,10 +225,16 @@ test('rien ne s’écrit en lecture seule, ni sur un objet verrouillé entre-tem
     await grantByApi(page, id, email, 'viewer');
     await reader.goto(`/?board=${id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await reader.mouse.click(700, 460);
+    const area = await surface(reader).boundingBox();
+    const spot = [area.x + area.width / 2 + 260, area.y + area.height / 2 + 100];
+    await reader.mouse.move(...spot);
+    const unselected = await surface(reader).screenshot();
+    await reader.mouse.click(...spot);
+    // Le contour montre que la note est bien choisie : sinon, ne rien écrire ne prouverait rien.
+    await expect.poll(async () => unselected.equals(await surface(reader).screenshot())).toBe(false);
     await reader.keyboard.type('note');
     await expect(waiting(reader)).toHaveCount(0);
     await expect(editor(reader)).toHaveCount(0);
   } finally { await context.close(); }
-  expect(await text('partagee')).toBe('idée ');
+  expect((await scene()).map(object => object.text)).toEqual(['idée ', 'idée ']);
 });
