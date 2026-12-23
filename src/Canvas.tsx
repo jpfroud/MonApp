@@ -4760,6 +4760,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (object && props.canEdit && sameConnectorStyleTarget(request, connectorLabel.target(request.id))) beginEditing(object);
   }, [connectorLabel, props.canEdit]);
 
+  // Le tableau apprend après coup que ce texte ne se réécrit pas : un champ encore intact se referme, au lieu de laisser écrire pour refuser ensuite.
+  useEffect(() => {
+    const active = editing.current;
+    if (!active?.rich || active.rich.session.textReadOnly || active.rich.saving || richComposition.current
+      || !props.readOnlyTexts?.has(active.object.id) || richDraftChanged(active, active.rich)) return;
+    const focused = document.activeElement === editor.current;
+    stopEditing(false);
+    if (focused) surface.current?.focus({ preventScroll: true });
+  }, [props.readOnlyTexts]);
+
   useEffect(() => {
     const textarea = editor.current;
     if (!edit || !textarea || editing.current?.object.id !== edit.object.id) return;

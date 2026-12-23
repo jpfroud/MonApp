@@ -542,8 +542,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? 'Contribution en pause' : 'En direct' : 'Reconnexion…'}</div>}
         {contributes && <>
           <span className="board-bar__divider"/>
-          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={editing.undo} disabled={!editing.canUndo}/>
-          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={editing.redo} disabled={!editing.canRedo}/>
+          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={editing.undo} disabled={!editing.canUndo} awaited={editing.settling}/>
+          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={editing.redo} disabled={!editing.canRedo} awaited={editing.settling}/>
         </>}
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
@@ -633,7 +633,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {drawing && <DrawBar tool={inkTools.active} choose={inkTools.choose} pens={tools?.drawing ?? false} brush={inkTools.preset} change={inkTools.change}
         eraser={inkTools.eraser} changeEraser={inkTools.changeEraser}
         assisted={tools?.shapes ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
-        history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo }}
+        history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo, awaited: editing.settling }}
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[own, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
