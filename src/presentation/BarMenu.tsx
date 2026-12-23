@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 
 export interface BarCommand {
@@ -19,9 +19,11 @@ export default function BarMenu({ button, commands, host, onOpen }: {
   onOpen: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const show = (value: boolean) => { setOpen(value); onOpen(value); };
+  const listed = commands.length > 1;
+  const shown = open && listed;
+  useEffect(() => { onOpen(shown); }, [onOpen, shown]);
+  useEffect(() => { if (!listed) setOpen(false); }, [listed]);
   const only = commands.length === 1 ? commands[0] : undefined;
-  if (open && commands.length < 2) show(false);
   if (!commands.length) return null;
   if (only) return <button ref={button} className="presentation__button" type="button" title={only.label} aria-label={only.label}
     aria-pressed={only.on} disabled={only.disabled} onClick={event => only.run(event.currentTarget)}>{only.icon}</button>;
@@ -31,12 +33,12 @@ export default function BarMenu({ button, commands, host, onOpen }: {
   }));
   return <>
     <button ref={button} className="presentation__button" type="button" title="Autres commandes" aria-label="Autres commandes de présentation"
-      aria-haspopup="menu" aria-expanded={open} onClick={() => show(!open)}>
+      aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
     </button>
     {open && button.current && <BoardContextMenu anchor={button.current} label="Autres commandes de présentation" actions={actions}
       header={host && <p className="presentation__menu-host">Présenté par {host}</p>} close={restoreFocus => {
-        show(false);
+        setOpen(false);
         if (restoreFocus) button.current?.focus({ preventScroll: true });
       }}/>}
   </>;

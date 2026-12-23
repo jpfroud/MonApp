@@ -49,7 +49,7 @@ async function salon(t, planned = true) {
     return { ...client, snapshot };
   }
   const write = (client, op) => client.send({ type: 'op', draftScope: client.snapshot.draftScope, op: { id: randomUUID(), ...op } });
-  return { owner, editor, reader, first, second, note, card, change, connect, write };
+  return { owner, editor, reader, first, second, note, card, change, connect, write, call, path };
 }
 
 test('presenting together follows the plan from the shown step, and an older page still follows', async t => {
@@ -140,4 +140,63 @@ test('an older host, or a board without a plan, keeps presenting the zones', asy
   const former = await connect(editor, false);
   send(former, 'start');
   assert.deepEqual([(await state(host, at(first.id))).plan], [undefined]);
+});
+
+test('objects outside the plan leave the presentation alone, and a bounded canvas drops a step moved off it', async t => {
+  const { owner, editor, note, second, connect, write, call, path } = await salon(t);
+  const [host, member] = await Promise.all([connect(owner), connect(editor)]);
+  await call(owner, `${path}/appearance/canvas-bounds`, 'PATCH', { expectedVersion: 0, bounds: { width: 8000, height: 6000 }, draftScope: host.snapshot.draftScope });
+  send(host, 'start');
+  await state(member, at(note.id));
+  const extra = { id: randomUUID(), type: 'sticky', x: 0, y: 900, w: 100, h: 100, text: 'Hors du plan' };
+  write(member, { kind: 'create', object: extra });
+  await host.next(({ type, op }) => type === 'op' && op.object?.id === extra.id);
+  write(member, { kind: 'delete', objectId: extra.id });
+  await host.next(({ type, op }) => type === 'op' && op.kind === 'delete' && op.objectId === extra.id);
+  // Sortie du canevas, l’étape montrée laisse la place ; revenue, elle reprend son rang.
+  write(host, { kind: 'update', objectId: note.id, patch: { x: 50_000 } });
+  const left = await state(member, at(second.id));
+  assert.deepEqual([left.step, left.count], [1, 2]);
+  write(host, { kind: 'update', objectId: note.id, patch: { x: 800 } });
+  const back = await state(member, ({ count, step }) => count === 3 && step === 2);
+  assert.deepEqual([back.step, back.index, back.frameId], [2, 1, second.id]);
+});
+
+test('filling an empty plan while the zones are presented keeps everyone on the shown zone', async t => {
+  const { owner, editor, first, second, change, connect } = await salon(t, false);
+  const [host, member] = await Promise.all([connect(owner), connect(editor)]);
+  send(host, 'start', { frameId: second.id });
+  await state(member, at(second.id));
+  await change('add', first);
+  await change('add', second);
+  const planned = await state(member, ({ plan }) => plan);
+  assert.deepEqual([planned.frameId, planned.index, planned.count, planned.step], [second.id, 1, 2, 1]);
+});
+
+test('taking over from an older page moves to the plan at once', async t => {
+  const { owner, editor, first, second, connect } = await salon(t);
+  const [former, current] = await Promise.all([connect(owner, false), connect(editor)]);
+  send(former, 'start');
+  const { id, step } = await state(former, at(first.id));
+  send(former, 'handoff', { id, step, targetUserId: editor.id });
+  const { offer } = await current.next(message => message.type === 'shared-presentation-offer' && message.offer);
+  send(current, 'accept', { id, offerId: offer.id });
+  const led = await state(current, ({ canControl }) => canControl);
+  assert.deepEqual([led.plan, led.count, led.frameId], [true, 3, second.id]);
+});
+
+test('a hidden step deleted then restored takes its place back in the shared order', async t => {
+  const { owner, editor, second, note, connect, write, call, path } = await salon(t);
+  const [host, member] = await Promise.all([connect(owner), connect(editor)]);
+  const { outline } = await call(owner, `${path}/presentation-outline`);
+  const { generation } = outline.steps.find(({ id }) => id === note.id);
+  await call(owner, `${path}/presentation-outline/covers`, 'PATCH', { action: 'hide', objectId: note.id, generation, draftScope: host.snapshot.draftScope });
+  send(host, 'start', { frameId: second.id });
+  await state(member, at(second.id));
+  write(host, { kind: 'delete', objectId: note.id });
+  await state(member, ({ count }) => count === 2);
+  const { type, x, y, w, h, text } = note;
+  write(host, { kind: 'create', object: { id: note.id, type, x, y, w, h, text } });
+  const restored = await state(member, ({ count, step }) => count === 3 && step === 2);
+  assert.deepEqual([restored.frameId, restored.index], [second.id, 1]);
 });

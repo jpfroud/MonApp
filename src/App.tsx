@@ -4694,7 +4694,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [handoffTarget, setHandoffTarget] = useState('');
   const [handoffPendingSession, setHandoffPendingSession] = useState<string | null>(null);
   const handoffCommand = useRef<{ sessionId: string; expecting: boolean } | null>(null);
-  const sharingIntent = useRef(false);
+  /** Demande de faire suivre encore sans réponse ; `left` si la personne a terminé entre-temps. */
+  const sharingIntent = useRef<false | 'asked' | 'left'>(false);
   const handoffIntent = useRef(false);
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
@@ -9060,7 +9061,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Propose aux personnes présentes de suivre la présentation déjà ouverte, à partir de l’étape affichée. */
   function shareOwnPresentation() {
-    sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start', ...(sync.presentationPlan && presentedId && { frameId: presentedId }) });
+    // L’arrêt de la précédente n’a pas encore reçu sa réponse.
+    if (sharedPresentation?.canControl) return;
+    sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start', ...(sync.presentationPlan && presentedId && { frameId: presentedId }) }) && 'asked';
     if (!sharingIntent.current) setNotice('Reconnectez le tableau pour faire suivre la présentation.');
   }
 
@@ -9668,6 +9671,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   useEffect(() => {
     if (sharedMode && !activeShared) { leavePresentation(); return; }
+    if (sharedPresentation?.canControl && sharingIntent.current === 'left') {
+      sharingIntent.current = false;
+      sendSharedPresentation({ type: 'shared-presentation-stop', id: sharedPresentation.id });
+      return;
+    }
     if (sharedPresentation?.canControl && (sharingIntent.current || handoffIntent.current)) {
       sharingIntent.current = false;
       handoffIntent.current = false;
@@ -9718,6 +9726,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function closePresentation() {
     if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-stop', id: activeShared.id });
+    if (sharingIntent.current) sharingIntent.current = 'left';
     leavePresentation();
   }
 
@@ -20653,7 +20662,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
             select: canDriveShared ? presentSharedStep : undefined } : undefined}
-          follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation ? `${sharedPresentation.host.name} présente déjà` : undefined,
+          follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation && !sharedPresentation.canControl ? `${sharedPresentation.host.name} présente déjà` : undefined,
             toggle: canDriveShared ? keepPresentationForSelf : shareOwnPresentation } : undefined}
           onReact={canComment && status === 'live' ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
           onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}

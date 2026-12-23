@@ -1174,6 +1174,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     keepAnonymous: 'INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id) VALUES (?, ?)',
     sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    objectPlaces: `SELECT id, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y, json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h
+      FROM board_objects WHERE board_id = ? AND deleted = 0 AND id IN (SELECT value FROM json_each(?))`,
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
         AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) IN (SELECT id FROM targets)
@@ -6696,9 +6698,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationOutline,
     /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
     sharedPresentationPlan(boardId) {
-      const steps = presentationOutline.sharedDeck(boardId);
+      const plan = presentationOutline.sharedDeck(boardId);
       const { bounds } = boardCanvasBounds.read(boardId);
-      return bounds ? steps.filter(({ id }) => centeredOnCanvas(bounds, JSON.parse(statement.objectById.get(boardId, id).payload))) : steps;
+      if (!bounds || !plan.steps.length) return plan;
+      const places = new Map(statement.objectPlaces.all(boardId, JSON.stringify(plan.steps.map(({ id }) => id))).map(place => [place.id, place]));
+      return { ...plan, bounded: true, steps: plan.steps.filter(({ id }) => places.has(id) && centeredOnCanvas(bounds, places.get(id))) };
     },
     typingTargets, motionTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {

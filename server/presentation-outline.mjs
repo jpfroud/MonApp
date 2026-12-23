@@ -286,7 +286,12 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       for (const [metadata, row] of kept) if (row) metadata.keep(boardId, heir, row);
     },
     /** Étapes que suit une présentation commune, dans l’ordre du plan. */
-    sharedDeck: boardId => transaction(() => currentOutline(boardId, everyStep).steps, 'DEFERRED'),
+    sharedDeck: boardId => transaction(() => {
+      const live = liveSteps(boardId);
+      // `watched` : objets inscrits au plan, montrables ou non. Eux seuls, et les traits d’un croquis, peuvent le changer.
+      return { steps: publicOutline(boardId, live, everyStep).steps, watched: new Set(live.map(step => step.id)),
+        sketches: live.some(step => (step.currentKind ?? step.kind) === 'pen') };
+    }, 'DEFERRED'),
     covers: covers.list,
     hides: covers.hides,
     curtain: covers.curtain,

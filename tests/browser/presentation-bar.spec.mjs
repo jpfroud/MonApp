@@ -50,7 +50,7 @@ test('presenting fills the screen, and its bar rests until the pointer or the ke
   await open(page, board.id);
   await button(page, 'Présenter').click();
   await shown(page, 'Ouverture');
-  expect(await page.evaluate(() => document.fullscreenElement?.matches('.board-app'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.matches('.board-app'))).toBe(true);
 
   const controls = bar(page).locator('.presentation__controls');
   const point = async bottom => {
@@ -661,3 +661,54 @@ for (const [size, viewport, tools, tucked] of [
     } finally { await context.close(); }
   });
 }
+
+test('ending before the server answers « Faire suivre » opens nothing again, for anyone', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Lou Animation'), registerByApi(reader, 'Zoé Lecture')]);
+    const steps = [zone('Ouverture', 0), zone('Atelier', 520)];
+    const board = await plannedBoard(page, steps, steps);
+    await grantByApi(page, board.id, email, 'commenter');
+    // Réseau lent : l’annonce de la présentation commune attend.
+    let held = [];
+    let stops = 0;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(wire => { if (String(wire).includes('"shared-presentation-stop"')) stops++; server.send(wire); });
+      server.onMessage(wire => {
+        if (held && String(wire).includes('"type":"shared-presentation"')) held.push(() => socket.send(wire));
+        else socket.send(wire);
+      });
+    });
+    await Promise.all([open(page, board.id), open(reader, board.id)]);
+    await button(page, 'Présenter').click();
+    await shown(page, 'Ouverture');
+    await button(page, 'Faire suivre').click();
+    await expect(button(reader, 'Rejoindre la présentation')).toBeVisible();
+    await button(page, 'Terminer la présentation').click();
+    await expect(bar(page)).toHaveCount(0);
+    const waiting = held;
+    held = null;
+    for (const deliver of waiting) deliver();
+    await expect.poll(() => stops).toBe(1);
+    await expect(button(reader, 'Rejoindre la présentation')).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('the quiz ranking only offers zones, not the other steps of the plan', async ({ page }) => {
+  await registerByApi(page, 'Lou Animation');
+  const zones = [zone('Ouverture', 0), zone('Atelier', 520), zone('Bilan', 1040)];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Une idée du plan', x: 0, y: 600, w: 200, h: 200 };
+  const board = await plannedBoard(page, [...zones, note], [...zones, note]);
+  await board.cover('hide', note);
+  await open(page, board.id);
+  await expect(curtains(page)).toHaveCount(1);
+  await presentTogether(page);
+  await chooseBarCommand(page, 'Quiz de la présentation', 'keyboard');
+  const quiz = page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
+  await button(quiz, 'Nouveau classement de quiz').click();
+  const choices = await quiz.getByRole('combobox', { name: 'Zone à ajouter', exact: true }).locator('option').allTextContents();
+  expect(choices).toEqual(['Sélectionner une zone de quiz', 'Ouverture', 'Atelier', 'Bilan']);
+});
