@@ -98,9 +98,17 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     return true;
   }
 
-  /** Un curseur ou une liste de présents peut attendre : rien ne part tant que l’envoi précédent n’est pas fini. */
-  function offer({ socket }, message) {
-    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount || !fits(socket, message)) return false;
+  /**
+   * Un curseur ou une liste de présents peut attendre : rien ne part tant que l’envoi précédent n’est pas fini. Un envoi groupé part
+   * d’un seul tenant : sous TLS, son premier message attend encore quand le suivant se présente.
+   */
+  function offer(client, message) {
+    const { socket } = client;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
+    if (!client.sending) {
+      client.sending = true;
+      queueMicrotask(() => { client.sending = false; });
+    }
     socket.send(message);
     return true;
   }
