@@ -151,12 +151,16 @@ test('ordinary selection locks reject unsupported objects, hidden objects and st
   const outside = await create({ type: 'ellipse', x: 2000 });
   assert.equal((await f.call(f.owner, '/appearance/canvas-bounds', 'PATCH',
     { draftScope: f.ownerLive.scope, expectedVersion: 0, bounds: { width: 1800, height: 900 } })).status, 200);
-  const before = await scene();
+  let observedRevision;
   const apply = object => f.call(f.editor, '/object-lock', 'POST', {
-    requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true, observedRevision: before.revision,
+    requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true, observedRevision,
     items: [f.rectangle, object].map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })),
   });
-  for (const object of [frame, mindMap, outside]) {
+  const grouped = await create({ type: 'rect', groupId: 'regroupement' });
+  const transparent = await create({ type: 'rect', opacity: 0 });
+  const before = await scene();
+  observedRevision = before.revision;
+  for (const object of [grouped, transparent, outside]) {
     assert.equal((await apply(object)).data.code, 'sticky_lock_changed');
   }
   assert.deepEqual(await scene(), before);
@@ -169,6 +173,9 @@ test('ordinary selection locks reject unsupported objects, hidden objects and st
   assert.deepEqual(await scene(), restored);
   assert.equal((await apply(child)).status, 201);
   assert.equal((await scene()).objects.find(({ id }) => id === child.id).locked, true);
+  const pair = await f.call(f.editor, '/object-lock', 'POST', { requestId: randomUUID(), draftScope: f.editorLive.scope, selection: true,
+    observedRevision: (await scene()).revision, items: [frame, mindMap].map(({ id }) => ({ objectId: id, expectedLocked: false, locked: true })) });
+  assert.equal(pair.status, 201, JSON.stringify(pair.data));
 });
 
 test('a shared presentation starting after selection rejects the whole mixed lock batch', async t => {
@@ -415,7 +422,7 @@ test('only the owner can read the complete state or change the facilitator lock;
   assert.equal((await f.call(f.owner, f.lock, 'PUT', { ...place, draftScope: randomUUID() })).data.code, 'write_scope_changed');
   assert.equal((await f.call(f.owner, f.lock, 'PUT', { ...place, expectedGeneration: initial.generation - 1 })).data.code, 'facilitator_lock_changed');
   assert.equal((await f.call(f.owner, f.lock, 'PUT', { ...place, unexpected: true })).status, 400);
-  assert.equal((await f.call(f.owner, `/object-lock/${f.rectangle.id}`)).data.code, 'facilitator_lock_target_unavailable');
+  assert.equal((await f.call(f.owner, `/object-lock/${f.rectangle.id}`)).data.mode, 'open');
 
   assert.equal((await f.write(f.editorLive, update(f.sibling.id, { groupId: 'regroupement' }))).type, 'op');
   assert.equal((await f.call(f.owner, `/object-lock/${f.sibling.id}`)).data.code, 'facilitator_lock_target_unavailable');

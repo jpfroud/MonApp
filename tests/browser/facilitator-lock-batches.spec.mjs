@@ -44,7 +44,6 @@ async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
     expect(current.revision).toBe(before.revision + delta);
     expect(current.objects).toEqual(before.objects.map((object, i) => ({ ...object, locked: modes[i] !== 'open' })));
     for (const [i, object] of before.objects.entries()) {
-      if (object.type === 'rect') continue;
       const response = await page.request.get(path + '/object-lock/' + object.id, { headers });
       expect(response.status()).toBe(200);
       expect((await response.json()).mode).toBe(modes[i]);
@@ -142,10 +141,10 @@ test('barre, menu et clavier réservent aux animateurs les verrous de trois type
   } finally { await editor.close(); }
 });
 
-test('la famille complète exclut la commande si un rectangle reste sélectionné et garde les trois états après filtrage', async ({ page }) => {
+test('le verrou d’animation prend aussi un rectangle, et le filtrage de la famille garde les trois états', async ({ page }) => {
   const board = await fixture(page, ['sticky', 'text', 'text', 'rect'], 1);
   const canvas = await selectAll(page, board);
-  await checkOrdinaryOnly(page, canvas);
+  await expect(levels(page)).toBeVisible();
   await canvas.press('Escape');
   await clickFirst(canvas, board);
   await canvas.press('Control+Shift+s');
@@ -153,8 +152,7 @@ test('la famille complète exclut la commande si un rectangle reste sélectionn�
 
   const group = await families(page);
   await expect(button(group, 'Verrouiller 2 objets')).toBeVisible();
-  await expect(reserved(group)).toBeDisabled();
-  await expect(group.getByText(/À retirer du choix : Formes \(1\)/u)).toBeVisible();
+  await expect(reserved(group)).toBeEnabled();
   await chooseLockTypes(group, ['Post-it', 'Textes']);
   await expect(group.getByText('2 objets déjà verrouillés, sans changement.', { exact: true })).toBeVisible();
   await reserved(group).check();

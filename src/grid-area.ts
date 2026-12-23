@@ -1,7 +1,7 @@
 import type { BoardObject, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
-import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
+import { carriedOthers, gridAreaLimit, gridColumns, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { gridMembers } from '../server/grid-area-settle.mjs';
 import { carriedOrder } from './grid-area-order.ts';
 
@@ -197,7 +197,12 @@ export function flattenGridArea(object: BoardObject) {
   return frame;
 }
 
-export function gridAreaInsertionIndex(notes: readonly BoardObject[], point: Point) {
+/** `area` : sans elle, chaque rangée se lit de gauche à droite. Large d’un seul post-it, une grille se lit de haut en bas. */
+export function gridAreaInsertionIndex(notes: readonly BoardObject[], point: Point, area?: Pick<BoardObject, 'x' | 'y' | 'w'>) {
+  if (area && gridColumns(area, notes) === 1) {
+    const below = notes.findIndex(note => point.y < note.y + note.h / 2);
+    return below === -1 ? notes.length : below;
+  }
   const rows: { top: number; bottom: number; first: number; notes: BoardObject[] }[] = [];
   for (const [index, note] of notes.entries()) {
     const row = rows.at(-1);

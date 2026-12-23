@@ -3282,8 +3282,8 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           return store.voting.change(boardId, user.id, input, principal, () => { changed = true; });
         });
-        if (input.action === 'start') live.votingStarted(boardId);
         if (changed) {
+          if (input.action === 'start') live.votingStarted(boardId);
           live.votingChanged(boardId);
           visitorPresence?.votingChanged(boardId);
         }

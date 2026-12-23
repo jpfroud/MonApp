@@ -8,7 +8,7 @@ import {
   type EditableBoardPresentationSlide,
 } from './board-pptx.ts';
 import { automaticPassageInk, hasAutomaticInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
-import { preloadRichCanvasFonts, stickyLabelFontSize } from './board-rich-text-canvas.ts';
+import { preloadRichCanvasFonts, shapeLabelFontSize, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
 import { centersShapeLabel } from './shape-geometry.ts';
 import { stickyTextBox } from './sticky-text-layout.ts';
@@ -151,7 +151,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
     try { format = normalizeEditableLabelFormat(rawFormat, text, { lists: true, links: true, highlights: true }); }
     catch { return refuse('le format de texte est invalide.'); }
   }
-  const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : style.fontSize;
+  const fontSize = sticky ? stickyLabelFontSize(object, format ?? undefined) : shapeLabelFontSize(object, format ?? undefined);
   return {
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
     ...(sticky && { textInset: stickyTextBox(object).padding }),

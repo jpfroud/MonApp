@@ -295,3 +295,79 @@ test('au clic droit, une sélection verrouillée se range dans une zone ou se su
     }
   } finally { await context.close(); }
 });
+
+test('l’animation réserve une image et un tableau, les déplace et supprime une zone sans déverrouiller ; un membre ne peut rien', async ({ page, browser }) => {
+  await registerByApi(page, 'Animatrice');
+  const zone = randomUUID();
+  const table = `monapp-table/1\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc']])}`;
+  const id = await centred(page, [shape('rect', 'Décor', -300), shape('table', table, -60, { w: 200 }),
+    shape('frame', 'Zone', 260, { id: zone, w: 260, h: 220 }), shape('sticky', 'Dedans', 320, { y: 20, w: 100, h: 60, frameParentId: zone })]);
+  const at = await middle(page);
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  const state = async () => { const now = await placed(page, id); return { decor: [now.Décor.x, now.Décor.y, now.Décor.locked], table: [now[table].x, now[table].y, now[table].locked] }; };
+  const reserve = async () => {
+    await page.getByRole('button', { name: 'Options de verrouillage', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' }).click();
+  };
+  await page.mouse.click(...at(-240, 0));
+  await addToSelection(page, ...at(90, 0));
+  await reserve();
+  await expect.poll(state).toEqual({ decor: [-300, -60, true], table: [-60, -60, true] });
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(280, -73));
+  await reserve();
+  await expect.poll(async () => (await placed(page, id)).Zone.locked).toBe(true);
+  await page.keyboard.press('Escape');
+
+  // À la souris puis aux flèches, les deux objets avancent ensemble et restent réservés.
+  await page.mouse.click(...at(-240, 0));
+  await addToSelection(page, ...at(90, 0));
+  await page.mouse.click(...at(-240, 0), { button: 'right' });
+  await page.screenshot({ path: test.info().outputPath('menu-animation.png') });
+  await chooseContextCommand(menu, 'Déplacer sans déverrouiller', 'Verrou');
+  await page.screenshot({ path: test.info().outputPath('deplacement-libre.png') });
+  await page.mouse.move(...at(-240, 0));
+  await page.mouse.down();
+  await page.mouse.move(...at(-240, 60), { steps: 4 });
+  await page.mouse.move(...at(-240, 140), { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(state).toEqual({ decor: [-300, 80, true], table: [-60, 80, true] });
+  await undo(page);
+  await expect.poll(state).toEqual({ decor: [-300, -60, true], table: [-60, -60, true] });
+  await page.getByTestId('board-canvas').press('Control+Shift+z');
+  await expect.poll(state).toEqual({ decor: [-300, 80, true], table: [-60, 80, true] });
+  await undo(page);
+  await expect.poll(state).toEqual({ decor: [-300, -60, true], table: [-60, -60, true] });
+
+  // Une zone part avec son contenu ; annuler rend les deux et le niveau du verrou.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(280, -73), { button: 'right' });
+  await chooseContextCommand(menu, 'Supprimer malgré le verrou');
+  await expect.poll(async () => Object.keys(await placed(page, id)).sort()).toEqual(['Décor', table].sort());
+  await undo(page);
+  await expect.poll(async () => { const now = await placed(page, id); return [now.Zone?.locked, now.Dedans?.frameParentId]; }).toEqual([true, zone]);
+
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const member = await context.newPage();
+    await grantByApi(page, id, await registerByApi(member, 'Membre'), 'editor');
+    await member.goto(`/?board=${id}`);
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    const there = await middle(member);
+    for (const point of [there(-240, 0), there(280, -73)]) {
+      await member.keyboard.press('Escape');
+      await member.mouse.click(...point, { button: 'right' });
+      const actions = member.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      await expect(actions).toBeVisible();
+      await expect(actions.getByRole('menuitem', { name: 'Déplacer sans déverrouiller', exact: true })).toHaveCount(0);
+      await member.keyboard.press('Escape');
+      await member.getByTestId('board-canvas').press('Control+Shift+l');
+      await expect(toast(member)).toContainText(/anim/u);
+      await member.getByTestId('board-canvas').press('Delete');
+    }
+    const now = await placed(page, id);
+    expect([now.Décor.locked, now.Zone.locked, now[table].locked]).toEqual([true, true, true]);
+  } finally { await context.close(); }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: test.info().outputPath('animation-390.png') });
+});

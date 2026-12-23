@@ -1,3 +1,5 @@
+import { holdAtSql } from './object-holds.mjs';
+
 /** Un objet inchangé se relit quand même de temps en temps ; au-delà, son geste attend. */
 const factLifetime = 5000;
 /** Tant que le tableau change, un objet ne se relit pas à chaque envoi. */
@@ -38,7 +40,8 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
   // L’index des objets visibles répond sans lire leur contenu.
   const present = db.prepare(`SELECT EXISTS (SELECT 1 FROM board_objects INDEXED BY board_objects_visible
       WHERE board_id = :boardId AND created_revision = :generation AND id = :id AND deleted = 0)
-    AND NOT EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = :boardId AND object_id = :id) AS free`);
+    AND NOT EXISTS (SELECT 1 FROM board_facilitator_locks WHERE board_id = :boardId AND object_id = :id)
+    AND NOT ${holdAtSql} AS free`);
   const credit = createCredit();
   const boards = new Map();
   let prunedAt = 0;

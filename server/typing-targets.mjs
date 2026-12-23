@@ -1,3 +1,5 @@
+import { holdAtSql } from './object-holds.mjs';
+
 const writable = new Set(['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'line', 'arrow', 'connector', 'table']);
 
 /** Même sans changement annoncé, un objet se relit de temps en temps. */
@@ -31,7 +33,8 @@ export function createTypingTargets(db, { privateRoundActive, linkedCopy, curtai
   const target = db.prepare(`SELECT created_revision AS generation, json_extract(payload, '$.type') AS type,
     json_extract(payload, '$.locked') AS locked, json_extract(payload, '$.cardMirrorOf') AS mirror
     FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0`);
-  const held = db.prepare('SELECT 1 FROM board_facilitator_locks WHERE board_id = ? AND object_id = ?');
+  const held = db.prepare(`SELECT 1 FROM board_facilitator_locks WHERE board_id = :boardId AND object_id = :id
+    UNION ALL SELECT 1 WHERE ${holdAtSql}`);
   const revisions = db.prepare('SELECT revision FROM boards WHERE id = ?');
   const boards = new Map();
 
@@ -62,7 +65,7 @@ export function createTypingTargets(db, { privateRoundActive, linkedCopy, curtai
     return ({ objectId, cell, client }) => {
       if (!facts.rows.has(objectId)) facts.rows.set(objectId, target.get(boardId, objectId));
       const row = facts.rows.get(objectId);
-      return Boolean(row) && writable.has(row.type) && !row.locked && !held.get(boardId, objectId) && row.mirror === null && (row.type === 'table') === Boolean(cell)
+      return Boolean(row) && writable.has(row.type) && !row.locked && !held.get({ boardId, id: objectId, generation: row.generation }) && row.mirror === null && (row.type === 'table') === Boolean(cell)
         && !linkedCopy(boardId, objectId, row.generation) && !hides?.(objectId)
         && (!client.visitor || visitorMayWrite(facts, boardId, objectId, row.generation, time));
     };

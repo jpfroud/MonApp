@@ -210,3 +210,26 @@ test.describe('au téléphone', () => {
     await shot(page, 'pose-390');
   });
 });
+
+test('dans une colonne, une carte lâchée sous une autre vient après elle, même à gauche', async ({ page }) => {
+  const id = await openBoard(page);
+  const { columns } = await place(page, id);
+  const write = async (column, text) => {
+    const point = await at(page, { x: column.x + 100, y: column.y + 300 });
+    await page.mouse.dblclick(point.x, point.y);
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  };
+  const held = async () => (await read(page, id)).held.map(cards => cards.map(card => card.split(' · ')[0]));
+  await write(columns[0], 'Une');
+  await expect.poll(held).toEqual([['Une'], [], []]);
+  await write(columns[1], 'Deux');
+  await expect.poll(held).toEqual([['Une'], ['Deux'], []]);
+  await expect.poll(async () => (await read(page, id)).shown).toBe(true);
+  // Lâchée sur le bas de la première carte, un peu à gauche de son milieu.
+  await drag(page, { x: columns[1].x + 100, y: columns[1].y + 100 }, { x: columns[0].x + 85, y: columns[0].y + 150 });
+  await expect.poll(held).toEqual([['Une', 'Deux'], [], []]);
+});

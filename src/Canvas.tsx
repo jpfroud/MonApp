@@ -82,6 +82,7 @@ import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
+import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -3149,7 +3150,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.save();
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
-    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
+    const previewingPosition = action?.kind === 'erase' && Boolean(action.cuts?.size) || action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'line-shape' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
@@ -4875,6 +4876,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     });
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
+    const stopForwarding = forwardWheel(canvas);
     const cancelConnector = () => endConnectorKey(canvas);
     const onWindowBlur = () => {
       cancelConnector();
@@ -4890,6 +4892,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return () => {
       observer.disconnect();
       canvas.removeEventListener('wheel', wheel);
+      stopForwarding();
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('visibilitychange', cancelConnector);
       cancelConnector();
@@ -6246,7 +6249,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         whenWritable({ ids: [area.id, ...area.gridArea.noteIds], confirmed: true, grid: true }, () => fromReceived(() => {
           const grid = objectsById.current.get(area.id);
           created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note,
-            index: gridAreaInsertionIndex(gridAreaNotes(grid), point) }));
+            index: gridAreaInsertionIndex(gridAreaNotes(grid), point, grid) }));
           if (created) initialViewEstablished.current = true;
           return created;
         }), () => ({ changes: new Map(), ghosts: [note] }));
@@ -6427,7 +6430,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (area) {
       if (area.locked) return;
       const notes = gridAreaNotes(area);
-      const index = gridAreaInsertionIndex(notes, point);
+      const index = gridAreaInsertionIndex(notes, point, area);
       notes.splice(index, 0, { ...corner, ...choice, type: 'sticky', id: '' });
       preview = layoutGridArea(area, notes).placements[index];
     }
@@ -6691,7 +6694,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (!area) return undefined;
     const notes = gridAreaNotes(area, source.id);
-    const index = gridAreaInsertionIndex(notes, target);
+    const index = gridAreaInsertionIndex(notes, target, area);
     // Un dépôt que la grille refusera n’écarte rien.
     const refused = notes.length >= gridAreaLimit || !notes.every(canOrganizeGridNote);
     notes.splice(index, 0, source);
@@ -10105,11 +10108,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
       let click = isCreationClick(action.pressed ? { start: action.pressed, end: action.end } : action, released.zoom);
-      if (click && action.fromPoint && action.memberDrop && action.sourceSide) {
+      // Le libellé écrit sous un symbole passe sous son point : y cliquer vise le texte.
+      const onOwnText = action.pressed && hitTest(action.pressed, true)?.id !== action.sourceId && hitTest(action.pressed)?.id === action.sourceId;
+      const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
+      if (click && !onOwnText && extended && action.fromPoint && action.memberDrop && action.sourceSide) {
         // Un clic sur un point, sans tirer : les mêmes choix, à un pas de ce côté. Rien si la place est prise.
         const [step] = connectorSidePoints(action.sourceSide);
-        action.end = { x: action.start.x + step.x * clickedPointStep, y: action.start.y + step.y * clickedPointStep };
-        if (hitTest(action.end, true)) return;
+        const middle = sideMiddle(extended, action.sourceSide);
+        const away = (gap: number) => rotateShapePoint(extended, { x: middle.x + step.x * gap, y: middle.y + step.y * gap });
+        action.end = away(clickedPointStep);
+        // La forme proposée commence à ce point et s’étend au-delà.
+        const depth = step.x ? extended.w : extended.h;
+        if ([0, .5, 1].some(part => hitTest(away(clickedPointStep + depth * part), true))) return;
         click = false;
       }
       if ((temporaryConnector || action.fromPoint) && click) return;

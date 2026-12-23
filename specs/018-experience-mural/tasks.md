@@ -37,10 +37,11 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [57 Carte mentale et cellules](lots/57-carte-mentale-et-cellules.md) | T72 | 41, 53 | `medium` | livré, délai du vote restant |
 | [58 Administration générale](lots/58-administration-generale.md) | T73 | 18, 48, 50 | `medium` | livré, éteint par défaut |
 | [59 Façonner un connecteur](lots/59-connecteurs-a-la-main.md) | T74 | 34 | `medium` | livré |
-| [60 Recette du tableau](lots/60-recette-tableau.md) | T75 | 59 | `medium` | en cours |
+| [60 Recette du tableau](lots/60-recette-tableau.md) | T75 | 59 | `medium` | livré, suite au 64 |
 | [61 Recette à plusieurs](lots/61-recette-a-plusieurs.md) | T76 | 59 | `medium` | en cours |
 | [62 Derniers écarts connus](lots/62-derniers-ecarts.md) | T77 | 59 | `medium` | en cours |
 | [63 Tenue en charge et Firefox](lots/63-tenue-en-charge.md) | T78 | 59 | `medium` | en cours |
+| [64 Frappe et finitions](lots/64-frappe-et-finitions.md) | T79 | 60 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -154,10 +155,11 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
 - [x] T73 Lot 58 : administrateur de l’application, espaces, comptes et règle des visiteurs au même endroit
 - [x] T74 Lot 59 : tirer un segment, changer de côté, tracé gardé quand les objets bougent
-- [ ] T75 Lot 60 : recette du tableau jouée et corrigée
+- [x] T75 Lot 60 : recette du tableau jouée et corrigée
 - [x] T76 Lot 61 : recette à plusieurs, accueil et téléphone jouée et corrigée
 - [ ] T77 Lot 62 : écarts « en partie » comblés
 - [ ] T78 Lot 63 : 120 éditeurs mesurés sur ce code, plantages de Firefox expliqués
+- [ ] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
 
 ## Clôture
 
