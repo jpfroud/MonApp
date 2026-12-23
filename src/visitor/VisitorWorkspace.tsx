@@ -699,7 +699,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}
       </div>
       {paused ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
-        : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
+        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
         label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}

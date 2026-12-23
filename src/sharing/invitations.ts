@@ -24,7 +24,9 @@ export function invitationUrl(token: string) {
 }
 
 /** Invitations du tableau qui n’ont pas servi. */
-export function useInvitations({ boardId, accountId, request, enabled }: { boardId: string; accountId: string; request: ApiRequest; enabled: boolean }) {
+export function useInvitations({ boardId, accountId, request, enabled, members }: { boardId: string; accountId: string; request: ApiRequest; enabled: boolean;
+  /** Une personne qui arrive a pu employer son invitation : la liste se relit. */
+  members?: number }) {
   const path = `/boards/${encodeURIComponent(boardId)}/invite`;
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [failed, setFailed] = useState(false);
@@ -42,7 +44,7 @@ export function useInvitations({ boardId, accountId, request, enabled }: { board
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [accountId, enabled, path, request, revision]);
+  }, [accountId, enabled, members, path, request, revision]);
 
   // Une invitation employée ou échue disparaît quand on revient sur la page.
   useEffect(() => {

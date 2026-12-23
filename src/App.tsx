@@ -176,7 +176,7 @@ import CommentsPanel from './board-panels/CommentsPanel';
 import CommentPinMenu from './board-panels/CommentPinMenu';
 import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
 import { commentCovers, removalUncoversComments } from './board-panels/comment-covers';
-import { commentPlace, commentPoint } from './board-panels/comment-threads';
+import { commentPlace, commentPoint, memberColor } from './board-panels/comment-threads';
 import { useBoardComments } from './board-panels/use-board-comments';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
@@ -574,12 +574,13 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed, registration }: {
+function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, sessionLost, boardPending, identityEnabled, identityFailed, registration }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
   invitationPending: boolean;
   participationId?: string;
   replayDestination?: { boardId: string; replayId: string };
+  sessionLost: boolean;
   /** Tableau désigné par l’adresse : il s’ouvrira après la connexion, si la personne y a droit. */
   boardPending?: string;
   identityEnabled: boolean;
@@ -631,6 +632,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
 
   return <AuthShell>
     <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
+    {sessionLost && mode === 'login' && <p className="auth-notice" role="status">Votre session est terminée. Reconnectez-vous pour continuer.</p>}
     <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : boardPending ? 'Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
     <form className="stack-form" onSubmit={submit} key={mode}>
       {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
@@ -748,6 +750,8 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [identityConfig, setIdentityConfig] = useState<{ userId: string | undefined; config: IdentityConfig } | null>(null);
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
+  /** La session a pris fin sans que cette page l’ait demandé : la connexion le dit. */
+  const [sessionLost, setSessionLost] = useState(false);
   const [automaticLogin, setAutomaticLogin] = useState<'pending' | 'start'>();
   const [association, setAssociation] = useState<Association>();
   const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
@@ -1188,6 +1192,8 @@ export default function App() {
     setPendingInvitation(undefined);
   }, [identityUserId]);
 
+  const loseSession = useCallback(() => { setSessionLost(true); endCurrentSession(); }, [endCurrentSession]);
+
   async function logout(onStarted?: () => void) {
     if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
     confirmCommentLoss();
@@ -1221,7 +1227,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+    sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setSessionLost(false); setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -1282,7 +1288,7 @@ export default function App() {
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
-    <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
+    <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={loseSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
       onOrganizationVerificationRequired={requireBoardVerification}/></SpaceColorsProvider>
     {arrived && <ArrivalNotice/>}
   </AccountColorPaletteProvider>;
@@ -16790,7 +16796,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const boardComments = useBoardComments({ boardId: board.id, user, comments: uncoveredComments, known: comments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden, underCover: commentUnderCover,
+  const authorColor = useCallback((id: string) => peers.find(({ userId }) => userId === id)?.color ?? memberColor(id), [peers]);
+  const boardComments = useBoardComments({ boardId: board.id, user, colorOf: authorColor, comments: uncoveredComments, known: comments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden, underCover: commentUnderCover,
     onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, privateRound: privateRoundActive, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
     request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
@@ -20997,7 +21004,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {projectionVeiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
         {!presentationBar && liveTimer()}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
-        {!loggingOut && !accessLost && !coverPicking && !privateBarShown && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
+        {!loggingOut && !accessLost && !coverPicking && !privateBarShown && (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
           steps={shownVotes && !presenting && <VotingSteps access={votingAccess} current={shownVotes.id} show={showVotes}/>}
           openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
