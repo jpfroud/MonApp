@@ -61,7 +61,7 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
   </Dialog>;
 }
 
-type Handover = { active: number; archived: number; prepared: number; notes: number; token: string; wholeToken?: string };
+type Handover = { active: number; archived: number; prepared: number; token: string; wholeToken?: string };
 
 /** Retrait d’une personne : ce que deviennent ses accès, et qui reçoit ses tableaux. Des nombres seulement, jamais un titre. */
 export function RemoveMemberDialog({ member, members, organization, accountId, restoreFocus, refresh, removed, close }: {
@@ -79,7 +79,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
   // Les nombres restent affichés pendant la lecture d’un autre choix.
   const latest = useRef<Handover>(undefined);
   if (preview.data) latest.current = preview.data;
-  const { active = 0, archived = 0, prepared = 0, notes = 0 } = latest.current ?? {};
+  const { active = 0, archived = 0, prepared = 0 } = latest.current ?? {};
   const known = Boolean(latest.current);
   // Ses tableaux ont changé entre l’aperçu et la confirmation : la suivante vaut pour tout ce qu’il possède à cet instant.
   const [moving, setMoving] = useState(false);
@@ -120,7 +120,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
         </>}
         {whole && <li>Si ses tableaux changent encore, tous ceux que cette personne possède au moment du retrait seront transmis, et les notes privées non révélées effacées.</li>}
         {prepared > 0 && <li>Les notes préparées en privé dans {count(prepared, 'un tableau', 'tableaux')} seront effacées.</li>}
-        {notes > 0 && <li>{count(notes, 'Une note privée non révélée sera effacée', 'notes privées non révélées seront effacées')}.</li>}
+        {!whole && <li>S’il lui reste des notes privées non révélées, elles seront effacées.</li>}
         <li>Les accès de cette personne à « {organization.name} » s’arrêtent tout de suite.</li>
         <li>Ce que cette personne a ajouté dans les tableaux partagés y reste.</li>
         <li>Ses tableaux personnels restent dans son compte.</li>

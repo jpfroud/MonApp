@@ -1,3 +1,5 @@
+import { heavyPicture } from './images/heavy-picture.ts';
+import { picturePixelLimit } from '../server/picture-size.mjs';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
@@ -1209,7 +1211,8 @@ function drawObject(
       else if (isShape || roundedSticky(object)) shapePath(context, object, box);
       else roundedRect(context, box, isSticky ? 7 : isFrame ? 8 : 10);
       const picture = object.type === 'image' && object.url ? loadImage(object.url) : undefined;
-      const pictureReady = Boolean(picture?.complete && picture.naturalWidth);
+      // Une image démesurée, enregistrée avant la limite, garde sa place sans être décodée.
+      const pictureReady = Boolean(picture?.complete && picture.naturalWidth && picture.naturalWidth * picture.naturalHeight <= picturePixelLimit);
       if ((isSticky || object.type === 'card') && zoom >= 0.65 && box.width * zoom >= 55) {
         context.shadowColor = '#34365419';
         context.shadowBlur = 13;
@@ -2130,6 +2133,7 @@ function decodeExportImage(url: string) {
     exportImages.set(url, previous);
     return previous;
   }
+  if (heavyPicture(url)) return Promise.resolve(undefined);
   const image = new Image();
   image.referrerPolicy = 'no-referrer';
   image.src = url;
@@ -3536,7 +3540,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const screenBox = ({ x, y, width: w, height: h }: Box) => ({ ...toScreen({ x, y }, camera), w: w * camera.zoom, h: h * camera.zoom });
     movingImages.current.place(gifs.flatMap(index => {
       const image = presentedObject(objects.get(ordered[index].id) ?? ordered[index], syncedCopies);
-      if (!canvasObjectNavigable(image, objects) || !objectIsVisible(image, view, objects, camera.zoom)) return [];
+      if (heavyPicture(image.url!) || !canvasObjectNavigable(image, objects) || !objectIsVisible(image, view, objects, camera.zoom)) return [];
       const area = objectBounds(image, objects, camera.zoom);
       const above = () => {
         let covers = covered.get(image.id);
