@@ -3746,7 +3746,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (dx || dy) setCamera({ ...camera, x: camera.x - dx, y: camera.y - dy }, 'wheel');
       }
     };
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      const before = dimensions.current;
+      resize();
+      // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
+      if (dimensions.current === before || !pendingFrame.current) return;
+      cancelAnimationFrame(pendingFrame.current);
+      render(performance.now());
+    });
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
     const cancelConnector = () => endConnectorKey(canvas);
