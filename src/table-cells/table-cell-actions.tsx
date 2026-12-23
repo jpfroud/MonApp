@@ -18,7 +18,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   // Le tableau a pu changer pendant que le menu était ouvert : la commande ne vise jamais une autre ligne.
   const edit = (next: (current: BoardObject) => TableContentChange) => () => {
     control.change(null);
-    void control.edit(table.id, current => current.text === table.text ? next(current) : 'Le tableau vient de changer. Réessayez.');
+    void control.edit(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points) ? next(current) : 'Le tableau vient de changer. Réessayez.');
   };
   const full = tableAxisFull(table, 'row'), wide = tableAxisFull(table, 'column');
   const several = (count: number, one: string, many: string) => count > 1 ? many : one;

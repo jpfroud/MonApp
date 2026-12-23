@@ -11417,7 +11417,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           : { id: crypto.randomUUID(), kind: 'text' as const }) : state.fields);
       const text = change.rows && serializeTableText(fields ? applyTableFormulas(change.rows, fields) : change.rows);
       const look = { ...change.look, ...(points && { points }), ...change.box };
-      const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id, patch: look }) : undefined;
+      // Les fonds, les fusions et les tailles partent d’un bloc : joindre le contenu inchangé fait refuser un style calculé sur d’autres lignes.
+      const guarded = points && state && !state.fields && typeof table.text === 'string' && !sync.tableTextFormats.has(id);
+      const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id,
+        patch: { ...(guarded && { text: table.text }), ...look }, ...(guarded && { expectedText: table.text ?? null }) }) : undefined;
       let operation = restyle;
       let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {
@@ -11429,8 +11432,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (fields) after = restyle;
       }
       if (!operation) return;
-      const started = enqueueOperations([operation], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
-        if (attempts > 1 && text !== undefined) void changeTable(id, next, refused, attempts - 1);
+      const started = enqueueOperations([operation], true, undefined, { accept: () => {
+        const latest = after && getProjectedObject(sync, id);
+        if (!after || latest?.type !== 'table') return;
+        const now = parseTableText(latest.text);
+        // Une ligne arrivée entre-temps décalerait les fonds : le style calculé ici ne lui convient plus.
+        if (now.length === change.rows!.length && now[0].length === change.rows![0].length) enqueueOperations([after]);
+      }, reject: message => {
+        if (attempts > 1 && (text !== undefined || guarded)) void changeTable(id, next, refused, attempts - 1);
         else refuse(message);
       } });
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');

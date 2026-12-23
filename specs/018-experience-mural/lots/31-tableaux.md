@@ -24,7 +24,26 @@
 - La taille se calcule chez la personne qui écrit et part avec le texte. Écarté : la recalculer partout. Deux navigateurs mesurent un texte différemment.
 - Limites gardées : 24 lignes, 10 colonnes, 8 192 caractères. Écarté : les relever ici ; une version plus ancienne refuserait le tableau (lot 38).
 - Une fusion garde les textes de toutes les cellules. Écarté : n’en garder qu’un, comme Mural. Rien ne se perd.
+- Les tailles enregistrées sont des proportions du cadre. Tirer un coin agrandit donc chaque rang, ici comme dans une version plus ancienne. Des rangs tous égaux n’enregistrent rien.
+- Seuls les rangs touchés s’ajustent : un tableau ancien ne change qu’à l’endroit où l’on écrit. Un rang ajusté à son contenu se resserre avec lui ; un rang tiré à la main reste. Écarté : tout ajuster à la première frappe.
+- Un mot de plus de 480 px se coupe au lieu d’élargir encore sa colonne.
+- Une cellule choisie garde son texte peint ; la première lettre le remplace, Entrée ou F2 l’ouvre, Suppr la vide.
+- Ctrl+D dans une cellule ouverte enregistre le texte puis double le tableau. Avec une ligne ou une colonne choisie par sa poignée, il la double.
+- Dans un tableau choisi, « + » et poignées s’écartent du milieu des côtés, réservé au départ des connecteurs.
+- Un style part avec le contenu inchangé, quand les colonnes ne sont pas typées : le serveur refuse alors un fond ou une taille calculés sur d’autres lignes, et la page recalcule. Contrepartie : annuler ce geste est refusé si quelqu’un a écrit dans le tableau depuis. Retour : retirer `guarded` dans `changeTable`.
+- Coller une plage enregistre d’abord ce qui était tapé : rien ne se perd, au prix de deux annulations.
 
 **Vérifier.** Traits, bords et coins à 25, 100 et 400 %, cellules fusionnées, tableau dans une zone ou verrouillé, au doigt. Insérer, déplacer, doubler, supprimer au milieu d’une fusion : fonds, formats, types et formules suivent leur cellule ; une annulation par geste. Une personne tire un trait pendant que l’autre écrit. Mêmes tailles dans tous les exports et l’aperçu. Aller et retour vers la version précédente. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Livré le 23 décembre 2026 : points 1 à 6, plage collée du point 8, bordure d’un tableau neuf du point 7, Ctrl+D dans une cellule ouverte. Code : `src/table-size.ts` (tailles, ajustement, cadre), `src/table-structure.ts` (insérer, retirer, déplacer, doubler, coller), `src/table-cells/TableTools.tsx` (traits, « + », poignées), `table-cell-actions.tsx` (clic droit). `settleTable` est le passage unique : il donne tailles et cadre à tout changement, ici, chez le visiteur et dans l’aperçu.
+
+Contrôles : `table-tools`, `table-cells`, `visitor-tools`, `new-area-table-typing` et `drag-from-toolbar` sous les trois moteurs ; tous les parcours `table-*` et `synced-table*` sous Chromium ; `tests/product/table-style.test.mjs`. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-reviewer` : un bloquant, quatre importants et deux mineurs, tous corrigés. Le geste au doigt n’est joué que sous Chromium (CDP).
+
+Essais existants adaptés au nouveau comportement : le premier clic choisit le tableau (`table-cells`, `table-copies`, `canvas-selection-drag`, `content-library`) ; un tableau neuf mesure 450 × 240 (`drag-from-toolbar`) ; une ligne ou une colonne change le cadre (`table-bulk-rows`, `table-structural-columns`) ; tableaux de départ plus hauts, pour que le texte y tienne (`table-paste-range`, `table-cell-guard`).
+
+**Reste à faire, dans cet ordre.**
+1. Point 7 : mise en forme des seules cellules choisies. Piste sans changement de schéma : la ranger aussi dans `points`, à des adresses hors de la grille, ce qui la porterait d’office dans les exports, les copies et l’aperçu ; `selectedRanges` donne déjà les cellules.
+2. Point 8 : copie d’un tableau posée à droite, à 28 px ; type des colonnes gardé vers un autre tableau blanc.
+3. Colonnes typées : le serveur veut le contenu seul (`server/validation.mjs`, `updatesTableFields`), donc insérer une ligne demande deux annulations, et une ligne ajoutée par le volet Propriétés n’agrandit pas le tableau.
+4. Un coin tiré vers l’intérieur peut encore couper un texte ; une cellule enrichie à grande police n’est pas mesurée avec sa police ; la première ligne reste en gras.
+5. Non joués : aller et retour réel vers la version précédente (seule la lecture des points par l’ancien code est raisonnée et l’acceptation du serveur testée), tableau tourné à l’écran, tailles comparées dans chaque export.

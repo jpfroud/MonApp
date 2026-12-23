@@ -205,3 +205,50 @@ test('au doigt, à 390 px, le tableau choisi montre ses « + » et son trait se 
     await expect.poll(async () => (await table.box()).h).toBe(320);
   } finally { await context.close(); }
 });
+
+test('un tableau rempli jusqu’à sa limite refuse la lettre de trop sans perdre la page', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const table = await start(page, { text: text([...Array.from({ length: 7 }, () => ['x'.repeat(1024), '']), ['x'.repeat(850), '']]), h: 640, y: -320 });
+  await page.mouse.dblclick(...await table.at(110, 280));
+  await expect(field(page)).toHaveAccessibleName('Cellule B8');
+  await page.keyboard.insertText('y'.repeat(400));
+  await expect(field(page)).toHaveValue('y'.repeat(400));
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('board-canvas')).toBeVisible();
+  await expect(field(page)).toHaveValue('y'.repeat(400));
+  expect(errors).toEqual([]);
+  expect((await table.rows())[7][1]).toBe('');
+});
+
+test('un collage refusé garde ce qui vient d’être tapé', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.dblclick(...await table.at(0, 80));
+  await page.keyboard.type('gardé');
+  await field(page).evaluate(input => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', Array.from({ length: 12 }, () => 'x').join('\t'));
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+    input.dispatchEvent(event);
+  });
+  await expect(page.getByText(/La plage ne tient pas/u)).toBeVisible();
+  await expect(field(page)).toHaveValue('gardé');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[2][1]).toBe('gardé');
+});
+
+test('un trait tiré pendant qu’une autre personne ajoute une ligne ne déplace pas ses fonds', async ({ page }) => {
+  // Le fond rouge de A3 reste avec « Paiement ».
+  const table = await start(page, { points: [{ x: 200 * 256 + 255, y: 0xff0000 }] });
+  const peer = await page.context().newPage();
+  await openAtStartView(peer, table.board);
+  await page.mouse.move(...await table.at(0, 0));
+  await pull(page, page.getByTestId('table-line-column-0'), 60, 0);
+  await peer.mouse.move(...await table.at(-150, -80));
+  await peer.getByRole('button', { name: 'Insérer une ligne entre 1 et 2' }).click();
+  await expect.poll(async () => (await table.rows()).length).toBe(4);
+  await page.mouse.up();
+  await expect.poll(async () => (await table.read()).points.find(({ x }) => x % 256 === 255)).toEqual({ x: 300 * 256 + 255, y: 0xff0000 });
+  expect((await table.rows()).map(row => row[0])).toEqual(['Nom', '', 'Accueil', 'Paiement']);
+});
