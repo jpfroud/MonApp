@@ -5,7 +5,8 @@ import './organization-retention.css';
 type BoardState = 'held' | 'active' | 'expired' | 'recoverable';
 type Archive = {
   id: string;
-  name: string;
+  /** Nul : un tableau que la personne qui administre ne peut pas ouvrir. */
+  name: string | null;
   archivedAt: string | null;
   recoveryDeadline: string | null;
   heldAt: string | null;
@@ -20,7 +21,11 @@ interface Props {
   path: string;
   request: <T>(path: string, signal?: AbortSignal, method?: string, body?: unknown) => Promise<T>;
   onVerifyIdentity?: (button: HTMLButtonElement) => void;
+  /** Lever un gel est réservé au propriétaire de l’espace. */
+  mayRelease?: boolean;
 }
+
+const boardName = ({ name }: Archive) => name ?? 'Tableau que vous ne pouvez pas ouvrir';
 
 const states: Record<BoardState, string> = {
   held: 'Sous gel', active: 'Actif', expired: 'Restauration expirée', recoverable: 'Récupérable',
@@ -32,7 +37,7 @@ function validDate(value: string | null) {
 }
 
 function validArchive(board: Archive) {
-  return board && typeof board.id === 'string' && typeof board.name === 'string'
+  return board && typeof board.id === 'string' && (typeof board.name === 'string' || board.name === null)
     && Number.isSafeInteger(board.version) && board.version >= 0
     && Object.hasOwn(states, board.state) && validDate(board.archivedAt) && validDate(board.recoveryDeadline) && validDate(board.heldAt);
 }
@@ -49,7 +54,7 @@ function codeOf(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 }
 
-function RetentionContent({ path, request, onVerifyIdentity }: Props) {
+function RetentionContent({ path, request, onVerifyIdentity, mayRelease = true }: Props) {
   const [page, setPage] = useState<Page>();
   const [history, setHistory] = useState<string[]>([]);
   const [proposal, setProposal] = useState<Proposal>();
@@ -203,7 +208,7 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
           return <li key={board.id}>
             <div className="organization-retention-entry">
               <div className="organization-retention-title">
-                <strong>{board.name}</strong>
+                <strong>{boardName(board)}</strong>
                 <span className="workspace-badge" data-state={board.state}>{states[board.state]}</span>
               </div>
               <dl className="organization-retention-facts">
@@ -214,13 +219,13 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
                 {board.recoveryDeadline && <div><dt>Échéance de restauration</dt><dd><RetentionDate value={board.recoveryDeadline}/></dd></div>}
                 {board.heldAt && <div><dt>Sous gel depuis</dt><dd><RetentionDate value={board.heldAt}/></dd></div>}
               </dl>
-              <button className="button button-secondary workspace-fit" type="button" disabled={activity !== null || !!proposal}
-                aria-label={`${action} · ${board.name} · ${board.id.slice(0, 8)}`} onClick={event => {
+              {held && !mayRelease ? <p className="workspace-help">Seul le propriétaire de l’espace lève un gel.</p> : <button className="button button-secondary workspace-fit" type="button" disabled={activity !== null || !!proposal}
+                aria-label={`${action} · ${boardName(board)} · ${board.id.slice(0, 8)}`} onClick={event => {
                   origin.current = event.currentTarget;
                   confirmationFocus.current = true;
                   setFeedback(undefined);
                   setProposal({ board, held: !held });
-                }}>{action}</button>
+                }}>{action}</button>}
               {selected && proposalCurrent && <div className="workspace-confirmation" role="group" aria-label={confirmation} aria-describedby={confirmationHint}
                 onKeyDown={event => {
                   if (activity || event.key !== 'Escape') return;
@@ -228,8 +233,8 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
                   setProposal(undefined);
                 }}>
                 <p id={confirmationHint}>{proposal.held
-                  ? `Appliquer un gel à « ${board.name} » pour protéger ses pièces jointes et versions encore stockées ?`
-                  : `Lever le gel de « ${board.name} » ? La maintenance pourra supprimer les pièces jointes et versions arrivées à échéance.`}</p>
+                  ? `Appliquer un gel à « ${boardName(board)} » pour protéger ses pièces jointes et versions encore stockées ?`
+                  : `Lever le gel de « ${boardName(board)} » ? La maintenance pourra supprimer les pièces jointes et versions arrivées à échéance.`}</p>
                 <div className="workspace-actions">
                   <button ref={cancel} className="button button-secondary" type="button" disabled={activity !== null}
                     onClick={() => setProposal(undefined)}>Annuler</button>

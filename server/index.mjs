@@ -12,6 +12,7 @@ import { activityAction, activityExportInput, activityHistoryQuery } from './act
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
+import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -68,7 +69,7 @@ import { startBoardCallGroup } from './board-call-group-runtime.mjs';
 import { boardCallSignalRoute } from './board-call-signal.mjs';
 import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
-import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
+import { closedOrganizationReport, organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
@@ -139,11 +140,11 @@ function organizationMemberPrincipal(request, user, sessionHash, { requireAccoun
   return { kind: 'member', accountId: user.id, sessionHash, accountPins: pins ?? (requireAccountPin ? [] : undefined) };
 }
 
-/** Une page ouverte ne modifie pas l’espace au nom du compte qui l’a remplacée ; sans en-tête, la session seule compte. */
-function administrationPrincipal(request, user, sessionHash, options) {
+/** Une page ouverte ne modifie pas l’espace au nom du compte qui l’a remplacée. Quand plusieurs personnes administrent, toute écriture nomme le compte affiché. */
+function administrationPrincipal(request, user, sessionHash, { pinRequired = false, ...options } = {}) {
   const principal = organizationMemberPrincipal(request, user, sessionHash, options);
   const pins = request.headersDistinct['x-monapp-account'];
-  if (request.method !== 'GET' && pins && (pins.length !== 1 || pins[0] !== user.id)) {
+  if (request.method !== 'GET' && (pins || pinRequired) && (pins?.length !== 1 || pins[0] !== user.id)) {
     throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
   }
   return principal;
@@ -434,6 +435,7 @@ export function createMonAppServer({
     organizationSsoProfile, organizationSsoNow: oidcConfig?.now,
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   });
+  for (const closed of store.closedOrganizations) console.error(closedOrganizationReport(closed));
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
   const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
@@ -1116,7 +1118,10 @@ export function createMonAppServer({
       return json(response, 200, { results: store.searchLibrary(user.id, query, principal) });
     }
     if (path === '/api/organizations') {
-      if (method === 'GET') return json(response, 200, { organizations: store.organizations.list(user.id, libraryPrincipal(request, user, hash)) });
+      if (method === 'GET') {
+        const organizations = store.organizations.list(user.id, libraryPrincipal(request, user, hash));
+        return json(response, 200, { organizations: store.administrationInstalled() ? organizations.map(item => ({ ...item, administrators: true })) : organizations });
+      }
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
         auth.requireSession(request);
@@ -1134,7 +1139,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1146,6 +1151,35 @@ export function createMonAppServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'administrators' || section === 'ownership') {
+        if (url.search) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        const administrators = store.organizationAdministrators;
+        if (section === 'administrators') {
+          if (!target || method !== 'PUT') return failNotFound();
+          const memberId = segment(target);
+          const input = administratorRoleInput(await readJson(request, false, 256));
+          requirePrincipalSession(request, principal);
+          const { role, changed } = administrators.setRole(organizationId, principal, memberId, input);
+          if (changed) live.publishOrganizationChange(memberId);
+          return json(response, 200, { role });
+        }
+        if (!target && method === 'GET') return json(response, 200, { ownership: { offer: administrators.readOffer(organizationId, principal) } });
+        if (!target && method === 'PUT') {
+          const memberId = ownershipOfferInput(await readJson(request, false, 256));
+          requirePrincipalSession(request, principal);
+          const offer = administrators.offer(organizationId, principal, memberId);
+          live.publishOrganizationChange(memberId);
+          return json(response, 200, { offer });
+        }
+        const accepted = target === 'accept' && method === 'POST';
+        if (!accepted && (target || method !== 'DELETE')) return failNotFound();
+        await readJson(request, true, 256);
+        requirePrincipalSession(request, principal);
+        const { people } = administrators[accepted ? 'accept' : 'withdraw'](organizationId, principal);
+        for (const id of people) live.publishOrganizationChange(id);
+        return json(response, 200, { ok: true });
       }
       if (section === 'activity-audience-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -1299,7 +1333,7 @@ export function createMonAppServer({
           organizationMemberPrincipal(request, user, hash)));
       }
       if (section === 'members') {
-        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
         if (target && method === 'GET') {
           const heirs = url.searchParams.getAll('heir');
@@ -1332,7 +1366,7 @@ export function createMonAppServer({
         return json(response, 200, { ok: true });
       }
       if (section === 'spaces' && !target) {
-        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
         if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
@@ -1348,7 +1382,7 @@ export function createMonAppServer({
         return json(response, 200, { ok: true });
       }
       if (section === 'invites' && !target && method === 'POST') {
-        const principal = administrationPrincipal(request, user, hash);
+        const principal = administrationPrincipal(request, user, hash, { pinRequired: store.administrationInstalled() });
         await readJson(request, true, 1024);
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
@@ -1411,7 +1445,7 @@ export function createMonAppServer({
         requirePrincipalSession(request, principal);
         return json(response, 200, { classification: store.classifications.setSpaceDefault(spaceId, user.id, input, principal) });
       }
-      const principal = (section === 'members' ? administrationPrincipal : organizationMemberPrincipal)(request, user, hash, { requireAccountPin: true });
+      const principal = (section === 'members' ? administrationPrincipal : organizationMemberPrincipal)(request, user, hash, { requireAccountPin: true, ...(section === 'members' && { pinRequired: store.administrationInstalled() }) });
       if (section === 'group-grants') {
         const pins = request.headersDistinct['x-monapp-account'];
         if (pins?.length !== 1 || pins[0] !== user.id) {
@@ -1427,14 +1461,13 @@ export function createMonAppServer({
       }
       if (!target && method === 'GET') return json(response, 200, { members: store.organizations.spaceMembers(spaceId, user.id, principal) });
       if (target && (method === 'PUT' || method === 'DELETE')) {
-        let role = null;
-        if (method === 'PUT') {
-          ({ role } = await readJson(request, false, 1024));
-          requirePrincipalSession(request, principal);
-          if (!roles.has(role)) throw invalid('Rôle dans le salon invalide.');
-        }
+        const { role = null, expectedRole } = await readJson(request, method === 'DELETE', 1024);
+        requirePrincipalSession(request, principal);
+        if (method === 'PUT' ? !roles.has(role) : role !== null) throw invalid('Rôle dans le salon invalide.');
+        // À plusieurs administrateurs, chacun dit l’accès qu’il a sous les yeux.
+        if (expectedRole === undefined ? store.administrationInstalled() : expectedRole !== null && !roles.has(expectedRole)) throw invalid('Rôle affiché invalide.');
         const memberId = segment(target);
-        const change = store.organizations.changeSpaceMember(spaceId, user.id, memberId, role, principal);
+        const change = store.organizations.changeSpaceMember(spaceId, user.id, memberId, role, principal, expectedRole);
         refreshOrganizationAccess(change, memberId);
         return json(response, 200, { members: change.members });
       }
@@ -3157,7 +3190,7 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
         if (method === 'POST' && !itemId) {
-          const action = privateWorkshopAction(await readJson(request, false, 8 * 1024));
+          const action = privateWorkshopAction(await readJson(request, false, 32 * 1024));
           const change = () => {
             requirePrincipalSession(request, principal);
             const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);

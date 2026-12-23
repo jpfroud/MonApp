@@ -90,6 +90,16 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const object = read(objectId);
       return !object || drawCurtains(readSteps(boardId), read).hides(object);
     },
+    /** Comme `hides`, pour plusieurs objets : les étapes ne se lisent qu’une fois. Rien si aucune n’est masquée. */
+    curtain(boardId) {
+      if (!hasCurtain.get(boardId)) return null;
+      const read = reader(boardId);
+      const curtains = drawCurtains(readSteps(boardId), read);
+      return objectId => {
+        const object = read(objectId);
+        return !object || curtains.hides(object);
+      };
+    },
     /** Étapes masquées dont l’objet est supprimé : le plan les garde, sans les montrer, pour le jour où l’on annule. */
     deleted: boardId => deletedCovers.all(boardId),
     /**

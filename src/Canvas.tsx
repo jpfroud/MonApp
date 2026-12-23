@@ -8,6 +8,7 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import type { PrivateDrawing } from './facilitation/PrivatePicture';
 import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
@@ -110,13 +111,15 @@ import { selectedRanges, type TableCellsControl, type TableCellSelection } from 
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import { markedName } from '../server/visitor-identity.mjs';
+import { drawTypingMark } from './typing/draw-typing-mark';
+import { writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
-import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
+import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
@@ -864,6 +867,25 @@ function withoutCellText(object: BoardObject, { row, column }: TableCell) {
   return table;
 }
 
+/** L’objet tel que le montre la frappe d’une autre personne, sans mise en forme. Rien si elle n’a encore rien changé. */
+function withTyping(object: BoardObject, objects: readonly BoardObject[], typed?: readonly TypingPreview[]): BoardObject | undefined {
+  const preview = typed?.[typed.length - 1];
+  if (!preview || Boolean(preview.cell) !== (object.type === 'table')) return;
+  if (preview.cell) {
+    const { row, column } = preview.cell;
+    const { rows } = layoutTable(object, bounds(object));
+    if (rows[row]?.[column] === undefined || rows[row][column] === preview.text) return;
+    return writtenObject(object, preview, () => ({ ...object, text: `monapp-table/1\n${JSON.stringify(rows.map((cells, index) => index === row
+      ? cells.map((text, position) => position === column ? preview.text : text) : cells))}` }));
+  }
+  if (fieldText(object) === preview.text) return;
+  return writtenObject(object, preview, () => {
+    const next = { ...object, text: preview.text };
+    if (isMindMapNode(next)) return { ...next, ...resizedMindMapBox(objects, next, fittedMindMapNode(next, null, next)) };
+    return object.type === 'text' ? { ...next, ...growText(next, fittedTextHeight(next)) } : next;
+  });
+}
+
 function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number, formats: TableCellTextFormats, frame?: number): LinkedCellLink | undefined {
   if (object.opacity === 0 || object.w <= 0 || object.h <= 0) return;
   const box = bounds(object);
@@ -1523,6 +1545,13 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'table') return { ...object, text: blankTable, stroke: '#6b7084', strokeWidth: 2 };
   return object;
 }
+
+/** Dessin et champ de saisie d’un objet posé hors de la scène commune : ce qu’une personne écrit pendant le mode privé. */
+export const privateDrawing: PrivateDrawing = {
+  paint: (context, object, { zoom, ink, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, ink),
+  editorStyle: (object, text) => ({ ...editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text), backgroundColor: 'transparent' }),
+  textHeight: object => fittedTextHeight(object),
+};
 
 export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
 
@@ -2210,6 +2239,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
   const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
+  /** Appui sur un objet que son verrou, ou celui de son groupe, empêche de bouger. */
+  const lockedPress = useRef<{ id: string; screen: Vector } | null>(null);
   const edgeWatch = useRef<EdgeWatch | null>(null);
   const refusedCopy = useRef<{ message: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
@@ -2583,7 +2614,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     images.startDrawing();
     const { width, height, ratio } = dimensions.current;
     const { shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
-      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds, hideLocks } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -2641,6 +2672,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
       const editingId = editing.current?.object.id;
+      const typingPreviews = current.current.typing?.overlay.byObject;
       let fill = '';
       let opacity = 1;
       let branchesDrawn = !mindMapBranches.current.length;
@@ -2679,11 +2711,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         } else {
           const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
           const copy = syncedCopies?.get(placed.id);
+          const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id));
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
-          drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
-            labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
+          drawObject(context, labelDraft ? labelDraft.object : typed ?? object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
+            labelDraft ? labelDraft.format : typed ? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
             copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
+        }
+        if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
+          drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
         if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((reaction, box) => {
@@ -2834,6 +2870,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.lineWidth = 1.5;
       context.strokeRect(x, y, w, h);
       context.restore();
+    }
+    if (current.current.showCursors !== false) {
+      for (const [id, writers] of current.current.typing?.overlay.byObject ?? []) {
+        const placed = objects.get(id);
+        if (!placed || !objectIsVisible(placed, view, objects, camera.zoom)) continue;
+        const object = withTyping(placed, previousObjects.current, writers) ?? placed;
+        const straight = lineObject(object);
+        const shown = shownFrame(object);
+        const box = straight ? objectBounds(object, objects, camera.zoom) : { x: shown.x, y: shown.y, width: shown.w, height: shown.h };
+        drawTypingMark(context, { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom },
+          straight ? 0 : shapeRotationDegrees(object), writers, BOARD_FONT);
+      }
     }
     let toolbarAnchor: Box | null = null;
     let parentTop: number | undefined;
@@ -4414,6 +4462,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }, [props.peers, props.showCursors]);
 
   useEffect(() => {
+    const overlay = props.typing?.overlay;
+    if (!overlay) return;
+    const repaint = () => requestDraw();
+    overlay.repaint = repaint;
+    repaint();
+    return () => {
+      if (overlay.repaint === repaint) overlay.repaint = undefined;
+    };
+  }, [props.typing]);
+
+  useEffect(() => {
+    if (props.typing?.overlay.byObject.size) requestDraw();
+  }, [props.showCursors]);
+
+  useEffect(() => {
     const overlay = props.cursorOverlay;
     if (!overlay) return;
     const repaint = () => requestDraw(false);
@@ -4899,6 +4962,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       touchGesture.current.suppressDoubleClick = true;
       textLinkPress.current = null;
       caretPress.current = null;
+      lockedPress.current = null;
       mindMapBranchPress.current = null;
       backgroundClick.current = false;
       menuHold.current = { ...hold, opened: true };
@@ -6131,7 +6195,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
     if (object.type === 'table') {
-      if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
+      if (current.current.canEdit && object.locked) current.current.onLockedGesture?.(object.id);
+      else if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
       return;
     }
     if (editing.current?.rich) {
@@ -6170,6 +6235,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const shapeLabels = !notePermissions && current.current.richTextShapeLabels;
     const richScope = (beginRichText || submitRichText) && isEditableRichTextLabelType(object.type, shapeLabels)
       && (!notePermissions || noteRichPermission !== undefined) ? richTextScope : undefined;
+    if (canEdit && object.locked) current.current.onLockedGesture?.(object.id);
     if (!canEdit || object.locked || notePermissions && !richScope && !notePermissions.canEditText(object.id)) return;
     if (notePermissions && generation === undefined) return;
     if (object.type === 'text' && notePermissions && !notePermissions.freeTextWritable) return;
@@ -6366,6 +6432,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     editing.current = next;
     setEdit(next);
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value });
+    else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
   }
@@ -7670,6 +7738,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (current.current.keyboardKind) current.current.onKeyboardKind?.();
     mindMapBranchPress.current = null;
     caretPress.current = null;
+    lockedPress.current = null;
     refusedCopy.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
@@ -8027,6 +8096,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         && event.pointerType === 'mouse' && selectedIds.length === 1 && selectedIds[0] === target.id) caretPress.current = { id: target.id, screen };
       if (touching) touch.selection = tapping ? clickedIds : ids;
       else if (!deferToggle) onSelection(tapping ? clickedIds : ids);
+      if (canEdit && (target.locked || target.groupId && objectGroups.current.get(target.groupId)?.lockedMembers)
+        && !deferToggle && !tapping && event.isPrimary && event.button === 0) lockedPress.current = { id: target.id, screen };
       if (canEdit && ids.includes(target.id) && canMove(target)) {
         prepareMove(target, ids, start, spacing, {
           ...(lockMoveAxis && { lockMoveAxis: true }), ...(deferToggle && { clickSelection: clickedIds }),
@@ -8232,6 +8303,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (textLinkPress.current && distance(textLinkPress.current.screen, screen) > linkPressTravel) textLinkPress.current = null;
     if (caretPress.current && distance(caretPress.current.screen, screen) > linkPressTravel) caretPress.current = null;
+    if (lockedPress.current && distance(lockedPress.current.screen, screen) > linkPressTravel) {
+      // Une seule fois par geste.
+      current.current.onLockedGesture?.(lockedPress.current.id);
+      lockedPress.current = null;
+    }
     if (refusedCopy.current && distance(refusedCopy.current.screen, screen) > contextDragThreshold) {
       if (event.buttons & 1) current.current.onInteractionError?.(refusedCopy.current.message);
       refusedCopy.current = null;
@@ -8373,6 +8449,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function finishPointer(event: ReactPointerEvent<HTMLElement>, save: boolean) {
+    lockedPress.current = null;
     const canvas = surface.current;
     if (!canvas) return;
     const { pointerId } = event;
@@ -8897,6 +8974,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
       if (accepted === false && current.current.notePermissions) return;
+      // Privé, l’objet n’est pas dans la scène : il se choisit et s’écrit dans son propre calque.
+      if (current.current.placePrivateNote) {
+        if (accepted !== false && current.current.tool === released.tool && object.type !== 'pen' && !recognized) onToolChange('select');
+        return;
+      }
       // Retenue, la création ne reprend ni la sélection, ni l’outil, ni la saisie choisis entre-temps.
       const followed = selectedIds.join() === released.selection;
       if (followed) onSelection([object.id]);
@@ -9769,6 +9851,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
           select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo} preview={previewTableObject}
+        typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}

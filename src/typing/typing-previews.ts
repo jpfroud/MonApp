@@ -1,0 +1,196 @@
+import type { BoardObject } from '../model';
+import type { TableCell } from '../table-style';
+
+/** Texte qu’une autre personne tape, tel qu’il arrive. Il ne modifie jamais l’objet : le tableau le peint par-dessus. */
+export type TypingPreview = { id: string; userId: string; name: string; color: string; objectId: string; cell?: TableCell; text: string };
+export type TypingFrame = { updates: TypingPreview[]; removed: string[]; reset?: boolean };
+/** Ce que le canevas peint : les aperçus de chaque objet, le plus récent en dernier. */
+export type TypingOverlay = { byObject: ReadonlyMap<string, readonly TypingPreview[]>; repaint?: () => void };
+export type TypingPlace = { objectId: string; cell?: TableCell; text: string };
+export type TypingControl = { overlay: TypingOverlay; write: (place: TypingPlace) => void; finish: () => void };
+
+const interval = 250;
+const longInterval = 1000;
+const longText = 2000;
+const signalInterval = 2000;
+/** Sur une liaison lente, l’aperçu cède la place aux modifications : il attend que l’envoi précédent soit parti. */
+const busyBytes = 4096;
+/** Le texte enregistré arrive avant l’effacement ; ce délai laisse la page le peindre. */
+const settleDelay = 80;
+const savingLimit = 4000;
+const nothing: ReadonlyMap<string, readonly TypingPreview[]> = new Map();
+
+/** Les aperçus reçus. `clear` les retire sur-le-champ : manche privée, coupure, nouvel état du tableau. */
+export function createTypingOverlay() {
+  const overlay: TypingOverlay = { byObject: nothing };
+  const previews = new Map<string, TypingPreview>();
+  let timers = new Set<number>();
+  function paint() {
+    const byObject = new Map<string, TypingPreview[]>();
+    for (const preview of previews.values()) byObject.set(preview.objectId, [...byObject.get(preview.objectId) ?? [], preview]);
+    overlay.byObject = byObject;
+    overlay.repaint?.();
+  }
+  function clear() {
+    for (const timer of timers) window.clearTimeout(timer);
+    timers = new Set();
+    if (!previews.size) return;
+    previews.clear();
+    paint();
+  }
+  return {
+    overlay, clear,
+    receive({ updates, removed, reset }: TypingFrame, ownId?: string) {
+      const kept = new Set(updates.map(({ id }) => id));
+      const gone = reset ? [...previews.keys()].filter(id => !kept.has(id)) : removed.filter(id => previews.has(id));
+      for (const preview of updates) {
+        if (preview.userId === ownId) continue;
+        previews.delete(preview.id);
+        previews.set(preview.id, preview);
+      }
+      if (gone.length) {
+        // Un aperçu revenu entre-temps n’est plus celui qui s’effaçait.
+        const leaving = gone.map(id => previews.get(id));
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          for (const preview of leaving) if (preview && previews.get(preview.id) === preview) previews.delete(preview.id);
+          paint();
+        }, settleDelay);
+        timers.add(timer);
+      }
+      if (updates.length) paint();
+    },
+  };
+}
+
+/** Un même objet et un même aperçu rendent le même résultat : la mise en page se calcule une fois. */
+const written = new WeakMap<TypingPreview, { source: BoardObject; object: BoardObject }>();
+export function writtenObject(source: BoardObject, preview: TypingPreview, write: () => BoardObject) {
+  const known = written.get(preview);
+  if (known?.source === source) return known.object;
+  const object = write();
+  written.set(preview, { source, object });
+  return object;
+}
+
+/** Envoie ce que cette personne tape, sans jamais retarder ni remplacer l’enregistrement. */
+export function createTypingSender({ connection, hidden, awaits }: {
+  connection: () => WebSocket | null;
+  /** La personne ne montre pas son curseur, vote, ou travaille dans une fenêtre à elle. */
+  hidden: () => boolean;
+  /** Son dernier texte attend encore la réponse du serveur. */
+  awaits: (objectId: string) => boolean;
+}) {
+  let epoch: string | null = null;
+  let place: TypingPlace | undefined;
+  /**
+   * Objets où cette personne a écrit pendant une manche privée. Leur texte ne se montre plus, même repris après elle : refusé pendant la
+   * manche, il revient dans son champ. Il se montre de nouveau une fois le champ fermé hors d’une manche. Un tableau compte en entier :
+   * une ligne insérée par une autre personne déplace la cellule où l’on écrit.
+   */
+  const sealed = new Set<string>();
+  let privateRound = false;
+  let shown = false;
+  let sentAt = -Infinity;
+  let sendTimer = 0;
+  let signalTimer = 0;
+  let finishTimer = 0;
+
+  const open = () => {
+    const socket = connection();
+    return epoch && socket?.readyState === WebSocket.OPEN ? socket : undefined;
+  };
+  function stop() {
+    window.clearTimeout(sendTimer);
+    // Un champ déjà fermé n’attendait plus que la réponse du serveur : il ne se montrera plus.
+    if (finishTimer) place = undefined;
+    window.clearTimeout(finishTimer);
+    window.clearInterval(signalTimer);
+    sendTimer = finishTimer = signalTimer = 0;
+    if (shown) open()?.send(JSON.stringify({ type: 'typing', epoch }));
+    shown = false;
+  }
+  function send() {
+    sendTimer = 0;
+    const socket = open();
+    if (!place || sealed.has(place.objectId) || !socket || hidden()) return;
+    const pause = place.text.length > longText ? longInterval : interval;
+    const wait = socket.bufferedAmount > busyBytes ? pause : pause - (performance.now() - sentAt);
+    if (wait > 0) {
+      sendTimer = window.setTimeout(send, Math.ceil(wait));
+      return;
+    }
+    sentAt = performance.now();
+    shown = true;
+    socket.send(JSON.stringify({ type: 'typing', epoch, ...place }));
+    if (!signalTimer) signalTimer = window.setInterval(signal, signalInterval);
+  }
+  /** Une pause pour réfléchir n’efface rien : le champ est toujours ouvert. */
+  function signal() {
+    const socket = open();
+    if (place && socket && !socket.bufferedAmount) socket.send(JSON.stringify({ type: 'typing', epoch, objectId: place.objectId }));
+  }
+  return {
+    write(next: TypingPlace) {
+      const reopened = finishTimer !== 0;
+      window.clearTimeout(finishTimer);
+      finishTimer = 0;
+      if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
+      if (privateRound) sealed.add(next.objectId);
+      place = next;
+      if (!sendTimer) send();
+    },
+    /** Le champ se ferme. Un texte à enregistrer reste montré jusqu’à la réponse du serveur, pour que l’ancien ne revienne pas un instant. */
+    finish() {
+      if (!place) return;
+      const { objectId } = place;
+      const released = !privateRound;
+      const since = performance.now();
+      if (sendTimer) {
+        // Les dernières lettres partent avec l’enregistrement.
+        window.clearTimeout(sendTimer);
+        sendTimer = 0;
+      }
+      window.clearInterval(signalTimer);
+      signalTimer = 0;
+      const settle = () => {
+        if (awaits(objectId) && performance.now() - since < savingLimit) {
+          finishTimer = window.setTimeout(settle, 50);
+          return;
+        }
+        finishTimer = 0;
+        place = undefined;
+        if (released) sealed.delete(objectId);
+        stop();
+      };
+      window.clearTimeout(finishTimer);
+      finishTimer = window.setTimeout(settle, 0);
+    },
+    /** Nouvelle règle du serveur : à l’ouverture, au retour du réseau, quand l’animation cache ou rend les curseurs. */
+    applyPolicy(next: string | null) {
+      if (next === epoch) return;
+      window.clearInterval(signalTimer);
+      signalTimer = 0;
+      shown = false;
+      epoch = next;
+      sentAt = -Infinity;
+      if (next && !finishTimer && !sendTimer) send();
+    },
+    /** Une manche privée commence ou se termine. Un champ ouvert avant ou pendant elle ne se montre plus jusqu’à sa fermeture. */
+    setPrivate(active: boolean) {
+      privateRound = active;
+      if (!active) return;
+      if (place) sealed.add(place.objectId);
+      stop();
+    },
+    /** La personne vient de masquer ou de montrer son curseur. */
+    refresh() {
+      if (hidden()) stop();
+      else if (!finishTimer && !sendTimer) send();
+    },
+    close() {
+      place = undefined;
+      stop();
+    },
+  };
+}

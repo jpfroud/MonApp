@@ -70,7 +70,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
         ] },
         { title: 'Une commande introuvable', lines: [
-          '`Mod` + `/` ouvre « Actions » : tapez un mot du nom d’un outil, d’un import ou d’un export, puis `Entrée`.',
+          '`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.',
           '« Lecture seule » ou « Commentaire », à côté du nom du tableau, veut dire que vous ne pouvez pas le modifier : les outils d’ajout et « Annuler » sont absents. « Partager » permet de demander un autre rôle.',
           'Pendant un atelier, les personnes qui animent peuvent aussi retirer des outils aux autres.',
         ] },
@@ -160,7 +160,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La modifier', lines: [
           'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
           'Sélectionnez-la et tapez pour écrire dedans.',
-          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte.',
+          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
       ],
       see: ['fleches', 'carte-mentale'],
@@ -424,10 +424,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Un objet', lines: [
           'Le cadenas de sa barre le verrouille, un second clic le libère. `Mod` + `Maj` + `L` fait de même.',
           'Dans une zone, il la suit quand elle se déplace. Une zone que vous agrandissez prend aussi les objets verrouillés qu’elle recouvre.',
-          'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
+          'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs. Le cadenas reprend ensuite ce choix.',
+          'Un petit cadenas gris, au bas à droite, signale un objet verrouillé. Si vous essayez de le déplacer, un message propose « Déverrouiller ».',
         ] },
         { title: 'Tout un tableau', lines: [
-          '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, ou certains types seulement.',
+          '« Tout déverrouiller », au clic droit, libère les objets de tous les types. Les verrous réservés aux animateurs restent, sauf pour une personne qui anime.',
+          '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, la sélection, ou certains types seulement.',
         ] },
       ],
       who: 'Il faut pouvoir modifier le tableau. « Verrouillage » et le choix de qui déverrouille reviennent aux personnes qui animent.',
@@ -625,19 +627,20 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'mode-prive', title: 'Mode privé', icon: 'mask', also: 'caché secret masquer brainstorming silence révéler anonyme',
-      summary: 'Chacun écrit ses post-it sans voir ceux des autres. Tout apparaît ensemble à la fin.',
+      summary: 'Chacun pose post-it, textes, formes et traits sans voir ceux des autres. Tout apparaît ensemble à la fin.',
       parts: [
         { title: 'Le lancer', lines: [
           'Dans « Animer », ouvrez « Mode privé », décidez si les auteurs seront affichés à la fin, puis « Lancer le mode privé ».',
         ] },
         { title: 'Écrire en privé', lines: [
-          'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
-          'Ceux des autres apparaissent comme des papiers vides.',
+          'Posez vos post-it, textes, formes, lignes et dessins comme d’habitude, 200 au plus : personne d’autre ne les voit.',
+          'Ceux des autres apparaissent comme des cadres vides.',
+          'Les images, tableaux, cartes et zones reviennent à la fin du mode privé.',
           'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
-          '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
+          '« Mes objets en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [
-          'Une personne qui anime clique « Tout révéler » : tous les post-it apparaissent en même temps.',
+          'Une personne qui anime clique « Tout révéler » : tous les objets apparaissent en même temps.',
           '« Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.',
         ] },
       ],

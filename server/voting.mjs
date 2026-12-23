@@ -235,8 +235,12 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     for (const objectId of new Set(votes)) {
       if (!reader.read(objectId) && objectById.get(boardId, objectId)) throw invalid('Cet objet ne fait pas partie du vote.');
     }
-    const value = JSON.stringify(votes.filter(reader.read).join(' '));
     const previous = table.own.get(boardId, id, voter);
+    const valid = votes.filter(reader.read);
+    // Les voix d’un objet supprimé restent dans la place libre : les ôter ici ferait remonter « votent encore », et dirait qui l’avait choisi.
+    const written = previous ? JSON.parse(previous.value) : '';
+    const lost = typeof written === 'string' ? written.split(' ').filter(objectId => objectId && !reader.read(objectId)) : [];
+    const value = JSON.stringify([...valid, ...lost.slice(0, scope.votes - valid.length)].join(' '));
     const version = previous?.version ?? 0;
     if (previous?.value === value && (expectedVersion === version - 1 || expectedVersion === version)) return;
     if (expectedVersion !== version) throw conflict('voting_ballot_changed', 'Vos votes ont changé dans une autre fenêtre.');
@@ -297,7 +301,19 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     /** Ajoute à un état déjà autorisé le nombre de personnes présentes qui votent encore. */
     withRemaining: (boardId, state, present) => state.active
       ? { ...state, active: { ...state.active, remaining: transaction(() => countRemaining(boardId, present), 'DEFERRED') } } : state,
-    /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. */
+    /** Vrai si l’objet fait partie du vote ouvert et n’en ferait plus partie ainsi modifié : ses voix seraient perdues. */
+    leaves(boardId, before, after) {
+      const row = active(boardId);
+      if (!row) return false;
+      const scope = scopeOf(row);
+      return acceptsVote(scope, before) && !acceptsVote(scope, after);
+    },
+    /** Le vote ouvert peut recevoir une voix sur l’un de ces objets. Sans lire les bulletins : la réponse trahirait un choix. */
+    covers(boardId, ids) {
+      const row = active(boardId);
+      return Boolean(row) && ids.some(createReader(boardId, scopeOf(row)).read);
+    },
+    /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. À n’employer qu’après un retrait réel. */
     concerns(boardId, ids) {
       const row = active(boardId);
       if (!row) return false;

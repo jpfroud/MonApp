@@ -56,10 +56,10 @@ test('the style envelope is invisible, compact, impossible to type and safe to m
   assert.deepEqual(unpackPrivateNote(packPrivateNote('', plain)), { text: '', style: plain });
   assert.equal(privateNoteText(packPrivateNote('Collé', style)).includes('\u{e0001}'), false);
   assert.equal(unpackPrivateNote('\u{e0001}tronqué').text, '\u{e0001}tronqué');
-  // Un marqueur caché entre deux moitiés de caractère se reforme après le filtre : il reste du texte, jamais un style.
+  // Un marqueur caché entre deux moitiés de caractère se reforme après un premier filtre : il part aussi.
   const forged = privateNoteText(`\udb40\u{e0001}\udc01${'\u{e0021}'.repeat(9)}Faux`);
-  assert.ok(forged.startsWith('\u{e0001}'));
-  assert.deepEqual(unpackPrivateNote(packPrivateNote(forged, plain)), { text: forged, style: plain });
+  assert.equal(forged, 'Faux');
+  assert.deepEqual(unpackPrivateNote(packPrivateNote(forged, plain)), { text: 'Faux', style: plain });
   for (const wrong of [null, {}, { ...plain, color: 'red' }, { ...plain, w: 5 }, { ...plain, h: 9000 }, { ...plain, round: 1 }]) {
     assert.throws(() => privateNoteStyleInput(wrong));
   }
@@ -93,7 +93,7 @@ test('nobody else receives the text, the style or the author of a private note b
   for (const user of others) {
     const state = await f.round(user);
     assert.deepEqual(state.data.notes, []);
-    assert.deepEqual(state.data.outlines, [{ x: 910, y: -350, w: 267, h: 163 }], 'une place à dix unités près et une taille, sans rien qui désigne l’auteur');
+    assert.deepEqual(state.data.outlines, [{ x: 910, y: -350, w: 270, h: 170 }], 'une place et une taille à dix unités près, sans rien qui désigne l’auteur');
     const answers = await Promise.all([
       state, f.send(user, f.path), f.send(user, `${f.path}?metadata=1`), f.send(user, `${f.path}/history`), f.send(user, '/api/boards'), f.send(user, '/api/search', 'POST', query),
       f.send(user, `${f.path}/note-last-editors`), f.send(user, `${f.path}/versions`), f.send(user, `${f.path}/activities`), f.send(user, `${f.path}/voting`),
@@ -114,7 +114,7 @@ test('nobody else receives the text, the style or the author of a private note b
     assert.equal(userId, 'private-workshop');
     const { id, ...object } = op.object;
     assert.notEqual(id, 'secrete-1');
-    assert.deepEqual(object, { type: 'sticky', text: secret, x: 910, y: -350, w: 267, h: 163, color: '#a1b2c3', shape: 'ellipse' });
+    assert.deepEqual(object, { type: 'sticky', text: secret, x: 910, y: -350, w: 270, h: 170, color: '#a1b2c3', shape: 'ellipse' });
   }
   // Une arrivée force l’envoi des présences : la place du curseur pendant la manche n’y reparaît pas.
   await f.listen(f.editor);
@@ -282,16 +282,21 @@ test('a pause keeps the spaces being typed, and only the notes present count tow
   const typed = await f.round(f.author, save(round.id, 'n0', 'Bonjour \n', { style: plain }));
   assert.equal(typed.data.notes[0].text, 'Bonjour \n');
   const add = id => f.round(f.author, save(round.id, id, id, { style: plain }));
-  for (let index = 1; index < 20; index++) assert.equal((await add(`n${index}`)).status, 200);
-  const refused = await add('n20');
+  for (const id of ['n1', 'n2', 'n3']) assert.equal((await add(id)).status, 200);
+  // Les suivants directement en base : trente écritures toutes les dix secondes au plus.
+  const db = new DatabaseSync(f.database.path);
+  const insert = db.prepare("INSERT INTO private_workshop_notes (round_id, user_id, id, status, text, x, y) VALUES (?, ?, ?, 'pending', ?, 0, 0)");
+  for (let index = 4; index < 200; index++) insert.run(round.id, f.author.id, `n${index}`, `n${index}`);
+  db.close();
+  const refused = await add('n200');
   assert.deepEqual([refused.status, refused.data.code], [409, 'private_workshop_limit']);
   assert.equal((await f.round(f.author, { action: 'delete-note', roundId: round.id, noteId: 'n3' })).status, 200);
-  assert.equal((await add('n20')).status, 200);
+  assert.equal((await add('n200')).status, 200);
   const again = await add('n3');
   assert.deepEqual([again.status, again.data.code], [409, 'private_note_closed'], 'un identifiant retiré ne ressert pas');
   assert.equal((await f.round(f.author, { action: 'reveal-own', roundId: round.id })).status, 200);
   assert.ok((await f.send(f.viewer, f.path)).data.objects.some(({ text }) => text === 'Bonjour'));
-  assert.equal((await add('n21')).status, 200, 'une note révélée libère une place');
+  assert.equal((await add('n201')).status, 200, 'une note révélée libère une place');
 });
 
 test('nothing written during the round reaches the others through an object they already see', { timeout: 15_000 }, async t => {
@@ -333,11 +338,16 @@ test('nothing written during the round reaches the others through an object they
   assert.equal((await f.send(f.editor, f.path)).data.revision, revision);
   assert.ok(!JSON.stringify((await f.send(f.editor, `${f.path}/history`)).data).includes(secret));
 
-  // Ranger, colorer, copier et rétablir ne disent rien de neuf : ils passent.
+  // Tout objet neuf de ces types naît privé, même sans texte ou avec un texte déjà lisible.
+  const born = [['sticky', { text: 'Commun' }], ['text', { text: 'Forme' }], ['rect', { text: 'Forme' }], ['ellipse'], ['line'], ['arrow'], ['connector'],
+    ['pen', { points: [{ x: 0, y: 0 }, { x: 9, y: 9 }] }]];
+  for (const [type, fields] of born) {
+    create({ ...box, id: `ne-${type}`, type, ...fields });
+    assert.match((await live.next(({ type, op }) => type === 'error' || type === 'op' && op.object?.id.startsWith('ne-'))).code ?? '', /^(sticky|text)_private_workshop$/u, type);
+  }
+  // Ranger, colorer et rétablir ne disent rien de neuf : ils passent.
   write({ kind: 'update', objectId: 'note', patch: { x: 40, color: '#ffb3c1' } });
   await applied('update', 'note');
-  create({ ...box, id: 'copie', type: 'rect', text: 'Forme' });
-  await applied('create', 'copie');
   create(shared[1]);
   await applied('create', 'texte');
   await other.live.next(({ type, op, revision: at }) => type === 'op' && op.object?.id === 'texte' && at > revision);

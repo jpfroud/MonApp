@@ -17,11 +17,13 @@ const drawingTools: { id: DrawingTool; label: string; icon: ReactNode }[] = [
 ];
 
 /** Barre du mode dessin : elle remplace les autres barres tant que l’on dessine. */
-export default function DrawBar({ tool, choose, pens, brush, change, assisted, history, done }: {
+export default function DrawBar({ tool, choose, pens, eraser = true, brush, change, assisted, history, done }: {
   tool: DrawingTool;
   choose: (tool: DrawingTool) => void;
   /** Faux lorsque l’animation du tableau a retiré le dessin : seule la gomme reste. */
   pens: boolean;
+  /** Faux pendant le mode privé : un dessin privé se retire en entier, avec Supprimer. */
+  eraser?: boolean;
   brush: BrushPreset;
   change: (preset: BrushPreset) => void;
   assisted?: { active: boolean; toggle: () => void };
@@ -44,7 +46,7 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
     <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} disabled={!history.canUndo} awaited={history.awaited} onClick={history.undo}/>
     <BarButton label="Rétablir (Ctrl+Maj+Z)" icon={<Redo2 size={19} aria-hidden="true"/>} disabled={!history.canRedo} awaited={history.awaited} onClick={history.redo}/>
     <span className="board-bar__divider draw-bar__break"/>
-    {drawingTools.filter(({ id }) => pens || id === 'eraser').map(({ id, label, icon }) =>
+    {drawingTools.filter(({ id }) => id === 'eraser' ? eraser : pens).map(({ id, label, icon }) =>
       <BarButton key={id} label={label} icon={icon} active={tool === id} onClick={() => choose(id)}/>)}
     {tool !== 'eraser' && <>
       <span className="board-bar__divider"/>

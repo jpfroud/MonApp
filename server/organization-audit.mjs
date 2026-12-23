@@ -29,6 +29,8 @@ export const organizationAuditSchema = `
 
 export const eventTypes = new Set([
   'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
+  'organization.administrator.added', 'organization.administrator.removed',
+  'organization.ownership.offered', 'organization.ownership.declined', 'organization.ownership.transferred',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed',
@@ -43,16 +45,18 @@ export const eventTypes = new Set([
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.general_access.changed', 'board.general_access.joined', 'board.member.role_changed', 'board.group.role_changed',
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
-const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
+const roles = new Set(['owner', 'administrator', 'member', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Quatre réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Cinq réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
-const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type));
+/** Qui administre, qui possède, qui a été retiré : aucune répétition d’un autre geste d’administration ne les efface. */
+const responsibilityEvents = [...eventTypes].filter(type => /^organization\.(?:administrator|ownership|member)\./u.test(type));
+const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
 const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
-const auditReserveTypes = [administrationEvents, sharingEvents, classificationEvents];
+const auditReserveTypes = [responsibilityEvents, administrationEvents, sharingEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -184,7 +188,7 @@ const selectedEvents = floorSql => `${events}
       SELECT 1 FROM organization_board_move_audit move WHERE move.event_id = organization_audit.id
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
-export function createOrganizationAudit(db, { transaction, requireOrganizationSso = () => {} }) {
+export function createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso = () => {} }) {
   const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: auditReserveTypes });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
@@ -202,10 +206,12 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     page: `${selectedEvents(reserves.floorSql)} AND ordinal < @ordinal ORDER BY ordinal DESC LIMIT @limit`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
-  function requireAuditOwner(organizationId, userId, principal) {
+  function requireAuditReader(organizationId, userId, principal) {
     const membership = statement.member.get(organizationId, userId);
     if (!membership) throw new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
-    if (membership.role !== 'owner') throw new RequestError(403, 'forbidden', 'Ce journal est réservé au propriétaire de l’organisation.');
+    if (!administrators.administers(administrators.roleOf(organizationId, userId, membership.role))) {
+      throw new RequestError(403, 'forbidden', 'Ce journal est réservé aux personnes qui administrent l’organisation.');
+    }
     requireOrganizationSso(organizationId, userId, principal);
   }
 
@@ -223,7 +229,7 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
   }
 
   function read(organizationId, userId, { cursor = null, limit, from = null, to = null, actor = [], type = [], affected = [] }, principal) {
-    requireAuditOwner(organizationId, userId, principal);
+    requireAuditReader(organizationId, userId, principal);
     const floors = reserves.floors(organizationId);
     const params = {
       organizationId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
@@ -265,7 +271,7 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     },
     changes(organizationId, userId, { start, after, through, limit }, principal) {
       return transaction(() => {
-        requireAuditOwner(organizationId, userId, principal);
+        requireAuditReader(organizationId, userId, principal);
         const firstRetained = firstRetainedOrdinal(organizationId);
         if (through === null) {
           if (after !== null) checkpoint(organizationId, after, firstRetained);

@@ -115,7 +115,7 @@ async function holdMessages(page) {
 
 async function revealAll(page) {
   await button(page, 'Tout révéler').click();
-  await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+  await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
 }
 
 async function withWorkshop(browser, size, run, extraObjects, readIntro) {
@@ -134,8 +134,10 @@ test('each person writes on the board while the others only receive an outline u
     await expect(visitor.page.getByText('Votre contribution reprend à la fin')).toBeVisible();
     await expect(button(reader.page, 'Tout révéler')).toHaveCount(0);
     await expect(button(member.page, 'Tout révéler')).toHaveCount(0);
-    // Un autre objet serait visible de tous : seul le post-it reste proposé.
-    await expect(button(member.page, 'Texte')).toHaveCount(0);
+    // Une image ou un tableau seraient visibles de tous : seuls restent proposés les objets qui naissent privés.
+    await expect(button(member.page, 'Texte (T)')).toBeVisible();
+    for (const name of ['Images', 'Tableaux et zones', 'Importer']) await expect(button(member.page, name)).toHaveCount(0);
+    await privateModeRead(member.page);
 
     await member.page.keyboard.press('n');
     await member.page.mouse.click(700, 560);
@@ -196,7 +198,7 @@ test('each person writes on the board while the others only receive an outline u
 
     const reveal = button(owner.page, 'Tout révéler');
     await reveal.click();
-    const dialog = owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' });
+    const dialog = owner.page.getByRole('dialog', { name: 'Tout révéler ?' });
     await expect(button(dialog, 'Continuer')).toBeFocused();
     await owner.page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
@@ -242,8 +244,8 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
       committed = (await route.fetch()).status();
       await route.abort('failed');
     });
-    await member.page.getByRole('button', { name: 'Mes post-it en liste', exact: true }).tap();
-    const list = member.page.getByRole('dialog', { name: 'Mes post-it privés' });
+    await member.page.getByRole('button', { name: 'Mes objets en liste', exact: true }).tap();
+    const list = member.page.getByRole('dialog', { name: 'Mes objets privés' });
     await button(list, 'Ajouter un post-it').tap();
     const text = list.getByRole('textbox', { name: 'Texte du post-it 1', exact: true });
     await text.fill('Une idée depuis le téléphone');
@@ -262,7 +264,9 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
     const { x, y, width: across, height } = await member.page.getByTestId('board-canvas').boundingBox();
     const menu = member.page.getByRole('menu');
     await holdFor(member.page, { x: x + across / 2 - 20, y: y + height / 2 - 170 }, menu);
-    for (const name of ['Ajouter une zone', 'Ajouter un titre']) await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter une zone', exact: true })).toHaveCount(0);
+    // Un titre naît privé, comme un post-it.
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter un titre', exact: true })).toBeVisible();
     await member.page.keyboard.press('Escape');
 
     // Un texte tout juste saisi part avant la révélation demandée par la même personne.
@@ -270,7 +274,7 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
     await owner.page.mouse.click(760, 600);
     await owner.page.keyboard.type('Dernière seconde');
     await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     await expect(bar(member.page)).toHaveCount(0);
     expect((await read(member)).objects.map(object => object.text).sort()).toEqual(['Dernière seconde', 'Déjà là', 'Idées', 'Une idée depuis le téléphone'].sort());
   });
@@ -289,7 +293,7 @@ test('a note still unsent when the round ends stays with its author instead of b
     await member.page.keyboard.press('Escape');
     await expect(bar(member.page).getByText(/Connexion interrompue/)).toBeVisible();
     await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
     await expect(ended).toBeVisible();
     // Le Chromium sans fenêtre de la CI refuse la copie par script sans cette autorisation, que les autres moteurs ne connaissent pas.
@@ -314,7 +318,7 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     const announced = new Promise(resolve => { announce = resolve; });
     await page.route(url, async route => { if (route.request().method() === 'GET') await announced; await route.continue(); });
     await openFacilitation(owner.page, 'Mode privé');
-    await owner.page.getByRole('switch', { name: 'Chacun peut révéler ses post-it avant la fin' }).check();
+    await owner.page.getByRole('switch', { name: 'Chacun peut révéler ses objets avant la fin' }).check();
     await button(owner.page, 'Lancer le mode privé').click();
     await expect(bar(page)).toBeVisible();
 
@@ -365,7 +369,7 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     expect((await read(owner)).objects).toHaveLength(2);
 
     await button(page, 'Révéler les miens').click();
-    const dialog = page.getByRole('dialog', { name: 'Révéler vos post-it ?' });
+    const dialog = page.getByRole('dialog', { name: 'Révéler vos objets ?' });
     await expect(dialog.getByText(/on pourra deviner/u)).toBeVisible();
     await button(dialog, 'Révéler').click();
     await expect(mine(page)).toHaveCount(0);
@@ -374,7 +378,7 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
     await page.keyboard.press('Control+z');
     await button(owner.page, 'Tout révéler').click();
-    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     await expect(bar(page)).toHaveCount(0);
     expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Bonjour monde\nentier', 'Collé en privé', 'Déjà là', 'Idées']);
   });
@@ -447,7 +451,7 @@ test('a note refused by a round that ends before the page reads it is given back
     await expect(bar(owner.page)).toHaveCount(0);
     expect((await read(member, '/private-workshop')).round).toBeNull();
     live.flush();
-    await expect(page.getByRole('region', { name: 'Mode privé terminé', exact: true })).toContainText('Texte non confirmé : 1 post-it');
+    await expect(page.getByRole('region', { name: 'Mode privé terminé', exact: true })).toContainText('Texte non confirmé : 1 objet');
     expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Déjà là', 'Idées']);
 
     // La manche suivante ne cache pas ce texte, et la page ne se quitte pas sans l’avoir repris.
@@ -471,6 +475,9 @@ test('a note refused by a round that ends before the page reads it is given back
   });
 });
 
+/** Tapé avant la manche dans un objet commun, un texte a pu se voir en direct : seules les autres trames ne doivent pas le contenir. */
+const isTyping = frame => frame.startsWith('{"type":"typing"');
+
 test('starting a round never takes the text someone is typing', async ({ browser }) => {
   test.setTimeout(90_000);
   await withWorkshop(browser, undefined, async ({ owner, member, reader, read }) => {
@@ -487,6 +494,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     };
     const own = async () => (await read(member, '/private-workshop')).notes.map(note => note.text);
     const unseen = async text => { for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toContain(text); };
+    const unsaved = async text => { for (const view of [owner, reader]) for (const frame of await view.received()) if (!isTyping(frame)) expect(frame).not.toContain(text); };
 
     // Post-it neuf, encore vide pour les autres : il quitte le tableau avec son texte, mis en forme ou non, et la frappe continue.
     await page.keyboard.press('n');
@@ -504,7 +512,8 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await page.keyboard.press('Escape');
     await expect.poll(own).toEqual(['Secret, gras et la suite']);
     await expect.poll(shared).toEqual(['Déjà là']);
-    await unseen('Secret');
+    await unsaved('Secret');
+    await unseen('et la suite');
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
     await expect.poll(shared).toEqual(['Déjà là', 'Secret, gras et la suite']);
@@ -523,7 +532,8 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await page.keyboard.press('Escape');
     await expect.poll(own).toEqual(['mais confidentiel, toujours']);
     expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
-    await unseen('confidentiel');
+    await unsaved('confidentiel');
+    await unseen('toujours');
     // Un texte commun ne s’ouvre plus avant la fin.
     await open(known.id);
     await expect(page.getByText('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.', { exact: true })).toBeVisible();
@@ -544,7 +554,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(mine(page)).toHaveCount(1);
     await expect.poll(own).toEqual(['en retard']);
     expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
-    await unseen('en retard');
+    await unsaved('en retard');
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
     const count = (await shared()).length;
@@ -642,7 +652,7 @@ test('text added to a shape or to a formatted note when a round starts goes to i
       await expect.poll(own).toEqual(['réservée']);
       expect(await text(object.id)).toBe(before);
     }
-    for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toMatch(/ réservée?"/u);
+    for (const view of [owner, reader]) for (const frame of await view.received()) if (!isTyping(frame)) expect(frame).not.toMatch(/ réservée?"/u);
   }, [shape, rich, card]);
 });
 
@@ -740,7 +750,7 @@ test('notes refused after a series, a removal or an undo are kept once, or not a
     await page.keyboard.press('Delete');
     await live.waitFor('object_not_found');
     live.flush();
-    await expect(bar(page)).toContainText('0 post-it à vous');
+    await expect(bar(page)).toContainText('0 objet à vous');
     expect(await page.getByText('Une modification n’a pas pu être enregistrée.').count()).toBe(0);
     expect(await saved()).toEqual([]);
     await revealAll(owner.page);
@@ -850,7 +860,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await expect(bar(page).getByText(/Connexion interrompue/)).toBeVisible();
     await revealAll(owner.page);
     const ended = page.getByRole('region', { name: 'Mode privé terminé', exact: true });
-    await expect(ended).toContainText('Retrait non confirmé : 1 post-it. Supprimez-le s’il est sur le tableau.');
+    await expect(ended).toContainText('Retrait non confirmé : 1 objet. Supprimez-le s’il est sur le tableau.');
     await expect(button(ended, 'Copier le texte')).toHaveCount(0);
     await button(ended, 'Fermer').click();
     await expect(ended).toHaveCount(0);

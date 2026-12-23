@@ -182,6 +182,57 @@ export async function clearBoardDrafts(userId: string, boardId: string, scope: s
   await deleteDrafts(ranges);
 }
 
+/** Écrite sous un droit d’écriture que cette personne n’a plus : la portée d’un brouillon change à chaque retrait. */
+function strandedVersion(record: StoredDraft, currentScope: string | null): { version: CipherVersion; scope: string } | undefined {
+  const sso = ssoVersions.find(version => record.scope.startsWith(ssoPrefix(version)));
+  let version: CipherVersion = sso ?? 1;
+  let scope = record.scope;
+  if (sso) {
+    const [former]: unknown[] = JSON.parse(record.scope.slice(ssoPrefix(sso).length));
+    if (typeof former !== 'string') throw new Error('Portée locale invalide.');
+    scope = former;
+  } else for (const candidate of personalVersions.slice(1)) {
+    const prefix = personalScope('', candidate);
+    if (record.scope.startsWith(prefix)) [version, scope] = [candidate, record.scope.slice(prefix.length)];
+  }
+  return scope === currentScope ? undefined : { version, scope };
+}
+
+/**
+ * Brouillons que plus aucun droit ne peut envoyer : page fermée hors ligne, puis droit d’écriture retiré avant la réouverture. Ils ne se
+ * renvoient jamais, ils se rendent à leur auteur. Un brouillon protégé par l’organisation perd sa clé avec le droit : il se compte seulement.
+ */
+export async function readStrandedDrafts(userId: string, boardId: string, currentScope: string | null, known: (id: string) => boolean) {
+  const database = await openDatabase();
+  const records = await new Promise<StoredDraft[]>((resolve, reject) => {
+    const request = database.transaction(storeName, 'readonly').objectStore(storeName).index('board')
+      .getAll(IDBKeyRange.bound([userId, boardId], [userId, boardId, []]));
+    request.onsuccess = () => resolve(request.result as StoredDraft[]);
+    request.onerror = () => reject(request.error ?? new Error('Lecture locale interrompue.'));
+  });
+  const stranded = records.sort((left, right) => left.sequence - right.sequence).flatMap(record => {
+    if (known(record.id)) return [];
+    try {
+      const origin = strandedVersion(record, currentScope);
+      return origin ? [{ record, ...origin }] : [];
+    } catch { return []; }
+  });
+  const entries: DraftEntry[] = [];
+  let unreadable = 0;
+  if (stranded.length) {
+    // Sans la clé, rien ne s’efface : la prochaine ouverture essaiera de nouveau.
+    const key = stranded.some(({ version }) => !isSsoVersion(version)) ? await draftKey(userId) : undefined;
+    for (const { record, version, scope } of stranded) {
+      if (!key || isSsoVersion(version)) { unreadable++; continue; }
+      try {
+        const additionalData = encoder.encode(JSON.stringify([version, userId, boardId, scope, record.id]));
+        entries.push(decodeEntry(decoder.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: record.iv, additionalData }, key, record.ciphertext)), record.id));
+      } catch { unreadable++; }
+    }
+  }
+  return { entries, unreadable, forget: () => write(database, store => { for (const { record } of stranded) store.delete(record.sequence); }) };
+}
+
 export class BoardOutbox {
   private tail = Promise.resolve();
 

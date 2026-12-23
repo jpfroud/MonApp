@@ -434,6 +434,17 @@ test('the number of people still voting counts those present with votes left, wi
   f.remove(board, 'beta');
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
+  // Elle n’en dit rien non plus quand cette personne rejoue ensuite, ni quand elle retire tout.
+  f.object(board, 'gamma');
+  await f.voting(viewer, board, ballot(session.id, ['alpha', 'alpha'], 2));
+  f.remove(board, 'alpha');
+  const again = await f.voting(viewer, board, ballot(session.id, ['gamma'], 3));
+  assert.deepEqual(again.data.active.mine, { version: 4, votes: ['gamma'] });
+  assert.equal((await f.voting(viewer, board, ballot(session.id, ['gamma'], 3))).data.active.mine.version, 4, 'une réponse perdue se rejoue');
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
+  await f.voting(owner, board, { action: 'close', id: session.id });
+  assert.deepEqual((await f.voting(owner, board, undefined, `/${session.id}`)).data.session.entries.map(({ objectId, count }) => [objectId, count]), [['gamma', 1]]);
 });
 
 test('a vote accepts exactly two hundred chosen objects, one of them locked during the vote', async t => {

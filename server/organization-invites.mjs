@@ -19,7 +19,7 @@ export function createOrganizationInvites(db, { transaction, organizations, audi
   return {
     list(organizationId, userId, principal) {
       return transaction(() => {
-        organizations.requireMembership(organizationId, userId, principal, true);
+        organizations.requireMembership(organizationId, userId, principal, 'administrator');
         const invites = pending.all(organizationId, Date.now()).map(row => ({ id: organizationInviteId(row.token_hash), expiresAt: new Date(row.expires_at).toISOString() }));
         const known = new Map(creations.all(organizationId, JSON.stringify(invites.map(({ id }) => id))).map(row => [row.id, row]));
         return invites.map(invite => {
@@ -31,7 +31,7 @@ export function createOrganizationInvites(db, { transaction, organizations, audi
     /** Révoquer deux fois ne se plaint pas ; une invitation déjà utilisée ou expirée se dit, car la personne est peut-être entrée. */
     revoke(organizationId, userId, inviteId, principal) {
       return transaction(() => {
-        organizations.requireMembership(organizationId, userId, principal, true);
+        organizations.requireMembership(organizationId, userId, principal, 'administrator');
         const invite = pending.all(organizationId, Date.now()).find(row => organizationInviteId(row.token_hash) === inviteId);
         if (!invite) {
           if (revoked.get(organizationId, inviteId)) return;

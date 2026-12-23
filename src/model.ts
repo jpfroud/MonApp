@@ -1,3 +1,4 @@
+import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
 import type { OwnWrites } from './command-queue';
@@ -549,7 +550,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
@@ -568,7 +569,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
@@ -591,6 +592,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'presence'; peers: Presence[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
+  | ({ type: 'typing' } & TypingFrame)
   | { type: 'room-chat-changed' }
   | { type: 'comment'; comment: Comment }
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
@@ -770,6 +772,8 @@ export interface CanvasProps {
   awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
+  /** Pendant une présentation, les cadenas des objets verrouillés ne se dessinent pas. */
+  hideLocks?: boolean;
   /** Personnes qui animent : une étoile accompagne leur curseur. */
   animators?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
@@ -805,6 +809,8 @@ export interface CanvasProps {
   shape?: ShapeKind;
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
+  /** Textes en cours de frappe : ceux des autres, peints sans toucher aux objets, et le sien, annoncé aux autres. */
+  typing?: TypingControl;
   canEdit: boolean;
   workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
   brushPresets: BrushPresets;
@@ -834,6 +840,8 @@ export interface CanvasProps {
   gridOthers?: boolean;
   areaLockedContent?: boolean;
   onInteractionError?: (message: string) => void;
+  /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
+  onLockedGesture?: (objectId: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */

@@ -139,6 +139,8 @@ test('a paste someone changed or completed is never replaced', { timeout: 30_000
   assert.equal((await voting({ action: 'start', id: vote, name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status, 200);
   assert.equal((await voting({ action: 'vote', id: vote, expectedVersion: 0, votes: ['vote'] })).status, 200);
   await refuse(swap('vote'), await now(), 'paste_form_changed');
+  // Même refus sans aucune voix : la réponse ne dit pas quels objets en ont reçu.
+  await refuse(swap('intact'), await now(), 'paste_form_changed');
   assert.equal((await voting({ action: 'close', id: vote })).status, 200);
 
   const round = await call(owner, `${path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
