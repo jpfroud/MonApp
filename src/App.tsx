@@ -20,6 +20,8 @@ import { tableCellActions } from './table-cells/table-cell-actions';
 import { settleTable } from './table-size';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
+import { restyledSince } from './table-history';
+import { tableFontSize } from './table-cell-format';
 import TagControl from './object-bar/TagControl';
 import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
@@ -2718,9 +2720,15 @@ function objectLabel(object: BoardObject) {
   return isShape(object) ? shapeOptions[shapeOf(object)] : objectLabels[object.type];
 }
 
+/** Contenu de colonnes typées et aspect du tableau dans une seule écriture. */
+function carriesTypedLook(body: OperationBody | BoardOperation) {
+  return body.kind === 'update' && body.expectedTableFields !== undefined && Object.keys(tableObjectPatch(body.patch)).length > 1;
+}
+
 function defaultFontSize(object: BoardObject) {
   if (object.type === 'text') return 23;
   if (object.type === 'frame') return 14;
+  if (object.type === 'table') return tableFontSize;
   return isConnectionLine(object) ? connectionLabelFontSize : 17;
 }
 
@@ -5378,7 +5386,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (!state.tableFieldEdits || !state.tableLookEdits || !state.tableRowFormulas || !state.tableRowRelations) {
         const requiresNewerGrid = (item: BoardOperation) => !state.tableFieldEdits && item.kind === 'update' && item.expectedTableFields !== undefined
-          || !state.tableLookEdits && item.kind === 'update' && item.expectedTableFields !== undefined && Object.keys(tableObjectPatch(item.patch)).length > 1
+          || !state.tableLookEdits && carriesTypedLook(item)
           || !state.tableRowFormulas && (usesRowFormula(item) || state.formulaDrafts.has(item.id))
           || !state.tableRowRelations && (usesRowRelations(item) || state.relationDrafts.has(item.id));
         if (atomic ? atomic.operations.some(requiresNewerGrid) : requiresNewerGrid(op)) {
@@ -6340,6 +6348,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
+            if (!state.tableLookEdits) {
+              // Un serveur revenu en arrière refuserait ces gestes : ils retiendraient toute la file.
+              setUndoHistory(entries => entries.filter(entry => !entry.undo.some(carriesTypedLook)));
+              setRedoHistory(entries => entries.filter(entry => !entry.redo.some(carriesTypedLook)));
+            }
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
@@ -10510,6 +10523,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
+    if (restyledSince(entry.redo, id => getProjectedObject(sync, id))) {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.');
+      return;
+    }
     const unavailable = unavailableGridStep(sync, entry.undo);
     if (unavailable) { setNotice(unavailable); return; }
     const operations = carryGridLines(entry.undo, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
@@ -10624,6 +10642,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'redo'); return; }
+    if (restyledSince(entry.undo, id => getProjectedObject(sync, id))) {
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être rétablie.');
+      return;
+    }
     const unavailable = unavailableGridStep(sync, entry.redo);
     if (unavailable) { setNotice(unavailable); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
@@ -11507,9 +11530,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const text = change.rows && serializeTableText(fields ? applyTableFormulas(change.rows, fields) : change.rows);
       const look = { ...change.look, ...(points && { points }), ...change.box };
       // Les fonds, les fusions et les tailles partent d’un bloc : joindre le contenu inchangé fait refuser un style calculé sur d’autres lignes.
-      const guarded = points && state && !state.fields && typeof table.text === 'string' && !sync.tableTextFormats.has(id);
+      const typed = state?.fields ? state : undefined;
+      const guarded = points && state && (!typed || sync.tableLookEdits) && typeof table.text === 'string' && !sync.tableTextFormats.has(id);
       const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id,
-        patch: { ...(guarded && { text: table.text }), ...look }, ...(guarded && { expectedText: table.text ?? null }) }) : undefined;
+        patch: { ...(guarded && { text: table.text, ...(typed && { tableFields: typed.fields, ...(typed.rowLayout && { tableRowLayout: typed.rowLayout }) }) }), ...look },
+        ...(guarded && { expectedText: table.text ?? null, ...(typed && { expectedTableFields: typed }) }) }) : undefined;
       let operation = restyle;
       let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {

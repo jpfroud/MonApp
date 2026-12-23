@@ -274,6 +274,7 @@ test('a copy sits on the right, below when the board ends, and never leaves it',
   assert.deepEqual(tableCopyShift([object, { ...object, x: 400 }]), { x: 728, y: 0 });
   assert.deepEqual(tableCopyShift([object], { width: 1000, height: 2000 }), { x: 0, y: 228 });
   assert.deepEqual(tableCopyShift([object], { width: 1000, height: 600 }), { x: 28, y: 28 });
+  assert.deepEqual(tableCopyShift([{ ...object, x: 190, y: 90 }], { width: 1000, height: 600 }), { x: -28, y: -28 }, 'dans le coin, elle repart vers l’intérieur');
   const turned = tableCopyShift([{ ...object, rotation: 90, rotationActive: true }]);
   assert.deepEqual([Math.round(turned.x), turned.y], [228, 0], 'tourné, il compte pour la place qu’il prend');
 });

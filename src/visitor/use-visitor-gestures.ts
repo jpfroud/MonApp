@@ -189,7 +189,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
   function duplicate() {
     const { content, partial } = withContent();
-    const beside = content.length && content.every(object => object.type === 'table') ? tableCopyPoint(content) : undefined;
+    const beside = content.length && content.every(object => object.type === 'table') ? tableCopyPoint(content, editing.canvasBounds) : undefined;
     if (place(content, editing.formats, beside) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
   }
   function placeCopy(sources: BoardObject[], translation: Point) {

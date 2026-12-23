@@ -762,8 +762,8 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
 }
 
 /** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
-function richCellBase(object: BoardObject, look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textAlign'> {
-  return { fontWeight: look.weight === 700 ? 'bold' : object.fontWeight, fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textAlign'> {
+  return { fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
 }
 
 function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
@@ -801,7 +801,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
       const address = `${row}:${column}`;
       const format = richCells.formats.get(address);
       if (format && drawRichCanvasText(context, {
-        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(object, look),
+        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
       }, text, format, labelBox, look.color ?? INK, zoom)) continue;
     }
     drawWrappedText(context, text, labelBox, font, font * 1.35, look.align, false, look);
@@ -847,7 +847,7 @@ function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number,
   const address = `${row}:${column}`;
   const format = formats.formats.get(address);
   if (!format) return;
-  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font, ...richCellBase(object, cell.look) };
+  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font, ...richCellBase(cell.look) };
   const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), cell.look.color ?? INK, zoom)
     .find(link => contains(link.box, local));
   if (hit) return { start: hit.start, end: hit.end, href: hit.href, label: hit.label, row, column, ...(frame !== undefined && { frame }) };

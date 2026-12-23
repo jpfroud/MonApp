@@ -32,6 +32,14 @@
 - Dans un tableau choisi, « + » et poignées s’écartent du milieu des côtés, réservé au départ des connecteurs.
 - Un style part avec le contenu inchangé, quand les colonnes ne sont pas typées : le serveur refuse alors un fond ou une taille calculés sur d’autres lignes, et la page recalcule. Contrepartie : annuler ce geste est refusé si quelqu’un a écrit dans le tableau depuis. Retour : retirer `guarded` dans `changeTable`.
 - Coller une plage enregistre d’abord ce qui était tapé : rien ne se perd, au prix de deux annulations.
+- La mise en forme d’une cellule tient dans `points`, à des adresses qu’une version plus ancienne ignore (`src/table-cell-format.ts`). Écarté : le texte enrichi des cellules, qui vise des mots, demande un accès de plus et ne suit pas une cellule vide.
+- Sans cellule choisie, un réglage vaut pour tout le tableau et efface le même réglage porté par des cellules : ce qu’on demande se voit partout.
+- Une cellule fusionnée prend l’aspect de sa première cellule, comme les fonds.
+- La copie d’un tableau, ou d’un groupe de tableaux, se pose à droite ; dessous quand le bord du tableau blanc l’empêche ; à 28 px vers l’intérieur en dernier recours. Une copie qui tombe hors de sa zone n’en fait plus partie. Une sélection mêlée à d’autres objets garde +28/+28, l’affaire du lot 29.
+- Un coin tiré s’arrête au texte et retient alors les tailles de chaque rang ; tant que tout tient, il n’enregistre que le cadre, comme avant. « Taille automatique » arrêtée laisse couper.
+- Colonnes typées : contenu et aspect partent ensemble si le serveur annonce `tableLookEdits`, sinon en deux écritures comme avant. Schéma SQLite inchangé.
+- Annuler ou rétablir est refusé, avec un message, si quelqu’un a changé depuis les fonds, tailles ou mises en forme du tableau : ils s’écrivent d’un bloc. Écarté : comparer aussi au serveur, qui demanderait un champ de plus.
+- Un visiteur qui peut écrire reçoit les dimensions du tableau blanc, pour poser sa copie dessous quand la droite manque.
 
 **Vérifier.** Traits, bords et coins à 25, 100 et 400 %, cellules fusionnées, tableau dans une zone ou verrouillé, au doigt. Insérer, déplacer, doubler, supprimer au milieu d’une fusion : fonds, formats, types et formules suivent leur cellule ; une annulation par geste. Une personne tire un trait pendant que l’autre écrit. Mêmes tailles dans tous les exports et l’aperçu. Aller et retour vers la version précédente. Relecture par `enterprise-reviewer`.
 
@@ -41,9 +49,25 @@ Contrôles : `table-tools`, `table-cells`, `visitor-tools`, `new-area-table-typi
 
 Essais existants adaptés au nouveau comportement : le premier clic choisit le tableau (`table-cells`, `table-copies`, `canvas-selection-drag`, `content-library`) ; un tableau neuf mesure 450 × 240 (`drag-from-toolbar`) ; une ligne ou une colonne change le cadre (`table-bulk-rows`, `table-structural-columns`) ; tableaux de départ plus hauts, pour que le texte y tienne (`table-paste-range`, `table-cell-guard`).
 
-**Reste à faire, dans cet ordre.**
-1. Point 7 : mise en forme des seules cellules choisies. Piste sans changement de schéma : la ranger aussi dans `points`, à des adresses hors de la grille, ce qui la porterait d’office dans les exports, les copies et l’aperçu ; `selectedRanges` donne déjà les cellules.
-2. Point 8 : copie d’un tableau posée à droite, à 28 px ; type des colonnes gardé vers un autre tableau blanc.
-3. Colonnes typées : le serveur veut le contenu seul (`server/validation.mjs`, `updatesTableFields`), donc insérer une ligne demande deux annulations, et une ligne ajoutée par le volet Propriétés n’agrandit pas le tableau.
-4. Un coin tiré vers l’intérieur peut encore couper un texte ; une cellule enrichie à grande police n’est pas mesurée avec sa police ; la première ligne reste en gras.
-5. Non joués : aller et retour réel vers la version précédente (seule la lecture des points par l’ancien code est raisonnée et l’acceptation du serveur testée), tableau tourné à l’écran, tailles comparées dans chaque export.
+**Suite et fin.** Livré le 23 décembre 2026 : points 7 et 8, une seule annulation avec des colonnes typées, coin arrêté au texte. Une ligne ajoutée par le volet Propriétés agrandit aussi un tableau typé. Code : `src/table-cell-format.ts`, `src/table-cells/table-text-format.ts`, `src/object-bar/TableTextControls.tsx` (barre et visiteurs), `server/table-copy-place.mjs`, `server/table-content-patch.mjs`, `squeezedTable` (`src/table-size.ts`).
+
+Joué en plus :
+- Exports PNG, SVG, PDF, PowerPoint et miniature : tailles de chaque rang relevées à la couleur de part et d’autre de chaque trait, encre et souligné d’une cellule vus dans les images (`tests/browser/table-cell-formats.spec.mjs`).
+- Tableau tourné : le cas n’existe pas. Le serveur refuse une rotation active hors rectangles et ellipses ; un angle resté d’un ancien fichier ne change ni l’écran ni les exports. Le calcul du cadre tourné reste couvert par un essai produit.
+- Aller et retour réel avec `21e63d8`, sur une base jetable et dans un vrai navigateur : un tableau mis en forme et un tableau typé créés ici, ouverts et modifiés par la préversion, puis rouverts ici. Tailles, mises en forme et colonnes intactes. La préversion montre des rangs égaux et le texte ordinaire. Reçus de copie : `MONAPP_TABLE_COPY_PREVIOUS_STORE` avec le code de `21e63d8`, réussi.
+
+Essais adaptés : la copie d’un tableau est attendue à droite (`table-copies`, `table-independent-duplicate`, produit et navigateur) ; deux cartes ajoutées agrandissent le tableau typé (`table-kanban`).
+
+Contrôles : `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `table-kanban`, `table-tools`, `table-cells`, `visitor-tools` et `board-complete-exports` sous les trois moteurs ; les autres parcours `table-*` et `synced-table*` sous Chromium ; suite produit. Le geste au doigt n’est pas joué sous Firefox. Écrans regardés à 1440 et 390 px.
+
+Relecture par `enterprise-security-reviewer`, sur les deux angles : aucun bloquant, quatre importants. Corrigés : annuler une taille de texte rendait 17 au lieu de 15 ; un visiteur ne pouvait pas dupliquer près du bord droit ; un retour arrière du serveur laissait dans l’historique un geste qui bloquait la file ; annuler effaçait la mise en forme ajoutée par quelqu’un d’autre, et un style calculé sur d’autres lignes passait avec des colonnes typées.
+
+**Restes connus.**
+- Une page de la préversion qui change un fond efface tailles et mises en forme, pendant la mise à jour seulement.
+- Une cellule qui porte du texte enrichi (mots en gras ou liés) à grande police se mesure sans cette police.
+- Largeur et hauteur saisies dans Propriétés, et mise à l’échelle de plusieurs objets, peuvent encore couper un texte.
+- Un coin arrêté par le texte ne recalcule pas l’appartenance à une zone, comme un trait tiré.
+- Deux personnes qui mettent en forme le même tableau au même instant, avant d’avoir reçu l’opération de l’autre : la dernière l’emporte, comme pour les fonds.
+- Un geste combiné encore en attente quand le serveur revient à une version ancienne attend une version compatible, comme les autres changements de grille.
+- Une cellule au texte enrichi ne montre à l’écran ni la police, ni le souligné, ni le barré posés sur la cellule entière.
+- Un tableau agrandi par son contenu peut dépasser les bords du tableau blanc, comme un redimensionnement ordinaire.

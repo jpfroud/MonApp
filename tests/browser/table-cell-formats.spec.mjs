@@ -199,6 +199,69 @@ test('devant un serveur ancien, la ligne insérée passe encore, en deux écritu
   await expect.poll(summary).toEqual([4, 320, 300 * 256 + 255]);
 });
 
+test('annuler une taille de texte rend celle du tableau, et son cadre', async ({ page }) => {
+  const table = await start(page, { text: text([['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', 'un\ndeux\ntrois\nquatre'], ['', '', '']]), h: 300 });
+  const before = await table.box();
+  await page.mouse.click(...await table.at(-224, -119));
+  const size = page.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+  await expect(size).toHaveValue('15');
+  await size.fill('40');
+  await size.press('Enter');
+  await expect.poll(async () => (await table.box()).h).toBeGreaterThan(before.h);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('board-canvas').focus();
+  await undo(page);
+  await expect.poll(async () => (await table.read()).fontSize).toBe(15);
+  expect(await table.box()).toEqual(before);
+});
+
+test('annuler n’efface pas la mise en forme qu’une autre personne vient d’ajouter', async ({ page }) => {
+  const { board, summary } = await typedBoard(page);
+  await insertRow(page, board);
+  await expect.poll(summary).toEqual([4, 320, 300 * 256 + 255]);
+  const id = new URL(page.url()).searchParams.get('board');
+  const peer = await page.context().newPage();
+  await openAtStartView(peer, id);
+  await peer.mouse.dblclick(...await board.point({ x: -150, y: 80 }));
+  await expect(field(peer)).toHaveAccessibleName('Cellule A3');
+  await peer.keyboard.press('Control+b');
+  const formats = async () => formatPoints((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0]).map(({ x, y }) => [x, y]);
+  await expect.poll(formats).toEqual([[address(2, 0) + 1, 1024]]);
+  await page.bringToFront();
+  await undoReady(page);
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.')).toBeVisible();
+  expect(await formats()).toEqual([[address(2, 0) + 1, 1024]]);
+  expect(await summary()).toEqual([4, 320, 300 * 256 + 255]);
+});
+
+test('un serveur revenu en arrière ne bloque pas la page : le geste combiné sort de l’historique', async ({ page }) => {
+  let older = false;
+  const sockets = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    sockets.push(socket);
+    const server = socket.connectToServer();
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      socket.send(older && message.type === 'snapshot' ? JSON.stringify({ ...message, tableLookEdits: undefined }) : wire);
+    });
+  });
+  const { board, summary } = await typedBoard(page);
+  await insertRow(page, board);
+  await expect.poll(summary).toEqual([4, 320, 300 * 256 + 255]);
+  await undoReady(page);
+  older = true;
+  const count = sockets.length;
+  await sockets.at(-1).close();
+  await expect.poll(() => sockets.length, { timeout: 15_000 }).toBeGreaterThan(count);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  // Les gestes suivants partent toujours.
+  await insertRow(page, board);
+  await expect.poll(summary).toEqual([5, 400, 400 * 256 + 255]);
+});
+
 test('chaque export garde les tailles et la mise en forme, même avec un angle ancien', async ({ page, browser }) => {
   test.setTimeout(90_000);
   await registerByApi(page, 'Inès Export');
