@@ -95,6 +95,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
 - **Modification simple** d’une ligne : `fromId` et `toId` acceptent `null` pour détacher. Les points 3 et 4 de `points` portent les côtés de départ et d’arrivée, `(0,0)` pour automatique.
 - **`frameParentId`** ne change qu’avec `expectedFrameLayout`. Un lot atomique ordinaire tient 200 opérations, un lot de zone 600.
 - **Texte enrichi** : l’opération `op-rich-text` ne porte que `text`. **Lots de post-it** : une seule famille de réglage par lot.
+- **Objet verrouillé, côté page** : `drawRestingLock` (`src/selection-marks.ts`), `refuseLocked` et `unlockAllActions` (`src/App.tsx`). Un geste nouveau qu’un verrou empêche appelle `onLockedGesture`.
 - **Verrou d’animation** : contrat `sqlite-v2`, limité aux post-it, textes et ellipses posés sur le tableau. Les rectangles demandent la migration facultative `sqlite-v3`, désactivée.
 - **Accès général** : `server/general-access.mjs`, une ligne réservée de `board_invites` (`general:members:` ou `general:accounts:`). **Toute requête qui compte ou annule des invitations ajoute `personalInvite`** ; ce qui les efface toutes remet aussi le tableau à « Restreint ». Drapeau du `GET` du tableau : `generalAccess`.
 - **Inviter et compte** : `server/board-invitees.mjs` (membres de l’espace proposés et ajoutés par identifiant, invitations en attente), `server/account-profile.mjs` (nom, mot de passe). `/api/notifications` ajoute `accessRequests` à sa première page. Drapeau du `GET` du tableau : `memberInvitations`.
