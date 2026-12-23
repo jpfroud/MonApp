@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { frameBox } from '../../server/frame-appearance.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const trigger = page => button(page, 'Tableaux et zones');
@@ -63,8 +63,8 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   const initial = await scene(page, boardId);
 
   await trigger(page).press('Enter');
-  await expect(choice(page, 'Zone libre')).toBeFocused();
-  await expect(choice(page, 'Zone libre')).toHaveAccessibleDescription('Réunissez du contenu et déplacez-le d’un bloc.');
+  await expect(choice(page, 'Zone')).toBeFocused();
+  await expect(choice(page, 'Zone')).toHaveAccessibleDescription('Réunissez du contenu et déplacez-le d’un bloc.');
   await page.keyboard.press('Escape');
   await expect(trigger(page)).toBeFocused();
   await expect(palette(page)).toHaveCount(0);
@@ -74,8 +74,11 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   await page.keyboard.press('ArrowRight');
   await expect(choice(page, 'Tableau dynamique')).toBeFocused();
   for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowRight');
-  await expect(choice(page, 'Zone en grille')).toBeFocused();
-  await page.keyboard.press('Enter');
+  // La grille est un réglage de la zone : le volet n’en fait pas un cinquième choix.
+  await expect(choice(page, 'Zone en grille')).toHaveCount(0);
+  await expect(choice(page, 'Planificateur')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await choosePaletteCommand(page, 'Zone en grille');
   await expect(palette(page)).toHaveCount(0);
   await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([
     { type: 'frame', x: -210, y: -8, w: 420, h: 80, gridArea: { noteIds: [] } },
@@ -96,7 +99,7 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   expect((await scene(page, boardId)).objects.find(object => !object.gridArea)).toMatchObject({ type: 'frame', w: 750, h: 635 });
 });
 
-test('les deux zones suivent le pointeur et publient la géométrie de l’aperçu au dépôt', async ({ page }) => {
+test('la zone suit le pointeur et publie la géométrie de l’aperçu au dépôt', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   const boardId = await createBoard(page, { x: 50, y: -20, zoom: 1.25 });
   const confirmedCreations = new Set();
@@ -112,7 +115,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
   });
   const view = await open(page, boardId);
   for (const [index, item] of [
-    { label: 'Zone libre', w: 750, h: 635, title: 0 }, { label: 'Zone en grille', w: 420, h: 80, title: 64 },
+    { label: 'Zone', w: 750, h: 635, title: 0 },
   ].entries()) {
     await trigger(page).click();
     const bounds = await canvas(page).boundingBox();
@@ -142,11 +145,10 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
     // Wait for this editor's confirmation before invoking its undo history.
     await expect.poll(() => confirmedCreations.has(object.id)).toBe(true);
   }
-  // A grid also has an HTTP receipt. The history control enables once both channels settle.
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await expect(undo).toBeEnabled();
   await undo.click();
-  await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ w: 750, h: 635 }]);
+  await expect.poll(async () => (await scene(page, boardId)).objects).toEqual([]);
 });
 
 test('la sortie du canevas, la perte du droit et Échap annulent un glisser déjà commencé', async ({ page, browser, baseURL }) => {
@@ -162,7 +164,7 @@ test('la sortie du canevas, la perte du droit et Échap annulent un glisser déj
     await trigger(editor).click();
     // Hors de la fenêtre, puis sur la barre du haut.
     for (const outside of [{ x: -20, y: 5 }, { x: 100, y: 36 }]) {
-      await drag(editor, 'Zone libre', outside);
+      await drag(editor, 'Zone', outside);
       await editor.mouse.up();
       await expect(preview(editor)).toHaveCount(0);
     }
@@ -171,7 +173,7 @@ test('la sortie du canevas, la perte du droit et Échap annulent un glisser déj
     const bounds = await canvas(editor).boundingBox();
     const point = { x: bounds.x + bounds.width * .39, y: bounds.y + bounds.height * .40 };
 
-    await drag(editor, 'Zone libre', point);
+    await drag(editor, 'Zone', point);
     await expect(preview(editor)).toBeVisible();
     await editor.keyboard.press('Escape');
     await editor.mouse.up();
@@ -179,7 +181,7 @@ test('la sortie du canevas, la perte du droit et Échap annulent un glisser déj
     await expect(trigger(editor)).toBeFocused();
 
     await trigger(editor).click();
-    await drag(editor, 'Zone en grille', point);
+    await drag(editor, 'Zone', point);
     await expect(preview(editor)).toBeVisible();
     await grantByApi(page, boardId, email, 'viewer');
     await expect(trigger(editor)).toHaveCount(0);
@@ -208,20 +210,20 @@ test('la palette Zones reste entièrement accessible au toucher à 390 pixels', 
     const popover = await palette(editor).boundingBox();
     expect(popover.x).toBeGreaterThanOrEqual(0);
     expect(popover.x + popover.width).toBeLessThanOrEqual(390);
-    await choice(editor, 'Zone libre').tap();
+    await choice(editor, 'Zone').tap();
     await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ x: -171.5, y: -145, w: 343, h: 290 }]);
     await expect(palette(editor)).toHaveCount(0);
   } finally { await context.close(); }
 });
 
-test('un dépôt dont un bord dépasse le canevas est refusé pour les deux types', async ({ page }) => {
+test('un dépôt dont un bord dépasse le canevas est refusé', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   const boardId = await createBoard(page);
   await setBounds(page, boardId);
   const view = await open(page, boardId);
   const before = await scene(page, boardId);
 
-  for (const label of ['Zone libre', 'Zone en grille']) {
+  for (const label of ['Zone']) {
     await trigger(page).click();
     const bounds = await canvas(page).boundingBox();
     const camera = view();
@@ -276,7 +278,7 @@ test('la molette annule l’aperçu en cours et laisse le zoom s’appliquer', a
   const point = { x: bounds.x + bounds.width * .42, y: bounds.y + bounds.height * .34 };
 
   await trigger(page).click();
-  await drag(page, 'Zone libre', point);
+  await drag(page, 'Zone', point);
   await expect(preview(page)).toBeVisible();
   const zoomBefore = view().zoom;
   await page.mouse.wheel(0, -100);
@@ -287,7 +289,7 @@ test('la molette annule l’aperçu en cours et laisse le zoom s’appliquer', a
   await expect(palette(page)).toBeVisible();
 
   // Un cran de molette pendant un simple appui, sans glisser, laisse le clic poser la zone.
-  await choice(page, 'Zone libre').hover();
+  await choice(page, 'Zone').hover();
   await page.mouse.down();
   await page.mouse.wheel(0, 40);
   await page.mouse.up();

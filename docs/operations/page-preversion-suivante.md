@@ -25,6 +25,7 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 ## Changements depuis 63cd282
 
 - **Tableau dynamique** : départ guidé, colonnes typées, tri, vue Colonnes. **Tableau simple** jusqu’à 100 lignes et 26 colonnes.
+- **Modèles** : trois modèles prêts, et les vôtres.
 - **Présenter** : un seul bouton, seul ou à plusieurs.
 - **Panneaux** : tous les émojis, formes d’organigramme, bulles, flèches, symboles d’infrastructure. Icônes nettes à toute taille.
 - **Texte** : surlignage, changement de type vers toutes les formes.

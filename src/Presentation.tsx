@@ -44,7 +44,7 @@ interface Props {
   comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
   /** Proposer aux personnes présentes de suivre, ou cesser. `unavailable` dit pourquoi ce n’est pas possible. */
   follow?: { active: boolean; unavailable?: string; toggle: () => void };
-  quiz?: Omit<PresentationQuizProps, 'frames' | 'asked' | 'onAsked' | 'onClose'>;
+  quiz?: Omit<PresentationQuizProps, 'frames' | 'titles' | 'asked' | 'onAsked' | 'onClose'>;
   shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; select?: (id: string) => void };
 }
 
@@ -90,6 +90,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
+  const foldButton = useRef<HTMLButtonElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const notesPanel = useRef<HTMLElement>(null);
   const followButton = useRef<HTMLButtonElement>(null);
@@ -220,6 +221,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   useLayoutEffect(() => {
     if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
   }, [folded, timed, veiled]);
+  // Repliée depuis son menu, la barre retire le bouton qui avait le clavier : celui qui la déplie le reçoit.
+  useLayoutEffect(() => { if (folded) foldButton.current?.focus({ preventScroll: true }); }, [folded]);
 
   useLayoutEffect(() => {
     // Qui vient de faire suivre garde le clavier sur ce bouton.
@@ -351,7 +354,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       {quiz && quizKey && <div className="presentation__quiz" onFocusCapture={event => {
         if (event.target instanceof HTMLElement) lastQuizFocus.current = event.target;
       }}>
-        <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}
+        <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames} titles={titles}
           asked={quizAsked} onAsked={() => setQuizAsked(false)} onClose={quiz.moderator ? () => menuButton.current?.focus({ preventScroll: true }) : undefined}/></Suspense>
       </div>}
       <div className="presentation__dock" ref={dock}>
@@ -380,8 +383,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
             title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen} onClick={toggleComments}><Icon name="comments"/></button>}
           {onVeil && veiled && <button className="presentation__button" type="button" title="Révéler la projection" aria-label="Révéler la projection" aria-pressed="true" onClick={() => onVeil(false)}><Icon name="veil"/></button>}
           <BarMenu button={menuButton} commands={commands} host={narrow && !leads ? shared?.hostName : undefined} onOpen={setMenuOpen}/>
-          {!narrow && !leads && shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-          {foldable && (folded || !narrow) && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
+          {!leads && (!narrow || commands.length < 2) && shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+          {foldable && (folded || !narrow) && <button ref={foldButton} className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
           <button className="presentation__button presentation__exit" type="button" aria-label={exit.name} title={`${exit.name} (Échap)`} onClick={onExit}>{exit.label}</button>
         </div>
       </div>

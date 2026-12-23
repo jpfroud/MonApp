@@ -26,15 +26,18 @@
 **Séance d’usage à deux personnes**, 23 décembre 2026, Chromium, code `ac1b78ed`.
 
 - *Corrigé.* La phrase de « Tableau dynamique » décrivait un autre tableau. Le plan et le journal le nommaient par ses en-têtes : ils disent son nom, s’il en a un à lui. La relecture a trouvé que la vignette d’une étape placée dans une zone masquée en montrait le contenu : elle montre le rideau.
-- *Au lot 53.* Un post-it glissé sur la vue Colonnes passe derrière et disparaît, puis arrive dans « Sans choix » quelle que soit la colonne visée. Au téléphone, un tableau dynamique neuf, large de 720, ne tient pas dans l’écran, et sa barre sort à droite. `Entrée` dans une cellule ajoute une ligne de texte au lieu de valider. L’en-tête est plus haut que ses icônes.
+- *Au lot 53.* Un post-it glissé sur la vue Colonnes passe derrière et disparaît, puis arrive dans « Sans choix » quelle que soit la colonne visée. Au téléphone, avec deux vues, sa barre sort à droite, et la question de départ dépasse de quelques points. `Entrée` dans une cellule ajoute une ligne de texte au lieu de valider. L’en-tête est plus haut que ses icônes.
 - *Au lot 51.* Un « Paragraphe » neuf paraît aussi gras qu’un « Titre » quand la police manque (graisse 550, `src/canvas-object-style.ts`).
 - *Au lot 50.* Le menu des espaces dit « Personnel » alors que « Tous les espaces » est coché, et « Créer une organisation ».
 - *Mineurs.* Le journal dit « Grille » pour un tableau. L’historique ne montre ni nom ni types d’un tableau dynamique. La couleur d’un visiteur change entre l’accueil, le tableau et un changement de droit.
+- *Demandés par le pilotage, corrigés.* Un tableau dynamique neuf mesurait 720 de large au téléphone : il se pose à la largeur de l’écran. Un modèle qui dépasse la vue se montre entier dès qu’il est posé (`src/templates/template-view.ts`) ; la vue ne bouge pas s’il tient, ni si la personne regarde déjà ailleurs.
+- *Regardés aussi*, après fusion des modèles : les trois modèles posés à 1440, « Partager » et ses réglages avancés, « Personnes » et la page d’une personne, à 1440 et 390 px. Un détail, au lot 50 : au téléphone, la case à cocher touche l’avatar.
 - *Pas essayé à la main.* Neige, exports, formes d’infrastructure, icônes de près, vote, mode privé, tableau de 100 lignes, Firefox et WebKit, et ce que la branche a reçu après `ac1b78ed`.
 
 **Décisions prises en autonomie.**
 
 - Les brouillons vivent dans `docs/operations/*-preversion-suivante.md`. Le bouton lit les fichiers sans suffixe, qui décrivent `63cd2828` : ils ne bougent pas avant le feu vert. « [à confirmer] » marque ce que seule l’image prouvera.
+- Une fois commencé au téléphone, un tableau dynamique garde des colonnes d’au moins 160 : à la largeur de l’écran, quatre colonnes cachaient leurs titres sous leurs commandes. On le parcourt donc de côté.
 - Le nom « Tableau », donné à la naissance, ne sert pas de titre : plusieurs étapes du plan se ressembleraient.
 
 ## Troisième préversion : `63cd2828`, 23 décembre 2026

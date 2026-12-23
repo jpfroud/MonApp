@@ -198,7 +198,14 @@ export async function selectFromSearch(view, name, { properties = false, input =
 }
 
 /** Réglage du menu « Animer » : Minuteur, Mode privé, Vote, Activités, Outils des participants, Verrouiller des objets… */
+/** Dans les réglages, rubrique « Atelier », pour tout le monde. */
+const workshopEntries = ['Activités', 'Groupes d’atelier', 'Enregistrer l’écran'];
+
 export async function openFacilitation(view, section) {
+  if (workshopEntries.includes(section)) {
+    await (await showBoardOptionsGroup(view, 'Atelier')).getByRole('button', { name: section, exact: true }).click();
+    return;
+  }
   const locking = /des objets$/u.test(section);
   const facilitate = view.getByRole('button', { name: 'Animer', exact: true });
   if (await facilitate.isVisible()) {

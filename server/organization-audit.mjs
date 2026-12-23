@@ -41,17 +41,18 @@ export const eventTypes = new Set([
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.renamed', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
-  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.moved',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.template_published', 'board.template_updated', 'board.template_removed', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
+  'board.visitor_link.created', 'board.visitor_link.role_changed', 'board.visitor_link.revoked',
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.general_access.changed', 'board.general_access.joined', 'board.member.role_changed', 'board.group.role_changed',
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Neuf réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Dix réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
@@ -75,8 +76,10 @@ const ownReserve = 50;
 const departuresPerDay = 5;
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
 const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
+/** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
+const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, classificationEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);

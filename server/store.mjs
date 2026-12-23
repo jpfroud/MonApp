@@ -124,6 +124,9 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
+import { createBoardTemplates } from './board-templates.mjs';
+import { templateScene } from './template-scene.mjs';
+import { portableScene } from './portable-scene.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema, describedObject, historyPage } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
@@ -1207,6 +1210,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     keepAnonymous: 'INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id) VALUES (?, ?)',
     sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    objectPlaces: `SELECT id, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y, json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h
+      FROM board_objects WHERE board_id = ? AND deleted = 0 AND id IN (SELECT value FROM json_each(?))`,
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
         AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) IN (SELECT id FROM targets)
@@ -4331,6 +4336,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const expireOwnerInvites = db.prepare(`DELETE FROM board_invites WHERE board_id IN (SELECT id FROM boards WHERE owner_id = ?) AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
     transaction, installed: () => administrationInstalled, suspended, organizations, audit: organizationAudit, requireCurrentSession, receipts: spaceMoveReceipts, projectMember, now: archiveNow,
     organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
@@ -5586,7 +5592,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const visitorLinks = createVisitorLinks(db, {
     transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -5626,6 +5632,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
     revokeOwnedVisitorLinks(userId) {
+      organizations.closeInvitesOf(userId);
+      expireOwnerInvites.run(userId);
       visitorLinks.revokeOwner(userId);
       organizationVisitorOptions.retireGivenBy(userId);
       activityAudience.revokeOwner(userId);
@@ -6684,6 +6692,55 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const syncedCopyIds = db.prepare('SELECT DISTINCT id FROM board_synced_copies WHERE board_id = ?');
+  const boardTemplates = createBoardTemplates(db, {
+    transaction, requireCurrentSession, requireOrganizationSso, requireMembership: organizations.requireMembership,
+    administers: organizations.administers, roleOf: organizations.roleOf, spaces: organizations.visibleTo,
+    requireCopy(boardId, userId, principal) {
+      requireLibraryCopy(boardId, userId, principal);
+      return access(boardId, userId);
+    },
+    reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    audit: organizationAudit.record,
+    /** Une vidéo garde son fichier et une copie liée sa source : elles restent sur le tableau, comme ce que le plan masque. */
+    capture(board) {
+      const objects = snapshotObjects(board);
+      const linked = new Set(syncedCopyIds.all(board.id).flatMap(({ id }) => {
+        const row = statement.objectById.get(board.id, id);
+        return row && !row.deleted && boardSyncedCopies.isLinked(board.id, id, row.created_revision) ? [id] : [];
+      }));
+      const curtain = presentationOutline.curtain(board.id);
+      const byId = new Map(objects.map(object => [object.id, object]));
+      const layouts = Array.from(tableFields.active(board.id), ([objectId, layout]) => ({ objectId, ...layout }));
+      return {
+        ...templateScene({
+          objects, layouts, textFormats: boardTextFormatsForSnapshot(board.id, objects, { shapeLabels: true, highlights: true }),
+          tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
+          stickyTags: boardTags.read(board.id).tags,
+          textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
+        }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
+        background: boardAppearance.read(board.id),
+      };
+    },
+    createBoard(userId, name, stored, { spaceId, organizationId, sourceId, background, origin, principal }) {
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
+      const id = randomUUID();
+      const relink = sourceId ? boardCopyLinks(sourceId, id, origin) : value => value;
+      const scene = portableScene(stored);
+      const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
+        id, placement, auditType: 'board.created', background, bulkSearchIndex: true, allowMissingBranches: false,
+        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
+        columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
+        richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
+        richCellFormats: scene.tableTextFormats.length ? new Map(scene.tableTextFormats.map(({ objectId, format }) => [objectId, relink(format)])) : undefined,
+      });
+      for (const { objectId, color } of scene.textBackgrounds) {
+        statement.setTextBackground.run(id, objectId, statement.objectById.get(id, objectId).created_revision, 0, color);
+      }
+      return board;
+    },
+  });
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
@@ -6742,6 +6799,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
+    boardTemplates,
     organizationVisitorOptions, spaceOpenings,
     administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
@@ -6814,9 +6872,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationOutline,
     /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
     sharedPresentationPlan(boardId) {
-      const steps = presentationOutline.sharedDeck(boardId);
+      const plan = presentationOutline.sharedDeck(boardId);
       const { bounds } = boardCanvasBounds.read(boardId);
-      return bounds ? steps.filter(({ id }) => centeredOnCanvas(bounds, JSON.parse(statement.objectById.get(boardId, id).payload))) : steps;
+      if (!bounds || !plan.steps.length) return plan;
+      const places = new Map(statement.objectPlaces.all(boardId, JSON.stringify(plan.steps.map(({ id }) => id))).map(place => [place.id, place]));
+      return { ...plan, bounded: true, steps: plan.steps.filter(({ id }) => places.has(id) && centeredOnCanvas(bounds, places.get(id))) };
     },
     typingTargets, motionTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {

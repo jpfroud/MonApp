@@ -164,6 +164,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
               {item.subjectId && (item.type === 'board.group.role_changed' || item.type === 'space.group.role_changed'
                 ? <div><dt>Groupe d’annuaire</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : item.type === 'organization.invite.created' || item.type === 'organization.invite.revoked' ? <div><dt>Invitation</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type.startsWith('board.visitor_link.') ? <div><dt>Lien visiteur</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : item.type.startsWith('board.version.') ? <div><dt>Version</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : item.type.startsWith('board.outline_step.') ? <div><dt>Étape</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : <div><dt>Membre</dt><dd>{person(item.subjectId)}</dd></div>)}

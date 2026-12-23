@@ -21,7 +21,7 @@ for (const reducedMotion of ['no-preference', 'reduce']) test(`une zone posée d
   await open(page, 'Lise Lointain', 12);
   await expect.poll(() => zoom(page)).toBeLessThan(30);
   await button(page, 'Tableaux et zones').click();
-  await button(panel(page), 'Zone libre').click();
+  await button(panel(page), 'Zone').click();
   await expect.poll(() => zoom(page)).toBe(40);
   await expect(title(page)).toBeFocused();
   await expect(title(page)).toBeInViewport({ ratio: 1 });

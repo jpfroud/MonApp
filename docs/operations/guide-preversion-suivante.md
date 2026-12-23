@@ -211,6 +211,7 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Tableau dynamique** : départ guidé (tâches, décisions, idées, ou vide), colonnes de type texte, choix, case, date ou personne, tri, vue **Colonnes** où l’on glisse les cartes d’un état à l’autre.
 - **Tableau simple** : plus grand à la pose, comme dans Mural ; jusqu’à 100 lignes et 26 colonnes.
 - **Liaison vers une cellule** : elle suit la cellule quand les lignes ou les colonnes changent.
+- **Modèles** : trois modèles prêts, recherche et favoris. **Publier comme modèle**, dans le menu du tableau, garde les vôtres, pour vous ou pour un espace. Un texte confidentiel écrit dans le tableau y est repris.
 - **Présenter** : un seul bouton, une barre courte, **Faire suivre**, **Passer la main**. Le plan se compose depuis son volet : choisir un objet, puis **Ajouter la sélection**.
 - **Panneaux** : tous les émojis avec recherche en français, 26 formes d’organigramme, 19 bulles, flèches et bannières, 28 symboles d’infrastructure. Titre et paragraphe neufs sont plus grands.
 - **Icônes et émojis** nets à toute taille, aussi dans les exports SVG et PDF. Les émojis posés avant restent des images : les poser de nouveau pour les avoir nets.

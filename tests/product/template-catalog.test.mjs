@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { readTemplateCatalog, readTemplateFile, templateFolder } from '../../server/template-catalog.mjs';
+import { templateCategories, templateLimits } from '../../server/template-categories.mjs';
+
+test('chaque modèle livré se lit, reste léger et ne désigne personne', () => {
+  const files = readdirSync(templateFolder).filter(file => file.endsWith('.json'));
+  const catalog = readTemplateCatalog();
+  assert.deepEqual(catalog.map(({ id }) => id), files.sort().map(file => `canevif.${file.slice(0, -5)}`));
+  assert.ok(catalog.length >= 3);
+  assert.equal(new Set(catalog.map(({ name }) => name)).size, catalog.length);
+  for (const { id, name, description, category, objects, payload } of catalog) {
+    assert.ok(name.length <= templateLimits.name && description.length <= templateLimits.description, id);
+    assert.ok(templateCategories.some(entry => entry.id === category), id);
+    const scene = JSON.parse(payload);
+    assert.ok(objects > 0 && scene.objects.length === objects, id);
+    assert.doesNotMatch(payload, /cardAssigneeId|"locked"|https?:|data:image|@/u, id);
+    // Les textes de départ guident sans rien reprendre d’un autre produit.
+    assert.doesNotMatch(payload + name + description, /mural|miro|figma/iu, id);
+  }
+});
+
+test('un fichier invalide est refusé avec son nom', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'monapp-templates-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const [file] = readdirSync(templateFolder).filter(name => name.endsWith('.json'));
+  const valid = JSON.parse(readFileSync(new URL(file, templateFolder), 'utf8'));
+  const read = change => readTemplateFile('essai', JSON.stringify({ ...valid, ...change }));
+  assert.equal(read({}).id, 'canevif.essai');
+  assert.throws(() => read({ category: 'inconnue' }), /catégorie/u);
+  assert.throws(() => read({ description: '' }), /description/u);
+  assert.throws(() => read({ name: 'x'.repeat(templateLimits.name + 1) }));
+  assert.throws(() => read({ scene: { ...valid.scene, objects: [{ id: 'a', type: 'inconnu' }] } }));
+  assert.throws(() => readTemplateFile('Essai 1', JSON.stringify(valid)), /minuscules/u);
+  await writeFile(join(folder, 'casse.json'), '{');
+  assert.throws(() => readTemplateCatalog(pathToFileURL(`${folder}/`)), /casse\.json/u);
+});
