@@ -636,6 +636,19 @@ test('revenir à l’objet de départ est aussi un choix : la commande reste sur
   assert.deepEqual([state.log.at(-1), state.selection, state.reports], [['supprimé', 'a'], 'a', []]);
 });
 
+test('ne rien choisir, alors que rien ne l’est, reste un choix : la copie en route ne se sélectionne pas', () => {
+  const { choose, copy, queue, state } = board();
+  choose('');
+  pass(frame);
+  copy('a', 'copie');
+  queue.chooseNothing();
+  pass(1000);
+  assert.equal(state.selection, '');
+  copy('a', 'seconde');
+  pass(1000);
+  assert.equal(state.selection, 'seconde', 'la copie suivante se sélectionne de nouveau');
+});
+
 test('entre l’arrivée d’un résultat et son affichage, la commande demandée le vise déjà', () => {
   const { copy, remove, state } = board();
   copy('a', 'copie');

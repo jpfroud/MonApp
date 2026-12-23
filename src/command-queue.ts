@@ -288,6 +288,12 @@ export class CommandQueue {
     } else if (drawn) this.#coming = undefined;
   }
 
+  /** La personne ne veut rien de choisi, alors que rien ne l’était : un choix aussi, que l’écran ne montre pas. */
+  chooseNothing() {
+    this.look();
+    this.#choices++;
+  }
+
   /** La sélection va changer d’elle-même, parce qu’un objet a disparu : ce n’est pas un choix de la personne. */
   expect(to: string) {
     this.look();

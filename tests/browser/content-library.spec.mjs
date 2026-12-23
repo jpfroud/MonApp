@@ -1179,15 +1179,19 @@ test.describe('quand le réseau tombe', () => {
     page.on('request', demand => { if (demand.url().endsWith('/scene-placements')) sent += 1; });
     await answered(() => page.keyboard.press('Control+z'));
     await expect(waiting(page, 'Retrait du contenu…')).toBeVisible();
-    // Tant que le retrait n’est pas à l’écran, un second geste d’historique ne part pas.
+    // Tant que le retrait n’est pas à l’écran, un second geste d’historique ne part pas ; il suit dès que le premier s’affiche.
     await page.keyboard.press('Control+z');
-    live.resume();
-    await redoReady(page);
-    await expect(waiting(page, 'Retrait du contenu…')).toHaveCount(0);
-    expect(sent).toBe(1);
     expect(await textsOf(page, id)).toEqual(['Départ']);
-    await page.keyboard.press('Control+Shift+z');
-    await expect.poll(() => textsOf(page, id)).toEqual(['Départ', 'Persona']);
+    expect(sent).toBe(1);
+    live.resume();
+    await expect.poll(() => textsOf(page, id)).toEqual([]);
+    expect(sent).toBe(2);
+    await expect(waiting(page, 'Retrait du contenu…')).toHaveCount(0);
+    for (const texts of [['Départ'], ['Départ', 'Persona']]) {
+      await redoReady(page);
+      await page.keyboard.press('Control+Shift+z');
+      await expect.poll(() => textsOf(page, id)).toEqual(texts);
+    }
   });
 
   test('un retrait attend les modifications encore en route, et le dit', async ({ page }) => {

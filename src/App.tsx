@@ -7547,10 +7547,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapBranchRequestSequence = useRef(0);
   const onSelection = useCallback((ids: string[]) => {
     setMindMapBranchRequest(undefined);
+    // Échap, ou un clic dans le vide : ce qui est encore en route ne se choisira pas à son arrivée.
+    if (!ids.length && !selectionContext.current.selectedIds.length) commands.chooseNothing();
     setSelectedIds(ids);
     // Choisir un objet n’ouvre jamais de volet ; celui des propriétés n’a plus d’objet à montrer sans sélection.
     if (!ids.length) setPanel(current => current === 'properties' ? null : current);
-  }, []);
+  }, [commands]);
   /** Commande qui dépend de ce que la personne voyait : elle ne part plus si quelqu’un d’autre a touché ces objets pendant l’attente. */
   const untouchedRule = (once?: string): Omit<QueuedCommand, 'run'> => {
     const { selectedIds } = selectionContext.current, revision = shownRevision();
@@ -10652,6 +10654,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
     if (requestInFlight() || sync.pendingBatches.size || sync.pendingCompletions.size) return false;
     if (!entry || !canSendNow()) return true;
+    // Le retrait d’un contenu attend lui-même les derniers changements de ses objets, le dit et se relance.
+    if (entry.scenePlacement) return (entry.afterRevision ?? 0) <= sync.revision;
     if (entry.atomic || entry.afterRevision !== undefined || !body) return !sync.pending.size && (entry.afterRevision ?? 0) <= sync.revision;
     const operation = newOperation(body);
     const id = operationObjectId(operation);
