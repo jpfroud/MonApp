@@ -31,3 +31,26 @@
 | Tous les traits brisés ont des angles arrondis, même jamais façonnés | Seulement les façonnés | Deux dessins pour le même trajet surprendraient | `cornerRadius`, `src/connection-line.ts` |
 | Au clavier, la flèche pousse le dernier segment touché, sinon celui du milieu | Une touche pour choisir le segment | Aucun réglage à apprendre | `steppedConnector` |
 | La ligne droite et le trajet d’un connecteur neuf ne changent pas (points 8 et 9) | Couder une ligne droite en la tirant | L’[aide publique](https://support.mural.co/s/article/Edit-and-manage-connectors), relue le 23 décembre 2026, ne dit ni quel trajet prend un connecteur neuf, ni ce que fait le milieu d’une ligne droite | Sans objet |
+
+## Résultat
+
+Points 1 à 7 construits. Points 8 et 9 : comportement d’avant gardé, faute de réponse dans l’aide publique de Mural. Champ facultatif `handRoute`, validé et borné par le serveur ; schéma SQLite inchangé.
+
+**Contrôles passés**
+
+- Suite de gestes de la vidéo rejouée et chaque écran regardé, à 1280 × 720, et au doigt à 390 px.
+- Dix parcours de navigateur touchant aux connecteurs, avant la fusion de la quatrième préversion : Chromium 49 passés ; Firefox et WebKit 48 chacun, plus l’essai tactile, réservé à Chromium.
+- Après cette fusion : quatre parcours de connecteurs sous Chromium (33 passés) ; `hand-route` et `visitor-editing` sur les trois moteurs, dont un visiteur qui façonne puis annule ; 217 essais produit ciblés ; types et construction.
+- Retour à la troisième préversion et à la quatrième (`7fd81eda`), puis remise à niveau : les deux bouts restent, le tracé façonné revient.
+- 1 000 connecteurs façonnés recalculés en 27 ms environ sur la machine d’essai.
+- Relecture indépendante : cinq défauts trouvés et corrigés.
+
+**Limites**
+
+- Sans essai dédié : verrou, mode privé, groupe, cellule de tableau façonnée, copie liée, export PDF et PowerPoint en images (même dessin que l’écran), et deux personnes qui façonnent le même connecteur au même instant.
+- Probable, non vérifié : un groupe tourné ou une copie liée reprend le tracé automatique.
+- Visio refuse toujours les traits coudés, comme avant ; le PowerPoint modifiable ne les contient pas.
+- Entre deux objets distants de moins de 8 unités, le réglage s’enregistre sans se voir.
+- Pendant le geste, la vue ne défile pas au bord de l’écran. Au doigt, un glisser à moins de 12 px d’un connecteur choisi le façonne au lieu de déplacer la vue.
+- « Tracé automatique » efface aussi les côtés choisis auparavant.
+- Suite produit entière laissée à la CI.
