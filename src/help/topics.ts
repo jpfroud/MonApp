@@ -283,7 +283,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'En créer un', lines: [
           'Dans « Tableaux et zones », cliquez « Tableau » ou glissez-le à l’endroit voulu.',
           'Copiez des cellules dans un tableur et collez-les ici : « Coller en tableau », dans « Options de collage », garde leur disposition.',
-          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 24 lignes et 10 colonnes au plus.',
+          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 100 lignes et 26 colonnes au plus.',
         ] },
         { title: 'Le remplir', lines: [
           'La première cellule attend déjà votre texte. `Tab` et les flèches passent à une autre.',
