@@ -18,6 +18,7 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
+import { figureDetails, isFigure, shownShape } from './figure-shapes.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
@@ -87,11 +88,14 @@ function rect(box: Box, radius = 0) {
 }
 
 function shapeElement(object: BoardObject, attrs: string) {
-  const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+  const shape = shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
   const { x, y, w, h } = object;
   if (shape === 'ellipse') return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}" ${attrs}/>`;
   const points = isBpmnShape(shape) ? undefined : shapeVertices[shape];
-  if (points) return `<polygon points="${points.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ')}" ${attrs}/>`;
+  const place = (vertices: readonly (readonly [number, number])[]) => vertices.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ');
+  const details = (isFigure(shape) && figureDetails[shape] || []).map(({ points: drawn, closed }) => closed ? `<polygon points="${place(drawn)}" ${attrs}/>`
+    : `<polyline points="${place(drawn)}" ${attrs.replace(/fill="[^"]*"/u, 'fill="none"')}/>`).join('');
+  if (points) return `<polygon points="${place(points)}" ${attrs}/>${details}`;
   return `<rect ${rect(object, shape === 'rounded-rectangle' ? 10 : 0)} ${attrs}/>`;
 }
 
@@ -130,7 +134,7 @@ function penPath(object: BoardObject) {
   return path;
 }
 
-function connectionMarkup({ path, heads, dash }: ReturnType<typeof connectionGeometry>, stroke: string, width: number) {
+function connectionMarkup({ drawn: path, heads, tips, dash }: ReturnType<typeof connectionGeometry>, stroke: string, width: number) {
   let route: string;
   if (path.kind === 'curve') {
     const [start, ...points] = path.points;
@@ -138,9 +142,10 @@ function connectionMarkup({ path, heads, dash }: ReturnType<typeof connectionGeo
   } else route = pathData([path.points]);
   const arrows = pathData(heads);
   const style = `fill="none" stroke="${stroke}" stroke-width="${width}"`;
-  if (!dash.length) return `<path d="${arrows ? `${route} ${arrows}` : route}" ${style}/>`;
+  const ends = tips.map(({ points, filled }) => `<path d="${pathData([points])} Z" fill="${filled ? stroke : 'none'}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round"/>`).join('');
+  if (!dash.length) return `<path d="${arrows ? `${route} ${arrows}` : route}" ${style}/>${ends}`;
   return `<path d="${route}" ${style} stroke-dasharray="${dash.map(n).join(' ')}"/>`
-    + (arrows ? `<path d="${arrows}" ${style}/>` : '');
+    + (arrows ? `<path d="${arrows}" ${style}/>` : '') + ends;
 }
 
 function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: Point, loopRight?: number, labelCenter?: Point) {

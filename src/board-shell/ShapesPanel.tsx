@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import type { CanvasProps } from '../model';
-import { shapeSections, type ShapeChoice } from '../shape-options';
+import { offeredShapes, shapeSections, type ShapeChoice } from '../shape-options';
 import { arrowWords, connectorWords, shapeWords } from '../shape-words';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
@@ -34,11 +34,13 @@ function ConnectorIcon({ id }: { id: string }) {
 
 export const isConnectorChoice = (choice: ShapePanelChoice): choice is ConnectorChoice => 'style' in choice;
 
-export default function ShapesPanel({ place, surface, active, connectionPoints, close }: {
+export default function ShapesPanel({ place, surface, active, figures = false, connectionPoints, close }: {
   place: PlaceChoice<ShapePanelChoice>;
   surface: HTMLElement | null;
   /** Connecteur armé : le prochain glisser sur le canevas le trace. */
   active?: string;
+  /** Bulles, cylindre et nuage : le serveur les annonce. */
+  figures?: boolean;
   connectionPoints?: { enabled: boolean; change: (enabled: boolean) => void };
   close: () => void;
 }) {
@@ -47,7 +49,7 @@ export default function ShapesPanel({ place, surface, active, connectionPoints, 
   const connectors = connectorChoices.filter(({ label, style }) =>
     matchesSearch(`${label} ${connectorWords} ${style.lineEndArrow === 'none' ? '' : arrowWords}`, query));
   const sections = shapeSections.map(section => ({ ...section,
-    choices: section.choices.filter(({ label, shape }) => matchesSearch(`${label} ${section.label} ${shapeWords[shape] ?? ''}`, query)) })).filter(section => section.choices.length);
+    choices: offeredShapes(section.choices, figures).filter(({ label, shape }) => matchesSearch(`${label} ${section.label} ${shapeWords[shape] ?? ''}`, query)) })).filter(section => section.choices.length);
   const previewShape = preview && !isConnectorChoice(preview.choice) ? preview.choice : undefined;
   return <ToolPanel id="shapes-panel" title="Formes et connecteurs" className="shapes-panel" close={close}
     hint="Reliez vos idées et dessinez vos schémas.">

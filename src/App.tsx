@@ -74,7 +74,9 @@ import { shapeSections } from './shape-options';
 import PlannerControls from './object-bar/PlannerControls';
 import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
-import { shapeGroups, shapeOptions } from './shape-options';
+import { shapeCreation, shapeFields, shownShape } from './figure-shapes';
+import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, endPatch, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './object-bar/line-choices';
+import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText } from './typing/typed-keys';
 import { ActionsDialog } from './actions/ActionsDialog';
@@ -367,7 +369,7 @@ import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput,
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
+import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -2862,8 +2864,8 @@ function isShape(object: BoardObject) {
   return object.type === 'rect' || object.type === 'ellipse';
 }
 
-function shapeOf(object: BoardObject): ShapeKind {
-  return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+function shapeOf(object: BoardObject): DrawnShape {
+  return shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
 function objectLabel(object: BoardObject) {
@@ -3721,14 +3723,14 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   const copiedStyle = styleBackground === undefined ? null : copyBoardObjectStyle(previous, styleBackground);
   const defaults: Partial<BoardObject | Extract<BoardOperation, { kind: 'update' }>['patch']> = {
     text: '', ...restingStyle(previous),
-    fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: shapeOf(previous), opacity: 1,
+    fontSize: defaultFontSize(previous), rotation: 0, layer: 0, groupId: null, locked: false, shape: previous.shape ?? (previous.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle'), figure: null, opacity: 1,
     textColor: defaultTextColor(previous),
     fontWeight: 'normal', fontStyle: 'normal',
     linkUrl: null, cardAssigneeId: null, tags: [], frameParentId: null, prototypeTargetId: null, prototypeBranch: null,
     ...defaultCardFields,
     ...(previous.type === 'table' && { points: [], fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 }),
     ...(previous.type === 'frame' && frameAppearance(previous)),
-    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, labelPosition: null, lineAnchors: 'center',
+    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, labelPosition: null, bend: null, lineAnchors: 'center',
       points: [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }] }),
     ...(copiedStyle?.kind !== 'sticky' ? copiedStyle : null),
   };
@@ -16135,7 +16137,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     const operation = newOperation({ kind: 'update', objectId: note.id, patch, expectedFrameLayout: {
-      ...frameLayoutGuard(note), stickyAppearance: { w: note.w, h: note.h, shape: shapeOf(note), strokeWidth: note.strokeWidth ?? 1,
+      ...frameLayoutGuard(note), stickyAppearance: { w: note.w, h: note.h, shape: note.shape ?? 'rounded-rectangle', strokeWidth: note.strokeWidth ?? 1,
         observedRevision: scene.observedRevision ?? sync.revision },
     } });
     enqueueOperations([operation], true, undefined, { accept: () => {
@@ -16667,7 +16669,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const observedRevision = scene.observedRevision ?? sync.revision;
     const operations = appearanceSelection.map(({ note }, index) => newOperation({
       kind: 'update', objectId: note.id, patch: patches[index], expectedFrameLayout: {
-        ...frameLayoutGuard(note), stickyAppearance: { w: note.w, h: note.h, shape: shapeOf(note),
+        ...frameLayoutGuard(note), stickyAppearance: { w: note.w, h: note.h, shape: note.shape ?? 'rounded-rectangle',
           strokeWidth: note.strokeWidth ?? 1, observedRevision },
       },
     }));
@@ -16899,7 +16901,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const { shape, w, h } = choice;
     return canvasPlacement.current?.place({ w, h, refusal: 'Déposez la forme à l’intérieur du canevas.',
-      create: origin => createFromPanel({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, shape,
+      create: origin => createFromPanel({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...shapeCreation(shape),
         ...memberShapeStyle }) }, position, commit);
   };
 
@@ -18164,6 +18166,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lineLabelDrag = dialog || !sync.shapeLinkChoices ? undefined
     : branchLabel?.label && !branchLabel.pending ? { id: branchLabel.line.id, place: (labelPosition: number | null) => { branchLabel.label!({ labelPosition }); } }
     : connectionFormatting ? { id: connectionFormatting.line.id, place: (labelPosition: number | null) => { connectionFormatting.change({ labelPosition }); } } : undefined;
+  const lineBend = dialog || !sync.drawingChoices || !connectionFormatting ? undefined
+    : { id: connectionFormatting.line.id, place: (bend: Point | null) => { connectionFormatting.change({ bend }); } };
   const propertyConnectionColor = toolbarConnection && connectionFormatting && {
     key: connectionFormatting.key,
     choose: (value: string) => {
@@ -18518,8 +18522,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           choose={stroke => updateObject({ stroke })}/>
         <WidthControl label="Épaisseur du contour" none value={object.strokeWidth ?? 1.8} change={strokeWidth => updateObject({ strokeWidth })}/>
       </BarGroup>
-      <BarGroup>{supportsShapeChange(object) && <ShapeControl shape={shapeOf(object)} busy={transformPending} choices={conversionChoices(object)}
-        change={shape => updateObject({ shape })}/>}</BarGroup>
+      <BarGroup>{supportsShapeChange(object) && <ShapeControl shape={shapeOf(object)} figures={sync.drawingChoices} busy={transformPending} choices={conversionChoices(object)}
+        change={shape => updateObject(shapeFields(shape, object))}/>}</BarGroup>
       {isMindMapNode(object) && branchControls(object)}
     </>;
   }
@@ -18545,7 +18549,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function connectorControls({ line, change, editLabel: editText }: NonNullable<typeof connectionFormatting>) {
     const label = connectionLabelStyle(line);
     return <>
-      <ConnectorControls line={line} labels={sync.shapeLinkChoices} change={change}/>
+      <ConnectorControls line={line} labels={sync.shapeLinkChoices} looks={sync.drawingChoices} change={change}/>
       {line.text && <TextControls size={<FontSizeControl label="Taille du texte" value={label.size} change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/>}
         ink={canonicalFillColor(label.color)} whole={styledTextTarget({ bold: line.fontWeight === 'bold', italic: line.fontStyle === 'italic', color: line.textColor ?? '',
           apply: patch => change(labelStylePatch(patch)) })}/>}
@@ -19672,7 +19676,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           lineEndDrag={dialog ? undefined : movableLine?.id}
-          lineLabelDrag={lineLabelDrag}
+          lineLabelDrag={lineLabelDrag} lineBend={lineBend}
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),
@@ -19889,7 +19893,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
           more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
-          {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
+          {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
           {toolPanel === 'icons' && <IconsPanel place={placeIcon} surface={canvasArea.current} close={leaveToolPanel}/>}
           {photoMenu && compactBoard && <PhotoMenu anchor={photoMenu} pick={camera => chooseLocalImage(null, camera)} close={restoreFocus => {
@@ -19959,7 +19963,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              <OutlineRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <ObjectProperties textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties drawingChoices={sync.drawingChoices} textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -21067,7 +21071,7 @@ function FrameParentControl({ object, objects, frames, limit, editable, update }
   </fieldset>;
 }
 
-function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { textSizeLimit: number; object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { drawingChoices: boolean; textSizeLimit: number; object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
@@ -21189,21 +21193,21 @@ function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColor
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
             <option value="straight">Direct</option><option value="elbow">À angle droit</option><option value="curve">Courbe</option>
           </select></label>
-          <label>Trait<select value={lineStyle.linePattern} onChange={event => update({ linePattern: event.currentTarget.value as LinePattern })}>
-            <option value="solid">Continu</option><option value="dashed">Tirets</option><option value="dotted">Pointillé</option>
+          <label>Trait<select value={dashOf(object)} onChange={event => update(dashPatch(object, event.currentTarget.value as DashChoice))}>
+            {(drawingChoices ? allDashes : plainDashes).map(dash => <option key={dash} value={dash}>{dashLabels[dash]}</option>)}
           </select></label>
-          <label>Flèche au départ<select value={lineStyle.lineStartArrow} onChange={event => update({ lineStartArrow: event.currentTarget.value as LineArrow })}>
-            <option value="none">Aucune</option><option value="arrow">Flèche</option>
+          <label>Flèche au départ<select value={endOf(object, 'start')} onChange={event => update(endPatch(object, 'start', event.currentTarget.value as LineEndChoice))}>
+            {(drawingChoices ? allEnds : plainEnds).map(tip => <option key={tip} value={tip}>{tip === 'none' ? 'Aucune' : endLabels[tip]}</option>)}
           </select></label>
-          <label>Flèche à l’arrivée<select value={lineStyle.lineEndArrow} onChange={event => update({ lineEndArrow: event.currentTarget.value as LineArrow })}>
-            <option value="none">Aucune</option><option value="arrow">Flèche</option>
+          <label>Flèche à l’arrivée<select value={endOf(object, 'finish')} onChange={event => update(endPatch(object, 'finish', event.currentTarget.value as LineEndChoice))}>
+            {(drawingChoices ? allEnds : plainEnds).map(tip => <option key={tip} value={tip}>{tip === 'none' ? 'Aucune' : endLabels[tip]}</option>)}
           </select></label>
           <label>Couleur exacte du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
           <StyleNumber label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         {isShape(object) && <>
-          <label className="style-wide">Forme<select value={shapeOf(object)} onChange={event => update({ shape: event.target.value as ShapeKind })}>
-            {shapeGroups.map(group => <optgroup key={group.label} label={group.label}>{group.values.map(value => <option value={value} key={value}>{shapeOptions[value]}</option>)}</optgroup>)}
+          <label className="style-wide">Forme<select value={shapeOf(object)} onChange={event => update(shapeFields(event.target.value as DrawnShape, object))}>
+            {shapeGroups.map(group => ({ ...group, values: offeredShapes(group.values, drawingChoices) })).filter(group => group.values.length).map(group => <optgroup key={group.label} label={group.label}>{group.values.map(value => <option value={value} key={value}>{shapeOptions[value]}</option>)}</optgroup>)}
           </select></label>
           <label>Remplissage<input type="color" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
           <label>Contour<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>

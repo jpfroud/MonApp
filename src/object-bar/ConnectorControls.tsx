@@ -1,21 +1,25 @@
 import { RotateCcw } from 'lucide-react';
 import { canonicalFillColor } from '../canvas-object-style';
 import { connectionStyle } from '../connection-line';
-import type { BoardObject } from '../model';
+import { bendOf, canChooseBend } from '../line-bend';
+import type { BoardObject, ConnectionLook } from '../model';
 import ColorControl from './ColorControl';
-import { EndControl, LabelPlaceControl, PatternControl, RouteControl, WidthControl } from './LineControls';
+import { allDashes, allEnds, dashOf, dashPatch, endOf, endPatch } from './line-choices';
+import { BendControl, EndControl, LabelPlaceControl, PatternControl, RouteControl, WidthControl } from './LineControls';
 import { BarAction, BarGroup } from './ObjectBar';
 
 export type ConnectionAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'lineRoute' | 'linePattern'
-  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>> & { labelPosition?: number | null };
+  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>> & ConnectionLook;
 
 /** Trajet, trait et extrémités d’un connecteur ; une liaison de carte mentale garde le trajet de sa carte. */
-export default function ConnectorControls({ line, branch, labels, busy, change }: {
+export default function ConnectorControls({ line, branch, labels, looks, busy, change }: {
   line: BoardObject;
   /** Rétablit l’apparence d’une liaison de carte mentale. */
   branch?: { reset?: () => void };
   /** Le libellé peut quitter le milieu du trait. */
   labels?: boolean;
+  /** Bouts variés, tirets espacés et courbure : le serveur les annonce. */
+  looks?: boolean;
   busy?: boolean;
   change: (patch: ConnectionAppearancePatch) => unknown;
 }) {
@@ -23,14 +27,15 @@ export default function ConnectorControls({ line, branch, labels, busy, change }
   return <>
     <BarGroup>
       {!branch && (!line.fromId || line.fromId !== line.toId) && <RouteControl value={style.lineRoute} busy={busy} change={lineRoute => change({ lineRoute })}/>}
+      {looks && !branch && canChooseBend(line) && <BendControl value={bendOf(line)} busy={busy} change={bend => change({ bend })}/>}
       <WidthControl label="Épaisseur du trait" value={line.strokeWidth ?? 2.5} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
-      <PatternControl label="Style du trait" value={style.linePattern} busy={busy} change={linePattern => change({ linePattern })}/>
+      <PatternControl label="Style du trait" value={dashOf(line)} choices={looks && !branch ? allDashes : undefined} busy={busy} change={dash => change(dashPatch(line, dash))}/>
       <ColorControl id="stroke" label={branch ? 'Couleur de la liaison de carte mentale' : 'Couleur du trait'} kind="stroke"
         value={canonicalFillColor(line.stroke ?? line.color ?? '#8065e9')} busy={busy} choose={stroke => change({ stroke })}/>
     </BarGroup>
     <BarGroup>
-      <EndControl end="start" value={style.lineStartArrow} busy={busy} change={lineStartArrow => change({ lineStartArrow })}/>
-      <EndControl end="finish" value={style.lineEndArrow} busy={busy} change={lineEndArrow => change({ lineEndArrow })}/>
+      <EndControl end="start" value={endOf(line, 'start')} choices={looks && !branch ? allEnds : undefined} busy={busy} change={tip => change(endPatch(line, 'start', tip))}/>
+      <EndControl end="finish" value={endOf(line, 'finish')} choices={looks && !branch ? allEnds : undefined} busy={busy} change={tip => change(endPatch(line, 'finish', tip))}/>
       {labels && line.text && <LabelPlaceControl value={line.labelPosition} busy={busy} change={labelPosition => change({ labelPosition })}/>}
       {branch?.reset && <BarAction label="Réinitialiser la liaison" icon={<RotateCcw size={16} aria-hidden="true"/>} busy={busy} run={branch.reset}/>}
     </BarGroup>

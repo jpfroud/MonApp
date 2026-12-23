@@ -170,6 +170,7 @@ import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
+import { omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
 import { addedSketch, createWritingVisibility, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
@@ -2187,6 +2188,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           omitDefaultFrameAppearance(next);
           if (next.rotationActive === false || Object.hasOwn(operation.patch, 'turned')) delete next.rotationActive;
           if (next.turned === false) delete next.turned;
+          omitEmptyLooks(next);
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;

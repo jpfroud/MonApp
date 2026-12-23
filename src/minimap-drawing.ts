@@ -10,6 +10,7 @@ import { codeBlockColors } from './code-block';
 import { connectionGeometry, isConnectionLine } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
 import type { BoardObject, Point } from './model';
+import { shownShape } from './figure-shapes';
 import { shapeVertices } from './shape-geometry';
 
 export type Area = { x: number; y: number; width: number; height: number };
@@ -56,7 +57,8 @@ function trace(context: CanvasRenderingContext2D, points: readonly Point[], orig
 }
 
 function outline(context: CanvasRenderingContext2D, object: BoardObject, box: Limits) {
-  const { type, shape } = object;
+  const { type } = object;
+  const shape = shownShape(object);
   const kind = bpmnObjectGeometry(object)?.outline ?? shape ?? (type === 'ellipse' ? 'ellipse' : undefined);
   const { x, y, w, h } = box;
   context.beginPath();

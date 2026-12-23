@@ -8,7 +8,8 @@ const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textCo
 const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
 type LabelStyle = Required<Pick<BoardObject, typeof labelFields[number]>>;
 type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
-type LineStyle = Required<Pick<BoardObject, typeof connectionStyleFields[number]>>;
+type LineLook = 'startTip' | 'endTip' | 'dashGap';
+type LineStyle = Required<Pick<BoardObject, Exclude<typeof connectionStyleFields[number], LineLook>>> & ReturnType<typeof connectionStyle>;
 type StyleValues = LabelStyle & ShapeStyle & LineStyle;
 
 type StickyStyle = Required<StickyStyleWitness>;
