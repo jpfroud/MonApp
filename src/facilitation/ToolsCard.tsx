@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { participantTools, type ParticipantToolId } from '../../server/participant-tools.mjs';
 import type { WorkshopToolsSelection } from '../../server/workshop-tools.mjs';
 import { hiddenTools } from './participant-limits';
@@ -25,6 +25,9 @@ const boxes: { id: Box; label: string }[] = [
 export default function ToolsCard({ state, busy, canSet, tools, change }: ToolsCardProps) {
   const { active, images, drawing, shapes, hidden } = state;
   const current: WorkshopToolsSelection = { active, images, drawing, ...(shapes !== undefined && { shapes }), ...(hidden && { hidden }) };
+  // « Limites levées » n’a de sens qu’après des limites.
+  const limited = useRef(false);
+  limited.current ||= active;
   const removed = hiddenTools({ ...state, version: 0 });
   const offer = (id: ParticipantToolId, offered: boolean) => change({ ...current,
     hidden: participantTools.filter(tool => tool === id ? !offered : hidden?.includes(tool)) });
@@ -46,6 +49,6 @@ export default function ToolsCard({ state, busy, canSet, tools, change }: ToolsC
       {removed.length === tools.length && <p>Aucun outil de création</p>}
     </div>
     <p className="field-hint" role="status">{busy ? 'Enregistrement…' : !canSet ? 'Réglage disponible une fois le tableau en direct.'
-      : active ? 'Limites appliquées. Dupliquer un objet déjà posé reste possible.' : 'Limites levées. Vos choix sont gardés pour la prochaine fois.'}</p>
+      : active ? 'Limites appliquées. Dupliquer un objet déjà posé reste possible.' : limited.current ? 'Limites levées. Vos choix sont gardés pour la prochaine fois.' : ''}</p>
   </div>;
 }

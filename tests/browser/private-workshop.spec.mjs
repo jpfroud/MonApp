@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
+import { acknowledgePrivateMode, armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
@@ -20,7 +20,7 @@ const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 test.use({ trace: 'off', screenshot: 'off' });
 test.skip(!certificates, 'Certificats TLS jetables requis.');
 
-async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }, extraObjects = []) {
+async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }, extraObjects = [], readIntro = false) {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -41,6 +41,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   /** Tout ce que le navigateur reçoit : messages réseau et réponses du serveur, fichiers de l’application exceptés. */
   async function open(size) {
     const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', locale: 'fr-FR', serviceWorkers: 'block', ...size });
+    if (!readIntro) await acknowledgePrivateMode(context);
     contexts.push(context);
     const page = await context.newPage();
     const received = [];
@@ -116,9 +117,9 @@ async function revealAll(page) {
   await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
 }
 
-async function withWorkshop(browser, size, run, extraObjects) {
+async function withWorkshop(browser, size, run, extraObjects, readIntro) {
   const cleanup = [];
-  try { await run(await openWorkshop(browser, cleanup, size, extraObjects)); }
+  try { await run(await openWorkshop(browser, cleanup, size, extraObjects, readIntro)); }
   finally { for (const close of cleanup.reverse()) await close(); }
 }
 

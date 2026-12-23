@@ -498,7 +498,7 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await host.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
     await host.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
     await button(host.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
-    await button(guest, 'Participer').click();
+    await button(guest, 'Commencer à voter').click();
     await openList(guest);
     await expect(titles(guest)).toHaveText(['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
@@ -630,7 +630,7 @@ test('while someone holds the view the list drops the keys that would move it', 
   await workshop(host, { browser, baseURL }, [note], async ({ guest, canvas }) => {
     await button(host, 'Camille Atelier (vous)').click();
     await host.getByRole('menuitem', { name: 'Rassembler les participants ici', exact: true }).click();
-    await button(host, 'Prendre la main').click();
+    await button(host, 'Garder les vues avec moi').click();
     await expect(guest.getByRole('status').filter({ hasText: 'Camille Atelier guide votre vue' })).toBeVisible();
     await openList(guest);
     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
@@ -643,7 +643,7 @@ test('while someone holds the view the list drops the keys that would move it', 
     await canvas.press('?');
     await expect(shortcutsPanel(guest)).toHaveCount(0);
     await expect(zoom).toHaveText(held);
-    await button(host, 'Rendre la main').click();
+    await button(host, 'Les libérer').click();
     await openList(guest);
     await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText(new RegExp(`^0 ou ${alt} \\+ 1$`, 'u'));
     await expect(titles(guest)).toHaveText(['Se déplacer et zoomer']);

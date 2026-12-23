@@ -5,6 +5,8 @@ export type VotingRound = VotingScope & {
   id: string; name: string; votes: number; closers: 'owner' | 'editors'; openedAt: number;
   /** Nombre de personnes ayant voté ; jamais leur nom, ni leur choix. */
   voters: number;
+  /** Personnes présentes à qui il reste des votes. */
+  remaining?: number;
   mine: { version: number; votes: string[] };
   canClose?: boolean;
 };

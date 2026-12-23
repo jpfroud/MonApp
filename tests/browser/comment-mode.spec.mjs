@@ -279,7 +279,7 @@ test('l’outil se désarme pendant un mode privé et un vote', async ({ page, b
     await button(page.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
     for (const view of [editor, commenter]) {
       const vote = view.getByRole('region', { name: 'Vote en cours', exact: true });
-      await button(vote, 'Participer').click();
+      await button(view, 'Commencer à voter').click();
       await expect(tool(view)).toHaveCount(0);
       await expectNothingPlaced(view);
     }

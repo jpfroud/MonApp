@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type { BoardReaction, ReactionKind } from './model';
+import type { BoardReaction, LiveReactionKind, ReactionKind } from './model';
+import { admitReactions, type Admission } from './reaction-flight';
 import './board-reactions.css';
 
 export const reactionChoices = [
@@ -11,20 +12,57 @@ export const reactionChoices = [
   { kind: 'celebrate', emoji: '🎉', label: 'Célébrer' },
 ] as const satisfies readonly { kind: ReactionKind; emoji: string; label: string }[];
 
-const byKind = new Map<ReactionKind, typeof reactionChoices[number]>(reactionChoices.map(choice => [choice.kind, choice]));
+/** Réactions en direct, dans l’ordre de Mural ; 🤔, déjà utilisé, les suit. */
+export const liveReactionChoices = [
+  { kind: 'laugh', emoji: '😂', label: 'Rire' },
+  { kind: 'surprise', emoji: '😮', label: 'Surprise' },
+  { kind: 'approve', emoji: '👍', label: 'Approuver' },
+  { kind: 'applaud', emoji: '👏', label: 'Applaudir' },
+  { kind: 'love', emoji: '❤️', label: 'J’adore' },
+  { kind: 'celebrate', emoji: '🎉', label: 'Célébrer' },
+  { kind: 'sad', emoji: '😢', label: 'Tristesse' },
+  { kind: 'disapprove', emoji: '👎', label: 'Désapprouver' },
+  { kind: 'think', emoji: '🤔', label: 'Réfléchir' },
+] as const satisfies readonly { kind: LiveReactionKind; emoji: string; label: string }[];
+
+const byKind = new Map<LiveReactionKind, { emoji: string; label: string }>([...liveReactionChoices.map(choice => [choice.kind, choice] as const),
+  ['confetti', { emoji: '🎊', label: 'Confettis' }]]);
 const visibleLimit = 3;
+type Flying = { key: string; kind: LiveReactionKind; name?: string; style: React.CSSProperties };
+function flyingEmojis(reactions: readonly BoardReaction[], admitted: ReadonlyMap<string, Admission>) {
+  return reactions.flatMap(({ id, name, kind }) => {
+    const { shown = 0, named = false } = admitted.get(id) ?? {};
+    // La place vient de l’identifiant : un nouveau dessin ne déplace pas un émoji en vol.
+    const seed = Number.parseInt(id.replaceAll('-', '').slice(0, 8), 16) || 0;
+    return Array.from({ length: shown }, (_, index): Flying => {
+      const spread = (seed + index * 7919) % 1000;
+      return { key: `${id}:${index}`, kind, name: named && index === 0 ? name : undefined, style: {
+        insetInlineStart: `${30 + spread * .04}%`, animationDelay: `${index * 90}ms`, '--drift': `${(spread * 13) % 120 - 60}px` } as React.CSSProperties };
+    });
+  });
+}
+
+/** Réactions regroupées par personne et par émoji, pour qui préfère moins de mouvement. */
+function grouped(reactions: readonly BoardReaction[]) {
+  const groups = new Map<string, BoardReaction & { count: number }>();
+  for (const reaction of reactions) {
+    const key = `${reaction.userId || reaction.name}:${reaction.kind}`;
+    const previous = groups.get(key);
+    groups.delete(key);
+    groups.set(key, { ...reaction, id: previous?.id ?? reaction.id, count: (previous?.count ?? 0) + (reaction.count ?? 1) });
+  }
+  return [...groups.values()];
+}
 const announceDelayMs = 240;
 
-export function ReactionsPicker({ onSend, close }: {
-  onSend: (kind: ReactionKind) => void | boolean;
-  close: () => void;
-}) {
+/** La liste reste ouverte : des clics rapides font voler autant d’émojis. */
+export function ReactionsPicker({ onSend }: { onSend: (kind: LiveReactionKind) => void }) {
   return <div className="reaction-picker">
-    {reactionChoices.map(({ kind, emoji, label }) => <button
+    {liveReactionChoices.map(({ kind, emoji, label }) => <button
       key={kind}
       type="button"
       className="reaction-choice"
-      onClick={() => { if (onSend(kind) !== false) close(); }}
+      onClick={() => onSend(kind)}
     >
       <span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span>
       <span>{label}</span>
@@ -50,7 +88,7 @@ export default memo(function BoardReactions({ reactions }: { reactions: readonly
     }
     const latest = arrivals.at(-1);
     if (!latest) return;
-    pending.current = { latest, total: (pending.current?.total ?? 0) + arrivals.length };
+    pending.current = { latest, total: (pending.current?.total ?? 0) + arrivals.reduce((sum, { count = 1 }) => sum + count, 0) };
     if (timer.current !== null) return;
     timer.current = window.setTimeout(() => {
       const batch = pending.current;
@@ -71,16 +109,22 @@ export default memo(function BoardReactions({ reactions }: { reactions: readonly
     observed.current.clear();
   }, []);
 
-  const visible = reactions.slice(-visibleLimit).reverse();
-  const excess = reactions.length - visible.length;
+  const admitted = useRef(new Map<string, Admission>());
+  const groups = grouped(reactions);
+  const visible = groups.slice(-visibleLimit).reverse();
+  const excess = groups.length - visible.length;
   return <>
     <div className="sr-only board-reactions-status" role="status" aria-atomic="true">
       {announcement && <span key={announcement.id}>{announcement.text}</span>}
     </div>
+    {reactions.length > 0 && <div className="board-reaction-flight" aria-hidden="true">
+      {flyingEmojis(reactions, admitReactions(reactions, admitted.current)).map(({ key, kind, name, style }) => <span key={key} className="board-reaction-flying" data-flying={kind} style={style}>
+        <span className="board-reaction-glyph">{byKind.get(kind)?.emoji}</span>{name && <span className="board-reaction-owner">{name}</span>}</span>)}
+    </div>}
     {visible.length > 0 && <ul className="board-reaction-stream" aria-hidden="true">
-      {visible.map(({ id, kind, name }) => <li key={id} className="board-reaction-badge" data-reaction-kind={kind}>
+      {visible.map(({ id, kind, name, count }) => <li key={id} className="board-reaction-badge" data-reaction-kind={kind}>
         <span className="board-reaction-emoji">{byKind.get(kind)?.emoji}</span>
-        <span className="board-reaction-name">{name}</span>
+        <span className="board-reaction-name">{name}</span>{count > 1 && <span className="board-reaction-times">×{count}</span>}
       </li>)}
       {excess > 0 && <li className="board-reaction-badge board-reaction-count">+{excess}</li>}
     </ul>}

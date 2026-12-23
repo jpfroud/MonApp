@@ -9,6 +9,7 @@ import { acceptsVote } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
+import { heldLeaveNotice } from '../board-panels/follow-state';
 import { boardTagList, tagColorsOf } from '../board-tags';
 import { AreaRemovalDialog } from '../board-shell/AreaRemovalDialog';
 import BarButton from '../board-shell/BarButton';
@@ -27,6 +28,7 @@ import LiveTimer from '../facilitation/LiveTimer';
 import PrivateNotice from '../facilitation/PrivateNotice';
 import { useVoting } from '../facilitation/use-voting';
 import { visitorVoting } from '../facilitation/voting-api';
+import { votingFocus } from '../facilitation/voting-focus';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
 import ImageViewer, { canViewImage } from '../images/ImageViewer';
@@ -175,6 +177,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const { following, follow } = presence;
   const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
     : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
+  const leaveHeld = () => { if (following && !presence.leaveHeld()) say(heldLeaveNotice(following.name)); };
   /** Commande de navigation d’une personne : elle reprend sa vue, sauf si quelqu’un guide le groupe. */
   const command: typeof moveCamera = (action, extra) => {
     if (following?.held) { say(followBlocked!); return; }
@@ -199,6 +202,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
+  const voteFocus = useMemo(() => voting.joined && voting.round ? votingFocus(objects, voting.round) : undefined, [objects, voting.joined, voting.round]);
   const selection = useMemo(() => {
     const chosen = new Set(selectedIds);
     return voting.joined || presenting ? [] : objects.filter(object => chosen.has(object.id));
@@ -375,6 +379,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (key === 'Delete' || key === 'Backspace') {
         act(() => { if (canEdit && !(target instanceof Element && target.closest('.tool-panel'))) gestures.remove(); });
       } else if (key === 'Escape') {
+        if (following?.held && !selection.length) leaveHeld();
         setSelectedIds([]);
         chooseTool('select');
         setMenu(false);
@@ -531,11 +536,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         }}>
         <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
-          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
+          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onIdleEscape={focused ? leaveFocusMode : following?.held && tool === 'select' ? leaveHeld : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} canEdit={canEdit} tool={shownTool} shape={shape}
-          voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
+          voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks} searchMatchIds={voteFocus}
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
           brushPresets={brushes} assistedDrawing={assistedDrawing} areaBatches={canEdit}
           getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
@@ -626,7 +631,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           <button type="button" className="icon-button" aria-label="Masquer l’invitation à présenter" title="Masquer l’invitation à présenter" onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
         </div>}
         {!presenting && <FollowBar offer={presence.offer} dismiss={() => { presence.dismissOffer(); focusCanvas(); }} accept={() => { follow(presence.offer ?? null); focusCanvas(); }}
-          followed={following ?? undefined} stop={() => { presence.navigate(); focusCanvas(); }} followers={presence.followers} count={presence.followerCount} holding={false}
+          followed={following ?? undefined} stop={() => { presence.navigate(); focusCanvas(); }} leave={() => { leaveHeld(); focusCanvas(); }} followers={presence.followers} count={presence.followerCount} holding={false}
           release={() => { presence.release(); focusCanvas(); }} showPeople={() => showPeople(true)}/>}
       </div>
       <div className="side-panel-column" ref={sideColumn}>

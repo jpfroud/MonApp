@@ -21,7 +21,7 @@ import { noteDragBatchType } from './note-drag.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { scenePlacementRuns } from './scene-placement.mjs';
-import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
+import { firstReactions, liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
@@ -220,6 +220,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.connectionStyleBatches && { connectionStyleBatches: true }),
       ...(client.layerStepBatches && { layerStepBatches: true }),
       ...(client.followControls && { followControls: true }),
+      ...(client.reactionBursts && { reactionBursts: true }),
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true,
@@ -708,17 +709,17 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     visitorPresence?.viewChanged(client.boardId, userId);
   }
 
-  function receiveReaction(client, kind, time) {
+  function receiveReaction(client, input, time) {
     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
-    requireLiveReaction(kind);
+    const reaction = liveReactionInput(input);
     const { room, session: { user } } = client;
-    const previous = room.reactionTimes.get(user.id);
-    if (previous !== undefined && time - previous < liveReactionLimits.interval) {
+    const pace = paceReaction(room.reactionTimes.get(user.id), reaction.kind, time);
+    if (!pace) {
       throw new RequestError(429, 'reaction_rate_limited', 'Patientez avant de réagir de nouveau.');
     }
     if (room.reactions.size >= liveReactionLimits.waiting) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
-    room.reactionTimes.set(user.id, time);
-    room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, kind });
+    room.reactionTimes.set(user.id, pace);
+    room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, ...reaction });
   }
 
   function notifyStickyReactions(client) {
@@ -1096,7 +1097,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room.reactions.size) {
         const reactions = Array.from(room.reactions.values());
         room.reactions.clear();
-        broadcast(room, { type: 'reactions', reactions }, true);
+        const current = JSON.stringify({ type: 'reactions', reactions });
+        const first = firstReactions(reactions);
+        const earlier = first.length && JSON.stringify({ type: 'reactions', reactions: first });
+        for (const client of room.clients) {
+          const payload = client.reactionBursts ? current : earlier;
+          if (payload) send(client, payload, true);
+        }
         visitorPresence?.reacted(room.boardId, reactions);
       }
       const dirty = room.presenceDirty;
@@ -1582,7 +1589,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (input.type === 'follow-hold') return followControl.setHold(client, input.active, time);
         if (input.type === 'cursor-policy') return followControl.setCursorPolicy(client, input.animatorsOnly, time);
       }
-      if (input.type === 'reaction') return receiveReaction(client, input.kind, time);
+      if (input.type === 'reaction') return receiveReaction(client, input, time);
       if (input.type === 'sticky-reactions-watch' && client.stickyReactions) {
         if (raw.length > 256 || Object.keys(input).length !== 2) throw invalid('Abonnement aux réactions invalide.');
         client.stickyReactionObject = input.objectId === null ? null : identifier(input.objectId);
@@ -1788,6 +1795,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickyStyleBatches = url.searchParams.getAll('stickyStyleBatches');
       const layerStepBatches = url.searchParams.getAll('layerStepBatches');
       const followControls = url.searchParams.getAll('followControls');
+      const reactionBursts = url.searchParams.getAll('reactionBursts');
       const tableIndependentCopies = url.searchParams.getAll('tableIndependentCopies');
       const tableIndependentCopyBatches = url.searchParams.getAll('tableIndependentCopyBatches');
       const canUseWorkshopTools = accounts.length === 1 && workshopTools.length === 1 && workshopTools[0] === '1';
@@ -1886,6 +1894,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
+        reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
         followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',
         tableIndependentCopyBatches: accounts.length === 1 && tableIndependentCopyBatches.length === 1 && tableIndependentCopyBatches[0] === '1',
         tableIndependentCopyPrincipal: cellLists && cellLinks && tableIndependentCopies.length === 1 && tableIndependentCopies[0] === '1'
@@ -1988,7 +1997,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
       }
       for (const [userId, lastReaction] of room.reactionTimes) {
-        if (time - lastReaction >= liveReactionLimits.interval) room.reactionTimes.delete(userId);
+        if (time - lastReaction.at >= liveReactionLimits.confetti) room.reactionTimes.delete(userId);
       }
       for (const client of room.clients) {
         if (time - client.lastSeen > heartbeatInterval * 3 || client.session.expiresAt <= time) {
@@ -2209,6 +2218,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (room?.breakoutSession) breakouts.revalidate(room);
     },
     publishNotifications,
+    /** Personnes présentes qui peuvent voter : membres par compte, visiteurs contributeurs par session. */
+    voters: boardId => ({ users: [...rooms.get(boardId)?.clientsByUser.keys() ?? []], sessions: visitorPresence?.contributors(boardId) ?? [] }),
     votingStarted(boardId) {
       const room = rooms.get(boardId);
       if (room) pauseFollowing(room);

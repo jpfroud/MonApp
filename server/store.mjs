@@ -3042,7 +3042,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!isFrameHierarchyRejection(error.code)) throw error;
       }
     }
-    return publishNotes(board, notes, anonymous, time);
+    const commits = publishNotes(board, notes, anonymous, time);
+    // L’animation a choisi de montrer les auteurs : « Dernière modification par » les nomme aussi.
+    if (!anonymous) for (const { op: { object }, revision } of commits) noteLastEditor.remember(board.id, object.id, revision, revision, true);
+    return commits;
   }
 
   const facilitation = createFacilitation(db);

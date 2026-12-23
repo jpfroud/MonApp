@@ -583,3 +583,10 @@ export async function withoutGuides(page) {
     };
   });
 }
+
+/** Valide la fenêtre d’explication du mode privé dès qu’elle paraît, comme le ferait la personne. Son propre essai s’en passe. */
+export function acknowledgePrivateMode(context) {
+  return context.addInitScript(() => setInterval(() => {
+    [...document.querySelectorAll('dialog[open] button')].find(({ textContent }) => textContent === 'J’ai compris')?.click();
+  }, 50));
+}

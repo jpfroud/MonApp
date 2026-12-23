@@ -937,14 +937,14 @@ export function createMonAppServer({
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
           limitVisitors('voting', address);
-          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed)));
+          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed), live.voters));
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
           limitVisitors('write', address);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
-          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input)));
+          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input, live.voters)));
         }
         return failNotFound();
       }
@@ -2934,7 +2934,7 @@ export function createMonAppServer({
           throw new RequestError(403, 'voting_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour voter.');
         }
         if (method === 'GET') {
-          if (!itemId) return json(response, 200, store.voting.read(boardId, user.id, principal));
+          if (!itemId) return json(response, 200, store.voting.withRemaining(boardId, store.voting.read(boardId, user.id, principal), () => live.voters(boardId)));
           if (itemId === 'history') return json(response, 200, store.voting.history(boardId, user.id, principal));
           return json(response, 200, store.voting.results(boardId, user.id, votingSessionId(segment(itemId)), principal));
         }
@@ -2945,7 +2945,7 @@ export function createMonAppServer({
           return store.voting.change(boardId, user.id, input, principal);
         });
         if (input.action === 'start') live.votingStarted(boardId);
-        return json(response, 200, snapshot);
+        return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }
       case 'activities': {
         if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;

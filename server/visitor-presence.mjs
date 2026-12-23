@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { startsCycle } from './follow-control.mjs';
-import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
+import { liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
 import { coordinate, invalid } from './validation.mjs';
 import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
 
@@ -143,7 +143,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -191,16 +191,17 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
   }
 
   /** Comme chez les membres, un lien en lecture voit les réactions sans en envoyer. Une réaction trop rapprochée se perd. */
-  function react({ presence: { guest, boardId, writes } }, kind) {
-    requireLiveReaction(kind);
+  function react({ presence: { guest, boardId, writes } }, input) {
+    const received = liveReactionInput(input);
     if (!writes()) return;
     const board = boards.get(boardId);
     const time = now();
-    if (time - (guest.reactedAt ?? -Infinity) < liveReactionLimits.interval || board.reactions.size >= liveReactionLimits.waiting) return;
+    const pace = paceReaction(guest.reacted, received.kind, time);
+    if (!pace || board.reactions.size >= liveReactionLimits.waiting) return;
     // La liaison n’apprend l’ouverture d’une manche privée qu’à son passage suivant.
     if (suspended(boardId)) return;
-    guest.reactedAt = time;
-    const reaction = { id: randomUUID(), name: visitorName(guest.identity), kind };
+    guest.reacted = pace;
+    const reaction = { id: randomUUID(), name: visitorName(guest.identity), ...received };
     board.reactions.set(guest.id, { ...reaction, person: guest.id });
     members.reacted(boardId, { ...reaction, userId: guest.id });
   }
@@ -342,7 +343,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
       if (type === 'visitor-view' && fields === 4) return look(client, message);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
       if (type === 'visitor-release' && fields === 1) return release(presence.boardId, presence.guest.id, 'released');
-      if (type === 'visitor-reaction' && fields === 2) return react(client, message.kind);
+      if (type === 'visitor-reaction' && (fields === 2 || fields === 3 && Object.hasOwn(message, 'count'))) return react(client, message);
       throw invalid('Message de présence invalide.');
     },
     detach(client) {
@@ -403,6 +404,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
       const id = board?.byUser.get(userId);
       return id ? followersOf(boardId, board, id) : [];
     },
+    /** Sessions des visiteurs présents dont le lien permet de contribuer. */
+    contributors: boardId => [...new Set([...boards.get(boardId)?.clients ?? []].filter(({ presence }) => presence.writes()).map(({ presence }) => presence.sessionHash))],
     /** Un membre suit ce visiteur, ou cesse de le suivre. */
     followedByMember(boardId, id) {
       const board = boards.get(boardId);
@@ -439,8 +442,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     /** Réactions des membres ; celles des visiteurs sont déjà dans leur propre envoi. */
     reacted(boardId, reactions) {
       const board = boards.get(boardId);
-      for (const { id, userId, name, kind } of board ? reactions : []) {
-        if (!userId.startsWith(guestPrefix)) board.reactions.set(userId, { id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), kind });
+      for (const { id, userId, name, kind, count } of board ? reactions : []) {
+        if (!userId.startsWith(guestPrefix)) board.reactions.set(userId, { id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), kind, ...(count && { count }) });
       }
     },
     laser(boardId, trails) {
