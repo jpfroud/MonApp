@@ -428,11 +428,12 @@ test('a guided view and a common show come before one’s own presentation, and 
     await shown(page, 'Bilan');
     await button(page, 'Quitter la présentation').click();
 
-    // Pendant le travail en groupes, qui a rejoint le sien ne présente pas ; les autres présentent les zones.
+    // Pendant le travail en groupes, qui est retenu dans sa zone ne présente pas ; les autres présentent les zones.
     await openFacilitation(owner, 'Groupes d’atelier');
     const groups = owner.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const { text } of [opening, closing]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de Ari Équipe', exact: true }).selectOption(opening.id);
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await button(groups, 'Démarrer les groupes').click();
     await expect(button(groups, 'Terminer les groupes')).toBeVisible();
     await expect(button(page, 'Présenter')).toHaveCount(0);
