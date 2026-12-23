@@ -158,7 +158,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
-          'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
+          'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
           '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },

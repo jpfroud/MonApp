@@ -15,6 +15,7 @@ import { useOutlineMove } from './use-outline-move';
 import { sourceLabel as outlineLabel, stepLabel } from './outline/step-label';
 import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
 import './presentation.css';
+import { shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import './outline-move.css';
 import './outline/outline-panel.css';
 
@@ -77,7 +78,7 @@ type Props = {
 
 function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardObject; label: string; members?: BoardObject[]; widthLimit?: number }) {
   const paragraph = note.type === 'text';
-  const rotation = note.rotationActive ? note.rotation ?? 0 : 0;
+  const rotation = shapeRotationDegrees(note);
   const angle = rotation * Math.PI / 180;
   const horizontal = Math.abs(Math.cos(angle));
   const vertical = Math.abs(Math.sin(angle));
@@ -95,7 +96,7 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
         {members?.map(member => {
           const x = member.x - left;
           const y = member.y - top;
-          const angle = member.rotationActive ? member.rotation ?? 0 : 0;
+          const angle = shapeRotationDegrees(member);
           const rounded = member.type === 'ellipse' || member.shape === 'ellipse';
           return <rect key={member.id} x={x} y={y} width={member.w} height={member.h}
             rx={rounded ? member.w / 2 : 3 / scale} ry={rounded ? member.h / 2 : 3 / scale}

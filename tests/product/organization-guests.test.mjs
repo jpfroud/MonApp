@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
@@ -51,6 +52,7 @@ test('a guest works in the rooms opened to them, and nothing beyond', async t =>
   assert.equal((await f.call(f.guest, at)).status, (await f.call(f.member, at)).status);
   assert.deepEqual((await f.ok(f.guest, '/api/boards')).boards.map(({ id }) => id), [f.shared.id]);
   assert.equal((await f.call(f.guest, `${at}/membership`)).status, 200);
+  assert.deepEqual(await Promise.all([f.guest, f.member, f.owner].map(async person => (await f.ok(person, at)).board.guest)), [true, undefined, undefined]);
 
   assert.equal(code(await f.call(f.guest, '/api/boards', 'POST', { name: 'Le sien', spaceId: f.space.id })), '403 guest_forbidden');
   const comment = await f.call(f.guest, `${at}/comments`, 'POST', { text: 'Une remarque' });
@@ -140,4 +142,60 @@ test('every board address is sorted: open to guests, or refused', async () => {
   const source = await readFile(new URL('../../server/index.mjs', import.meta.url), 'utf8');
   const [, sections] = /const boardMatch = \/\^\\\/api\\\/boards\\\/\(\[\^\/\]\+\)\(\?:\\\/\(([a-z|-]+)\)/u.exec(source);
   assert.deepEqual([...guestAllowedSections, ...guestDeniedSections].sort(), sections.split('|').sort());
+});
+
+test('what a guest opened to others under an earlier release is closed again', async t => {
+  const origin = 'https://127.0.0.1:8443';
+  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1' };
+  const before = Object.keys(settings).map(name => [name, process.env[name]]);
+  const database = await temporaryDatabase();
+  let app;
+  t.after(async () => { await app?.close(); await database.close(); });
+  createStore(database.path).close();
+  await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  Object.assign(process.env, settings);
+  try { app = await startServer(database.path, { staticDir: null, secureCookies: true }); }
+  finally { for (const [name, value] of before) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+  const call = (person, path, method = 'GET', body, more) => new Promise((resolve, reject) => {
+    const outgoing = httpRequest(app.url + path, { method, agent: false, headers: { Host: new URL(origin).host, Origin: origin, ...person, ...more,
+      ...(body && { 'Content-Type': 'application/json' }) } }, async response => {
+      let raw = '';
+      for await (const chunk of response) raw += chunk;
+      resolve({ status: response.statusCode, data: raw && JSON.parse(raw), cookies: response.headers['set-cookie'] });
+    });
+    outgoing.once('error', reject);
+    outgoing.end(body && JSON.stringify(body));
+  });
+  const ok = async (...args) => { const answer = await call(...args); assert.ok(answer.status < 300, `${args[1]} : ${code(answer)}`); return answer.data; };
+  const [owner, person, other] = await Promise.all(['Nour', 'Luc', 'Zoé'].map(async (name, index) => {
+    const answer = await call({}, '/api/auth/register', 'POST', { name, email: `personne${index}@example.test`, password: 'mot-de-passe-de-recette' });
+    return { Cookie: answer.cookies[0].split(';')[0], 'X-MonApp-Account': answer.data.user.id };
+  }));
+  const { organization } = await ok(owner, '/api/organizations', 'POST', { name: 'Atelier' });
+  const path = `/api/organizations/${organization.id}`;
+  for (const account of [person, other]) await ok(account, '/api/organization-invites/redeem', 'POST', { token: (await ok(owner, `${path}/invites`, 'POST', {})).token });
+  const { space } = await ok(owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
+  await ok(owner, `/api/spaces/${space.id}/members/${person['X-MonApp-Account']}`, 'PUT', { role: 'editor', expectedRole: null });
+  const { state } = await ok(owner, `${path}/classification`, 'PUT', { expectedVersion: 0, catalog: { defaultId: 'ouvert', labels: [{ id: 'ouvert', name: 'Ouvert', description: '', color: 'teal', guidelineUrl: null }] } });
+  await ok(owner, `${path}/classification/publish`, 'POST', { expectedVersion: state.version });
+  await ok(owner, `${path}/visitor-link-policy`, 'PUT', { mode: 'read', expectedVersion: 0, allowedLabelIds: ['ouvert'] });
+  const at = `/api/boards/${(await ok(person, '/api/boards', 'POST', { name: 'Le sien', spaceId: space.id })).board.id}`;
+  const { classification } = await ok(person, `${at}/classification`);
+  await ok(person, `${at}/classification`, 'PUT', { expectedVersion: classification.version, catalogVersion: classification.catalogVersion, labelId: 'ouvert', draftScope: (await ok(person, at)).draftScope });
+  const invite = await ok(person, `${at}/invite`, 'POST', { role: 'viewer' });
+  const reader = await ok(person, `${at}/read-grants`, 'POST', { label: 'Lecture', lifetime: '1h' });
+  const link = await ok(person, `${at}/visitor-link`, 'POST', { role: 'read', durationHours: 1 });
+  const read = () => call({ Authorization: `Bearer ${reader.token}` }, `/api/v1${at.slice(4)}`);
+  const visit = () => call({}, '/api/visitors/redeem', 'POST', { token: link.token });
+  assert.equal((await visit()).status, 200);
+  const bearer = await read();
+
+  const db = new DatabaseSync(database.path);
+  t.after(() => db.close());
+  db.prepare('INSERT INTO organization_guests VALUES (?, ?, ?, 1)').run(organization.id, person['X-MonApp-Account'], owner['X-MonApp-Account']);
+  assert.equal((await visit()).status, 404);
+  assert.equal(code(await call(other, '/api/invites/redeem', 'POST', { token: invite.token })), '404 invite_unavailable');
+  assert.equal(bearer.status, 200);
+  assert.equal(code(await read()), '401 read_grant_invalid');
+  assert.equal(code(await call(person, `${at}/access-requests/${other['X-MonApp-Account']}`, 'PATCH', { approve: true })), '403 guest_forbidden');
 });

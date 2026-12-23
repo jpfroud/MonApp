@@ -301,7 +301,7 @@ export function parentAreaRoots(members: readonly BoardObject[], everyObject = f
   if (index.objects.size !== members.length) return;
   const roots: BoardObject[] = [];
   for (const object of members) {
-    if (object.locked || object.rotationActive || object.gridArea) return;
+    if (object.locked || object.rotationActive || object.turned || object.gridArea) return;
     // Une zone qui tient déjà la sélection n’en fait pas partie : ses objets deviennent les racines de la nouvelle.
     let depth = 0;
     for (let parent = index.objects.get(object.frameParentId ?? ''); parent; parent = index.objects.get(parent.frameParentId ?? '')) {

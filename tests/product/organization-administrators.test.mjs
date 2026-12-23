@@ -262,7 +262,9 @@ test('no other server file decides alone who administers a workspace', async () 
   // Comparaisons gardées : la fonction commune, puis les gestes réservés au propriétaire et la protection de sa ligne.
   const allowed = { 'organization-administrators.mjs': 4, 'organizations.mjs': 4, 'organization-departures.mjs': 4, 'organization-suspensions.mjs': 1,
     // Commande d’exploitation : la base doit bien avoir un propriétaire avant qu’on le remplace.
-    'organization-ownership-recovery.mjs': 1 };
+    'organization-ownership-recovery.mjs': 1,
+    // Rouvrir un type de fichier fermé aux invités revient au seul propriétaire.
+    'organization-file-policy.mjs': 1 };
   const files = (await readdir(directory)).filter(file => /^(?:organization|space-group|workspace)[^/]*\.mjs$/u.test(file));
   assert.ok(files.length > 10);
   for (const file of files) {

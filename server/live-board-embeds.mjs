@@ -17,7 +17,7 @@ const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);
 const renderFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text', 'color', 'fill', 'stroke', 'shape', 'strokeWidth',
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'opacity', 'fontSize', 'textColor',
-  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'layer', 'points', 'frameTitleHidden'];
+  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'turned', 'layer', 'points', 'frameTitleHidden'];
 
 export const liveBoardEmbedSchema = `
   CREATE TABLE IF NOT EXISTS board_live_embeds (
@@ -93,7 +93,7 @@ function summary(row) {
 }
 
 // Ce qu’il faut d’un objet trop lourd pour savoir ce qu’il cache. Une seule lecture par objet : le reste de son contenu ne sort pas.
-const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId', 'gridArea', 'fontSize', 'frameTitleHidden'];
+const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'shape', 'frameParentId', 'fromId', 'toId', 'gridArea', 'fontSize', 'frameTitleHidden'];
 const placed = ({ place }) => Object.fromEntries(JSON.parse(place).map((value, index) => [placeFields[index], value]));
 
 function publicObjects(rows) {

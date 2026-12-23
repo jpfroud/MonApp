@@ -52,7 +52,7 @@ export function createAttachmentPreviews(store, { requireBoard, requireWriteBoar
       const id = attachmentId(inputId);
       return transaction(() => {
         requireReplication(requireBoard(boardId, userId, undefined, principal));
-        requireActive(boardId, id);
+        requireActive(boardId, userId, id);
         const bytes = store.read(boardId, id);
         if (!bytes) throw missing();
         return bytes;
@@ -64,7 +64,7 @@ export function createAttachmentPreviews(store, { requireBoard, requireWriteBoar
       inspectJpegStructure(bytes, jpeg);
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        requirePdf(boardId, id, version);
+        requirePdf(boardId, userId, id, version);
         return { changed: store.save(boardId, id, bytes) };
       });
     },

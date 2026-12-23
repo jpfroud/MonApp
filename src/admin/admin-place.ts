@@ -6,7 +6,7 @@ export const adminSections = [
   { id: 'apercu', label: 'Vue d’ensemble', hint: 'L’état de l’espace et les réglages à vérifier.' },
   { id: 'membres', label: 'Membres', hint: 'Les personnes de l’espace, leurs rôles et leurs salons.' },
   { id: 'connexion', label: 'Groupes et connexion', hint: 'Les groupes de l’annuaire et la connexion d’organisation.' },
-  { id: 'partage', label: 'Partage et visiteurs', hint: 'Ce que les personnes sans compte peuvent ouvrir.' },
+  { id: 'partage', label: 'Partage et visiteurs', hint: 'Ce que les invités et les personnes sans compte peuvent ouvrir.' },
   { id: 'donnees', label: 'Données et classification', hint: 'La sensibilité des tableaux, sa détection et la conservation des archives.' },
   { id: 'mural', label: 'Venir de Mural', hint: 'Reprendre les tableaux de Mural, avec leurs propriétaires et leurs salons.' },
   { id: 'journal', label: 'Journal d’audit', hint: 'Les actions d’administration enregistrées dans l’espace.' },

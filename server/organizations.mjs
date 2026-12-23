@@ -355,6 +355,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       const scope = statement.boardScope.get(boardId);
       return Boolean(scope) && roleOf(scope.organization_id, userId) === 'guest';
     },
+    /** L’espace de ce tableau, si cette personne y est invitée. */
+    guestSpaceOf(boardId, userId) {
+      if (!administrators.installed()) return null;
+      const scope = statement.boardScope.get(boardId);
+      return scope && roleOf(scope.organization_id, userId) === 'guest' ? scope.organization_id : null;
+    },
     /** À relire dans la transaction : une conversion peut arriver entre le contrôle de l’adresse et l’écriture. */
     refuseBoardGuest(boardId, userId) {
       const scope = statement.boardScope.get(boardId);

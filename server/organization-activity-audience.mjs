@@ -67,7 +67,7 @@ export function organizationActivityAudienceInput(value) {
 }
 
 export function createOrganizationActivityAudience(db, {
-  enabled: instanceEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification, recordEvent,
+  enabled: instanceEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification, recordEvent, ownedByGuest = () => false,
 }) {
   const policy = db.prepare('SELECT enabled, version FROM organization_activity_audience_policies WHERE organization_id = ?');
   const writePolicy = db.prepare(`INSERT INTO organization_activity_audience_policies (organization_id, enabled, version) VALUES (?, ?, ?)
@@ -110,7 +110,7 @@ export function createOrganizationActivityAudience(db, {
     const sso = ssoVersion(organizationId);
     if (sso === null) return null;
     const sponsor = session.get(organizationId, board.board_id, sessionHash, board.owner_id, time);
-    if (!sponsor) return null;
+    if (!sponsor || ownedByGuest(board.board_id, board.owner_id)) return null;
     const scope = classification(board.board_id, organizationId);
     if (scope.restricted) return null;
     return { tag: JSON.stringify([organizationId, board.space_id, current.version, sso, scope.catalogVersion, scope.version]),
