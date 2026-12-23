@@ -1,0 +1,187 @@
+import { expect, test } from '@playwright/test';
+import { areaBoard, item } from './area-board-support.mjs';
+
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+
+const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const grid = (rows, columns, fill = () => '') => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => fill(row, column)));
+/** Colonnes de 200, lignes de 120. */
+const tableOf = (x, y, rows, fields = {}) => item('table', text(rows), x, y, rows[0].length * 200, rows.length * 120, fields);
+const shot = (page, name) => process.env.SHOTS && page.waitForTimeout(500).then(() => page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
+const view = { x: 0, y: 0, zoom: 1 };
+
+/** Place de chaque objet par son texte, le tableau sous « Tableau ». */
+const places = async board => Object.fromEntries((await board.contents()).map(([name, x, y, parent]) => [name, [x, y, ...(parent ? [parent] : [])]]));
+
+async function drag(page, board, from, to) {
+  await page.mouse.move(...await board.point(from));
+  await page.mouse.down();
+  await page.mouse.move(...await board.point({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }), { steps: 5 });
+  await page.mouse.move(...await board.point(to), { steps: 5 });
+  await page.mouse.up();
+}
+
+/** Lots de zone envoyés par la page : un geste ne doit en faire partir qu’un. */
+function countBatches(page) {
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (/^op/u.test(message.type)) sent.push(message);
+  }));
+  return sent;
+}
+
+test('déplacer un tableau emporte ce qui est posé dessus, en un envoi et une annulation', async ({ page }) => {
+  const sent = countBatches(page);
+  const objects = [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Idée', -480, -240, 80, 80), item('sticky', 'Règle', -280, -120, 80, 80, { locked: true }),
+    item('rect', 'Forme', -80, 0, 100, 60), item('sticky', 'Dehors', 200, -240, 80, 80), item('frame', 'Zone', 180, -120, 500, 500)];
+  const board = await areaBoard(page, { objects }, view);
+  const start = await places(board);
+  await page.keyboard.press('Escape');
+  await drag(page, board, { x: -350, y: 60 }, { x: -320, y: 100 });
+  const moved = { ...start, Tableau: [-470, -210], Idée: [-450, -200], Règle: [-250, -80], Forme: [-50, 40] };
+  await expect.poll(() => places(board)).toEqual(moved);
+  await expect.poll(() => sent.map(({ type, operations }) => [type, operations?.length])).toEqual([['op-batch-area', 4]]);
+  await shot(page, 'suivre');
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await board.redo();
+  await expect.poll(() => places(board)).toEqual(moved);
+  // Au clavier aussi, et l’objet glissé seul sort du tableau.
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect.poll(async () => (await places(board)).Règle).toEqual([-260, -80]);
+  await page.keyboard.press('Escape');
+  await drag(page, board, { x: -420, y: -160 }, { x: -420, y: 220 });
+  await expect.poll(async () => (await places(board)).Idée).toEqual([-460, 180]);
+  await page.keyboard.press('Escape');
+  await drag(page, board, { x: -350, y: 100 }, { x: -340, y: 100 });
+  await expect.poll(async () => (await places(board)).Forme).toEqual([-50, 40]);
+  expect((await places(board)).Idée).toEqual([-460, 180]);
+});
+
+test('le tableau garni entre dans une zone avec son contenu, et la suit', async ({ page }) => {
+  const objects = [item('frame', 'Zone', 0, -300, 600, 600), tableOf(-500, -250, grid(2, 2)), item('sticky', 'Idée', -480, -240, 80, 80),
+    item('sticky', 'Règle', -280, -120, 80, 80, { locked: true })];
+  const board = await areaBoard(page, { objects }, view);
+  const start = await places(board);
+  await page.keyboard.press('Escape');
+  await drag(page, board, { x: -350, y: -60 }, { x: 250, y: 40 });
+  const inside = { ...start, Tableau: [100, -150, 'Zone'], Idée: [120, -140, 'Zone'], Règle: [320, -20, 'Zone'] };
+  await expect.poll(() => places(board)).toEqual(inside);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await board.redo();
+  await expect.poll(() => places(board)).toEqual(inside);
+});
+
+test('200 post-it suivent un grand tableau en un seul envoi', async ({ page }) => {
+  const sent = countBatches(page);
+  const notes = Array.from({ length: 200 }, (_, index) => item('sticky', `N${index}`, -1190 + index % 20 * 100, -590 + Math.floor(index / 20) * 100, 60, 60));
+  const board = await areaBoard(page, { objects: [item('table', text(grid(10, 24)), -1200, -600, 2400, 1200), ...notes] }, { x: 0, y: 0, zoom: .5 });
+  await page.keyboard.press('Escape');
+  const slowest = await page.evaluateHandle(() => {
+    const seen = { worst: 0 }; let last = performance.now();
+    const tick = now => { seen.worst = Math.max(seen.worst, now - last); last = now; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    return seen;
+  });
+  await drag(page, board, { x: 1000, y: 500 }, { x: 1100, y: 540 });
+  await expect.poll(async () => (await places(board)).N199).toEqual([810, 350]);
+  await expect.poll(() => sent.map(({ type, operations }) => [type, operations?.length])).toEqual([['op-batch-area', 201]]);
+  test.info().annotations.push({ type: 'image la plus lente (ms)', description: String(await slowest.evaluate(({ worst }) => Math.round(worst))) });
+  await board.undo();
+  await expect.poll(async () => (await places(board)).N199).toEqual([710, 310]);
+});
+
+const menuItem = (page, name) => page.getByRole('menuitem', { name, exact: true });
+async function cellCommand(page, board, at, name) {
+  await page.mouse.click(...await board.point(at), { button: 'right' });
+  await menuItem(page, name).click();
+  await expect(menuItem(page, name)).toHaveCount(0);
+}
+const filled = () => [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Haut', -480, -240, 80, 80), item('sticky', 'Milieu', -280, -110, 80, 80),
+  item('sticky', 'Fixe', -80, -110, 80, 80, { locked: true }), item('rect', 'Bas', -480, 10, 100, 60)];
+
+test('insérer, déplacer, agrandir ou supprimer une ligne garde chaque objet dans sa cellule', async ({ page }) => {
+  const sent = countBatches(page);
+  const board = await areaBoard(page, { objects: filled() }, view);
+  const start = await places(board);
+  await page.keyboard.press('Escape');
+  await cellCommand(page, board, { x: -150, y: -50 }, 'Insérer une ligne au-dessus');
+  await expect.poll(async () => (await places(board)).Bas?.[1]).toBeGreaterThan(20);
+  const inserted = await places(board);
+  const step = inserted.Bas[1] - start.Bas[1];
+  expect(inserted).toEqual({ ...start, Milieu: [-280, -110 + step], Fixe: [-80, -110 + step], Bas: [-480, 10 + step] });
+  await expect.poll(() => sent.map(({ type, operations }) => [type, operations?.length])).toEqual([['op-batch-area', 4]]);
+  await shot(page, 'ligne-inseree');
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await board.redo();
+  await expect.poll(() => places(board)).toEqual(inserted);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+
+  // Garder les objets d’une ligne supprimée les pose sous le tableau, le verrouillé compris.
+  await cellCommand(page, board, { x: -330, y: -60 }, 'Supprimer la ligne');
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette ligne ?' });
+  await expect(dialog).toContainText('Gardés, ils se posent sous le tableau.');
+  await shot(page, 'ligne-fenetre');
+  await dialog.getByRole('button', { name: 'Ligne seule' }).click();
+  await expect.poll(async () => (await places(board)).Bas).toEqual([-480, -110]);
+  const kept = await places(board);
+  expect(kept.Milieu[1]).toBeGreaterThan(-10);
+  expect(kept.Fixe[1]).toBe(kept.Milieu[1]);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+
+  // Avec un objet verrouillé, le contenu reste et un message le dit ; ailleurs, il part avec la ligne.
+  await cellCommand(page, board, { x: -330, y: -60 }, 'Supprimer la ligne');
+  await dialog.getByRole('button', { name: 'Ligne et son contenu' }).click();
+  await expect(page.getByText('Déverrouillez les objets de cette partie du tableau')).toBeVisible();
+  expect(await places(board)).toEqual(start);
+  await cellCommand(page, board, { x: -330, y: -180 }, 'Supprimer la ligne');
+  await dialog.getByRole('button', { name: 'Ligne et son contenu' }).click();
+  await expect.poll(async () => (await places(board)).Bas).toEqual([-480, -110]);
+  expect((await places(board)).Haut).toBeUndefined();
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await cellCommand(page, board, { x: -330, y: -180 }, 'Masquer la ligne');
+  await expect(page.getByText('Déplacez d’abord les objets posés à cet endroit')).toBeVisible();
+  expect(await places(board)).toEqual(start);
+});
+
+test('dupliquer, couper et coller un tableau garni ; le supprimer seul ou avec son contenu', async ({ page }) => {
+  const objects = filled().filter(({ locked }) => !locked);
+  const board = await areaBoard(page, { objects }, view);
+  const start = await places(board);
+  const count = async () => (await board.contents()).length;
+  const pick = async () => { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.mouse.click(...await board.point({ x: -330, y: 60 })); };
+  await pick();
+  await page.keyboard.press('ControlOrMeta+d');
+  await expect.poll(count).toBe(8);
+  const twins = (await board.contents()).filter(([name]) => name === 'Tableau' || name === 'Haut').map(([, x, y]) => [x, y]);
+  // Chaque copie garde sa place dans sa cellule.
+  const [first, second] = [twins.slice(0, 2), twins.slice(2)];
+  expect([second[1][0] - first[1][0], second[1][1] - first[1][1]]).toEqual([second[0][0] - first[0][0], second[0][1] - first[0][1]]);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+
+  await pick();
+  await page.keyboard.press('Delete');
+  const dialog = page.getByRole('dialog', { name: 'Supprimer ce tableau ?' });
+  await shot(page, 'tableau-fenetre');
+  await dialog.getByRole('button', { name: 'Tableau seul' }).click();
+  await expect.poll(count).toBe(3);
+  await board.undo();
+  await expect.poll(count).toBe(4);
+  await pick();
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Tableau et son contenu' }).click();
+  await expect.poll(count).toBe(0);
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  // Revenu avant ses objets, le tableau les emporte encore.
+  await page.keyboard.press('Escape');
+  await drag(page, board, { x: -330, y: 60 }, { x: -310, y: 60 });
+  await expect.poll(async () => (await places(board)).Haut).toEqual([-460, -240]);
+});
