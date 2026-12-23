@@ -176,10 +176,9 @@ async function expectSyntheticVideo(player) {
 }
 
 async function recordingCommand(page) {
-  await button(page, 'Animer').click();
-  const menu = page.getByRole('menu', { name: 'Animer', exact: true });
-  await expect(menu.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
-  return menu.getByRole('menuitem', recording);
+  const workshop = await showBoardOptionsGroup(page, 'Atelier');
+  await expect(button(workshop, 'Activités')).toBeVisible();
+  return workshop.getByRole('button', recording);
 }
 
 test('recording is unavailable on an ordinary board when capture is disabled', async ({ page }) => {

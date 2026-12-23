@@ -534,11 +534,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Rassembler', lines: [
           '« Personnes » donne la liste complète, avec le rôle de chacun.',
-          'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ».',
+          'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ». Votre propre avatar, en bas, propose les mêmes commandes.',
           'Quand on vous suit et que vous animez, « Garder les vues avec moi » retient tout le monde sur votre vue. « Les libérer » laisse de nouveau chacun se déplacer.',
         ] },
         { title: 'Les curseurs', lines: [
-          'Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
+          'Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.',
           'Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.',
         ] },
       ],
@@ -574,6 +574,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [{ title: 'Réagir', lines: [
         '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
         'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
+        '« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
         'À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.',
       ] }],
@@ -589,7 +590,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Qui anime', lines: [
           'Le propriétaire du tableau anime toujours. Il peut donner ce rôle à des éditeurs : dans « Personnes », il clique un nom, puis coche « Peut animer ».',
           'Une étoile signale les personnes qui animent.',
-          'Les autres n’ont pas le menu « Animer ». La rubrique « Atelier » des « Réglages du tableau » leur donne les activités et les résultats des votes.',
+          'Les autres n’ont pas le menu « Animer ». La rubrique « Atelier » des « Réglages du tableau » donne à tout le monde les activités et les résultats des votes.',
         ] },
         { title: 'Avant de commencer', lines: [
           '« Verrouillage » fixe le décor pour que personne ne le déplace.',
@@ -597,9 +598,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Vue de départ », dans les « Réglages du tableau », rubrique « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.',
         ] },
         { title: 'Pendant', lines: [
-          '« Minuteur », « Vote », « Mode privé » et « Activités » se lancent quand vous en avez besoin.',
-          '« Groupes d’atelier » répartit entre au moins deux zones les personnes qui peuvent modifier le tableau.',
-          '« Rassembler les participants ici » amène tout le monde sur votre vue.',
+          '« Minuteur », « Mode privé » et « Vote » se lancent quand vous en avez besoin. « Activités » est dans les « Réglages du tableau », rubrique « Atelier ».',
+          '« Groupes d’atelier », dans la même rubrique, répartit entre au moins deux zones les personnes qui peuvent modifier le tableau.',
+          '« Rassembler les participants ici », dans le menu de votre avatar, en bas, amène tout le monde sur votre vue.',
         ] },
       ],
       see: ['minuteur', 'vote', 'mode-prive', 'verrou'],
@@ -670,7 +671,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Posez une question à tout le monde, puis comparez les réponses.',
       parts: [
         { title: 'En ouvrir une', lines: [
-          'Ouvrez « Activités » : dans « Animer » si vous animez, sinon dans les « Réglages du tableau », rubrique « Atelier ».',
+          'Ouvrez « Activités », dans les « Réglages du tableau », rubrique « Atelier ».',
           '« Créer une activité » propose un sondage, un quiz, un nuage de mots, une échelle, un classement, une matrice ou un texte libre.',
           '« Démarrer l’activité » l’ouvre aux participants, une seule à la fois.',
         ] },

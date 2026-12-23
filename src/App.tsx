@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+import { Archive, Bell, BellOff, BookOpen, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SlidersHorizontal, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen } from 'lucide-react';
+  LockOpen, Smile, SlidersHorizontal, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -4225,6 +4225,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
   const followedView = useFollowedView(Boolean(following), showFollowedView);
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
+  const [reactionsMuted, setReactionsMuted] = useState(false);
+  // Couper les réactions ne change que cet écran ; les siennes y restent, pour savoir qu’elles sont parties.
+  const shownReactions = useMemo(() => reactionsMuted ? reactions.filter(({ userId }) => userId === user.id) : reactions, [reactions, reactionsMuted, user.id]);
   const [reactionError, setReactionError] = useState('');
   const [reactionBursts, setReactionBursts] = useState(false);
   const [privateRoundActive, setPrivateRoundActive] = useState(Boolean(initialSnapshot.privateRoundActive));
@@ -19920,6 +19923,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         [
           { label: 'Afficher la grille', checked: gridVisible, run: toggleGrid },
           { label: 'Afficher les curseurs', checked: showCursors, run: () => setShowCursors(value => !value) },
+          { label: 'Couper les réactions', checked: reactionsMuted, title: 'Sur votre écran seulement', run: () => setReactionsMuted(value => !value) },
           { label: 'Partager mon curseur', checked: !ownCursorHidden, title: 'Le masquer suspend aussi le chat du curseur', run: toggleOwnCursor },
           canEdit && { label: 'Afficher les dimensions des formes', checked: showShapeDimensions, run: () => setShowShapeDimensions(value => !value) },
           canvasBounds?.bounds && !sharedCanvas && !navigationFrame && { label: 'Voir hors limites', checked: showOutsideCanvas, run: () => {
@@ -19975,14 +19979,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         Boolean(board.organizationId) && { label: 'Classification du tableau', opensDialog: true, run: () => setDialog('classification') },
         boardOwner && { label: board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon', opensDialog: true, run: () => setDialog('space-move') },
       ]] },
-      !facilitating && { label: 'Atelier', items: [
+      { label: 'Atelier', items: [
         [
           voting.available && { label: votingTitles.results, run: () => setVotingResults({}) },
           { label: workshopTitles.vote, run: () => openWorkshop('vote') },
           { label: workshopTitles.activities, run: () => openWorkshop('activities') },
         ],
         [
-          editorRole && breakoutSession && origin && { label: 'Groupes d’atelier', opensDialog: true, run: () => openBreakoutFrames(origin) },
+          editorRole && (facilitating || breakoutSession) && origin && { label: 'Groupes d’atelier', opensDialog: true, run: () => openBreakoutFrames(origin) },
           canRecord && { label: 'Enregistrer l’écran', run: () => setRecordingOpen(true) },
         ],
       ] },
@@ -20006,7 +20010,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       icon: checked ? 'check' as const : 'settings' as const, label, unavailable: disabled ? 'Attendez que le tableau soit chargé.' : undefined, action: run })))];
   }
 
-  /** Outils d’animation, réservés à qui anime : chacun ouvre sa propre carte, jamais un volet fourre-tout. */
+  /**
+   * Les six outils d’animation de Mural, dans son ordre ; chacun ouvre sa propre carte, jamais un volet fourre-tout.
+   * Activités, groupes et enregistrement sont dans la rubrique « Atelier » des réglages, « Rassembler » dans le menu de son propre avatar.
+   */
   function facilitateActions(trigger: HTMLButtonElement): BoardContextAction[] {
     return [
       { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
@@ -20016,17 +20023,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         { label: votingTitles.results, icon: <ChartColumn size={16}/>, run: () => setVotingResults({}) },
         { label: workshopTitles.vote, icon: <MessageCircle size={16}/>, run: () => openWorkshop('vote') },
       ] } : { run: () => openWorkshop('vote') }) },
-      { label: 'Activités', icon: <ChartColumn size={16}/>, run: () => openWorkshop('activities') },
-      ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
-      { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
       { label: 'Verrouillage', icon: <Lock size={16}/>, submenu: [
         { label: facilitationTitles.lock, icon: <Lock size={16}/>, run: () => openFacilitationTool('lock', trigger) },
         { label: facilitationTitles.unlock, icon: <LockOpen size={16}/>, run: () => openFacilitationTool('unlock', trigger) },
       ] },
-      { label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) },
-      ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
-        disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
-      ...(canRecord ? [{ label: 'Enregistrer l’écran', icon: <Video size={16}/>, run: () => setRecordingOpen(true) }] : []),
+      ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
+      { label: 'Outils des participants', icon: <Wrench size={16}/>, run: () => openFacilitationTool('tools', trigger) },
     ];
   }
 
@@ -20058,21 +20060,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   const cursorsMasked = followControls.cursorsRestricted && !facilitating;
-  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: board.role !== 'owner' && facilitating ? 'Animateur' : roleNames[board.role], animator: facilitating, own: true, actions: [
+  /** Son propre avatar : les commandes de Mural dans son ordre, puis les réactions et le chat du curseur. */
+  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: !facilitating ? roleNames[board.role] : board.role === 'owner' ? 'Propriétaire · vous animez' : 'Animateur · vous animez', animator: facilitating, own: true, actions: [
     ...(canAskFocus && followControls.available && peers.length ? [{ label: 'Demander à être suivi', icon: <Eye size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
     ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
-    ...(canComment ? [{ label: 'Réagir', icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
-      label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
+    { label: 'Couper les réactions', icon: <BellOff size={16}/>, checked: reactionsMuted, checkType: 'checkbox', run: () => setReactionsMuted(value => !value) },
     ...(facilitating && canComment ? [{ label: 'Lancer des confettis', icon: <PartyPopper size={16}/>, disabled: status !== 'live', run: () => sendReaction('confetti') }] : []),
-    ...(canChat ? [{ label: 'Chat du curseur', icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
     { label: cursorsMasked ? 'Curseur masqué par l’animation' : 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !ownCursorHidden && !cursorsMasked,
       checkType: 'checkbox', disabled: cursorsMasked, run: toggleOwnCursor },
     { label: 'Afficher les curseurs', icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox', run: () => setShowCursors(value => !value) },
     ...(facilitating && followControls.available ? [{ label: 'Masquer les curseurs des participants', icon: <EyeOff size={16}/>, disabled: status !== 'live',
       checked: followControls.cursorsRestricted, checkType: 'checkbox' as const,
       run: () => sendFollowControl({ type: 'cursor-policy', animatorsOnly: !followControls.cursorsRestricted }) }] : []),
+    ...(canComment ? [{ label: 'Réagir', icon: <SmilePlus size={16}/>, disabled: status !== 'live', submenu: liveReactionChoices.map(({ kind, emoji, label }) => ({
+      label, icon: <span aria-hidden="true">{emoji}</span>, run: () => sendReaction(kind) })) }] : []),
+    ...(canChat ? [{ label: 'Chat du curseur', icon: <MessageSquareText size={16}/>, run: openCursorChat }] : []),
   ] };
   const roleOf = (userId: string) => members.find(member => member.userId === userId)?.role;
   const animates = (userId: string, role = roleOf(userId)) => Boolean(role) && mayFacilitate(role!, isFacilitator(members, userId));
@@ -20628,8 +20632,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
         </div>
-        <BoardReactions reactions={reactions}/>
-        <Celebration reactions={reactions}/>
+        <BoardReactions reactions={shownReactions}/>
+        <Celebration reactions={shownReactions}/>
         {snowing && <Snow/>}
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
