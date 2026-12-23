@@ -202,6 +202,10 @@ test('la bulle, l’aperçu et le lien d’un fil caché ne reviennent pas d’e
     // L’aperçu ouvert au clavier part avec sa pastille, et ne revient pas seul avec elle.
     await cover('reveal', area);
     await pin(other, inVoid).focus();
+    // Seul un focus venu du clavier ouvre l’aperçu.
+    await other.keyboard.press('Shift+Tab');
+    await other.keyboard.press('Tab');
+    await expect(pin(other, inVoid)).toBeFocused();
     await expect(other.getByRole('tooltip')).toContainText('Il manque le budget');
     await cover('hide', area);
     await expect(pin(other, inVoid)).toHaveCount(0);

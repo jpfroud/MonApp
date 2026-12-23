@@ -19001,8 +19001,8 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
       <button className="button button-primary" disabled={!value.trim() || waiting || covered}>
         {waiting ? 'Publication en cours…' : attempt ? 'Vérifier la publication' : 'Publier'}
       </button>
-      {covered && <p>{underCoverNotice}</p>}
     </div>
+    {covered && <p>{underCoverNotice}</p>}
     {confirmation && <p role="status">{confirmation}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </form>;
@@ -19051,7 +19051,7 @@ function PresentationFrameComments({ frameId, objects, comments, covered, writer
     <h2>Commentaires de la zone</h2>
     {writer ? <PresentationCommentComposer key={writer.id + ':' + writer.step + ':' + writer.viewEpoch} {...writer} covered={covered}/>
       : <p>Lecture seule pendant la présentation.</p>}
-    {!threads.length && <p>{covered ? 'Les commentaires sont masqués avec l’étape.' : 'Aucun commentaire dans cette zone.'}</p>}
+    {covered ? !writer && <p>Les commentaires sont masqués avec l’étape.</p> : !threads.length && <p>Aucun commentaire dans cette zone.</p>}
     {threads.map(({ root, replies }) => <article key={root.id} className="comment-thread">
       {message(root)}
       {replies.map(reply => <div key={reply.id} className="comment-reply">{message(reply)}</div>)}
