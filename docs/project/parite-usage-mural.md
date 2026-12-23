@@ -134,6 +134,8 @@ Chacun voit les changements des autres en direct, en contribution comme en lectu
 
 Avec un lien **Peut modifier**, membres et visiteurs se voient : avatar en bas à gauche, curseur sur le tableau, volet **Personnes**. Cliquer sur un avatar suit la vue de la personne, dans les deux sens ; déplacer sa vue arrête le suivi. L’animation propose, rassemble et guide les visiteurs comme les membres. Un visiteur est toujours nommé « (visiteur) », même s’il prend le nom d’un membre. Le menu de son avatar cache son curseur ou celui des autres. Un lien **Peut voir** ne montre personne et n’apprend pas qui est là. [Présence et suivi](../../tests/browser/visitor-presence.spec.mjs)
 
+Pendant une séance, un visiteur voit le minuteur et entend sa fin, voit le laser et les réactions, et réagit à son tour. **Rejoindre la présentation** lui montre chaque étape au moment où elle est présentée ; il ne modifie rien pendant ce temps et la quitte quand il veut. Un lien **Peut voir** reçoit le minuteur et l’étape présentée, sans savoir qui présente. [Séance](../../tests/browser/visitor-stage.spec.mjs)
+
 Les étiquettes, la bordure et le format d’un post-it déjà posé dépendent de l’option V13 (`MONAPP_VISITOR_HISTORY_V13_STYLES`), désactivée par défaut. Le format se choisit dans tous les cas à la création. [Transition qualifiée sur bases synthétiques](../../specs/015-contribution-visiteur/history-v13-transition.md) · [Apparence](../../tests/browser/visitor-appearance.spec.mjs)
 
 

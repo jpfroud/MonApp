@@ -16,7 +16,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | livré, écarts dans la fiche |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `medium` | livré, écarts dans la fiche |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
-| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `medium` | en cours |
+| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `medium` | livré, écarts dans la fiche |
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | livré, écarts dans la fiche |
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | livré, écarts dans la fiche |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
@@ -28,14 +28,14 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | en cours, fiche écrite par le lot |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | points 1 à 4 livrés ; point 5 après le 29 |
-| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | points 1 à 4 livrés ; 6 et 7 en correctif, 5 et 8 à faire |
+| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | points 1 à 4, 6 et 7 livrés ; 5 et 8 en cours |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | point 1 livré ; suite à reprendre, versions après le 09 |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | à faire, point 1 en premier |
 | [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | à faire, point 1 en premier |
-| [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | à faire |
+| [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | points 1, 2, 3 et 5 livrés ; suite en cours |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | à faire |
-| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | à faire |
-| [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | à faire |
+| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | en cours |
+| [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | en cours |
 | [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | à faire |
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | à faire |

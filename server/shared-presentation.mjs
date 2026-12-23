@@ -71,7 +71,7 @@ function touchesOutlineTarget(state, operation) {
 }
 
 export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, isLiveRootFrame,
-  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false },
+  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false, announce = () => {} },
   { now = () => performance.now() } = {}) {
   function verifyCommentAuthority(state) {
     if (!commentsAvailable(state)) return true;
@@ -140,6 +140,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   }
 
   function publish(room, includeFrames = false) {
+    announce(room);
     const state = room.sharedPresentation;
     if (!state || !verifyCommentAuthority(state)) return;
     if (state.outlineTarget) flushOperations(room);
@@ -257,6 +258,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     const state = room.sharedPresentation;
     if (!state) return;
     room.sharedPresentation = undefined;
+    announce(room);
     clearOffer(state);
     if (!state.veiled) return distribute(room, stopped);
     for (const client of room.clients) {
@@ -461,6 +463,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (invitedScope && (!canEdit || invitedScope !== client.draftScope)) forgetRecipient(state, client, true);
       if (state.outlineTarget && client.presentationOutlineFocus === true) sendState(client, state);
     },
+    /** Ce que suit un public sans commande : l’étape en cours, et l’objet montré quand on présente depuis le plan. */
+    audience({ sharedPresentation: state }) { return state && project(state, false, false, state.outlineTarget); },
     pause(room) { if (room.privateRoundActive) stop(room); },
     stop,
     outlineChanged(room) {

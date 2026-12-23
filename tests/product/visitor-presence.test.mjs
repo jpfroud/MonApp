@@ -311,7 +311,10 @@ test('a reading link neither shows its reader nor tells who is on the board', as
     member.send({ type: 'presence', x: 5, y: 5, active: true });
     reader.send(message);
     await closed.catch(() => assert.fail(`accepté : ${JSON.stringify(message)}`));
-    assert.deepEqual(reader.frames.filter(({ type }) => type.startsWith('visitor-')), []);
+    // Seul l’état de la séance lui parvient, et il ne nomme personne.
+    for (const frame of reader.frames.filter(({ type }) => type.startsWith('visitor-'))) {
+      assert.ok(frame.type === 'visitor-timer' || frame.type === 'visitor-presentation' && frame.presentation === null, JSON.stringify(frame));
+    }
     assert.ok(!JSON.stringify(reader.frames).includes('Lou'));
   }
   assert.ok(!member.frames.some(({ type, peers }) => type === 'presence' && peers.some(({ animal }) => animal)));
@@ -332,7 +335,8 @@ test('a guest lost while the others are told breaks nothing', t => {
 test('a failed read hides the cursors and stops nothing else', t => {
   let broken = false;
   const read = () => { if (broken) throw new Error('lecture impossible'); return false; };
-  const { module, enter, pass, guests } = bridge(t, { reads: { suspended: read, paused: read } });
+  const failures = [];
+  const { module, enter, pass, guests } = bridge(t, { reads: { suspended: read, paused: read, report: error => failures.push(error.message) } });
   const one = enter('Une');
   module.receive(one, { type: 'visitor-cursor', x: 4, y: 4 });
   assert.equal(guests()[0].active, true);
@@ -340,7 +344,9 @@ test('a failed read hides the cursors and stops nothing else', t => {
   assert.equal(guests()[0].active, false);
   // L’envoi groupé passe malgré l’erreur, et rien de ce qui a bougé pendant ce temps ne ressort après elle.
   pass();
+  pass();
   module.receive(one, { type: 'visitor-cursor', x: 5, y: 5 });
+  assert.deepEqual(failures, ['lecture impossible']);
   broken = false;
   assert.equal(guests()[0].active, false);
   module.receive(one, { type: 'visitor-cursor', x: 6, y: 6 });
