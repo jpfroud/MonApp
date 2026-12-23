@@ -2,6 +2,7 @@ import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
 import type { OwnWrites } from './command-queue';
+import type { VisitorRefusals } from './sharing/visitor-refusal';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
@@ -444,6 +445,7 @@ export interface Snapshot {
   outlineCovers?: { id: string; generation: number }[];
   visitorLinks?: boolean;
   visitorContribution?: true;
+  visitorRefusals?: VisitorRefusals;
   visitorNoteComments?: true;
   noteEditorBadges?: boolean;
   nativeObjectEditors?: true;

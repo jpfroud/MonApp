@@ -2211,7 +2211,8 @@ export function createMonAppServer({
           if (commentCapabilities) requireVisitorCommentAccount(request, user.id);
           const link = store.visitorLinks.current(boardId, user.id, principal);
           const commentAvailable = commentCapabilities && visitorContributionEnabled && store.visitorLinks.eligible(boardId, user.id, 'contribute');
-          return json(response, 200, { link, ...(commentAvailable && { noteCommentsAvailable: true }),
+          const token = link && store.visitorLinks.recall(boardId, user.id, principal);
+          return json(response, 200, { link, ...(token && { token }), ...(commentAvailable && { noteCommentsAvailable: true }),
             ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true }) });
         }
         if (method === 'POST' && !itemId) {
