@@ -13229,7 +13229,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   async function writeTableCells(id: string, edits: readonly TableCellEdit[]) {
-    if (!edits.length) return;
+    let kept = true;
+    if (!edits.length) return kept;
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
       const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
@@ -13244,6 +13245,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       return { rows: next };
     }, message => {
+      kept = false;
       const [{ text, base, ...origin }] = edits;
       // Sans droit d’écrire, la cellule ne se rouvre pas : le texte revient dans la fenêtre des textes refusés.
       if (sync.terminal || !sync.writeAllowed) {
@@ -13269,6 +13271,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice(`${message} Corrigez le texte, ou appuyez sur Échap pour l’abandonner.`);
       } else setNotice(edits.length === 1 && text ? `${message} Texte non enregistré : « ${text} »` : message);
     });
+    return kept;
   }
 
   function tableResizeAnchor(table: BoardObject, fields: TableFieldState): TableTimelineResizeAnchor | undefined {

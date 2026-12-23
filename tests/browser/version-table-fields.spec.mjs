@@ -73,7 +73,7 @@ test('a named version shows its saved column types and restores the old cells to
     await expect(button(history, 'Afficher la version ' + versionName)).toBeVisible();
     await closeVersionHistory(page);
 
-    await selectFromSearch(page, /^Grille(?:\s+Grille)?$/u, { properties: true });
+    await selectFromSearch(page, /^Tableau(?:\s+Tableau)?$/u, { properties: true });
     await grid.getByText('Modifier les colonnes du tableau', { exact: true }).click();
     await combo(grid, 'Colonne à modifier dans le tableau').selectOption('1');
     const typeB = combo(grid, 'Type de la colonne B');

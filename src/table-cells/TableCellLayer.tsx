@@ -41,6 +41,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
 }) {
   const { selection, change, write } = control;
   const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string } | null>(null);
+  /** Texte envoyé, pas encore revenu dans le tableau : la frappe qui continue part de lui, pas de l’ancien contenu. */
+  const sent = useRef<{ id: string; row: number; column: number; text: string; before: string; size: string; answer?: 'kept' | 'refused' } | null>(null);
   const written = draft.current?.id === object.id ? draft.current : null;
   // La cellule grandit pendant la frappe, comme elle le fera une fois enregistrée.
   const shown = useMemo(() => {
@@ -75,6 +77,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     place.current = { address, field: place.current.field + Number(place.current.moved !== address), moved: '' };
   }
   const opened = place.current.field;
+  const latestSize = useRef('');
+  latestSize.current = `${table.rows.length}:${table.columns}`;
   const latest = useRef(write);
   latest.current = write;
   const latestDraft = useRef(control.onDraft);
@@ -92,10 +96,21 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Quitter la cellule sans corriger un texte refusé l’abandonne ; le message l’a rappelé.
     if (current && current.text !== current.before && current.text !== current.refused) {
       const { id, refused, ...edit } = current;
-      return Promise.resolve(latest.current(id, [edit])).finally(() => preview(null, held));
+      const sending: NonNullable<typeof sent.current> = { id, row: edit.row, column: edit.column, text: edit.text, before: edit.before, size: latestSize.current };
+      sent.current = sending;
+      return Promise.resolve(latest.current(id, [edit])).then(kept => {
+        sending.answer = kept === false ? 'refused' : 'kept';
+        repaint(value => value + 1);
+      }).finally(() => preview(null, held));
     }
     if (held) preview(null, held);
   }
+  // L’envoi se termine avant que le tableau affiché ne le porte : l’oubli attend ce rendu, ou un refus.
+  useLayoutEffect(() => {
+    const last = sent.current;
+    if (last?.answer && (last.answer === 'refused' || last.id !== object.id || last.size !== latestSize.current
+      || parseTableText(object.text)[last.row]?.[last.column] !== last.before)) sent.current = null;
+  });
   useLayoutEffect(() => {
     if (shown === object) {
       const held = painted.current;
@@ -180,6 +195,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   if (!selection || !chosen || !cell) return null;
   const inner = table.inner(cell);
   const current = draft.current?.id === object.id && draft.current.row === cell.row && draft.current.column === cell.column ? draft.current : null;
+  const saved = () => sent.current && sent.current.answer !== 'refused' && sent.current.id === object.id && sent.current.row === cell.row && sent.current.column === cell.column ? sent.current.text : cell.text;
 
   const go = (next: TableCell | undefined, selectText = false) => {
     if (!next) return;
@@ -359,9 +375,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
         : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}
-      value={current?.text ?? cell.text}
+      value={current?.text ?? saved()}
       onChange={event => {
-        draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? cell.text, text: event.currentTarget.value,
+        draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? saved(), text: event.currentTarget.value,
           base: current ? current.base : object.text, refused: current?.refused };
         latestDraft.current?.(true);
         typing?.({ row: cell.row, column: cell.column }, event.currentTarget.value);

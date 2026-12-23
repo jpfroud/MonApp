@@ -25,7 +25,7 @@ export interface TableCellEdit extends TableCell { before: string; text: string;
 export interface TableCellsControl {
   selection: TableCellSelection | null;
   change: (selection: TableCellSelection | null) => void;
-  write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<void>;
+  write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<boolean>;
   /** Change le tableau tel qu’il est au moment d’écrire ; `next` peut être rejoué si quelqu’un a écrit entre-temps. */
   edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string) => void | Promise<void>;
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */

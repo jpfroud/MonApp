@@ -125,3 +125,20 @@ test('sur un en-tête la barre passe dessous ; à 390 px elle reste entière, et
     await expect(guest.getByRole('link', { name: 'https://exemple.fr/', exact: true })).toHaveAttribute('href', 'https://exemple.fr/');
   } finally { await other.close(); }
 });
+
+test('la frappe qui suit aussitôt Ctrl+B part du texte déjà écrit', async ({ page }) => {
+  const table = await start(page);
+  await table.write(1, 1);
+  let text = '';
+  // La mise en forme enregistre le texte ; la lettre suivante peut tomber avant que le tableau ne le porte.
+  for (let index = 0; index < 24; index += 1) {
+    const word = `m${index} `;
+    await page.keyboard.type(word);
+    await page.keyboard.press(index % 2 ? 'Control+i' : 'Control+b');
+    text += word;
+  }
+  await expect(field(page)).toHaveValue(text);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1][1]).toBe(text);
+  await expect(page.getByText('vient d’être modifiée par quelqu’un d’autre')).toHaveCount(0);
+});

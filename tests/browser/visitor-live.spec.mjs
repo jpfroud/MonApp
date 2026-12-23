@@ -356,3 +356,20 @@ test('on an earlier server a read-only page has no live link and still finds wha
     await expect(reader.locator('#connection-status')).toHaveCount(0);
   });
 });
+
+test('un lien retiré pendant que la page ouvre sa liaison la ferme aussitôt', async ({ browser }) => {
+  await withBoard(browser, { objects: [note('Idée', -80, -80)] }, async board => {
+    const guest = await board.open();
+    const { address, id } = await board.link();
+    let refuse;
+    const retired = new Promise(resolve => { refuse = resolve; });
+    // Le tableau est affiché, la liaison pas encore : le serveur la refusera.
+    await guest.routeWebSocket('**/api/visitors/live', async socket => { await retired; await socket.close(); });
+    await enterVisit(guest, address);
+    await expect(guest.getByText('Reconnexion…', { exact: true })).toBeAttached();
+    expect((await board.revoke(id)).status()).toBe(200);
+    refuse();
+    // Bien avant la relecture périodique, toutes les 10 secondes.
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 4000 });
+  });
+});
