@@ -51,7 +51,7 @@ test('a private round keeps the notes and drops what waits for its end', () => {
     assert.ok(list.includes(label), label);
   }
   for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
-    'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Post-it suivant, à la fin du texte', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
+    'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
 });
 
 test('what a workshop removed leaves the list with it', () => {
@@ -63,7 +63,7 @@ test('what a workshop removed leaves the list with it', () => {
 
   const without = right => labels(shortcutSections({ ...everything, [right]: false }, viewTools));
   for (const [right, removed] of [
-    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, à la fin du texte']],
+    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, hors d’une liste']],
     ['text', ['Titre', 'Paragraphe']],
     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau']],
   ]) assert.deepEqual(labels(shortcutSections(everything, viewTools)).filter(label => !without(right).includes(label)), removed, right);
