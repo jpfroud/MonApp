@@ -1,4 +1,5 @@
 import type { BoardObject } from '../model';
+import { coveredView } from '../../server/outline-covered-view.mjs';
 import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
 
 export { coveredView, type CoveredView, type OutlineCover } from '../../server/outline-covered-view.mjs';
@@ -8,6 +9,7 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 }
 
 export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
+export const readableElsewhereNotice = 'L’étape est masquée sur le tableau. Un jeton de lecture ou une version publiée sur un site, ouverts plus tôt, peuvent encore montrer son contenu : le propriétaire du tableau peut les retirer.';
 
 const span = (start: number, size: number) => ({ from: Math.min(start, start + size), to: Math.max(start, start + size, Math.min(start, start + size) + 1) });
 
@@ -25,4 +27,19 @@ export function underCover(panels: readonly BoardObject[], object: Pick<BoardObj
     const hiddenDown = Math.min(down.to, area.y + area.h) - Math.max(down.from, area.y);
     return hiddenAcross > 0 && hiddenDown > 0 && hiddenAcross * hiddenDown * 2 >= (across.to - across.from) * (down.to - down.from);
   });
+}
+
+const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'frameParentId'] as const;
+type Place = { [Field in typeof placeFields[number]]?: BoardObject[Field] | null };
+
+/**
+ * Vrai si un geste glisse un objet visible sous un rideau : il disparaîtrait sans un mot. Une étape masquée se déplace en
+ * revanche avec ce qu’elle cache, même par-dessus d’autres objets. `places` donne la nouvelle place de chaque objet touché.
+ */
+export function slipsUnderCover(objects: BoardObject[], panels: readonly BoardObject[], places: ReadonlyMap<string, Place>) {
+  const moved = new Map([...places].filter(([, place]) => placeFields.some(field => Object.hasOwn(place, field))));
+  if (!panels.length || !moved.size) return false;
+  const before = coveredView(objects, panels).hidden;
+  const after = coveredView(objects.map(object => moved.has(object.id) ? { ...object, ...moved.get(object.id) } as BoardObject : object), panels).hidden;
+  return [...moved.keys()].some(id => after.has(id) && !before.has(id));
 }
