@@ -290,7 +290,8 @@ test('undo and redo do not wait for the change of another person to load', async
     for (const [kind, act, x] of [['undo', () => guest.keyboard.press('Control+z'), -80],
       ['redo', () => button(guest, 'Rétablir (Ctrl+Maj+Z)').click(), 80]]) {
       const reading = board.holdNextRead();
-      await member.create({ id: newId(), type: 'rect', shape: 'rectangle', x: 300, y: x, w: 60, h: 40, color: '#cbdcfa' });
+      // Une étiquette demande de relire le tableau ; les autres créations arrivent en direct.
+      await member.create(note('', 300, x, { color: '#cbdcfa', tags: ['Suivi'] }));
       await expect.poll(() => reading.arrived).toBe(true);
       await act();
       await expect.poll(() => writes.at(-1).kind).toBe(kind);
