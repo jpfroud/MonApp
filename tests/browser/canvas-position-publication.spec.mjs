@@ -95,9 +95,10 @@ test('remote position batches keep the canvas and outline consistent through mix
     const initialOrder = [...leadingLabels, mixed.text, reused.text, ...trailingLabels];
     await expect(outline).toHaveText(initialOrder);
 
-    const oldPoint = [-744, 215];
-    const destination = [298, 211];
-    const witnessPoint = [1262, -519];
+    // Sous les libellés, qui se lisent encore à ce zoom.
+    const oldPoint = [-744, 262];
+    const destination = [298, 246];
+    const witnessPoint = [1262, -480];
     const witnessColor = [28, 180, 140, 255];
     await expect.poll(() => scenePixels(canvas, [destination, witnessPoint])).toEqual([[34, 89, 187, 255], witnessColor]);
     const [oldPixel] = await scenePixels(canvas, [oldPoint]);

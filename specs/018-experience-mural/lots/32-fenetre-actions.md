@@ -45,9 +45,29 @@
 - Une faute de frappe n’est pas rattrapée.
 - Deux créations de suite sans bouger la vue se posent l’une sur l’autre, au centre.
 
-## Reprise
+## Seconde tranche : le clic perdu
 
-Non commencés, faute de place dans cette session :
+**Cause.** `usePressAction` gardait la commande telle qu’elle était à l’appui. Un enregistrement confirmé avant le relâchement la laissait croire à une écriture encore en route : elle ne faisait rien, sans le dire. Sur la barre d’objet, 17 commandes sur 178 essayées perdaient ainsi le clic ; après correction, aucune sur les 95 rejouées.
 
-1. `object-destination:145` avec délai, toujours décrit dans la « Reprise » de la [fiche 24](24-latence.md).
-2. Le clic perdu quand un enregistrement est confirmé pendant l’appui sur un bouton : corrigé pour « Verrouiller la sélection » seulement, les autres boutons ne sont pas examinés.
+**Correction commune.** Au relâchement, la commande du dernier rendu part si la sélection est la même, si le bouton annonce la même chose et si personne d’autre, ni un autre onglet, n’a touché ces objets. Sinon celle de l’appui garde ses contrôles, et un abandon se dit avec son motif.
+
+**Annuler une suppression** (`object-destination:145`) rend aussi ce qui a changé ailleurs avant qu’elle n’arrive : pendant l’attente, après une coupure, ou quand mon propre texte est refusé.
+
+**Quatre essais irréguliers.**
+
+| Essai | Verdict |
+|---|---|
+| `visitor-tools:204` | Défaut du produit : « Rétablir » était offert avant que l’écran montre les objets rendus. Corrigé. Un appui refusé au-delà d’une seconde est désormais annoncé. |
+| `visitor-tools:759` | Défaut du produit : un champ ouvert avant de savoir que le texte porte un lien restait ouvert. Il se referme s’il est intact. |
+| `replication-exports:43` | Défaut de l’essai : il lisait le tableau avant l’ajustement de la hauteur d’un texte. Il attend maintenant cet enregistrement. |
+| `canvas-context-menu:138` | Cause non établie : 88 passages réussis sous WebKit, dont 64 avec six navigateurs à la fois et 40 avec 250 ms. |
+
+**Décisions prises en autonomie.**
+- Repartir du dernier rendu, sous condition. Écarté : toujours, ce qui écraserait le changement d’autrui ; ou bouton par bouton.
+- L’annulation reprend les champs changés ailleurs dans l’état confirmé juste avant la suppression. Écarté : recopier l’objet entier, ce qui casserait l’annulation d’un lot dont le serveur a vidé les liens.
+
+**Contrôles.** Types et construction. `slow-results`, `object-destination`, `replication-exports`, `visitor-tools`, `tag-colors` : 60 réussis sous Chromium et Firefox ; sous WebKit 59, puis le soixantième après correction de sa coupure simulée (6 passages). Dix-neuf fichiers voisins sous Chromium : 229 réussis. Les essais d’annulation échouent sans la correction. Relecture `enterprise-reviewer` : aucun bloquant, quatre importants et un mineur, corrigés ; ces corrections n’ont pas été relues à leur tour. Suite produit : 2 867 réussis, 64 ignorés, et deux échecs par délai dépassé pendant les autres suites (`activity-audience-runtime`, `board-call-signal-runtime`) ; ces deux fichiers rejoués seuls : 26 réussis. Après la dernière fusion : construction, les cinq fichiers sous Chromium (60 réussis) et `slow-results` sous Firefox et WebKit (20 réussis chacun) ; le reste revient à la CI. Écrans regardés à 1440 et 390 px.
+
+**Limites.**
+- Si la suppression a atteint le serveur et que la coupure emporte sa réponse, la page ne peut plus apprendre le changement d’autrui : l’annulation rend l’objet tel que la personne le voyait.
+- `replication-exports:43` échoue sous Chromium avec 300 ms de retard (menu des options refermé, ligne 112), déjà avant cette tranche.

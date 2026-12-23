@@ -455,7 +455,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -713,6 +713,8 @@ export type CanvasPlacementSurface = {
   /** Un post-it ou un texte, sans passer par son panneau. */
   placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
   placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Pose un post-it au milieu d’une cellule de tableau et l’ouvre à la saisie. */
+  noteInCell: (tableId: string, cell: { row: number; column: number }) => void;
   /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
@@ -852,6 +854,7 @@ export interface CanvasProps {
   /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
   gridOthers?: boolean;
   areaLockedContent?: boolean;
+  tableContents?: boolean;
   onInteractionError?: (message: string) => void;
   /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
   onLockedGesture?: (objectId: string) => void;
