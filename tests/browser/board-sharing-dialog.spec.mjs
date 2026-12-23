@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, sharingView } from './support.mjs';
 
-const sharing = page => page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+const sharing = page => page.getByRole('dialog', { name: /^Partager « /u });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const accountOf = async page => (await (await page.request.get('/api/auth/me')).json()).user.id;
 
@@ -34,7 +34,7 @@ test('the board link is private, people are invited with their own right and inv
 
     const dialog = await openSharing(page, boardId);
     const copy = button(dialog, 'Copier le lien');
-    await expect(copy).toHaveAccessibleDescription('Le lien est réservé aux personnes qui ont déjà accès.');
+    await expect(copy).toHaveAccessibleDescription('Seules les personnes ajoutées au tableau peuvent l’ouvrir.');
     const anyone = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const visitorUnavailable = 'Les liens sans compte sont désactivés sur cette instance.';
     await expect(anyone.getByText(visitorUnavailable, { exact: true })).toBeVisible();
@@ -49,24 +49,27 @@ test('the board link is private, people are invited with their own right and inv
     const direct = dialog.getByRole('region', { name: 'Inviter des personnes', exact: true });
     const role = direct.getByRole('combobox', { name: 'Rôle', exact: true });
     await role.selectOption({ label: 'Peut commenter' });
-    const advanced = dialog.getByText('Réglages avancés', { exact: true });
+    const advanced = button(dialog, 'Réglages avancés');
     const createInvitation = button(dialog, 'Créer un lien d’invitation');
     await expect(createInvitation).toHaveCount(0);
     await advanced.press('Enter');
     const invitationRole = dialog.getByRole('combobox', { name: 'Rôle de l’invitation', exact: true });
+    await expect(button(dialog, 'Retour')).toBeFocused();
     await expect(invitationRole).toHaveValue('editor');
     await invitationRole.selectOption('viewer');
-    await expect(role).toHaveValue('commenter');
     await createInvitation.press('Enter');
     const invitation = dialog.getByRole('textbox', { name: 'Invitation · Peut voir', exact: true });
     await expect(invitation).toHaveValue(/#invite=[a-f0-9]{64}$/u);
     await expect(invitation).toBeFocused();
-    await advanced.press('Enter');
+    await button(dialog, 'Retour').press('Enter');
     await expect(createInvitation).toHaveCount(0);
     await expect(advanced).toBeFocused();
+    await expect(role).toHaveValue('commenter');
 
     await direct.getByLabel('Adresse e-mail').fill(memberEmail);
     await direct.getByLabel('Adresse e-mail').press('Enter');
+    await expect(dialog.getByText('Noa Atelier a maintenant accès au tableau.', { exact: true })).toBeVisible();
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText(memberEmail, { exact: true })).toBeVisible();
     await member.goto(copied);
     await expect(member.locator('#connection-status')).toContainText('En direct');
@@ -95,6 +98,7 @@ test('several addresses are invited at once, an unknown one stays to correct, th
     await button(dialog, 'Inviter').click();
     await expect(dialog.getByRole('alert')).toHaveText(`Non ajoutée : ${unknown}. Aucun compte accessible ne correspond à cette adresse.`);
     await expect(addresses).toHaveValue(unknown);
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText(firstEmail, { exact: true })).toBeVisible();
     await expect(dialog.getByText(secondEmail, { exact: true })).toBeVisible();
 
@@ -147,6 +151,7 @@ test('a right changed elsewhere is refused and reported without overwriting it',
     const headers = { 'X-MonApp-Account': await accountOf(page) };
     const dialog = await openSharing(page, boardId);
     const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await sharingView(dialog, 'people');
     await expect(right).toHaveValue('editor');
     // Un autre onglet du propriétaire répond juste avant : la fenêtre ne doit pas écraser ce choix.
     await page.route(`**${path}`, async route => {
@@ -177,6 +182,7 @@ test('from the home page, a right that takes two steps tells how far it went, an
     await page.getByRole('menuitem', { name: 'Partager', exact: true }).click();
     const dialog = sharing(page);
     const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await sharingView(dialog, 'people');
     await expect(right).toHaveValue('viewer');
 
     const designation = `**/api/boards/${boardId}/facilitators/${memberId}`;
@@ -236,6 +242,7 @@ test('someone who edits through their salon can be asked to facilitate, and goes
 
     const dialog = await openSharing(page, board.id);
     const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText('Salon · Éditeur', { exact: true })).toBeVisible();
     await expect(right.getByRole('option')).toHaveText(['Peut animer', 'Peut modifier']);
     await expect(right).toHaveValue('editor');
@@ -250,6 +257,7 @@ test('someone who edits through their salon can be asked to facilitate, and goes
     // Un droit donné en propre s’ajoute à celui du salon : l’abaisser retire l’animation en une seule fois.
     await grantByApi(page, board.id, email, 'editor');
     await openSharing(page, board.id);
+    await sharingView(dialog, 'people');
     const direct = dialog.getByRole('combobox', { name: 'Droit direct de Dany Essai', exact: true });
     const changes = [];
     page.on('request', request => {
@@ -286,6 +294,7 @@ test('from the library, a right changed elsewhere is read again, then the keyboa
     await page.getByRole('menuitem', { name: 'Partager', exact: true }).click();
     const dialog = sharing(page);
     const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await sharingView(dialog, 'people');
     await expect(right).toHaveValue('editor');
     expect((await page.request.patch(path, { headers, data: { userId: memberId, role: 'viewer', expectedRole: 'editor' } })).status()).toBe(200);
     await right.selectOption('commenter');

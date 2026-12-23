@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, openBoardMenu, registerByApi } from './support.mjs';
+import { chooseLibraryImport, openBoardMenu, registerByApi, sharingView } from './support.mjs';
 import { chooseAccountCommand, chooseOrganization, openRoom, showHome, spaceButton } from './home-support.mjs';
 
 // Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
@@ -65,9 +65,10 @@ test('tile menu shares, documents, copies and archives a board without opening i
     await page.getByRole('menuitem', { name: label, exact: true }).click();
   };
   await choose('Feuille de route', 'Partager');
-  const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+  const share = page.getByRole('dialog', { name: /^Partager « /u });
+  await sharingView(share, 'people');
   await expect(share.getByText('Noé Tuile').first()).toBeVisible();
-  await button(share, 'Terminé').click();
+  await button(share, 'Fermer').click();
   await choose('Feuille de route', 'Informations');
   const details = page.getByRole('dialog', { name: 'Informations du tableau', exact: true });
   await details.getByLabel('Statut du tableau').selectOption('approved');

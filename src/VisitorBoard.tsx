@@ -4,6 +4,7 @@ import type { BoardObject } from './model';
 import type { VisitorCommentDraft } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
 import { readVisitorIdentity, saveVisitorIdentity } from './visitor/identity';
+import { memberAddress, useMemberEntry, visitedBoard } from './visitor/member-entry';
 import { fittedEdits } from './visitor/scene';
 import { useVisitorEdits } from './visitor/use-visitor-edits';
 import { useVisitorVisit } from './visitor/use-visitor-visit';
@@ -13,8 +14,10 @@ import VisitorWorkspace from './visitor/VisitorWorkspace';
 import './visitor-board.css';
 
 /** Page d’un lien visiteur : l’entrée, puis le tableau dans la coquille des membres. */
-export default function VisitorBoard({ initialToken, invalidLink, contributionHint = false }:
-{ initialToken: string | null; invalidLink: boolean; contributionHint?: boolean }) {
+export default function VisitorBoard({ initialToken, boardId = null, invalidLink, contributionHint = false }:
+{ initialToken: string | null; boardId?: string | null; invalidLink: boolean; contributionHint?: boolean }) {
+  const sharedBoard = visitedBoard(boardId);
+  const asking = useMemberEntry(sharedBoard);
   const visit = useVisitorVisit({ initialToken, invalidLink });
   const { snapshot, canvasModule } = visit;
   const fit = useCallback((edits: readonly VisitorEdit[], { objects, formats }: VisitorScene) => canvasModule
@@ -32,7 +35,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   }
 
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
-  if (!snapshot || !canvasModule) return <VisitorEntry visit={visit} contributes={contributionHint} identity={identity} rename={rename}>{messages}</VisitorEntry>;
+  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} contributes={contributionHint} identity={identity} rename={rename}>{messages}</VisitorEntry>;
   return <>
     <VisitorWorkspace visit={visit} snapshot={snapshot} module={canvasModule} editing={editing} identity={identity} rename={rename}
       commentDraft={commentDraft} setCommentDraft={setCommentDraft}/>

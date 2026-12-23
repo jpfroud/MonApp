@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
 
 test('a card assignee follows membership and remains private across portable exports', async ({ page, browser, baseURL }) => {
   const readers = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -68,11 +68,12 @@ test('a card assignee follows membership and remains private across portable exp
     expect(JSON.stringify(portable)).not.toContain(assigneeId);
 
     await page.locator('#share-board').click();
-    const shared = page.getByRole('dialog', { name: 'Partager le tableau' });
+    const shared = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(shared, 'people');
     await shared.getByRole('button', { name: `Retirer l’accès de ${assigneeName}`, exact: true }).click();
     await shared.getByRole('button', { name: 'Retirer l’accès', exact: true }).click();
     await expect(shared.getByText(assigneeEmail)).toHaveCount(0);
-    await shared.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await shared.getByRole('button', { name: 'Fermer', exact: true }).click();
     await expect.poll(cardAssignee).toBe('');
     await expect(propertyPicker).toHaveValue('');
     await expect(propertyPicker.locator(`option[value="${assigneeId}"]`)).toHaveCount(0);

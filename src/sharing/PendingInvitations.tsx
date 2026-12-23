@@ -5,14 +5,14 @@ import { Icon, IconButton } from '../ui';
 import { invitationMail, roleRights, untilText } from './access';
 import { invitationUrl, type Invitation, type InvitationsState } from './invitations';
 
-/** Ce qui a été préparé et n’a pas encore servi, avec de quoi l’envoyer tant que cet onglet connaît le lien. */
-export function PendingInvitations({ state, boardName, notify }: { state: InvitationsState; boardName: string; notify: (message: string) => void }) {
+/** Ce qui a été préparé et n’a pas encore servi, avec de quoi l’envoyer tant que cet onglet connaît le lien. `only` : seulement celles-ci. */
+export function PendingInvitations({ state, boardName, only, notify }: { state: InvitationsState; boardName: string; only?: ReadonlySet<string>; notify: (message: string) => void }) {
   const [copied, setCopied] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const section = useRef<HTMLElement>(null);
-  const { invitations } = state;
-  if (!invitations.length && !error) return state.failed ? <p className="field-hint" role="status">Les invitations en attente n’ont pas pu être lues. <button type="button" className="text-button" onClick={state.refresh}>Réessayer</button></p> : null;
+  const invitations = only ? state.invitations.filter(({ id }) => only.has(id)) : state.invitations;
+  if (!invitations.length && !error) return state.failed && !only ? <p className="field-hint" role="status">Les invitations en attente n’ont pas pu être lues. <button type="button" className="text-button" onClick={state.refresh}>Réessayer</button></p> : null;
 
   async function cancel(invitation: Invitation) {
     if (busy) return;
@@ -21,7 +21,7 @@ export function PendingInvitations({ state, boardName, notify }: { state: Invita
     try {
       const cancelled = await state.cancel(invitation);
       notify(cancelled ? 'Invitation annulée.' : 'Cette invitation a déjà servi ou expiré.');
-      section.current?.closest('dialog')?.querySelector<HTMLInputElement>('.share-invite input')?.focus();
+      section.current?.closest('.share-view')?.querySelector<HTMLElement>('input, button')?.focus();
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
