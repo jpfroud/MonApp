@@ -147,7 +147,7 @@ test('the command shows before it acts, and no route of the server can reach it'
   const users = [];
   for (const file of (await readdir(directory)).sort()) {
     // Le refus de démarrer cite cette commande à l’exploitant ; toute autre mention compte.
-    if (file.endsWith('.mjs') && /organization-ownership-recovery|manage-accounts/u.test(await readFile(new URL(file, directory), 'utf8')).replace('with: node server/manage-accounts.mjs administrator --repair (', ''))) users.push(file);
+    if (file.endsWith('.mjs') && /organization-ownership-recovery|manage-accounts/u.test((await readFile(new URL(file, directory), 'utf8')).replace('with: node server/manage-accounts.mjs administrator --repair (', ''))) users.push(file);
   }
   // L’administration générale l’appelle aussi, une fois son rôle et l’absence du propriétaire vérifiés : application-administration.test.mjs.
   assert.deepEqual(users, ['application-administration.mjs', 'manage-accounts.mjs']);
