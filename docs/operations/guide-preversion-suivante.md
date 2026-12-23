@@ -155,7 +155,7 @@ Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
 
 1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
-2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide.
+2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
 3. **Coller et déposer.** Glisser plusieurs images ensemble, puis un PDF et un fichier Word, depuis votre ordinateur. Double-cliquer sur le PDF pour le lire, puis essayer **Extraire les pages** et `Ctrl+Z`. Copier une liste mise en forme depuis Word ou une page web, puis `Ctrl+V`.
 4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
 5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre.
@@ -187,7 +187,8 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Planificateur** : trois colonnes qui rangent les post-it et tiennent leur étiquette.
 - **Lire de loin** : le texte reste écrit jusque vers 14 %, puis chaque ligne devient un trait. On peut dézoomer jusqu’à 5 %.
 - **Tableaux de cellules** : ils emportent les objets posés dessus quand on les déplace, copie ou supprime. Lignes et colonnes figées ou masquées, adresses web à ouvrir d’un clic.
-- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste.
+- **Encre lisible** : le texte s’écrit en foncé sur un papier clair, en blanc ou en noir sur un papier foncé, y compris sur les objets déjà créés. Une couleur choisie à la main reste ; **Automatique** revient à ce réglage.
+- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste. **Passer au croquis** remplace le texte, **Revenir au texte** remplace le croquis.
 - **Lecture** : texte jusqu’à la taille 256, opacité dans chaque couleur, texte trop long estompé, zoom sur un post-it, dernier éditeur.
 - **Verrous** : cadenas visible, message quand un objet refuse de bouger, **Tout déverrouiller**.
 - **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
@@ -243,7 +244,7 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-**Corrigé depuis `e45dd7c`** : une image envoyée pendant un mode privé par une page en retard, ou modifiée exprès, qui se montrait à tous (`21e63d8` est touchée aussi), les textes qui disparaissaient en dézoomant, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
+**Corrigé depuis `e45dd7c`** : une image envoyée pendant un mode privé par une page en retard, ou modifiée exprès, qui se montrait à tous (`21e63d8` est touchée aussi), les textes qui disparaissaient en dézoomant, le texte illisible sur un papier foncé, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
 
 ## Pendant la mise à jour
 
@@ -293,6 +294,7 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `e45d
 | Planificateur | Colonnes gardées, mais une étiquette ne suit plus son post-it | L’étiquette se corrige au prochain déplacement |
 | Ligne figée ou masquée | Rien n’est figé, tout est montré | Le réglage revient, sauf si l’aspect du tableau a été changé |
 | Texte de taille 256, couleur translucide | Gardés | Gardés |
+| Texte blanc sur un papier foncé, en couleur automatique | Encre foncée, difficile à lire. Rien n’est changé | Le blanc revient |
 | Inscription refermée (réglage SSO) | **Elle se rouvre** | Elle se referme |
 
 Avec `856a63a`, un tableau qui contient un planificateur ne se duplique pas et ses versions ne se rouvrent pas.
