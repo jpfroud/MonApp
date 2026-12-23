@@ -361,7 +361,26 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
       ],
       who: 'Votre bibliothèque est personnelle. Elle vous suit d’un tableau à l’autre, et personne d’autre ne la voit.',
-      see: ['selection', 'zones'],
+      see: ['modeles', 'selection', 'zones'],
+    },
+    {
+      id: 'modeles', title: 'Modèles', icon: 'boards', also: 'template gabarit exemple partir départ publier réutiliser trame canevas type',
+      summary: 'Partez d’un tableau déjà prêt, et publiez les vôtres.',
+      parts: [
+        { title: 'Partir d’un modèle', lines: [
+          'À l’accueil, ouvrez « Modèles », ou « Partir d’un modèle » dans la fenêtre « Nouveau tableau » : le modèle devient un nouveau tableau.',
+          'Sur un tableau, ouvrez « Modèles », le premier outil : le modèle choisi se pose au centre de la vue. « Annuler » le retire en une fois.',
+          'L’étoile d’un modèle le garde en tête, dans « Favoris ».',
+        ] },
+        { title: 'Publier le vôtre', lines: [
+          'Dans le menu du tableau, choisissez « Publier comme modèle », puis un nom, une catégorie, et qui le verra : vous, ou les membres de votre espace.',
+          'Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.',
+          'Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.',
+          'Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.',
+        ] },
+      ],
+      who: 'Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.',
+      see: ['bibliotheque', 'tableaux'],
     },
     {
       id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint mural migration',

@@ -264,15 +264,15 @@ export function createBoardTemplates(db, {
     },
     /** Un tableau neuf, propriété de ce compte, avec le contenu du modèle. `origin` : adresse des liens internes. */
     createBoard(userId, sessionHash, id, input, principal, origin) {
-      const { name, spaceId = null, ...rest } = requireRecord(input);
-      if (Object.keys(rest).length) throw invalid('Le tableau à créer est invalide.');
+      const { name, spaceId = null, organizationId = null, ...rest } = requireRecord(input);
+      if (Object.keys(rest).length || spaceId !== null && organizationId !== null) throw invalid('Le tableau à créer est invalide.');
       const title = nameText(name, 'Le nom du tableau', 120);
-      const room = spaceId === null ? undefined : identifier(spaceId);
+      const place = { spaceId: spaceId === null ? undefined : identifier(spaceId), organizationId: organizationId === null ? undefined : identifier(organizationId) };
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const { payload, boardId, background } = readable(id, userId, principal);
         const { version, ...scene } = JSON.parse(payload());
-        return createBoard(userId, title, scene, { spaceId: room, sourceId: boardId, background, origin, principal });
+        return createBoard(userId, title, scene, { ...place, sourceId: boardId, background, origin, principal });
       });
     },
   };

@@ -106,11 +106,8 @@ export function knownDrawing(accountId: string, id: string) {
   return owner === accountId ? drawings.get(id) : undefined;
 }
 
-export async function drawLibraryItem(accountId: string, item: LibraryItem): Promise<LibraryDrawing> {
-  const known = knownDrawing(accountId, item.id);
-  if (known) return known;
-  const scene = await readLibraryScene(accountId, item);
-  const current = drawings;
+/** L’image d’un contenu, et la marge laissée autour de lui ; sans image si son dessin échoue. */
+export async function drawScene(scene: LibraryScene) {
   const { x, y, w, h } = sceneBounds(scene.objects);
   // Place des ombres et des traits de bord ; le titre d’une zone s’écrit au-dessus d’elle.
   const margin = scene.objects.some(object => object.type === 'frame' && object.text && object.y < y + 12) ? 28 : 14;
@@ -123,6 +120,15 @@ export async function drawLibraryItem(accountId: string, item: LibraryItem): Pro
       textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
+  return { picture, margin };
+}
+
+export async function drawLibraryItem(accountId: string, item: LibraryItem): Promise<LibraryDrawing> {
+  const known = knownDrawing(accountId, item.id);
+  if (known) return known;
+  const scene = await readLibraryScene(accountId, item);
+  const current = drawings;
+  const { picture, margin } = await drawScene(scene);
   const drawing: LibraryDrawing = { margin, ...(picture && { image: URL.createObjectURL(picture) }) };
   const twin = current.get(item.id);
   if (twin || drawings !== current || owner !== accountId) {

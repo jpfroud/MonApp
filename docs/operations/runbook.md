@@ -367,6 +367,14 @@ Le gel protège les pièces jointes et les versions déjà stockées, y compris 
 
 Pour revenir à un paquet précédent avec un gel actif, garder un volume sauvegardé et isolé. Les gardes SQLite font échouer un ancien nettoyage qui toucherait une archive gelée. Le paquet compatible reprend les nettoyages en sautant les données protégées. [Parcours de référence des archives](https://help.miro.com/hc/en-us/articles/38445082353426-Manage-boards-in-the-Trash-view)
 
+## Modèles de tableaux
+
+Les modèles publiés sont dans la même base que les tableaux, à l’état `archived = 4`, sous `template:user:<compte>:…` ou `template:space:<espace>:…`. La sauvegarde ordinaire les contient. Un paquet précédent les ignore et les laisse intacts. Les modèles livrés sont des fichiers de `server/templates` : un fichier invalide empêche le serveur de démarrer, avec son nom dans le message. Pour voir ceux d’un espace, sur une sauvegarde ouverte en lecture seule :
+
+```sql
+SELECT id, name, owner_id AS auteur, created_at FROM boards WHERE archived = 4 AND id LIKE 'template:space:<espace>:%' ORDER BY created_at;
+```
+
 ## Bibliothèque de contenu
 
 Chaque compte garde ses contenus dans la même base que les tableaux, à l’état `archived = 3`. La sauvegarde ordinaire les contient. Un paquet précédent les ignore et les laisse intacts.

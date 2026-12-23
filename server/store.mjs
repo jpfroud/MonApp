@@ -6601,8 +6601,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         background: boardAppearance.read(board.id),
       };
     },
-    createBoard(userId, name, stored, { spaceId, sourceId, background, origin, principal }) {
-      const placement = authorizeBoardPlacement(spaceId, userId, principal);
+    createBoard(userId, name, stored, { spaceId, organizationId, sourceId, background, origin, principal }) {
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
       const id = randomUUID();
       const relink = sourceId ? boardCopyLinks(sourceId, id, origin) : value => value;
       const scene = portableScene(stored);

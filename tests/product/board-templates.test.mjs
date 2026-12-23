@@ -272,6 +272,11 @@ test('mise en forme, grilles, tableaux et liens reviennent dans le tableau cré�
   assert.equal(omitted, 0);
   const { board } = await f.ok(f.owner, `/api/templates/${id}/boards`, 'POST', { name: 'Neuf', spaceId: f.space.id });
   assert.equal(board.spaceId, f.space.id);
+  const roomless = (await f.ok(f.member, '/api/templates/canevif.bilan-equipe/boards', 'POST', { name: 'Neuf', organizationId: f.organization.id })).board;
+  assert.deepEqual([roomless.organizationId, roomless.spaceId ?? null], [f.organization.id, null]);
+  for (const place of [{ organizationId: f.organization.id }, { organizationId: f.organization.id, spaceId: f.space.id }]) {
+    assert.ok([400, 403, 404].includes((await f.call(f.outsider, '/api/templates/canevif.bilan-equipe/boards', 'POST', { name: 'Vu', ...place })).status));
+  }
   // Publier de nouveau le tableau créé donne le même contenu, aux identifiants d’objets près.
   const second = (await f.publish(f.owner, board.id)).data.template.id;
   const shape = async template => {
