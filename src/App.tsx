@@ -2962,7 +2962,7 @@ const isDrawingTool = (tool: Tool | 'video') => tool === 'pen' || tool === 'high
 type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'library' | 'import' | 'more';
 
 const objectLabels: Record<BoardObject['type'], string> = {
-  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Tableau', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
 };
 const objectIcons: Record<BoardObject['type'], IconName> = {
   sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',

@@ -173,6 +173,22 @@ test('une carte tenue reste la même quand quelqu’un trie, et se refuse si que
   await context.close();
 });
 
+test('Entrée valide la cellule et descend ; Maj + Entrée va à la ligne', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', '', '', ''], ['', '', '', '']])]);
+  await cell(page, 1, 0, { rows: 3, columns: 4 });
+  await cell(page, 1, 0, { rows: 3, columns: 4 });
+  await page.keyboard.press('End');
+  await page.keyboard.type(' A3');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('recto');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Salle');
+  await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Affiche A3\nrecto');
+  // Dernière ligne : le texte part, la cellule reste choisie.
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Affiche A3\nrecto', 'Salle']);
+});
+
 test('Échap laisse la date d’avant', async ({ page }) => {
   const table = followUp([['Affiche', '', '', '']]);
   const id = await openBoard(page, [{ ...table, points: [at(9500, 1), at(9512, 3), ...letters('Équipe')] }]);

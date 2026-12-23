@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
+import { dynamicStyleOf } from '../dynamic-table/dynamic-table';
 import type { BoardObject } from '../model';
 import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
@@ -263,6 +264,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       change(null);
       leave();
       undo();
+      return;
+    }
+    // Dans un tableau dynamique, une cellule tient en général sur une ligne : Entrée valide et descend, Maj + Entrée va à la ligne.
+    if (key === 'Enter' && !shiftKey && !event.altKey && !several && dynamicStyleOf(object)) {
+      event.preventDefault();
+      const below = neighbourCell(table.cells, cell, 0, 1);
+      if (below) go(below, true);
+      else { void save(); change({ id: object.id, chosen: true, anchor: cell, focus: cell }); }
       return;
     }
     if (key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {

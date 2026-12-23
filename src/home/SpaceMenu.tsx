@@ -24,7 +24,7 @@ export default function SpaceMenu({ organizations, suspended = [], organization,
       { group: 'Espace', label: `Inviter dans ${managed.name}`, icon: <UserPlus size={16}/>, run: () => invite(managed, anchor) },
       ...(manage ? [{ group: 'Espace', label: `Gérer ${managed.name}`, icon: <Settings size={16}/>, run: () => manage(managed) }] : []),
     ] : []),
-    { group: 'Changer d’espace', label: everySpace, icon: organization ? <LayoutGrid size={16}/> : <Check size={16}/>, checked: !organization, run: () => choose('') },
+    { group: 'Changer d’espace', label: organizations.length ? everySpace : label, icon: organization ? <LayoutGrid size={16}/> : <Check size={16}/>, checked: !organization, run: () => choose('') },
     ...organizations.map((item, index) => {
       // Deux espaces peuvent porter le même nom : le rang les distingue.
       const twins = organizations.slice(0, index).filter(other => other.name === item.name).length;

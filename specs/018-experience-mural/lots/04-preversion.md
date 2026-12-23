@@ -38,6 +38,10 @@
 
 **Un objet lâché sur un tableau passe devant lui.** Vu sur l’image : des post-it, puis un tableau ajouté, puis un post-it rangé dedans ; il disparaissait derrière, pour tout le monde. Il monte d’un niveau, pendant le geste et au lâcher ; une seule annulation rend tout. Sur la vue Colonnes, il se voit et prend le choix de la colonne visée. `landingOnTables` dans `src/table-contents.ts`. Écarté : créer les tableaux au fond, qui les cacherait derrière une image ou une forme de fond. La relecture a fait corriger : une annulation demandée avant la réponse du serveur, qui ne rendait qu’une partie du geste (l’ajustement de la case compris, défaut plus ancien) ; ce qu’une zone ou un tableau emporte, qui aurait changé de niveau ; une liaison restée derrière ; la colonne visée d’un tableau tourné. Limites : pendant le geste, les autres personnes le voient encore passer derrière ; sur la partie d’une vue Colonnes qui dépasse le bas du tableau, un post-it n’est pas pris.
 
+**Petits défauts du relevé d’usage, corrigés.** Entrée valide une cellule de tableau dynamique et descend, Maj + Entrée va à la ligne ; un tableau de cellules ordinaire garde Entrée pour aller à la ligne. Le journal dit « Tableau ». Sans espace, le menu des espaces coche « Personnel », comme son bouton. À 390 px, la case à cocher de « Personnes » ne touche plus l’avatar. Laissé : la couleur d’un visiteur change encore entre l’accueil et le tableau.
+
+**Lecture de la passe `51352667830` (`e68ebcc5`).** Chromium entier, un rouge : `canvas-text-highlight:71`, expliqué plus haut. Firefox : trois arrêts du navigateur pendant l’analyse d’accessibilité, `administrators:31` s’ajoute aux deux suivis ailleurs. WebKit : `moving-gif:51`, essai trop pressé, qui lisait la couleur avant que l’image fixe soit peinte ; il l’attend, puis vérifie que rien ne bouge.
+
 **Décisions prises en autonomie.**
 
 - Les brouillons vivent dans `docs/operations/*-preversion-suivante.md`. Le bouton lit les fichiers sans suffixe, qui décrivent `63cd2828` : ils ne bougent pas avant le feu vert. « [à confirmer] » marque ce que seule l’image prouvera.
