@@ -224,7 +224,7 @@ test('undoing a move can send an object back under a curtain, and says where it 
   }).toBeLessThan(-60);
   await board.cover('hide', area);
   await expect(curtains(page)).toHaveCount(1);
-  const returned = page.getByText('Un contenu est revenu sous une étape masquée.', { exact: true });
+  const returned = page.getByText('Un contenu est passé sous une étape masquée.', { exact: true });
   await expect(returned).toHaveCount(0);
   await expect.poll(async () => {
     for (let step = 0; step < 5; step += 1) await canvas.press('ControlOrMeta+z');

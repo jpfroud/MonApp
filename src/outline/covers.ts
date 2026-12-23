@@ -10,7 +10,7 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 
 export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
 /** Un retour en arrière ne se refuse pas ; mais ce qui disparaît alors de l’écran s’explique. */
-export const sentUnderCoverNotice = 'Un contenu est revenu sous une étape masquée.';
+export const sentUnderCoverNotice = 'Un contenu est passé sous une étape masquée.';
 export const readableElsewhereNotice = 'Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.';
 
 const span = (start: number, size: number) => ({ from: Math.min(start, start + size), to: Math.max(start, start + size, Math.min(start, start + size) + 1) });
