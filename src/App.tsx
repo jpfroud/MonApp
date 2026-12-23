@@ -17406,7 +17406,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (canToggleLock && wholeSelection) {
       const locked = allLocked;
       const interrupted = reportLockInterruption;
-      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
+      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', () => toggleSelectedLock(seenLock), { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
         menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true, interrupted }),
         menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true, interrupted }),
@@ -17762,9 +17762,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
   const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
   function reportLockInterruption() { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); }
-  const toggleSelectedLock = useQueued(commands, toggleLockNow, () => untouchedRule());
-  function toggleLockNow() {
+  /** Demandes de verrou parties de cette page. */
+  const lockRequests = useRef(0);
+  const seenLock = { revision: shownRevision(), locked: !allLocked, observed: observedGroupLock, requests: lockRequests.current,
+    settling: commands.size > 0 || lockSettling() || lockSelection.some(object => sync.pendingByObject.has(object.id)) };
+  const latestLockToggle = useRef(toggleLockNow);
+  useLayoutEffect(() => { latestLockToggle.current = toggleLockNow; });
+  // Rien d’observable à l’appui, faute de réponse du serveur : l’état affiché au relâchement décide, sinon le clic se perdrait.
+  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock) => (observedGroupLock ? toggleLockNow : latestLockToggle.current)(seen),
+    (_seen?: typeof seenLock) => untouchedRule());
+  function toggleLockNow(seen?: typeof seenLock) {
     if (!lockTarget && !groupSelection) return false;
+    // Le verrou a changé depuis l’appui, par une autre personne ou sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.
+    if (seen && seen.locked === allLocked && (sync.others.since(selectedIds, seen.revision) || !seen.settling && seen.requests === lockRequests.current)) {
+      if (seen.observed) seen.observed.run();
+      else setNotice('Un objet ou son verrou a changé. Relisez la sélection.');
+      return;
+    }
+    lockRequests.current++;
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -18224,12 +18239,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </BarGroup>}
       </>;
     }
-    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock}
+    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} seen={seenLock} toggle={toggleSelectedLock}
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
         : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
       levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
-      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
+      : groupSelection && <LockControl locked={allLocked} seen={seenLock} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
