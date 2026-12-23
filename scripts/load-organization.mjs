@@ -28,13 +28,13 @@ export const percentile = (values, point) => {
   return sorted.length ? Math.round(sorted[Math.max(0, Math.ceil(sorted.length * point) - 1)] * 10) / 10 : null;
 };
 
-export async function startOrganizationServer(database, { authRateLimit = false } = {}) {
+export async function startOrganizationServer(database, { authRateLimit = false, env = {} } = {}) {
   const child = fork(fileURLToPath(new URL('./load-organization-server.mjs', import.meta.url)), { env: { ...process.env, NODE_NO_WARNINGS: '1' } });
   child.send({ database, authRateLimit, env: {
     MONAPP_PUBLIC_ORIGIN: publicOrigin, MONAPP_OIDC_ISSUER: fixtureDirectory.oidcIssuer,
     MONAPP_OIDC_CLIENT_ID: 'charge', MONAPP_OIDC_CLIENT_SECRET: 'secret-de-charge-invente', MONAPP_OIDC_AUTO_LOGIN: '1',
     MONAPP_SCIM_DIRECTORY_ID: fixtureDirectory.id, MONAPP_SCIM_ORGANIZATION_ID: fixtureId('espace', 0), MONAPP_SCIM_TOKEN_SHA256: sha256(scimToken),
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 86_400_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1',
+    MONAPP_SCIM_TOKEN_EXPIRES_AT: new Date(Date.now() + 86_400_000).toISOString(), MONAPP_SCIM_BIND_OIDC_SUBJECT: '1', ...env,
   } });
   const [ready] = await Promise.race([once(child, 'message'), once(child, 'exit').then(() => { throw new Error('Le serveur d’essai n’a pas démarré.'); })]);
   let sequence = 0;

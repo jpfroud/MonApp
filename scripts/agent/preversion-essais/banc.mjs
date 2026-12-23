@@ -2,8 +2,10 @@
 // Comptes et données inventés. Le code de sortie est 1 si une base n'est pas relue à l'identique ou si une page a planté.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
+import { connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
@@ -18,6 +20,37 @@ const freePort = () => new Promise((resolve, reject) => {
   });
 });
 
+// Le serveur ne répond qu'à son adresse publique, que « fetch » ne laisse pas choisir.
+const healthy = (port, host) => new Promise(resolve => {
+  request({ host: '127.0.0.1', port, path: '/api/health', headers: { Host: host } }, response => { response.resume(); resolve(response.statusCode === 200); }).on('error', () => resolve(false)).end();
+});
+
+// Un lien visiteur exige une adresse HTTPS : ce relais la fournit devant le conteneur, comme le routeur d'OpenShift.
+async function secureFront(target) {
+  const folder = process.env.MONAPP_OIDC_BROWSER_CERTS;
+  if (!folder) throw new Error('Lancer d’abord : eval "$(scripts/agent/tls-certs.sh)"');
+  const front = createTlsServer({ key: readFileSync(join(folder, 'server.key')), cert: readFileSync(join(folder, 'server.pem')) }, (incoming, outgoing) => {
+    const relay = request({ host: '127.0.0.1', port: target, method: incoming.method, path: incoming.url, headers: incoming.headers }, answered => {
+      outgoing.writeHead(answered.statusCode, answered.headers);
+      answered.pipe(outgoing);
+    });
+    relay.on('error', () => outgoing.destroy());
+    incoming.pipe(relay);
+  });
+  front.on('upgrade', (incoming, socket, head) => {
+    const relay = connect(target, '127.0.0.1', () => {
+      const headers = incoming.rawHeaders.reduce((lines, value, index, all) => index % 2 ? lines : [...lines, `${value}: ${all[index + 1]}`], []);
+      relay.write(`${incoming.method} ${incoming.url} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`);
+      relay.write(head);
+      relay.pipe(socket).pipe(relay);
+    });
+    relay.on('error', () => socket.destroy());
+    socket.on('error', () => relay.destroy());
+  });
+  await new Promise(resolve => front.listen(0, '127.0.0.1', resolve));
+  return front;
+}
+
 export const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==';
 export const sticky = (text, x, y, more = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 150, h: 150, ...more });
 export const note = (label, value) => console.log(`${label} : ${typeof value === 'string' ? value : JSON.stringify(value)}`);
@@ -29,10 +62,12 @@ export const expectSame = (label, left, right) => {
 };
 
 // La première personne possède le tableau ; les autres le rejoignent comme éditeurs, par un lien d'invitation chacune.
-export async function bench({ first, out, names, objects }, scenario) {
+// « secure » sert le tableau en HTTPS, ce qu'exigent les liens visiteurs ; « env » ajoute des réglages du serveur, « options » des capacités annoncées par la liaison en direct.
+export async function bench({ first, out, names, objects, env = {}, options = {}, secure = false }, scenario) {
   const tag = `canevif-retour-${randomUUID().slice(0, 8)}`;
   const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
+  const front = secure ? await secureFront(port) : null;
+  const base = front ? `https://127.0.0.1:${front.address().port}` : `http://127.0.0.1:${port}`;
   const people = [];
   let serving = false;
   mkdirSync(out, { recursive: true });
@@ -41,7 +76,7 @@ export async function bench({ first, out, names, objects }, scenario) {
 
   // Une page ouverte retiendrait l'arrêt du serveur.
   const leave = () => Promise.all(people.map(({ page }) => page.goto('/api/health').catch(() => {})));
-  const serve = async image => {
+  const serve = async (image, changed = {}) => {
     if (serving) {
       await leave();
       docker('stop', '--time', '40', tag);
@@ -50,16 +85,16 @@ export async function bench({ first, out, names, objects }, scenario) {
     }
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
       '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
-      '--env', 'HOST=127.0.0.1', '--env', `PORT=${port}`, image);
+      ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
     serving = true;
     for (let tries = 0; tries < 120; tries += 1) {
-      if ((await fetch(`${base}/api/health`).catch(() => null))?.ok) return leave();
+      if (await healthy(port, new URL(base).host)) return leave();
       await delay(250);
     }
     throw new Error(`Serveur muet : ${docker('logs', '--tail', '5', tag)}`);
   };
   const call = async (who, method, path, data) => {
-    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id }, ...(data !== undefined && { data }) });
+    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id, Origin: base }, ...(data !== undefined && { data }) });
     const text = await response.text();
     try { return { status: response.status(), body: JSON.parse(text) }; } catch { return { status: response.status(), body: text.slice(0, 200) }; }
   };
@@ -67,7 +102,7 @@ export async function bench({ first, out, names, objects }, scenario) {
   try {
     await serve(first);
     for (const name of names) {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR', baseURL: base, serviceWorkers: 'block', reducedMotion: 'reduce' });
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR', baseURL: base, ignoreHTTPSErrors: secure, serviceWorkers: 'block', reducedMotion: 'reduce' });
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -87,8 +122,8 @@ export async function bench({ first, out, names, objects }, scenario) {
     }
 
     // Sur sa propre liaison, comme la page : envoie une opération, ou lit l'état du tableau si « op » manque.
-    const live = (who, op = null) => who.page.evaluate(({ id, op, account }) => new Promise(resolve => {
-      const options = new URLSearchParams({ account, workshopTools: 1, workshopShapeTools: 1, participantTools: 1 });
+    const live = (who, op = null) => who.page.evaluate(({ id, op, account, extra }) => new Promise(resolve => {
+      const options = new URLSearchParams({ account, workshopTools: 1, workshopShapeTools: 1, participantTools: 1, ...extra });
       const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${id}/live?${options}`);
       const end = value => { clearTimeout(timer); resolve(value); socket.close(); };
       const timer = setTimeout(() => end('sans réponse'), 6000);
@@ -99,7 +134,7 @@ export async function bench({ first, out, names, objects }, scenario) {
         if (message.type === 'error') return end(`refus : ${message.message}`);
         if ([message, ...(message.operations ?? [])].some(item => item.op?.id === op?.id || item.operationId === op?.id)) end('accepté');
       };
-    }), { id, op, account: who.user.id });
+    }), { id, op, account: who.user.id, extra: options });
     const read = async (who = owner) => (await call(who, 'GET', path)).body;
 
     await scenario({
@@ -120,6 +155,8 @@ export async function bench({ first, out, names, objects }, scenario) {
     if (errors.length) process.exitCode = 1;
   } finally {
     await browser.close();
+    front?.close();
+    front?.closeAllConnections();
     remove('rm', '--force', tag);
     remove('volume', 'rm', tag);
   }

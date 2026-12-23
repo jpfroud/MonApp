@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { startsCycle } from './follow-control.mjs';
 import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
+import { followedView } from './followed-view.mjs';
 import { coordinate, invalid } from './validation.mjs';
 import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
 
@@ -145,7 +146,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, typing: 1 });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, viewSize: true, typing: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -163,10 +164,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     members.changed(boardId);
   }
 
-  function look({ presence: { guest, boardId } }, { x, y, zoom }) {
-    const scale = coordinate(zoom, 4);
-    if (scale < 0.0001) throw invalid('Zoom de suivi invalide.');
-    const view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+  function look({ presence: { guest, boardId } }, message) {
+    const view = followedView(message);
     if (suspended(boardId)) return;
     guest.view = view;
     boards.get(boardId).views.add(guest.id);
@@ -346,7 +345,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
         return;
       }
       if (type === 'visitor-cursor' && (fields === 1 || fields === 3)) return move(client, message, fields === 3);
-      if (type === 'visitor-view' && fields === 4) return look(client, message);
+      if (type === 'visitor-view' && (fields === 4 || fields === 6 && message.width !== undefined && message.height !== undefined)) return look(client, message);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
       if (type === 'visitor-release' && fields === 1) return release(presence.boardId, presence.guest.id, 'released');
       if (type === 'visitor-reaction' && fields === 2) return react(client, message.kind);

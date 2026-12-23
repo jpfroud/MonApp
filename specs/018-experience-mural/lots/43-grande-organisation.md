@@ -32,6 +32,30 @@
 
 Aucune donnée réelle, aucun fournisseur réel : annuaire et SSO d’essai du dépôt. Tout index ou changement de schéma demande l’accord de la session parente, avec la preuve que `21e63d8` ouvre encore la base. Relecture par `enterprise-security-reviewer` : droits, énumération de l’annuaire, suspension. Une mesure faite ici ne vaut pas mesure sur l’OpenShift du propriétaire : le dire.
 
+## Résultat, 23 décembre 2026
+
+Mesures et limites : [`docs/operations/capacite.md`](../../../docs/operations/capacite.md), prises dans un conteneur de session, pas sur OpenShift.
+
+- **Base d’essai et mesures rejouables** : `scripts/organization-fixture.mjs`, `load-organization.mjs`, `load-organization-live.mjs`, `load-organization-arrivals.mjs`.
+- **Annuaire** : la création échouait au 201e compte de l’installation. Elle continue désormais sans espace, donc avec moins de droits. `MONAPP_SCIM_ENROLL_MEMBERS=0` évite de remplir l’espace. Groupes : 2 000 de 2 000 membres. Lectures ramenées de 119–188 ms à moins de 10 ms à 45 000 comptes.
+- **Recherche** : de 0,2–0,6 s à 20–35 ms à 200 000 tableaux, mêmes résultats sur 234 recherches comparées.
+- **Connexions du matin** : 60 connexions SSO par adresse en cinq minutes, portées à 510 ; les parcours à mot de passe local gardent leurs limites.
+- Accueil, ouverture, Partager et administration étaient déjà sous 7 ms : rien n’a été changé.
+- Aucun changement de schéma ni d’index.
+
 ## Décisions prises en autonomie
 
+- **Compte sans espace plutôt que refus ou espaces créés d’office.** Répartir les comptes dans des espaces automatiques aurait donné à des inconnus un espace commun. Retour : `enrollOrganizationMember` dans `server/store.mjs`.
+- **Remplissage par défaut conservé**, pour ne rien changer aux petites installations ; le réglage `0` est conseillé au-delà de 200 comptes.
+- **2 000 groupes et 2 000 membres**, au lieu d’aucune limite : une demande reste ainsi sous 65 ms pour les autres.
+- **510 connexions par adresse** : une attente dure aussi cinq minutes, deux fenêtres peuvent donc se suivre, et leur somme reste sous les 1 024 places. Une seule adresse ne ferme ainsi pas la porte aux autres. Porter ces 1 024 plus haut ferait refuser la reprise par une version antérieure lors d’une bascule.
+
 ## Reste à faire
+
+- Créer beaucoup de groupes à huit demandes simultanées retarde les autres de 135 ms (p95), au-dessus des 100 ms visés ; un annuaire qui envoie une demande à la fois n’a pas été mesuré sur cette étape.
+- Un groupe de plus de 2 000 personnes est refusé. La liste **Accès par groupe** rend tous les groupes : 33 ms pour 2 000 groupes de 150 personnes, 63 ms si 300 d’entre eux en ont 2 000.
+- Le journal d’annuaire garde 10 000 événements : un import de 45 000 comptes en efface les suspensions antérieures. La suspension reste effective, sa trace disparaît.
+- Un compte créé sans place dans l’espace n’est signalé nulle part à l’exploitant.
+- Relevé par la relecture de sécurité, antérieur à ce lot, **à trancher avant un import réel** : une personne connectée en SSO avant l’import n’est jamais gérée par l’annuaire (réponse 409), qui ne peut donc pas la suspendre ; l’inscription par mot de passe reste ouverte à côté du SSO et de l’annuaire, dit si une adresse est déjà prise et permet de réserver celle d’un collègue.
+- L’accueil d’une personne sans espace a été vérifié par l’API, pas à l’écran.
+- 120 éditeurs sur un même tableau, demandes de ressources OpenShift et ADR : non faits, sur consigne de la session parente du 23 décembre (mesures courtes, décision au lot 44).

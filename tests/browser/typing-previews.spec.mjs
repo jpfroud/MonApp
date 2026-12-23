@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { enterVisit, newId, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 const viewport = { width: 1300, height: 840 };
 const field = page => page.locator('.monapp-canvas__editor');
@@ -223,4 +224,35 @@ test('une cellule, un titre de zone et un libellé de liaison se voient aussi pe
       await scene.seen(`${object.text} bis`);
     } finally { await scene.context.close(); await view.close(); }
   }
+});
+
+test('un visiteur voit le texte s’écrire, et plus rien dès qu’une manche privée commence', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Demande les certificats jetables des parcours visiteurs.');
+  const board = await visitorBoard(browser, { objects: [{ id: newId(), type: 'sticky', text: 'Idee', x: -80, y: -80, w: 160, h: 160, color: '#fff1a5' }] });
+  try {
+    const { address } = await board.link();
+    const { owner } = board;
+    await owner.goto(`/?board=${board.boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const guest = await board.open();
+    const received = [];
+    guest.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(owner.locator('.board-presence').getByRole('button', { name: 'Ana (visiteur)', exact: true })).toBeVisible();
+    const canvas = guest.getByTestId('board-canvas');
+    const before = (await canvas.screenshot()).toString('base64');
+    const box = await owner.getByTestId('board-canvas').boundingBox();
+    await owner.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(owner)).toBeFocused();
+    await owner.keyboard.press('ControlOrMeta+End');
+    await owner.keyboard.type(' vue du visiteur');
+    await expect.poll(() => received.some(raw => raw.includes('vue du visiteur'))).toBe(true);
+    await expect.poll(async () => (await canvas.screenshot()).toString('base64')).not.toBe(before);
+    const started = await owner.request.post(`${board.boardPath}/private-workshop`, { headers: board.headers, data: { action: 'start', anonymous: false, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    await expect.poll(() => received.some(raw => raw.includes('visitor-typing-end'))).toBe(true);
+    await owner.keyboard.type(' secret');
+    await owner.waitForTimeout(700);
+    expect(received.some(raw => raw.includes('secret'))).toBe(false);
+  } finally { await board.close(); }
 });

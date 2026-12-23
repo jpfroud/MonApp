@@ -20,6 +20,8 @@ import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import type { VisitorEdit } from './edits';
 import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
+import { isTouchScreen } from '../use-compact-board';
+import { fitToView, keepInView, type PhoneView } from '../view-fit';
 import type { VisitorEditing } from './use-visitor-edits';
 
 type CanvasModule = typeof import('../Canvas');
@@ -52,7 +54,7 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView }: {
+export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView, view }: {
   editing: VisitorEditing;
   /** Tout le tableau, objets protégés ou masqués compris. */
   objects: BoardObject[];
@@ -67,6 +69,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   show: (bounds: PastedBounds) => void;
   /** La première image d’un tableau vide ne déplace pas la vue. */
   holdView: () => void;
+  /** Cadre visible, sur un petit écran seulement. */
+  view: () => PhoneView | undefined;
 }) {
   const [kept, setKept] = useState<Copied>();
   const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
@@ -113,6 +117,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     let object = module.createCanvasObjectAt(point, kind);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind);
+    if (kind === 'frame') object = keepInView({ ...object, ...fitToView(object, view()) }, view());
     return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
   }
 
@@ -309,7 +314,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     pasted.current = (data, point, asImage) => {
       if (data && paste(data, point, asImage)) return;
       if (kept && !asImage) place(kept.objects, kept.formats, point);
-      else say(data ? 'Le presse-papiers est vide.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
+      else say(data ? 'Le presse-papiers est vide.' : isTouchScreen() ? 'Autorisez votre navigateur à coller, puis réessayez.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
     };
   });
   async function pasteHere(point: Point, asImage = false) {

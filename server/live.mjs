@@ -6,6 +6,7 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
+import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
@@ -704,10 +705,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function updateView(client, input) {
-    const { x, y, zoom } = requireRecord(input);
-    const scale = coordinate(zoom, 4);
-    if (scale < 0.0001) throw invalid('Zoom de suivi invalide.');
-    const view = { x: coordinate(x), y: coordinate(y), zoom: scale };
+    const view = followedView(requireRecord(input));
     // La vue d’une personne montrerait où elle écrit ; rien n’en est gardé pour la suite.
     if (client.room.privateRoundActive) return;
     client.view = view;

@@ -10,7 +10,7 @@
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `21e63d8`, plus bas. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_COMMIT` (`.github/workflows/preversion.yml`) et pousser. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -23,17 +23,54 @@ Modèle à suivre : la préversion `21e63d8`, plus bas. La préparer a pris une 
      node scripts/agent/preversion-essais/retour-atelier.mjs <ancienne image> <nouvelle image> <captures> $cas
    done
    node scripts/agent/preversion-essais/retour-nouveautes.mjs <ancienne image> <nouvelle image> <captures>
+   eval "$(scripts/agent/tls-certs.sh)"
+   node scripts/agent/preversion-essais/retour-contenus.mjs <ancienne image> <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-nouveautes.mjs` avec ce que les lots livrés depuis savent écrire.
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-contenus.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
 6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
 7. **Remettre les quatre fichiers** au propriétaire dans l’application, après avoir revérifié leurs sommes. GitHub refuse aux sessions de créer une page de publication (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, jusqu’au 23 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
+
+## Préversion `e45dd7c`
+
+**Pas encore remise** : image contrôlée le 23 décembre 2026, en attente du résultat des trois moteurs. Elle remplacera `21e63d8`.
+
+**Où est l’image.** [Passe 51266714900](https://github.com/jpfroud/MonApp/actions/runs/51266714900), artefact 17633703753, gardé **jusqu’au 23 mars 2027**. Empreinte : `sha256:2f5a3275ee59df03559eb1911dd12d6280f8c5fa08d02932dcf2e908b3e37cdd`, la même dans le journal de la passe et dans le fichier. Pour refaire les quatre fichiers ou le lien de publication, reprendre les commandes de `21e63d8`, plus bas, avec cet artefact et le commit `e45dd7c3e8224572fea8ce839939f68b66d2d37d`.
+
+**Premier candidat écarté : `a13a9689`.** Sa passe n’avait que deux échecs, mais un texte en cours de frappe au lancement du mode privé y restait lisible par les autres. Reproduit sur son image, corrigé dans `e45dd7c`.
+
+### Contrôles de `e45dd7c3`
+
+| Contrôle | Résultat |
+|---|---|
+| Passe hébergée 51266299275 | En cours |
+| Scan de l’image, base des failles du 23 décembre 2026 | 0 critique, 1 haute (CVE-2026-146838, [EXC-02](../../../docs/security/controls.md)), 21 moyennes, 10 basses, 0 secret. Aucune langue installée |
+| Conteneur sans privilège, lecture seule | Réussi ; 52 tests réussis dans l’image, 2 non joués |
+| Bascule et retour, deux images sur un même volume | 9 versions sur 9 : `21e63d8`, `f71e6d6`, `856a63a`, `2c14539`, `6133d67`, `b101c3d`, `68d187e`, `55ff74e`, `f547f00` |
+| Retour à `21e63d8` et à `856a63a`, vraies images | Quatre états d’atelier, nouveautés de `21e63d8`, contenus arrivés depuis : base relue à l’identique dans les deux sens, aucune erreur de page |
+| Essais de retour du dépôt, `board-tags` et `facilitation-rollback` | 14 sur 14 contre `856a63a`. Ils ne s’appliquent pas à `21e63d8` : ils supposent une version qui ignore ces fonctions |
+| Commandes du guide | 10 contrôles sur 10, au départ de `21e63d8` puis de `856a63a`, avec `oc` et `skopeo` imités |
+| Défauts connus rejoués sur l’image | Corrigés : mode privé pendant une saisie, deux personnes dans le même post-it, réponse à un commentaire et nom de version au clavier. Restent : texte perdu au rechargement, pages de PDF que `Ctrl+Z` ne retire pas |
+
+**Trouvé au retour, écrit dans le guide.** Sous les deux anciennes versions, une étape masquée du plan est livrée à un visiteur en lecture seule. Servir l’ancienne avec `MONAPP_VISITOR_LINKS=0` l’évite : essayé. Une grille mêlée ne se déplace pas, sous `21e63d8` non plus ; y supprimer un post-it peut la laisser bloquée au retour de la nouvelle version, jusqu’à la suppression d’un autre post-it.
+
+**À corriger, pour le lot 24.** `facilitator-lock:231` échoue à chaque fois depuis la file de commandes : si un collègue verrouille la même sélection entre l’appui et le relâchement du bouton, le clic la déverrouille sans message. La commande part de l’état au relâchement ; elle devait garder l’intention vue à l’appui. `content-library:820` échoue souvent : l’essai choisit tout avant que l’objet reçu du serveur soit affiché.
+
+**Pas essayé** : vrai cluster OpenShift, vrais `oc` et `skopeo`, vrai Safari, vrai téléphone, 120 personnes à la fois, milliers de comptes. L’effet d’un changement de fond sur un tableau mis en forme, sous `21e63d8`, a été vérifié avec son code, pas à l’écran.
+
+### Décisions prises pour `e45dd7c`
+
+| Choix | Autre option | Raison | Revenir en arrière |
+|---|---|---|---|
+| Prendre la tête de la branche au démarrage de sa passe | Garder `a13a9689`, déjà contrôlé | Il laissait lire un texte privé | Remettre `a13a9689` dans `PREVERSION_COMMIT` ; à éviter |
+| Conseiller de couper tous les liens visiteurs pendant un retour | Retirer les liens tableau par tableau | Un seul réglage, à la main de qui installe | Modifier le guide |
+| Le banc d’essai sert le tableau en HTTPS quand il le faut | Ne pas essayer les visiteurs | Un lien visiteur exige une adresse HTTPS | Retirer `secure` de `banc.mjs` |
 
 ## Préversion `21e63d8`
 

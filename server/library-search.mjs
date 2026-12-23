@@ -134,6 +134,8 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
     WHERE b.archived = 0 AND c.body <> '' AND r.deleted_at IS NULL`;
   // The earliest document of any active member board bounds the FTS scan, independent of the term or SSO proof.
   // The result joins still enforce access and discard deleted sources before the limit.
+  // The account's own documents filter the scan before any join: a common word matches most of a large installation.
+  // The unary plus keeps this a filter; as an index constraint it would restart the full-text query once per document.
   const searchQuery = (predicate = '') => `SELECT d.kind, d.board_id, b.name, meta.description, meta.status, d.source_id, o.payload, c.body
       FROM library_search_fts
       JOIN library_search_documents d ON d.document_id = library_search_fts.rowid
@@ -153,6 +155,11 @@ export function createLibrarySearch(db, transaction, { ssoScoped = false } = {})
           FROM board_members membership
           JOIN boards member_board ON member_board.id = membership.board_id AND member_board.archived = 0
           WHERE membership.user_id = :userId
+        )
+        AND +library_search_fts.rowid IN (
+          SELECT own_document.document_id FROM board_members own_membership
+          JOIN library_search_documents own_document ON own_document.board_id = own_membership.board_id
+          WHERE own_membership.user_id = :userId
         )
         AND (d.kind = 'board' OR o.id IS NOT NULL OR (c.id IS NOT NULL AND r.deleted_at IS NULL))
      ${predicate} ORDER BY library_search_fts.rowid DESC LIMIT ?`;

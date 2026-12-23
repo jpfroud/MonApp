@@ -2,7 +2,7 @@ import { ScimError, scimSchemas } from './scim-protocol.mjs';
 import { isRecord } from './validation.mjs';
 
 export const scimGroupSchema = 'urn:ietf:params:scim:schemas:core:2.0:Group';
-export const scimGroupMemberLimit = 200;
+export const scimGroupMemberLimit = 2000;
 
 const groupUri = `${scimGroupSchema.toLowerCase()}:`;
 const displayNameLimit = 100;

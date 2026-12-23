@@ -72,6 +72,12 @@
 .tool-panel__empty { padding-block: 16px; color: #566a7b; font-size: 13px; text-align: center; }
 
 .images-panel__drop { display: grid; width: 100%; justify-items: center; gap: 5px; margin-block-end: 16px; padding: 18px 12px; border: 1.5px dashed #b6c5d1; border-radius: 11px; background: #f7f9fb; color: #45596a; }
+.images-panel__touch, .images-panel__camera { display: none; }
+@media (pointer: coarse) {
+  .images-panel__mouse { display: none; }
+  .images-panel__touch { display: inline; }
+  .images-panel__camera { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 8px; margin-block-end: 16px; border: 1px solid #dbe4eb; border-radius: 11px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; }
+}
 .images-panel__drop:is(:hover, [data-hovered]) { border-color: var(--selection); background: #f1f6ff; }
 .images-panel__drop strong { color: var(--ink); font-size: 14px; }
 .images-panel__drop small { font-size: 12px; line-height: 1.35; text-wrap: balance; }

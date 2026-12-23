@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
+import { holdFor } from './touch-support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
@@ -254,6 +255,13 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
     await expect(mine(member.page)).toHaveAttribute('aria-label', 'Mon post-it privé : Une idée depuis le téléphone');
     const width = await member.page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBe(390);
+
+    // L’appui long garde le menu du tableau, sans commande qui toucherait aux objets de tous.
+    const { x, y, width: across, height } = await member.page.getByTestId('board-canvas').boundingBox();
+    const menu = member.page.getByRole('menu');
+    await holdFor(member.page, { x: x + across / 2 - 20, y: y + height / 2 - 170 }, menu);
+    for (const name of ['Ajouter une zone', 'Ajouter un titre']) await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
+    await member.page.keyboard.press('Escape');
 
     // Un texte tout juste saisi part avant la révélation demandée par la même personne.
     await owner.page.keyboard.press('n');

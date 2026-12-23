@@ -10,6 +10,9 @@ const bearer = /^Bearer +([A-Za-z0-9_-]{43})$/iu;
 const inputMedia = /^application\/(?:scim\+)?json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/iu;
 const responseMedia = 'application/scim+json';
 const bodyLimit = 32 * 1024;
+// A full member list, with the references some directories add to each entry.
+const groupBodyLimit = 512 * 1024;
+const groupsWithMembersPerPage = 10;
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const challenge = { 'WWW-Authenticate': 'Bearer realm="MonApp SCIM"' };
 
@@ -33,8 +36,8 @@ function publicOrigin(value) {
 
 export function scimOptions(env, secureCookies, oidcConfig) {
   const { MONAPP_SCIM_DIRECTORY_ID: directoryId, MONAPP_SCIM_ORGANIZATION_ID: organization, MONAPP_SCIM_TOKEN_SHA256: hash,
-    MONAPP_SCIM_TOKEN_EXPIRES_AT: expiration, MONAPP_SCIM_BIND_OIDC_SUBJECT: binding, MONAPP_PUBLIC_ORIGIN: originValue } = env;
-  if ([directoryId, organization, hash, expiration, binding].every(value => value === undefined)) return null;
+    MONAPP_SCIM_TOKEN_EXPIRES_AT: expiration, MONAPP_SCIM_BIND_OIDC_SUBJECT: binding, MONAPP_SCIM_ENROLL_MEMBERS: enroll, MONAPP_PUBLIC_ORIGIN: originValue } = env;
+  if ([directoryId, organization, hash, expiration, binding, enroll].every(value => value === undefined)) return null;
   const id = uuid(directoryId);
   const organizationId = uuid(organization);
   if (!id || !organizationId) throw new Error('SCIM requires UUIDs in MONAPP_SCIM_DIRECTORY_ID and MONAPP_SCIM_ORGANIZATION_ID');
@@ -46,7 +49,9 @@ export function scimOptions(env, secureCookies, oidcConfig) {
   if (binding !== undefined && (binding !== '1' || typeof oidcConfig?.issuer !== 'string' || !oidcConfig.issuer)) {
     throw new Error('MONAPP_SCIM_BIND_OIDC_SUBJECT requires value 1 and an enabled OIDC issuer');
   }
-  return { id, organizationId, origin, tokenHash: Buffer.from(hash, 'hex'), expiresAt, oidcIssuer: binding === '1' ? oidcConfig.issuer : null };
+  if (enroll !== undefined && enroll !== '0' && enroll !== '1') throw new Error('MONAPP_SCIM_ENROLL_MEMBERS accepts 0 or 1');
+  return { id, organizationId, origin, tokenHash: Buffer.from(hash, 'hex'), expiresAt, oidcIssuer: binding === '1' ? oidcConfig.issuer : null,
+    enrollMembers: enroll !== '0' };
 }
 
 function authorized(request, options) {
@@ -85,7 +90,7 @@ function listResponse(resources, totalResults = resources.length, startIndex = 1
   return { schemas: [scimSchemas.list], totalResults, startIndex, itemsPerPage: resources.length, Resources: resources };
 }
 
-async function readBody(request) {
+async function readBody(request, limit = bodyLimit) {
   const media = request.headersDistinct['content-type'];
   const encoding = request.headersDistinct['content-encoding'];
   if (media?.length !== 1 || !inputMedia.test(media[0].trim()) || (encoding && (encoding.length !== 1 || encoding[0].toLowerCase() !== 'identity'))) {
@@ -96,12 +101,12 @@ async function readBody(request) {
     throw new ScimError(400, 'invalidSyntax', 'La taille du corps SCIM est invalide.');
   }
   const oversized = () => new ScimError(413, undefined, 'Le corps SCIM dépasse la taille autorisée.');
-  if (declared && Number(declared[0]) > bodyLimit) throw oversized();
+  if (declared && Number(declared[0]) > limit) throw oversized();
   const chunks = [];
   let length = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > bodyLimit) throw oversized();
+    if (length > limit) throw oversized();
     chunks.push(chunk);
   }
   try { return JSON.parse(decoder.decode(Buffer.concat(chunks, length))); }
@@ -202,7 +207,7 @@ function groupPrecondition(request, response) {
 }
 
 export function createScimHandler(options, { directory, groups, allowsOrigin, endSessions, publishGroupAccess }) {
-  const scope = options && { id: options.id, organizationId: options.organizationId, oidcIssuer: options.oidcIssuer };
+  const scope = options && { id: options.id, organizationId: options.organizationId, oidcIssuer: options.oidcIssuer, enrollMembers: options.enrollMembers };
   const baseUrl = options ? `${options.origin}${basePath}` : null;
   const resources = options ? discovery(baseUrl, Boolean(groups)) : null;
 
@@ -243,12 +248,14 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
         if (method === 'GET') {
           const query = scimGroupQuery(url.searchParams);
           if (groupPrecondition(request, response)) return;
+          // The protocol lets a server return a shorter page; member lists make the longest ones.
+          if (query.includeMembers) query.count = Math.min(query.count, groupsWithMembersPerPage);
           const { rows, totalResults } = groups.list(scope, query);
           return send(response, 200, listResponse(rows.map(row => scimGroupResource(row, baseUrl, query.includeMembers)), totalResults, query.startIndex));
         }
         if (method !== 'POST') return methodNotAllowed(response, 'GET, POST');
         requireUnprojected(url);
-        const body = await readBody(request);
+        const body = await readBody(request, groupBodyLimit);
         if (!authorized(request, options)) return unauthorized(response);
         if (groupPrecondition(request, response)) return;
         const resource = scimGroupResource(groups.create(scope, scimCreateGroup(body)), baseUrl);
@@ -274,7 +281,7 @@ export function createScimHandler(options, { directory, groups, allowsOrigin, en
           groups.remove(scope, groupId, publishGroupAccess);
           return response.writeHead(204, { 'Cache-Control': 'no-store' }).end();
         }
-        const body = await readBody(request);
+        const body = await readBody(request, groupBodyLimit);
         if (!authorized(request, options)) return unauthorized(response);
         if (request.headersDistinct['if-match'] || request.headersDistinct['if-none-match']) {
           groups.read(scope, groupId, false);
