@@ -254,7 +254,10 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     const destination = properties.getByRole('link', { name: /Ouvrir le lien associé/u });
     await expect(destination).toHaveAttribute('href', drawioDocumentationUrl);
     expect(destinationRequests).toEqual([]);
-    const [popup] = await Promise.all([page.waitForEvent('popup'), destination.click()]);
+    await destination.click();
+    const warning = page.getByRole('dialog', { name: /^Ouvrir ce/u });
+    await expect(warning.locator('.link-warning__site')).toHaveText(new URL(await destination.getAttribute('href')).host);
+    const [popup] = await Promise.all([page.waitForEvent('popup'), warning.getByRole('link', { name: /^Ouvrir/u }).click()]);
     try { await expect(popup.getByText('Documentation de recette Draw.io')).toBeVisible(); }
     finally { await popup.close(); }
     expect(destinationRequests).toEqual([drawioDocumentationUrl]);

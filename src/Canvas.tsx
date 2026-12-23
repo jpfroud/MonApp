@@ -2167,6 +2167,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPins = useRef<CommentPinsHandle>(null);
+  const objectLinkLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const selectionCorner = useRef<HTMLDivElement>(null);
@@ -3049,6 +3050,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionVoteMarks(camera);
+    positionObjectLinks(camera);
     hint.current?.refresh();
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
@@ -3134,6 +3136,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  function positionObjectLinks(camera: Viewport) {
+    const layer = objectLinkLayer.current;
+    if (!layer?.firstElementChild) return;
+    const { width, height } = dimensions.current;
+    const view = sceneView(camera, width, height, 0);
+    const index = mappedObjects(interaction.current);
+    const area = current.current.navigationFrame ?? activeBoardBounds();
+    for (const element of layer.children) {
+      if (!(element instanceof HTMLElement)) continue;
+      const object = index.get(element.dataset.objectId ?? '');
+      const box = object && canvasObjectNavigable(object, index) && objectIsVisible(object, view, index, camera.zoom)
+        ? commentedBox(object, index, camera) : undefined;
+      const corner = box && { x: box.x + box.width, y: box.y + box.height };
+      // Vu de loin, un objet plus petit que son bouton ne le garde que s’il est choisi.
+      const visible = Boolean(corner && (element.hasAttribute('data-selected') || Math.max(box.width, box.height) >= 40)
+        && (!area || canvasBoundsContainPoint(area, toWorld({ x: corner.x - 1, y: corner.y - 1 }, camera))));
+      if (element.hidden === visible) element.hidden = !visible;
+      if (!box || !corner || !visible) continue;
+      const inside = box.width >= 60 && box.height >= 48;
+      const transform = `translate(${Math.round(corner.x)}px, ${Math.round(corner.y)}px) translate(-100%, ${inside ? '-100%' : '0'}) translate(${inside ? '-9px, -9px' : '0, 8px'})`;
+      if (element.style.transform !== transform) element.style.transform = transform;
+    }
+  }
+
   function positionCommentPins(camera: Viewport) {
     const known = commentAnchors.current;
     commentAnchors.current = new Map();
@@ -3175,7 +3201,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const canvas = surface.current;
     if (!canvas) return;
     const [target] = canvas.ownerDocument.elementsFromPoint(pointer.clientX, pointer.clientY)
-      .filter(element => !element.closest('.canvas-comment-pins, .comment-card'));
+      .filter(element => !element.closest('.canvas-comment-pins, .comment-card, .canvas-object-links'));
     const camera = viewport.current;
     const point = toWorld(localPoint(pointer, canvas), camera);
     if (target !== canvas || !pointInCanvas(point)) return;
@@ -3867,7 +3893,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => {
     requestDraw(false);
-  }, [props.voteMarks]);
+  }, [props.voteMarks, props.objectLinks]);
 
   useLayoutEffect(() => {
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
@@ -4338,16 +4364,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : onDropLocalImage || onDropLocalPdf;
     const acceptsBatch = files.length > 1 && files.length <= localImageDropBatchLimit && onDropLocalImageBatch
       && files.every(item => !item.type || isLocalImageType(item.type));
-    data.dropEffect = ((singleFile && acceptsType) || acceptsBatch) && localFileDropPoint(event) ? 'copy' : 'none';
+    const acceptsAddress = !files.length && !data.types.includes('Files') && data.types.includes('text/uri-list') && current.current.onDropAddress;
+    const accepted = ((singleFile && acceptsType) || acceptsBatch || acceptsAddress) && localFileDropPoint(event);
+    // Certains sites n’autorisent que le geste « lien ».
+    data.dropEffect = !accepted ? 'none' : acceptsAddress && /^link(?:Move)?$/u.test(data.effectAllowed) ? 'link' : 'copy';
   }
 
   function onLocalFileDrop(event: ReactDragEvent<HTMLCanvasElement>) {
     // A refused file or URL must not replace the board in this tab.
     event.preventDefault();
     const { files } = event.dataTransfer;
-    if (!files.length) return;
+    const address = files.length ? undefined : event.dataTransfer.getData('text/uri-list').split(/\r?\n/u).find(line => line && !line.startsWith('#'));
+    if (!files.length && !address) return;
     const point = localFileDropPoint(event);
     if (!point) return;
+    if (address) { current.current.onDropAddress?.(address, point); return; }
     if (files.length > 1) {
       current.current.onDropLocalImageBatch?.(Array.from(files), point);
       return;
@@ -5585,6 +5616,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
+    if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
     if (object.type === 'table') {
       if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
       return;
@@ -8557,6 +8589,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const object = hitTest(point);
           if (object) {
             if (object.groupId) onSelection([object.id]);
+            if (current.current.onOpenObjectLink?.(object)) return;
             if (object.type === 'table') {
               const opened = current.current.tableCells?.selection;
               const cell = canWriteCells(object) && (opened?.id !== object.id || opened.chosen)
@@ -8649,6 +8682,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           manualNavigation();
           setCamera({ ...viewport.current, y: viewport.current.y - distance }, 'command');
         }}/>}
+      {props.objectLinks && <div className="canvas-object-links" ref={objectLinkLayer} data-inert={props.tool !== 'select' && props.tool !== 'hand' || undefined}>{props.objectLinks}</div>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">

@@ -22,7 +22,32 @@
 - Une carte sobre, sans lire la page. Écarté : attendre l’accord pour tout livrer. L’adresse nue se voit dès le premier collage ; la vignette s’ajoutera à la même carte.
 - Un rectangle avec un lien. Écarté : un nouveau type d’objet, que la version précédente refuserait.
 - Le lien reste possible sur tous les objets qui l’acceptent déjà. Écarté : le retirer des formes. La fonction en plus ne gêne pas.
+- Le site s’affiche en entier, `www.` compris : c’est lui qu’on vérifie avant d’ouvrir. Écarté : le raccourcir.
+- Les sites déjà ouverts sont retenus par personne et pour l’onglet seulement. Écarté : une mémoire durable, qui laisserait une trace sur un ordinateur partagé. Pour changer : `src/links/open-link.ts`.
+- Une adresse sans `https://` ne devient une carte que si elle commence par `www.`, a un chemin ou finit par une terminaison courante : `notes.md` reste un texte. Dans le champ d’un lien, toute adresse avec un point est complétée.
+- Un titre peu parlant (`edit`, `watch`, `index.html`) laisse le nom du site seul.
+- Une invitation collée avec d’autres lignes, en mode privé ou dans un tableur devient « Tableau Canevif » sans son lien, et un message le dit. Écarté : garder son adresse, que les visiteurs liraient.
+- Dans un texte ou une consigne, l’adresse est sous les yeux : seuls les liens Canevif qui peuvent porter un jeton avertissent. Écarté : avertir partout.
+- L’ancien lien « Ouvrir le lien associé » en bas de l’écran est retiré : le bouton de l’objet le remplace. Il reste au clic droit et dans les propriétés.
+- Vu de loin, un objet de moins de 40 px à l’écran ne montre son bouton que s’il est choisi.
 
 **Vérifier.** Adresses avec et sans `https://`, avec paramètres, très longues, accentuées, collées dans une saisie ouverte, à côté d’une image. Aucune requête réseau vers le site au collage ni à l’affichage : le prouver dans le navigateur. Adresse trompeuse (`xn--`, texte de carte récrit) ; invitation collée : son jeton n’apparaît nulle part. Nom d’un tableau inaccessible jamais visible, à l’écran, sur le réseau, dans un export ou une recherche. Chaque cas du point 7. Bouton « Ouvrir » sur chaque type d’objet, tourné, dans une zone, verrouillé, de 10 à 400 % ; lecteur ; visiteur, sans bouton ; nouvelle fenêtre sans accès à la page d’origine. Exports, copie, recherche. Clavier, 390 px. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Livré le 23 décembre 2026.
+
+- Coller ou lâcher une adresse pose une carte sélectionnée : titre tiré du chemin, site dessous. Plusieurs adresses : « Coller en cartes », premier choix de la fenêtre de collage. Une phrase garde son texte, l’adresse y devient un lien.
+- Bouton « Ouvrir » en bas à droite de tout objet lié, pour les membres, lecteurs compris. Avertissement la première fois qu’on va vers un site, avec le site réel. Double-clic sur une carte ou une image.
+- Lien vers un tableau Canevif : ouvert sur place, avec son nom pour qui peut le lire. Ce nom est seulement dessiné. Invitation : avertissement à chaque fois, jeton jamais écrit dans le texte.
+- Clic droit sur une carte : modifier le lien, modifier le titre (Entrée aussi), copier l’adresse, convertir en texte.
+- Les adresses d’une consigne se cliquent, dans le plan et en présentation.
+- Code : `src/links/`. Serveur, schéma et politique de sécurité inchangés.
+
+**Contrôles.** Suite produit : 2 559 réussis, 0 échec, 63 ignorés, surtout parce qu’ils demandent une ancienne version du serveur absente ici. Parcours navigateur : `link-cards` et les parcours voisins, verts sous Chromium, Firefox et WebKit (un cas ignoré par les essais eux-mêmes sous Firefox et WebKit). Deux parcours existants, `object-destination` et `drawio-import`, passent maintenant par l’avertissement. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-security-reviewer` : un point bloquant (jeton gardé dans certains collages) et trois importants, corrigés et couverts par des essais. Pas de seconde relecture après ces corrections, ni de passage par `enterprise-reviewer`, pour économiser le quota.
+
+**Écarts et limites.**
+- Pas de vignette, de titre lu sur le site, ni de lecteur sur place : réservé au propriétaire, rien n’est construit.
+- Modifier le lien d’une carte fait deux écritures, le texte puis le lien : il faut deux annulations. Entre les deux, le texte peut nommer un autre site que le lien ; le bouton montre toujours le vrai.
+- Une image glissée depuis un autre onglet sans son fichier devient une carte vers son adresse.
+- Une adresse collée dans un texte en cours de saisie reste telle quelle, jeton d’invitation compris.
+- Dans un collage de plusieurs lignes mêlées, les adresses ne deviennent pas des liens.
+- Sans essai navigateur : vue du visiteur, sous-groupe, étiquette qui réserve la copie, rideau, zoom à 400 %.

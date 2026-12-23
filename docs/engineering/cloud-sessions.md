@@ -55,6 +55,18 @@ Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quot
 3. La session parente vérifie sur GitHub que tout est arrivé et que plus rien ne tourne, puis prévient le propriétaire.
 4. À « REPRISE » : repartir de la branche à jour, appliquer le correctif, le supprimer dans le même commit, continuer. Sept sessions au plus, les plus proches de la fin d’abord.
 
+## Consigne commune des lots
+
+Toute sous-session de lot la suit. La consigne d’ouverture n’ajoute que le lot, ses priorités et les sessions voisines ; en cas de conflit, elle prévaut.
+
+**Du propriétaire.** « Arrête de t’arrêter et de me poser des questions. Je veux que tu continues en autonomie. S’il y a des choix à faire, tu prends le choix recommandé et tu traces ça plus tard. » Les choix vont dans « Décisions prises en autonomie » de la fiche. Mêmes fonctions, emplacements et gestes que Mural, d’après son aide publique ; visuels originaux.
+
+**Interdits.** Fusionner la PR, déployer, toucher à des données réelles, activer une option éteinte par défaut, dépenser, se connecter à Mural. Le dépôt est public : aucun secret, aucune adresse personnelle. Ce que la fiche réserve au propriétaire se note sans se construire.
+
+**Travailler avec les autres.** Code nouveau dans ses propres fichiers, simple branchement dans `src/App.tsx`, `src/Canvas.tsx` et `server/store.mjs`. Un push par tranche verte, après fusion de la branche, sans rebase ni force-push, en gardant les deux intentions et les fins de ligne. Pas de push pour de la documentation seule. Changer le schéma SQLite demande l’accord de la session parente, par message. Ne pas toucher à `current.md`, `decisions.md` ni au tableau des lots ; ne pas s’abonner à la PR. À « PAUSE » : enregistrer, pousser, s’arrêter.
+
+**Contrôles et fin.** Lire seulement les fichiers utiles. Un essai par comportement, sous les trois moteurs pour les fichiers touchés ; aucun essai affaibli ; suites entières laissées à la CI. Écrans regardés à 1440 et 390 px. Une relecture à la fin par `enterprise-reviewer`, ou `enterprise-security-reviewer` si les droits, le contenu privé, les visiteurs ou un envoi réseau sont touchés : corriger le bloquant et l’important, noter le reste. Compléter la fiche et la tâche, envoyer huit lignes au plus à `@parent`, s’arrêter. Si le lot n’est pas fini vers 150 000 jetons : section « Reprise » dans la fiche, push, compte rendu.
+
 ## Choisir l’effort
 
 Règle du propriétaire (22 décembre 2026) : la session parente décide de l’effort de chaque lot. Elle ne laisse jamais le réglage par défaut faute d’avoir choisi. Elle inscrit son choix dans la colonne « Effort » de `tasks.md` avant d’ouvrir la sous-session, et le dit au propriétaire.
@@ -63,7 +75,7 @@ Règle du propriétaire (22 décembre 2026) : la session parente décide de l’
 
 Pour consommer moins :
 
-- cinq sous-sessions actives au plus, et un relais vers 150 000 jetons ;
+- sept sous-sessions actives au plus, et un relais vers 150 000 jetons (mesuré le 23 décembre : environ un point de quota par heure à cinq sessions en `medium`) ;
 - essais ciblés en local ; la CI joue les suites entières ;
 - une relecture par lot, corrections bloquantes et importantes seulement, le reste dans la fiche ; relecture de sécurité dès que les droits, le contenu privé ou les visiteurs sont touchés ;
 - pas de session d’intégration permanente : la session parente lit la CI et ouvre une session courte en cas d’échec.
