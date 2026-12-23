@@ -1,4 +1,5 @@
 import { personalInvite } from './general-access.mjs';
+import { invitationId } from './board-invitees.mjs';
 import { RequestError } from './validation.mjs';
 
 const isOwner = role => role === 'owner';
@@ -8,6 +9,8 @@ export function createBoardSharing(db, { requireBoard, members, canJoinBoard, up
   const expire = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const cancelOne = db.prepare('DELETE FROM board_invites WHERE board_id = ? AND token_hash = ?');
   const cancelAll = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+
+  const inviteHashes = db.prepare(`SELECT token_hash FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
 
   return {
     /** N’ajoute jamais personne : sans accès direct, la réponse ne dit rien d’un compte. */
@@ -25,11 +28,12 @@ export function createBoardSharing(db, { requireBoard, members, canJoinBoard, up
       });
     },
     /** Annule une invitation, ou toutes celles du tableau. Rend leur nombre : 0 si elles ont servi ou expiré. */
-    cancelInvites(boardId, userId, tokenHash, principal) {
+    cancelInvites(boardId, userId, { tokenHash, id } = {}, principal) {
       return transaction(() => {
         requireBoard(boardId, userId, isOwner, principal);
         expire.run(Date.now());
-        const { changes } = tokenHash === undefined ? cancelAll.run(boardId) : cancelOne.run(boardId, tokenHash);
+        const target = id === undefined ? tokenHash : inviteHashes.all(boardId).find(row => invitationId(row.token_hash) === id)?.token_hash ?? '';
+        const { changes } = target === undefined ? cancelAll.run(boardId) : cancelOne.run(boardId, target);
         for (let index = 0; index < changes; index++) recordEvent(boardId, 'board.invite.cancelled', userId);
         return Number(changes);
       });

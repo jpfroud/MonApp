@@ -90,18 +90,23 @@ async function issue(preview, owner, origin, appOrigin, live = false) {
   const output = preview.getByRole('textbox', { name: 'Code d’intégration', exact: true });
   await expect(output).toBeVisible();
   const snippet = await output.inputValue();
-  const embedded = await owner.evaluate(source => {
+  const embedded = await owner.evaluate(({ source, live }) => {
     const template = document.createElement('template');
     template.innerHTML = source;
     const nodes = template.content.children;
     const entry = nodes.item(0);
-    if (nodes.length !== 1 || entry?.tagName !== 'IFRAME') return null;
+    if (nodes.length !== (live ? 2 : 1) || entry?.tagName !== 'IFRAME') return null;
+    if (live) {
+      // Sous le cadre, l’adresse du tableau et rien d’autre : ni jeton, ni fragment.
+      const link = new URL(nodes.item(1).querySelector('a').getAttribute('href'));
+      if (link.origin !== location.origin || link.pathname !== '/' || link.hash || [...link.searchParams.keys()].join() !== 'board') return null;
+    }
     const attributes = entry.getAttributeNames().sort();
     if (attributes.join(',') !== 'height,loading,referrerpolicy,sandbox,src,title,width') return null;
     if (entry.title !== 'Tableau Canevif' || entry.getAttribute('sandbox') !== 'allow-scripts allow-same-origin'
       || entry.getAttribute('referrerpolicy') !== 'no-referrer' || entry.getAttribute('loading') !== 'lazy') return null;
     return entry.getAttribute('src');
-  }, snippet);
+  }, { source: snippet, live });
   expect(typeof embedded === 'string').toBe(true);
   const target = new URL(embedded);
   const prefix = live ? '/embed/live/' : '/embed/';
@@ -356,7 +361,12 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
       await button(owner, 'Intégrer le tableau en direct').click();
       return owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     }
-    const dialog = await manage();
+    // Le même réglage s’ouvre depuis Partager.
+    await owner.locator('#share-board').click();
+    const sharing = owner.getByRole('dialog', { name: 'Partager le tableau' });
+    await sharing.getByText('Réglages avancés', { exact: true }).click();
+    await button(sharing, 'Intégrer le tableau').click();
+    const dialog = owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     const publication = await issue(dialog, owner, allowedOrigin, appOrigin, true);
     allowedSite.setEmbed(publication.snippet);
     otherSite.setEmbed(publication.snippet);

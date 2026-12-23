@@ -119,7 +119,9 @@ test('the organization publishes a draft, future boards get its default, and a d
     await button(first, 'Enregistrer le niveau').click();
     await expect(first).toHaveCount(0);
     await expect(badge(reader)).toHaveText('Restreint');
-    const readOnly = await openClassification(reader);
+    // Un clic sur l’étiquette mène au même réglage.
+    await badge(reader).click();
+    const readOnly = reader.getByRole('dialog', { name: classificationTitle, exact: true });
     const displayed = readOnly.getByRole('combobox', { name: 'Niveau', exact: true });
     await expect(displayed).toHaveValue('restricted');
     await expect(displayed).toBeDisabled();

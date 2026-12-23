@@ -106,6 +106,15 @@ export function visitorLinkIssue(input) {
     role, noteComments, maxSessions };
 }
 
+/** Durée comptée à partir de maintenant ; phrase remplacée, posée, ou retirée par `null`. */
+export function visitorLinkChange(input) {
+  const { durationHours, passphrase, ...rest } = requireRecord(input);
+  if (Object.keys(rest).length || (durationHours === undefined) === (passphrase === undefined)
+    || (durationHours !== undefined && !durations.has(durationHours))) throw invalid('Réglage du lien visiteur invalide.');
+  return { lifetime: durationHours === undefined ? undefined : durationHours * oneHour,
+    passphrase: typeof passphrase === 'string' ? visitorPassword(passphrase, { creating: true }) : passphrase };
+}
+
 export function visitorLinkRedemption(input) {
   const { token, passphrase } = requireRecord(input);
   if (Object.keys(input).some(key => !['token', 'passphrase'].includes(key)) || typeof token !== 'string' || !tokenPattern.test(token)) {
@@ -393,11 +402,16 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   const insertContribution = db.prepare('INSERT INTO board_visitor_contribution_links (link_id) VALUES (?)');
   const insertCapacity = db.prepare('INSERT INTO board_visitor_link_capacities (link_id, max_sessions) VALUES (?, ?)');
   const insertSession = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+  const setExpiry = db.prepare('UPDATE board_visitor_links SET expires_at = ? WHERE id = ?');
+  const setSecret = db.prepare(`INSERT INTO board_visitor_link_secrets (link_id, salt, digest) VALUES (?, ?, ?)
+    ON CONFLICT (link_id) DO UPDATE SET salt = excluded.salt, digest = excluded.digest`);
+  const deleteLinkSessions = db.prepare('DELETE FROM board_visitor_sessions WHERE link_id = ?');
   const deleteLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND id = ?');
   const deleteBoard = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ?');
   const deleteOwner = db.prepare('DELETE FROM board_visitor_links WHERE owner_id = ?');
   const deleteSession = db.prepare('DELETE FROM board_visitor_sessions WHERE token_hash = ?');
-  const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ?');
+  // Un lien prolongé survit aux visites de sa première durée : elles ne prennent plus de place.
+  const sessionCount = db.prepare('SELECT count(*) AS total FROM board_visitor_sessions WHERE link_id = ? AND expires_at > ?');
   const deleteExpiredBoardLink = db.prepare('DELETE FROM board_visitor_links WHERE board_id = ? AND expires_at <= ?');
   const deleteExpiredLinks = db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
     SELECT id FROM board_visitor_links WHERE expires_at <= ? ORDER BY expires_at, id LIMIT 50)`);
@@ -573,7 +587,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       hash('organization-link', token), hash('organization-protected-link', token),
       hash('organization-contribution-link', token), hash('organization-protected-contribution-link', token), time);
     if (!row || (row.contribution && !contributionEnabled)
-      || row.token_hash !== hash(linkDomain(row.contribution, row.salt, row.organization_id), token)
+      // Un lien créé sans phrase peut en recevoir une ensuite. L’inverse reste fermé : un lien protégé sans sa phrase n’ouvre rien.
+      || (row.token_hash !== hash(linkDomain(row.contribution, row.salt, row.organization_id), token)
+        && !(row.salt && row.token_hash === hash(linkDomain(row.contribution, false, row.organization_id), token)))
       || !authorizedLocation(row, row.id, row.board_id)) throw notAvailable();
     return row;
   }
@@ -768,6 +784,14 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     }, 'DEFERRED');
   }
 
+  function ownedLink(boardId, actorId, linkId, principal) {
+    authorizeOwner(boardId, actorId, 'read', principal);
+    const row = boardLink.get(boardId, now());
+    if (row?.id !== linkId) throw new RequestError(409, 'visitor_link_changed', 'Ce lien a changé entre-temps. Actualisez le lien visiteur.');
+    if (row.contribution) authorizeOwner(boardId, actorId, 'contribute', principal);
+    return row;
+  }
+
   return {
     eligible,
     current(boardId, actorId, principal) {
@@ -802,6 +826,23 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         return { link: linkSummary(link), token };
       });
     },
+    requireLink(boardId, actorId, linkId, principal) { transaction(() => ownedLink(boardId, actorId, linkId, principal), 'DEFERRED'); },
+    /** Même adresse, nouveau réglage. Une nouvelle phrase ferme les visites en cours : chacun la saisit. */
+    change(boardId, actorId, linkId, { lifetime, secret }, principal) {
+      return transaction(() => {
+        const row = ownedLink(boardId, actorId, linkId, principal);
+        const expiresAt = lifetime === undefined ? row.expires_at : now() + lifetime;
+        if (lifetime !== undefined) setExpiry.run(expiresAt, linkId);
+        // L’empreinte de l’adresse dit si le lien est né protégé, et l’adresse n’est pas connue ici.
+        if (secret === null) throw new RequestError(409, 'visitor_link_replacement_required', 'Pour retirer la phrase secrète, créez un nouveau lien.');
+        if (secret) {
+          setSecret.run(linkId, secret.salt, secret.digest);
+          deleteLinkSessions.run(linkId);
+        }
+        return linkSummary({ ...row, expires_at: expiresAt, protected: row.protected || Boolean(secret),
+          noteComments: row.contribution && visitorComments.permitted(linkId) });
+      });
+    },
     revoke(boardId, actorId, linkId, principal) {
       return transaction(() => {
         authorizeOwner(boardId, actorId, 'read', principal);
@@ -831,7 +872,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         if (link.salt && (verified?.linkId !== link.id || verified.salt !== link.salt || verified.digest !== link.digest)) {
           throw visitorPassphraseRequired();
         }
-        if (sessionCount.get(link.id).total >= (link.max_sessions ?? standardSessionLimit)) {
+        if (sessionCount.get(link.id, time).total >= (link.max_sessions ?? standardSessionLimit)) {
           throw new RequestError(429, 'visitor_session_limit', 'Ce lien a atteint le nombre maximal de sessions actives.');
         }
         const session = freshToken();

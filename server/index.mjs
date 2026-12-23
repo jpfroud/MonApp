@@ -5,6 +5,8 @@ import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accessRequestDecision, accessRequestRole } from './access-requests.mjs';
+import { profileInput } from './account-profile.mjs';
+import { inviteeQuery, invitationId, invitationLifetime, isInvitationId } from './board-invitees.mjs';
 import { votingAction, votingSessionId } from './voting.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
@@ -93,7 +95,7 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorEditsCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEditsCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
@@ -152,6 +154,15 @@ function departurePrincipal(request, user, sessionHash) {
   const principal = organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin: true });
   if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
     throw new RequestError(403, 'membership_account_changed', 'Le compte actif a changé. Rouvrez cette page pour continuer.');
+  }
+  return principal;
+}
+
+/** Son propre compte : l’en-tête évite qu’une page ouverte change celui qui l’a remplacé. */
+function accountPrincipal(request, user, sessionHash) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin: true });
+  if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+    throw new RequestError(403, 'account_changed', 'Le compte actif a changé. Rouvrez votre profil.');
   }
   return principal;
 }
@@ -487,6 +498,7 @@ export function createMonAppServer({
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
+  const limitPeople = createVisitorRateLimits({ reads: 120 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
@@ -1072,6 +1084,25 @@ export function createMonAppServer({
       endSessions(ended);
       return json(response, 200, { endedCount: ended.length });
     }
+    if (path === '/api/auth/profile' && !url.search) {
+      const principal = accountPrincipal(request, user, hash);
+      if (method === 'GET') return json(response, 200, store.accountProfile.read(user.id, hash));
+      if (method === 'PATCH') {
+        limitPeople('issue', user.id);
+        const name = profileInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const { user: renamed, changed, boardIds } = store.accountProfile.rename(user.id, hash, name);
+        if (changed) live.renameAccount(user.id, name, boardIds);
+        return json(response, 200, { user: renamed });
+      }
+      return failNotFound();
+    }
+    if (path === '/api/auth/password' && method === 'PUT' && !url.search) {
+      accountPrincipal(request, user, hash);
+      const ended = await auth.changePassword(request, await readJson(request, false, 4096));
+      endSessions(ended);
+      return json(response, 200, { endedCount: ended.length });
+    }
     if (path === '/api/search' && method === 'POST') {
       const principal = libraryPrincipal(request, user, hash);
       const { query } = await readJson(request, false, 2048);
@@ -1401,7 +1432,11 @@ export function createMonAppServer({
     }
     if (path === '/api/notifications' && method === 'GET') {
       const principal = notificationPrincipal(request, user, hash);
-      return json(response, 200, store.notifications.list(user.id, notificationQuery(url.searchParams), principal));
+      const query = notificationQuery(url.searchParams);
+      const page = store.notifications.list(user.id, query, principal);
+      // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
+      const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
+      return json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }) });
     }
     const notificationMatch = /^\/api\/notifications\/([^/]+)$/.exec(path);
     if (notificationMatch && method === 'PATCH') {
@@ -1883,7 +1918,7 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberRoleChanges: true, generalAccess: true,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, memberRoleChanges: true, generalAccess: true,
             ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
             // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
@@ -1938,6 +1973,23 @@ export function createMonAppServer({
           live.publishNotifications(notificationRecipients, boardId);
           return json(response, 200, { members });
         }
+        if (itemId === 'members' && method === 'POST' && !url.search) {
+          requireBoardAccount(principal, user.id);
+          const { userId: memberId, role, ...rest } = await readJson(request, false, 1_024);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(rest).length || !roles.has(role)) throw invalid('Rôle de partage invalide.');
+          const result = store.boardInvitees.add(boardId, user.id, identifier(memberId), role, principal);
+          if (!result.already) live.refreshMembers(boardId);
+          return json(response, 200, result);
+        }
+        // Le texte cherché voyage dans le corps : une adresse se retrouve dans les journaux du proxy.
+        if (itemId === 'candidates' && method === 'POST' && !url.search) {
+          requireBoardAccount(principal, user.id);
+          limitPeople('read', user.id);
+          const query = inviteeQuery(await readJson(request, false, 1_024));
+          requirePrincipalSession(request, principal);
+          return json(response, 200, { people: store.boardInvitees.search(boardId, user.id, query, principal) });
+        }
         break;
       }
       case 'group-grants': {
@@ -1980,22 +2032,27 @@ export function createMonAppServer({
       case 'invite':
         if (method === 'POST' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
-          const { role } = await readJson(request);
+          const { role, durationHours } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
           const token = randomBytes(32).toString('hex');
-          const expiry = Date.now() + inviteLifetime;
+          const expiry = Date.now() + invitationLifetime(durationHours);
           store.createInvite(boardId, user.id, role, inviteDigest(token), expiry, principal);
-          return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
+          return json(response, 201, { token, id: invitationId(inviteDigest(token)), expiresAt: new Date(expiry).toISOString() });
+        }
+        if (method === 'GET' && !itemId && !url.search) {
+          const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+          requireBoardAccount(principal, user.id);
+          return json(response, 200, { invitations: store.boardInvitees.invitations(boardId, user.id, principal) });
         }
         if (method === 'DELETE' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
           requireBoardAccount(principal, user.id);
           // Le jeton voyage dans le corps : une adresse se retrouve dans les journaux du proxy.
-          const { token, ...rest } = await readJson(request, true, 256);
+          const { token, id, ...rest } = await readJson(request, true, 256);
           requirePrincipalSession(request, principal);
-          if (Object.keys(rest).length || token !== undefined && (typeof token !== 'string' || !/^[a-f0-9]{64}$/u.test(token))) throw invalid('Invitation invalide.');
-          return json(response, 200, { cancelled: store.boardSharing.cancelInvites(boardId, user.id, token === undefined ? undefined : inviteDigest(token), principal) });
+          if (Object.keys(rest).length || id !== undefined && (token !== undefined || !isInvitationId(id)) || token !== undefined && (typeof token !== 'string' || !/^[a-f0-9]{64}$/u.test(token))) throw invalid('Invitation invalide.');
+          return json(response, 200, { cancelled: store.boardSharing.cancelInvites(boardId, user.id, { id, tokenHash: token === undefined ? undefined : inviteDigest(token) }, principal) });
         }
         break;
       case 'visitor-link': {
@@ -2028,6 +2085,21 @@ export function createMonAppServer({
           }
           return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role,
             { principal, expectedBasis, noteComments, maxSessions }));
+        }
+        if (method === 'PATCH' && itemId) {
+          requireCanonicalOrigin(request, visitorOrigin);
+          const linkId = identifier(segment(itemId));
+          const { lifetime, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
+          requirePrincipalSession(request, principal);
+          limitVisitors('issue', user.id);
+          // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
+          store.visitorLinks.requireLink(boardId, user.id, linkId, principal);
+          const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
+          if (response.destroyed) return;
+          requirePrincipalSession(request, principal);
+          const link = store.visitorLinks.change(boardId, user.id, linkId, { lifetime, secret }, principal);
+          visitorLive?.invalidate();
+          return json(response, 200, { link });
         }
         if (method === 'DELETE' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
