@@ -12,6 +12,14 @@ export const figureShapes = Object.freeze({
   'bubble-round-left': 'ellipse', 'bubble-round-right': 'ellipse',
   'bubble-square-left': 'rounded-rectangle', 'bubble-square-right': 'rounded-rectangle',
   'bubble-thought-left': 'ellipse', 'bubble-thought-right': 'ellipse',
+  terminator: 'rounded-rectangle', document: 'rectangle', documents: 'rectangle', 'internal-storage': 'rectangle', subprocess: 'rectangle',
+  'manual-operation': 'trapezoid', 'manual-input': 'parallelogram', display: 'hexagon', 'off-page': 'rectangle', delay: 'rounded-rectangle',
+  or: 'ellipse', junction: 'ellipse', merge: 'triangle', sort: 'diamond', collate: 'diamond', 'stored-data': 'rounded-rectangle', 'direct-data': 'rounded-rectangle',
+  brackets: 'rectangle', braces: 'rectangle',
+  // Une flèche dans le mauvais sens tromperait : seule celle qui va vers la droite garde une flèche.
+  'arrow-left': 'rectangle', 'arrow-up': 'rectangle', 'arrow-down': 'rectangle', 'arrow-both': 'rectangle', 'arrow-up-down': 'rectangle',
+  'arrow-turn': 'rectangle', 'arrow-return': 'rectangle', 'arrow-tag': 'block-arrow',
+  ribbon: 'rectangle', 'banner-wave': 'rectangle', 'banner-notched': 'rectangle',
 });
 
 export const lineLookFields = Object.freeze(['startTip', 'endTip', 'dashGap', 'bend']);

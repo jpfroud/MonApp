@@ -17447,8 +17447,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const { shape, w, h } = choice;
     return canvasPlacement.current?.place({ w, h, refusal: 'Déposez la forme à l’intérieur du canevas.',
-      create: origin => createFromPanel({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...shapeCreation(shape),
-        ...memberShapeStyle }) }, position, commit);
+      create: origin => createFromPanel({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...memberShapeStyle,
+        ...shapeCreation(shape) }) }, position, commit);
   };
 
   function placeImageObject(image: { url: string; label: string; w: number; h: number }, bare: boolean, refusal: string,

@@ -1,16 +1,11 @@
 import { figureShapes, shownFigure } from '../server/drawing-looks.mjs';
+import { addedFigures, arc, mirrored, type FigureDetail, type FigureDrawing, type Vertex } from './figure-paths.ts';
 import type { BoardObject, DrawnShape, Figure, ShapeKind } from './model';
 
-type Vertex = readonly [x: number, y: number];
-/** Trait dessiné à l’intérieur ou à côté du contour ; `closed` se remplit comme la forme. */
-export type FigureDetail = { points: readonly Vertex[]; closed: boolean };
+export type { FigureDetail } from './figure-paths.ts';
 
-const arc = (x: number, y: number, rx: number, ry: number, from: number, to: number, steps: number): Vertex[] =>
-  Array.from({ length: steps + 1 }, (_, step) => {
-    const angle = (from + (to - from) * step / steps) * Math.PI / 180;
-    return [x + rx * Math.cos(angle), y + ry * Math.sin(angle)];
-  });
-const mirrored = (points: readonly Vertex[]): Vertex[] => points.map(([x, y]) => [1 - x, y]);
+const added = <Part,>(part: (drawing: FigureDrawing) => Part) =>
+  Object.fromEntries(Object.entries(addedFigures).map(([figure, drawing]) => [figure, part(drawing)])) as Record<keyof typeof addedFigures, Part>;
 
 /** Bosses réparties autour d’une ellipse, ramenées à la boîte : largeur entière, hauteur donnée. */
 function puffs(count: number, height: number): Vertex[] {
@@ -41,6 +36,7 @@ export const figureVertices: Readonly<Record<Figure, readonly Vertex[]>> = {
   'bubble-round-left': roundBubble, 'bubble-round-right': mirrored(roundBubble),
   'bubble-square-left': squareBubble, 'bubble-square-right': mirrored(squareBubble),
   'bubble-thought-left': thought, 'bubble-thought-right': mirrored(thought),
+  ...added(({ outline }) => outline),
 };
 
 const thoughtDots: readonly FigureDetail[] = [arc(0.24, 0.87, 0.06, 0.055, 0, 360, 20), arc(0.12, 0.965, 0.035, 0.032, 0, 360, 16)]
@@ -49,6 +45,7 @@ export const figureDetails: Readonly<Partial<Record<Figure, readonly FigureDetai
   cylinder: [{ points: arc(0.5, rim, 0.5, rim, 180, 0, 24), closed: false }],
   'bubble-thought-left': thoughtDots,
   'bubble-thought-right': thoughtDots.map(({ points }) => ({ points: mirrored(points), closed: true })),
+  ...added(({ details = [] }) => details),
 };
 
 const roundArea = [0.15, 0.13, 0.7, 0.56] as const;
@@ -59,7 +56,11 @@ export const figureTextAreas = {
   'bubble-round-left': roundArea, 'bubble-round-right': roundArea,
   'bubble-square-left': squareArea, 'bubble-square-right': squareArea,
   'bubble-thought-left': thoughtArea, 'bubble-thought-right': thoughtArea,
+  ...added(({ text }) => text),
 };
+
+/** Crochets et accolades : le contour se remplit sans se tracer. */
+export const bareFigure = (shape: string | undefined) => shape !== undefined && Boolean((addedFigures as Record<string, FigureDrawing | undefined>)[shape]?.bare);
 
 /** Forme à dessiner : la silhouette quand elle vaut encore, sinon la forme enregistrée. */
 export function shownShape(object: Pick<BoardObject, 'type' | 'shape' | 'figure'>): DrawnShape | undefined {
@@ -74,5 +75,6 @@ export function shapeFields(shape: DrawnShape, previous: Pick<BoardObject, 'figu
   return { shape, ...(previous.figure !== undefined && { figure: null }) };
 }
 
-/** Les mêmes, pour un nouvel objet. */
-export const shapeCreation = (shape: DrawnShape): { shape: ShapeKind; figure?: Figure } => isFigure(shape) ? { shape: figureShapes[shape], figure: shape } : { shape };
+/** Les mêmes, pour un nouvel objet ; des crochets laissent voir le tableau. */
+export const shapeCreation = (shape: DrawnShape): { shape: ShapeKind; figure?: Figure; fill?: string } => isFigure(shape)
+  ? { shape: figureShapes[shape], figure: shape, ...(bareFigure(shape) && { fill: '#ffffff00' }) } : { shape };
