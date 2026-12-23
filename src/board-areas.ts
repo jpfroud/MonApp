@@ -1,5 +1,5 @@
-import { connectionLineBounds } from './connection-line';
-import { areaScene, placedMembers, type AreaScene } from './frame-layout';
+import { connectionLineBounds } from './connection-line.ts';
+import { areaScene, placedMembers, type AreaScene } from './frame-layout.ts';
 import type { BoardObject } from './model';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 

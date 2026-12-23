@@ -182,6 +182,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const votingScope = connection?.scope ?? snapshotRead?.scope;
   const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
   const voting = useVoting(votingAccess);
+  const { changed: votingChanged } = voting;
+  const observeRoom = connection?.observe;
+  useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') votingChanged(); }), [observeRoom, votingChanged]);
   const voteMarks = useMemo(() => {
     if (!voting.joined) return voting.closed ? new Map(voting.closed.entries.map(entry => [entry.objectId, entry.count])) : undefined;
     const counts = new Map<string, number>();

@@ -71,6 +71,11 @@
 .share-anyone-icon { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 50%; background: #e9f1f6; color: #3c5a70; }
 .share-anyone-address { display: grid; width: 100%; gap: 4px; color: #45637c; font-size: 12px; font-weight: 600; }
 .share-anyone-address input { width: 100%; padding: 6px 9px; background: #f8fbfc; font-size: 12px; }
+.share-advanced-content[hidden] { display: none; }
+.share-tabs { display: flex; gap: 2px; border-bottom: 1px solid #e6eef3; }
+.share-tabs button { min-height: 44px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #536b7e; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.share-tabs button[aria-selected="true"] { border-bottom-color: currentColor; color: #263d51; }
+.share-advanced-content > section:first-child { padding-top: 0; border-top: 0; }
 .share-advanced-content > section + section { padding-top: 12px; border-top: 1px solid #e6eef3; }
 .share-link-settings, .share-single-use, .share-list, .share-embed, .share-link-passphrase { display: grid; justify-items: start; gap: 8px; }
 .share-link-options { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }

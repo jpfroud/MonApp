@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestVoting, VotingRequestError, type VisitorVotingResults, type VotingAccess, type VotingAction, type VotingState } from './voting-api';
 
 type Session = {
@@ -7,6 +7,8 @@ type Session = {
   mutation: number;
   writing: boolean;
   refresh: () => void;
+  /** Le serveur annonce un début ou une fin : une lecture déjà partie peut l’ignorer, une autre la suit. */
+  changed: () => void;
 };
 /** Bulletin voulu par la personne, envoyé un à la fois avec la version que le serveur connaît. */
 type Draft = { roundId: string; votes: string[]; version: number; sending: boolean;
@@ -14,6 +16,9 @@ type Draft = { roundId: string; votes: string[]; version: number; sending: boole
   unanswered?: string[];
   /** Envois sans réponse d’affilée, et moment du prochain : une panne ne reçoit pas de rafale. */
   failures?: number; retryAt?: number };
+
+/** Une salle entière reçoit le signal ensemble : ses lectures se répartissent sur ce délai. */
+const signalSpread = 120;
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 /** Panne passagère du réseau ou du serveur, à distinguer d’un refus. */
@@ -40,6 +45,9 @@ export function useVoting(access: VotingAccess | null) {
   const [joinedId, setJoinedId] = useState<string>();
   const [ended, setEnded] = useState<{ id: string; name: string; joined: boolean; unconfirmed: boolean }>();
   const [closed, setClosed] = useState<VisitorVotingResults | null>(null);
+  /** Résultats montrés à un visiteur : relus au signal, car le vote a pu être effacé. */
+  const shownClosed = useRef<string>(undefined);
+  shownClosed.current = closed?.id;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -76,7 +84,11 @@ export function useVoting(access: VotingAccess | null) {
         draft.current = { roundId: active.id, votes: active.mine.votes, version: active.mine.version, sending: false };
         keepMine(active.mine.votes);
       }
-    } else keepMine([]);
+    } else {
+      keepMine([]);
+      // Un vote effacé n’a plus de résultat à ouvrir.
+      if (next.last !== undefined) setEnded(shown => shown && next.last?.id !== shown.id ? undefined : shown);
+    }
     if (next.closed) setClosed(next.closed);
     setState(shown => same(shown, next) ? shown : next);
   }
@@ -94,12 +106,24 @@ export function useVoting(access: VotingAccess | null) {
     followed.current = undefined;
     if (!stable) return;
     const read = stable;
-    const current: Session = { abort: new AbortController(), mutation: 0, writing: false, refresh };
+    const current: Session = { abort: new AbortController(), mutation: 0, writing: false, refresh, changed };
     session.current = current;
     let schedule = 0;
     let reading = false;
     let failures = 0;
+    let stale = false;
+    let recheck = false;
 
+    function changed() {
+      recheck = true;
+      if (reading) {
+        stale = true;
+        return;
+      }
+      if (current.writing) return;
+      window.clearTimeout(schedule);
+      schedule = window.setTimeout(refresh, Math.random() * signalSpread);
+    }
     function refresh() {
       window.clearTimeout(schedule);
       if (current.abort.signal.aborted || reading || current.writing) return;
@@ -107,16 +131,22 @@ export function useVoting(access: VotingAccess | null) {
     }
     async function poll() {
       reading = true;
+      stale = false;
       const { mutation } = current;
       let delay = document.hidden ? 10_000 : lastActive.current ? 2_000 : 3_000;
       try {
-        const visitorRound = read.path.startsWith('/api/visitors/') && followed.current;
+        const visitorRound = read.path.startsWith('/api/visitors/') && (followed.current || recheck && shownClosed.current);
+        recheck = false;
         const result = await requestVoting(visitorRound ? { ...read, path: `${read.path}?session=${visitorRound}` } : read, current.abort.signal);
         failures = 0;
         if (current.abort.signal.aborted || mutation !== current.mutation) return;
         // Les totaux d’un vote terminé ne se relisent pas à chaque tour.
         if (!result.active && visitorRound) followed.current = undefined;
         receive(result);
+        if (visitorRound && !result.active && !result.closed) {
+          setClosed(null);
+          setEnded(undefined);
+        }
       } catch (failure) {
         if (current.abort.signal.aborted || mutation !== current.mutation) return;
         failures += 1;
@@ -131,7 +161,7 @@ export function useVoting(access: VotingAccess | null) {
         } else delay = Math.min(15_000, 2_000 * 2 ** (failures - 1));
       } finally {
         reading = false;
-        if (!current.abort.signal.aborted && !current.writing) schedule = window.setTimeout(refresh, delay);
+        if (!current.abort.signal.aborted && !current.writing) schedule = window.setTimeout(refresh, stale ? Math.random() * signalSpread : delay);
       }
     }
     refresh();
@@ -248,8 +278,10 @@ export function useVoting(access: VotingAccess | null) {
     } finally { setBusy(false); }
   }
 
+  const changed = useCallback(() => session.current?.changed(), []);
   const round = state?.active ?? null;
   return {
+    changed,
     available: Boolean(path && state), state, round, mine, ended, closed, error, busy,
     joined: Boolean(round && joinedId === round.id),
     join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),

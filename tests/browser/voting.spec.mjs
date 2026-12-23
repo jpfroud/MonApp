@@ -558,3 +558,48 @@ test('a traced part limits the vote, a click on its own mark gives a vote back, 
     await expect(results).toContainText('Aucun vote terminé');
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
+
+test('a vote starts, ends and shows its results on the other pages without waiting for the next reading', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(60_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, path, account } = await openVote(browser, '1440', cleanup);
+    // L’heure où le vote paraît puis disparaît se prend dans la page : l’essai lui-même ne la retarde pas.
+    for (const view of [member, visitor]) await view.evaluate(() => {
+      window.voteSeen = [];
+      // Sans la relecture périodique, toutes les deux ou trois secondes, seul le signal du serveur peut montrer le vote.
+      const wait = window.setTimeout.bind(window);
+      window.setTimeout = (run, delay, ...input) => delay === 2000 || delay === 3000 ? 0 : wait(run, delay, ...input);
+      let shown = false;
+      new MutationObserver(() => {
+        const now = Boolean(document.querySelector('[aria-label="Vote en cours"]'));
+        if (now !== shown) window.voteSeen.push(Date.now());
+        shown = now;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label'] });
+    });
+    const sentAt = [];
+    const change = async data => {
+      sentAt.push(Date.now());
+      expect((await owner.request.post(`${path}/voting`, { headers: account, data })).status()).toBe(200);
+      for (const view of [member, visitor]) await expect.poll(() => view.evaluate(() => window.voteSeen.length)).toBe(sentAt.length);
+    };
+    let id;
+    for (let round = 0; round < 3; round++) {
+      id = randomUUID();
+      await change({ action: 'start', id, name: `Tour ${round + 1}`, votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+      await change({ action: 'close', id });
+    }
+    for (const view of [member, visitor]) {
+      const delays = (await view.evaluate(() => window.voteSeen)).map((seen, index) => seen - sentAt[index]);
+      test.info().annotations.push({ type: 'délais', description: delays.join(' ') });
+      console.log('délais du vote (ms) :', delays.join(' '));
+      await expect(view.getByText('Vote terminé', { exact: false }).first()).toBeVisible();
+    }
+    // Un membre regarde les totaux, un visiteur aussi : effacé, le vote quitte les deux écrans.
+    await member.getByRole('button', { name: /résultats/iu }).first().click();
+    expect((await owner.request.post(`${path}/voting`, { headers: account, data: { action: 'delete', id } })).status()).toBe(200);
+    await expect(visitor.getByText('Vote terminé', { exact: false })).toHaveCount(0);
+    await expect(member.getByRole('region', { name: 'Vote terminé', exact: true })).toHaveCount(0);
+  } finally { for (const close of cleanup.reverse()) await close(); }
+});

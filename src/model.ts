@@ -502,7 +502,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -664,6 +664,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
+  | { type: 'voting-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
   | { type: 'account-renamed'; userId: string; name: string }
@@ -932,7 +933,7 @@ export interface CanvasProps {
   /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
   gridOthers?: boolean;
   areaLockedContent?: boolean;
-  tableContents?: boolean;
+  tableContents?: boolean; scaleBatches?: boolean;
   onInteractionError?: (message: string) => void;
   /** Un déplacement a laissé en place ces objets verrouillés de la sélection. */
   onLockedStayed?: (objectIds: string[]) => void;
@@ -1100,7 +1101,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
   if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
-  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
+  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || object.type === 'rect' || object.type === 'ellipse' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
   if (object.type === 'sticky' || patch.type !== undefined) {
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;

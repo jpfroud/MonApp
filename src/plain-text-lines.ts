@@ -7,6 +7,12 @@ export function visibleLines(height: number, leading: number) {
   return Math.max(1, Math.ceil(height / leading - 0.77));
 }
 
+/** Des mots manquent à ces lignes : la zone est trop petite pour les montrer tous. */
+export function hidesText(text: string, lines: readonly string[]) {
+  const written = (value: string) => value.replace(/\s/gu, '').length;
+  return lines.reduce((count, line) => count + written(line), 0) < written(text);
+}
+
 /** Lignes d’un libellé simple, coupées comme celles du texte enrichi : rien ne bouge à la fin de la saisie. */
 export function plainCanvasLines(text: string, box: { width: number; height: number }, leading: number, measure: (value: string) => number) {
   const lines: string[] = [];

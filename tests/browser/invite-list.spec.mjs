@@ -12,6 +12,7 @@ async function openList(page, boardId) {
   await page.locator('#share-board').click();
   const dialog = page.getByRole('dialog', { name: /^Partager « /u });
   await button(dialog, 'Réglages avancés').click();
+  await dialog.getByRole('tab', { name: 'Invitations', exact: true }).click();
   return { dialog, list: dialog.getByRole('region', { name: 'Inviter une liste', exact: true }) };
 }
 const choose = (list, text) => list.locator('input[type="file"]').setInputFiles({ name: 'equipe.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });

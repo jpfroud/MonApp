@@ -862,14 +862,16 @@ test('a guest cuts a stroke pasted by a member and leaves a mixed group whole', 
 
 test('when the board is slow to come back, history waits and a field opened on a linked text closes', async ({ browser }) => {
   const linked = { id: newId(), type: 'text', x: -300, y: -60, w: 600, h: 60, text: 'Ouvrir le guide', fontSize: 32, textAlign: 'left', color: 'transparent' };
-  const note = { id: newId(), type: 'sticky', x: -80, y: 100, w: 160, h: 160, text: 'Rendu', color: '#fff1a5' };
+  const note = { id: newId(), type: 'sticky', x: -80, y: 100, w: 160, h: 160, text: 'Rendu', color: '#fff1a5', tags: ['Suivi'] };
   await visit(browser, { objects: [linked, note], context: { serviceWorkers: 'block' } }, async ({ board, guest, objects, stage }) => {
-    // Le serveur répond aux gestes, mais la relecture du tableau attend.
+    // Le serveur répond aux gestes, mais la relecture du tableau attend. Rendre un post-it étiqueté la demande ; le reste arrive en direct.
+    let fetched = 0;
     let release;
     const late = () => { const held = Promise.withResolvers(); release = held.resolve; return held.promise; };
     let gate = Promise.resolve();
     await guest.route(url => url.pathname === '/api/visitors/board', async route => {
       const response = await route.fetch();
+      fetched++;
       await gate;
       await route.fulfill({ response });
     });
@@ -894,7 +896,11 @@ test('when the board is slow to come back, history waits and a field opened on a
 
     await guest.keyboard.press('Escape');
     gate = late();
-    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 6, link: 'https://interne.example.test/' }] } });
+    const member = await board.member();
+    const before = fetched;
+    await member.create({ ...note, id: newId(), x: 400 });
+    await expect.poll(() => fetched).toBeGreaterThan(before);
+    await member.format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 6, link: 'https://interne.example.test/' }] } });
     await stage.click(-296, -40);
     await expect(guest.locator('.object-bar')).toBeVisible();
     await guest.waitForTimeout(600);

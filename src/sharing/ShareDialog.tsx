@@ -7,6 +7,7 @@ import { Avatar, Dialog, Icon } from '../ui';
 import { adminHref } from '../admin/admin-place';
 import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
+import { AdvancedSettings, type AdvancedTab } from './AdvancedSettings';
 import { GeneralAccessRow } from './GeneralAccess';
 import { InviteForm } from './InviteForm';
 import { InviteList } from './InviteList';
@@ -87,7 +88,8 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export default function ShareDialog(props: ShareDialogProps) {
   const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify } = props;
   const [view, setView] = useState<View>(props.people ? 'people' : 'share');
-  const showSettings = useCallback(() => setView('advanced'), []);
+  const [tab, setTab] = useState<AdvancedTab>('link');
+  const showSettings = useCallback(() => { setTab('link'); setView('advanced'); }, []);
   const policy = useVisitorPolicy(props);
   const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution, showSettings });
   const general = useGeneralAccess({ boardId: board.id, accountId, request, supported: generalAccess });
@@ -214,24 +216,26 @@ export default function ShareDialog(props: ShareDialogProps) {
     </div>
     {canShare && <div className="share-view" hidden={view !== 'advanced'}>
       {view === 'advanced' && heading('Réglages avancés')}
-      <div className="share-advanced-content">
-        {policy.links ? <VisitorLinkSettings visitor={visitor}/>
-          : <section className="share-link-settings"><h3>Réglages du lien visiteur</h3><p className="field-hint">{policy.unavailable}</p></section>}
+      <AdvancedSettings tab={tab} choose={setTab}>{{ link: policy.links ? <VisitorLinkSettings visitor={visitor}/>
+        : <section className="share-link-settings"><h3>Réglages du lien visiteur</h3><p className="field-hint">{policy.unavailable}</p></section>,
+      invitations: <>
         <SingleUseInvitation invitations={invitations}/>
         <InviteList boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers} onPrepared={onPrepared}/>
-        {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
-          <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
-          <button type="button" className="button button-secondary" onClick={embed}>Intégrer le tableau</button></section>}
         {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
           : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
             : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}
+      </>,
+      board: <>
+        {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
+          <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
+          <button type="button" className="button button-secondary" onClick={embed}>Intégrer le tableau</button></section>}
         <BoardOwnership boardId={board.id} accountId={accountId} members={members ?? noMembers} onTransferred={result => {
           onBoard(result.board);
           onMembers(result.members);
           notify('Propriété transférée. Vous avez le rôle éditeur.');
           close();
         }}/>
-      </div>
+      </> }}</AdvancedSettings>
     </div>}
   </div></Dialog>;
 }

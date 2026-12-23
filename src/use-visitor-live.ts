@@ -51,7 +51,7 @@ interface VisitorLiveReads {
 
 const catchupMs = 8000;
 const presenceTypes = new Set<unknown>(['visitor-self', 'visitor-typing', 'visitor-typing-end', 'visitor-typing-rule', 'visitor-typing-batch', 'visitor-motions', 'visitor-people', 'visitor-cursors', 'visitor-followers', 'visitor-follow-view', 'visitor-follow-ended',
-  'visitor-follow-hold', 'visitor-focus-request', 'visitor-timer', 'visitor-presentation', 'visitor-reactions', 'visitor-laser', 'visitor-laser-clear'] satisfies VisitorPresenceMessage['type'][]);
+  'visitor-follow-hold', 'visitor-focus-request', 'visitor-timer', 'visitor-voting', 'visitor-presentation', 'visitor-reactions', 'visitor-laser', 'visitor-laser-clear'] satisfies VisitorPresenceMessage['type'][]);
 
 function noticeMessage(input: unknown): input is VisitorLiveNotice {
   if (!input || typeof input !== 'object') return false;

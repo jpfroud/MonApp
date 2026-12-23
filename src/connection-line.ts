@@ -1,3 +1,4 @@
+import { mindMapColumnGap } from './mind-map-tools/tree-layout.ts';
 import { maximumTextSize } from '../server/text-size.mjs';
 import type { BoardObject, LineTip, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
@@ -148,6 +149,15 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
   return rotateShapePoint(node, { x: middle.x + dx / extent, y: middle.y + dy / extent });
 }
 
+/** Une branche de carte mentale quitte son parent par le côté tourné vers l’enfant : dans une colonne, aucune ne passe sous un nœud voisin. */
+function mindMapSideways(from: BoardObject, to: BoardObject) {
+  if (to.type !== 'rect' || to.mindMapParentId !== from.id) return undefined;
+  const sideways = Math.max(to.x - from.x - from.w, from.x - to.x - to.w);
+  const upright = Math.max(to.y - from.y - from.h, from.y - to.y - to.h);
+  const inPlace = (gap: number) => Math.abs(gap - mindMapColumnGap) < 1;
+  return sideways >= 0 && inPlace(sideways) !== inPlace(upright) ? inPlace(sideways) : sideways >= upright;
+}
+
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {
   const from = attachedNode(object, 'from', objects);
   const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
@@ -169,7 +179,7 @@ export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<st
   const b = to ? toSymbol?.center ?? center(to) : { x: object.x + (end?.x ?? object.w), y: object.y + (end?.y ?? object.h) };
   if (!outlined) return [a, b] as const;
   if (object.lineRoute === 'elbow' || object.lineRoute === 'curve') {
-    const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+    const horizontal = (from && to ? mindMapSideways(from, to) : undefined) ?? Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
     const towardB = horizontal ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
     const towardA = horizontal ? { x: a.x, y: b.y } : { x: b.x, y: a.y };
     return [from ? outlineAnchor(from, towardB, a, fromSymbol) : a, to ? outlineAnchor(to, towardA, b, toSymbol) : b, horizontal];

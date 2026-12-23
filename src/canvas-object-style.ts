@@ -3,6 +3,7 @@ import type { BoardPaper } from './board-background';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { frameTitleInside } from '../server/frame-appearance.mjs';
 import { frameLevels } from '../server/frame-paint-order.mjs';
+import { fitsShapeText, fittedShapeTextSize, shapeTextSize } from './shape-text-size.ts';
 
 export const canvasInk = '#29263d';
 
@@ -126,13 +127,14 @@ export function frameTitleColor(object: BoardObject, surface?: string) {
 
 /** `surface` : fond du tableau, qui se voit à travers un papier translucide. */
 export function textStyle(object: BoardObject, bpmn = false, surface?: string) {
-  const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
+  const baseSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : shapeTextSize);
   // Without its own size, a text keeps the 23 it had before `newTexts`. Never grow the original two-unit inset.
-  const textInset = Math.min(2, fontSize * 2 / (object.fontWeight === 'bold' ? 30 : 23));
+  const textInset = Math.min(2, baseSize * 2 / (object.fontWeight === 'bold' ? 30 : 23));
   // Une petite forme garde la place de ses mots.
   const shapeInset = Math.max(4, Math.min(15, Math.min(object.w, object.h) * 0.16));
   const padding = object.type === 'text' ? textInset : object.type === 'frame' ? 8
     : object.type === 'rect' || object.type === 'ellipse' ? shapeInset : 15;
+  const fontSize = fitsShapeText(object) ? fittedShapeTextSize(object, padding) : baseSize;
   const fontWeight = object.fontWeight === 'bold' ? 700 : object.type === 'frame' ? 650 : 550;
   const fontStyle = object.fontStyle ?? 'normal';
   const textAlign = object.textAlign ?? (bpmn || object.type === 'sticky' ? 'center' : 'left');

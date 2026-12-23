@@ -115,7 +115,7 @@ test('inviting the same address again replaces the former link, and a pending in
     await sharingView(dialog, 'people');
     await expect(prepared.getByText('Lien d’invitation', { exact: true })).toBeVisible();
     await expect(mail).toHaveCount(0);
-    await sharingView(dialog, 'advanced');
+    await sharingView(dialog, 'invitations');
     await button(dialog, 'Annuler les invitations en attente').click();
     await expect(dialog.getByText('1 invitation annulée.', { exact: true })).toBeVisible();
     await refused(forgotten);
