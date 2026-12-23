@@ -1,0 +1,28 @@
+/* La barre garde sa taille à l’écran, quel que soit le zoom du tableau. */
+.cell-text-bar {
+  --px: calc(1px / var(--table-zoom, 1));
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  padding: 3px;
+  border: 1px solid #d9dbe6;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 4px 14px #24263826;
+  color: #25243a;
+  font-size: 13px;
+  pointer-events: auto;
+  transform: translate(calc(var(--back, 0px) / var(--table-zoom, 1)), calc(-100% - 6 * var(--px))) scale(calc(1 / var(--table-zoom, 1)));
+  transform-origin: 0 100%;
+}
+.cell-text-bar[data-below] { transform: translate(calc(var(--back, 0px) / var(--table-zoom, 1)), calc(6 * var(--px))) scale(calc(1 / var(--table-zoom, 1))); transform-origin: 0 0; }
+.cell-text-bar button { display: grid; min-width: 32px; height: 32px; padding: 0 7px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.cell-text-bar button:hover { background: #eef1f6; }
+.cell-text-bar button[aria-pressed="true"] { background: #e9effd; color: #2349b8; }
+.cell-text-bar :is(button, input):focus-visible { outline: 2px solid #2f66e8; outline-offset: -1px; }
+.cell-text-bar svg { width: 17px; height: 17px; }
+.cell-text-bar form { display: flex; flex-wrap: wrap; width: 250px; align-items: center; gap: 4px; }
+.cell-text-bar input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid #c9ccd8; border-radius: 6px; font: inherit; }
+.cell-text-bar input[aria-invalid] { border-color: #b3261e; }
+.cell-text-bar small { width: 100%; padding: 0 4px 3px; color: #b3261e; }
+@media (pointer: coarse) { .cell-text-bar button { min-width: 44px; height: 44px; } .cell-text-bar input { height: 44px; font-size: 16px; } }

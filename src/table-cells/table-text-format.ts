@@ -48,6 +48,11 @@ export function toggleCellMark(table: BoardObject, selection: TableCellSelection
   return formatChosenCells(table, selection, { [mark]: commonLook(looksOf(table, selection), mark) !== true });
 }
 
+/** « Code » : la police à chasse fixe, ou retour à celle du tableau. */
+export function toggleCellCode(table: BoardObject, selection: TableCellSelection): TableContentChange {
+  return formatChosenCells(table, selection, { family: commonLook(looksOf(table, selection), 'family') === 'mono' ? 'sans' : 'mono' });
+}
+
 /** La police doit être là avant de mesurer le texte qu’elle change. */
 export function withCellFont(patch: BoardRichTextSelectionPatch, run: () => void) {
   if (patch.family !== 'serif' && patch.family !== 'mono') return run();
