@@ -774,6 +774,38 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-55.5 | Une zone ou une grille posée d’un clic n’évite pas les post-it | Se poser à côté |
 | A-55.6 | Une zone libre et un grand objet verrouillé servent de fond : on pose dessus | Les éviter |
 
+### [Lot 56 · Saisie visible et gardée](../../specs/018-experience-mural/lots/56-saisie-visible-et-gardee.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-56.1 | La frappe d’un visiteur passe par les gardes des membres, plus celles de ses modifications | Une seconde voie, qui aurait pu diverger |
+| A-56.2 | Une page de visiteur restée sur la version précédente n’envoie rien et continue de lire | — |
+| A-56.3 | Qui masque son curseur ne montre pas sa frappe, comme un membre | — |
+| A-56.4 | Une saisie se garde deux heures, chiffrée avec la clé des brouillons du compte | — |
+| A-56.5 | Un objet écrit pendant une manche privée n’est plus gardé tant que son champ n’a pas été fermé hors d’elle | — |
+| A-56.6 | La question du navigateur avant de quitter reste | — |
+| A-56.7 | La saisie d’une cellule se propose à la copie | Rouvrir la cellule, dont la place a pu changer |
+
+### [Lot 57 · Carte mentale et cellules, derniers gestes](../../specs/018-experience-mural/lots/57-carte-mentale-et-cellules.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-57.1 | Le départ et la fin d’un vote arrivent toujours par une relecture, en deux à trois secondes | Un message de plus dans le direct, juste avant la préversion |
+| A-57.2 | « Code », gras et italique valent pour toute la cellule ; un lien est l’adresse écrite | — |
+| A-57.3 | Les couleurs automatiques d’une carte mentale ne s’enregistrent pas | — |
+
+### [Lot 58 · Administration générale](../../specs/018-experience-mural/lots/58-administration-generale.md)
+
+| ID | Choix retenu | Écarté |
+|---|---|---|
+| A-58.1 | Le contrat s’installe par une option à part, `--application` | L’ajouter à la commande existante |
+| A-58.2 | Un contrat abîmé refuse le démarrage ; `administrator --repair` le remet en état | Démarrer quand même, ce qui laisserait entrer un compte suspendu |
+| A-58.3 | Dix personnes désignées au plus, jamais depuis la page | — |
+| A-58.4 | Sept jours entre la suspension d’un propriétaire et la cession de son espace | — |
+| A-58.5 | La règle des visiteurs vaut aussi pour les tableaux personnels, même sans personne désignée | — |
+| A-58.6 | Tableaux sans classification : une case du propriétaire de l’espace, éteinte partout | — |
+| A-58.7 | « Dernière connexion » est celle de la session ouverte la plus récente | Garder un historique, donnée de plus sur chaque personne |
+
 ### [Lot 12 · Clôture du développement](../../specs/018-experience-mural/lots/12-cloture.md)
 
 | ID | Choix retenu | Écarté |

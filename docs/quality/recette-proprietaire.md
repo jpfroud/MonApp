@@ -21,7 +21,7 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 1.2 | Double-cliquez dans le vide et écrivez. Appuyez sur `Tab`, écrivez encore. | Un post-it, puis un autre posé à côté, prêt à écrire. |
 | 1.3 | Copiez trois lignes d’un document, cliquez dans le vide, puis `Ctrl+V`. | **Options de collage** propose un tableau, des post-it ou des paragraphes. Choisissez **Coller en post-it**. |
 | 1.4 | Glissez une image puis un PDF depuis votre ordinateur. | L’image se pose à l’endroit choisi, le PDF devient une tuile. Un double-clic l’ouvre. |
-| 1.5 | Cliquez un post-it, puis tirez un des points qui l’entourent jusqu’à un autre. | Une flèche les relie. Déplacez l’un d’eux : elle suit. |
+| 1.5 | Écrivez dans un post-it, puis tirez un des quatre points qui l’entourent jusqu’à un autre. | Le texte est gardé et une flèche relie les deux. Déplacez l’un d’eux : elle suit. Sans points : **Formes et connecteurs**, tout en bas, allumez **Points de connexion**. |
 | 1.6 | **Carte mentale**, écrivez une idée, `Tab`, une autre, puis `Entrée`. | `Tab` ajoute une sous-idée, `Entrée` une idée voisine. |
 
 ### 2. Organiser · 7 minutes
@@ -63,7 +63,7 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 
 ### 6. Partager avec un visiteur · 4 minutes
 
-Restez sur ce tableau personnel : dans un espace d’équipe, le lien visiteur demande d’abord un réglage de l’administration.
+Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligatoire, le lien visiteur est nouveau et demande d’abord une commande de l’exploitation, puis un réglage de l’espace : [les étapes, dans l’ordre](../operations/guide-preversion.md#ouvrir-un-lien-visiteur-quand-la-connexion-est-obligatoire).
 
 | Pas | Faites | Vous devez voir |
 |---|---|---|
@@ -72,6 +72,10 @@ Restez sur ce tableau personnel : dans un espace d’équipe, le lien visiteur d
 | 6.3 | Dans **Partager**, repassez à **Aucun accès**. | Chez le visiteur : « Visite indisponible ». |
 
 ### 7. Administrer · 5 minutes
+
+**Un espace** s’administre depuis l’accueil : choisissez l’espace dans la colonne de gauche, **Administration** paraît dessous. Seul son propriétaire la voit, tant que l’administration à plusieurs est éteinte.
+
+**Toute l’installation** s’administre par **Administration générale**, dans le menu de votre compte. Elle est éteinte : l’exploitation doit d’abord installer un contrat dans la base, puis vous désigner. [Les deux commandes](../operations/guide-preversion.md#administration-générale). Sans elles, l’entrée n’existe pas et les pas ci-dessous suffisent.
 
 | Pas | Faites | Vous devez voir |
 |---|---|---|
@@ -84,7 +88,7 @@ Restez sur ce tableau personnel : dans un espace d’équipe, le lien visiteur d
 
 ## À décider par vous
 
-Rien n’a été accepté ni activé à votre place. Les 562 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
+Rien n’a été accepté ni activé à votre place. Les 579 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
 
 ### Options livrées éteintes
 
@@ -92,6 +96,7 @@ Rien n’a été accepté ni activé à votre place. Les 562 petits choix faits 
 |---|---|---|---|
 | Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image ordinaire, allumés par le guide de la préversion. Un lien se transmet. | Garder pour la recette |
 | Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, une version plus ancienne refuse de démarrer. [Détail](../operations/administration-avancee.md) | Après la recette |
+| Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette |
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
 | Inscription par mot de passe | Allumée d’origine ; on peut la fermer | À fermer quand la connexion d’entreprise fonctionne. | Fermer à ce moment-là |
 | Vider un post-it avec ses réactions | Aujourd’hui, « Vider le contenu » garde les réactions. Cette option les retire aussi, et `Ctrl+Z` les rend. | Change la base. [Fiche](../../specs/001-tableau-collaboratif/sticky-clear.md) | Attendre |
@@ -139,6 +144,9 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 5. **Un partage d’écran mal terminé** arrête l’appel pour tous, par prudence.
 6. **Une personne réactivée par l’annuaire** retrouve aussi son rôle d’administrateur.
 7. **Une copie en bibliothèque ou en modèle personnel** survit au retrait de l’accès à l’original.
+8. **Administration générale : qui voit les adresses ?** Les personnes désignées lisent l’adresse de tous les comptes. Est-ce acceptable ?
+9. **Administration générale : prendre un espace.** Une personne désignée peut suspendre un propriétaire, puis confier son espace à un complice. Le journal le montre, rien ne l’empêche.
+10. **Administration générale : sept jours** entre la suspension d’un propriétaire et le moment où son espace peut être confié. Est-ce le bon délai ?
 
 ### Risques à accepter
 
@@ -146,7 +154,7 @@ Ces risques restent après les protections. La dernière colonne vous appartient
 
 | Sujet | Ce qui peut encore arriver | Référence | Votre décision, nom et date |
 |---|---|---|---|
-| Faille connue d’une bibliothèque de l’image, sans correctif Debian | Jugée mineure par Debian et sans langue pour l’activer. Chaque image demande votre accord écrit. | [EXC-02](../security/controls.md) | |
+| Faille connue d’une bibliothèque de l’image, sans correctif Debian | Jugée mineure par Debian et sans langue pour l’activer. Vous l’avez acceptée par écrit le 23 décembre 2026 pour les préversions de recette, jusqu’au 21 janvier 2027. Toute autre faille haute, ou une mise en production, demande un nouvel accord. | [EXC-02](../security/controls.md) | Accord écrit du 23 décembre 2026, texte dans EXC-02 |
 | Visiteurs | Un lien transmis donne l’accès. Dans un espace à connexion obligatoire, quatre risques propres. | TM-060, TM-072 | |
 | Administrateurs et invités | Un administrateur malveillant peut inviter un second compte à lui ; le journal le montre. Un invité peut recopier ce qu’il lit. | TM-065, TM-070 | |
 | Espaces à rejoindre | Retour sous un autre compte, places ou demandes remplies par des comptes en série. | TM-076 | |
@@ -159,7 +167,7 @@ Ces risques restent après les protections. La dernière colonne vous appartient
 
 Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une machine d’essai. Personne n’a encore vérifié :
 
-- un vrai **OpenShift** : installation, mise à jour, sauvegarde et retour arrière ;
+- un vrai **OpenShift** : installation, sauvegarde et retour arrière. La **mise à jour sans interruption** a été mesurée avec deux conteneurs sur une machine d’essai ; elle reste à vérifier sur votre cluster, avec le [petit essai du guide](../operations/guide-preversion.md#mesurer-linterruption) ;
 - un vrai **téléphone**, une tablette ou un stylet ;
 - le vrai **Safari** et un clavier de Mac ;
 - un **lecteur d’écran** : seules des vérifications automatiques ont été faites ;
