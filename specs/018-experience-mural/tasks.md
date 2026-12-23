@@ -109,7 +109,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T45 Adresse collée affichée en carte
 - [x] T46 Tableaux : tailles, saisie, mise en forme par cellule et place de la copie (voir la fiche)
 - [x] T47 Déplacer, dupliquer, aligner avec repères
-- [ ] T48 Fenêtre Actions
+- [x] T48 Fenêtre Actions
 - [x] T49 Téléphone et tablette
 - [x] T50 Coller et déposer images et textes
 - [ ] T51 Cartes mentales au clavier et à la souris

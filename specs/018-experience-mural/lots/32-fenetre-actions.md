@@ -18,8 +18,34 @@
 **Décisions prises en autonomie.**
 - Règles et synonymes écrits à la main. Écarté : une IA. Mural ne la réserve qu’à générer, résumer et regrouper par sujet.
 - Garder les commandes propres à Canevif (Kanban, chronologie, jetons), après les autres. Écarté : les retirer.
+- Un septième bouton, « Exporter » : ces commandes existaient dans la fenêtre et n’entraient dans aucune des six catégories. Écarté : les ranger dans « Ouvrir ». Retour : `actionCategories`.
+- Sans nombre, la fenêtre propose 10 post-it ou 5 autres objets. Un nombre hors de 1 à 100 est refusé avec la raison. Écarté : ramener 101 à 100 sans le dire.
+- Un seul commentaire à la fois : il n’existe qu’avec son texte. Écarté : créer des commentaires vides.
+- Un minuteur déjà lancé n’est pas remplacé : la commande demande de l’arrêter d’abord. Écarté : écraser celui que tout le monde suit.
+- « Verrouiller un post-it », au singulier, vise la sélection ; « tous les post-it » et « tout » sont réservés à qui anime. Le verrou posé peut être retiré par tout membre ; « Seulement les animateurs » reste dans « Verrouiller des objets ».
+- Champ vide, Entrée ne lance rien tant qu’aucune ligne n’est choisie : sinon Ctrl+/ puis Entrée referait la dernière commande.
 - Français d’abord, quelques mots anglais acceptés (« sticky », « timer »). Écarté : français seul.
 
 **Vérifier.** Une centaine de demandes écrites dans un test : bonne commande, bon nombre, aucune fausse correspondance ; 0, 101, « mille », nombre négatif. Un lecteur ne voit pas ce qu’il ne peut pas faire, un participant n’a pas les commandes d’animation, les outils masqués sont absents. Cent post-it en une annulation, hors ligne puis reconnecté, tableau proche de sa limite. Clavier seul, 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Rien n’était fait avant ce lot : la fenêtre ne cherchait qu’un texte exact.
+
+- **Fait.** Les six points, dans `src/actions/` : `understand.ts` (analyse, fonction pure), `board-actions.ts` (création en nombre, verrous, minuteur), `create-many.ts` (grille), `timer-command.ts`, `recent-actions.ts`, `ActionsDialog.tsx`. Création, rangement et verrous passent par la file du lot 24.
+- **Trouvé en rejouant avec 250 ms, ou sous WebKit.** Trois commandes enchaînées étaient refusées à tort : « Verrouiller la sélection » juste après une création, « Tout déverrouiller » juste après un verrou, « Ranger » avant que l’écran montre les objets créés. Corrigées et couvertes par le même parcours.
+- **Relecture** par `enterprise-reviewer` : aucun bloquant, cinq importants et quatre mineurs, tous corrigés. Aucune commande de l’ancienne liste n’a disparu (libellés comparés).
+- **Contrôles.** CONTROLES
+
+**Limites.**
+- « Mode privé », « Lancer un vote » et les groupes d’atelier ouvrent leur réglage ; ils ne se lancent pas en une phrase.
+- « Regrouper par couleur, étiquette, auteur ou mots-clés » reste dans la barre d’objet.
+- Le minuteur montre son état tel que reçu : « pause » demandé dans l’instant qui suit le lancement peut répondre « Aucun minuteur en cours. »
+- Dans la zone d’un groupe d’atelier trop petite, la création est refusée, sans réduire les post-it comme le fait « Ajouter des notes en série ».
+- Cent post-it s’ajoutent à un tableau de 9 960 objets (essai unique, non conservé) ; le serveur n’a pas opposé de limite de nombre à cette écriture.
+- Une faute de frappe n’est pas rattrapée.
+
+## Reprise
+
+Non commencés, faute de place dans cette session :
+
+1. `object-destination:145` avec délai, toujours décrit dans la « Reprise » de la [fiche 24](24-latence.md).
+2. Le clic perdu quand un enregistrement est confirmé pendant l’appui sur un bouton : corrigé pour « Verrouiller la sélection » seulement, les autres boutons ne sont pas examinés.
