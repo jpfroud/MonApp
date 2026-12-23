@@ -134,18 +134,16 @@ test('the cost of the map grows like the number of objects, not faster', () => {
     if (index % 10 === 9) return { id: `l${index}`, type: 'connector', x, y, w: 0, h: 0, fromId: `n${index - 1}`, toId: `n${index - 2}`, stroke: '#33404b' };
     return note(`n${index}`, x, y, '#fff1a8');
   });
-  /** Le meilleur de sept essais : une machine occupée ralentit les autres. */
-  function cost(objects) {
-    return Math.min(...Array.from({ length: 7 }, () => {
-      const start = performance.now();
-      miniatureArea(objects);
-      drawMiniature(recorder().context, objects, 0.02);
-      return performance.now() - start;
-    }));
+  /** Lectures faites sur les objets : contrairement à un chronomètre, leur nombre ne dépend pas de la machine. */
+  function reads(objects) {
+    let count = 0;
+    const watched = objects.map(object => new Proxy(object, { get: (target, key) => { count++; return target[key]; } }));
+    miniatureArea(watched);
+    drawMiniature(recorder().context, watched, 0.02);
+    return count;
   }
-  const [small, large] = [scene(1000), scene(8000)];
-  cost(small);
-  const [reference, measured] = [cost(small), cost(large)];
+  const [small, large] = [reads(scene(1000)), reads(scene(8000))];
+  assert.ok(small > 1000);
   // Huit fois plus d’objets : 8 en proportion, 64 si chacun parcourait tous les autres.
-  assert.ok(measured < 24 * reference, `${reference.toFixed(1)} ms, puis ${measured.toFixed(1)} ms`);
+  assert.ok(large < 10 * small, `${small} lectures, puis ${large}`);
 });
