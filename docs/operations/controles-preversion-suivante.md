@@ -2,6 +2,8 @@
 
 @PARCOURS@
 
+**La détection de secrets de la CI est rouge**, pour une seule alerte : une suite de caractères inventée pour un essai, dans un ancien commit (`846f5af3`, `tests/browser/board-files.spec.mjs`). Ce n’est pas un secret. Aucune exception n’a été ajoutée : elle attend l’accord du propriétaire du projet. Tout l’historique jusqu’à ce commit a été relu avec le même outil, sans autre alerte.
+
 **Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51311676884) :
 
 - démarrage sans privilège et en lecture seule, comme sur OpenShift : réussi ;

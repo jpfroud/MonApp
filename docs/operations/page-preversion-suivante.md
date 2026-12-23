@@ -30,7 +30,7 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 ## Défauts connus
 
 - **Page rechargée pendant une saisie** : le navigateur demande de confirmer ; si l’on confirme, le texte en cours de frappe est perdu.
-- **Mode privé** : ce qu’on écrit dans une grille liée ou dans les sous-titres d’une vidéo, et une zone préparée que l’on révèle, restent visibles des autres. Ne pas s’en servir pendant la manche.
+- **Mode privé** : ce qu’on écrit dans une grille liée ou dans les sous-titres d’une vidéo, et une zone préparée que l’on révèle, restent visibles des autres. Ne pas s’en servir pendant la manche, et ne traiter aucun sujet sensible en mode privé. Correction prévue dans la préversion suivante.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
