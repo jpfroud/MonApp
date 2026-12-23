@@ -71,6 +71,7 @@ for (const zoom of zooms) {
       child: { ...root, id: randomUUID(), x: -400, text: 'Une branche', mindMapParentId: root.id },
       code: { id: randomUUID(), type: 'code', x: 50, y: 300, w: 300, h: 200, text: 'const reponse = 42;\nreturn reponse;' },
       table: { id: randomUUID(), type: 'table', x: 400, y: 300, w: 420, h: 150, fontSize: 24, strokeWidth: 0, text: `monapp-table/1\n${JSON.stringify([['Rôle', 'Échéance'], ['Notes', 'mardi']])}` },
+      link: { id: randomUUID(), type: 'table', x: 400, y: 480, w: 420, h: 90, fontSize: 24, strokeWidth: 0, text: `monapp-table/1\n${JSON.stringify([['Voir https://example.test/plan']])}` },
     };
     const { canvas, view } = await openBoard(page, Object.values(kinds), zoom);
     const { frame } = kinds;
