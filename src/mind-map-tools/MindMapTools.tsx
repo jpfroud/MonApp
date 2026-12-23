@@ -52,7 +52,8 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
   });
   const key = shown.map(({ id }) => id).join();
   const counts = useMemo(() => new Map(key ? key.split(',').map(id => [id, mindMapDescendantCount(objects, id)] as const) : []), [key, objects]);
-  useLayoutEffect(placed, [key, nodes]);
+  // Sans bouton à placer, aucun dessin de plus : il montrerait la barre des autres objets entre deux états.
+  useLayoutEffect(() => { if (key) placed(); }, [key, nodes]);
   if (!shown.length) return null;
 
   return <div className="mind-map-tools" ref={layer} onPointerLeave={event => {
