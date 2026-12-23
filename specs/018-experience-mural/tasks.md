@@ -79,7 +79,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T15 Session de vote sur les objets et page de résultats
 - [x] T16 Mode privé sur le canevas
 - [x] T17 Personnes, suivi, rassemblement, curseurs
-- [ ] T18 Commentaires, recherche, plan et présentation
+- [x] T18 Commentaires, recherche, plan et présentation
 - [x] T19 Partage, historique des versions, informations
 
 ## Tranche 4 · Accueil et visiteur
