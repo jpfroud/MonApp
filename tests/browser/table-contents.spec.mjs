@@ -185,3 +185,57 @@ test('dupliquer, couper et coller un tableau garni ; le supprimer seul ou avec s
   await drag(page, board, { x: -330, y: 60 }, { x: -310, y: 60 });
   await expect.poll(async () => (await places(board)).Haut).toEqual([-460, -240]);
 });
+
+const sizeOf = async board => { const { objects } = await board.archive(); const table = objects.find(({ type }) => type === 'table'); return [table.w, table.h]; };
+const boxOf = async (board, name) => { const { objects } = await board.archive(); const { x, y, w, h } = objects.find(({ text }) => text === name); return { x, y, w, h }; };
+
+test('un objet lâché dans une cellule l’éclaire et l’agrandit ; une seule annulation le rend', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Voisin', -80, -240, 80, 80), item('sticky', 'Idée', 300, -250, 160, 160)] }, view);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(...await board.point({ x: 380, y: -100 }));
+  await page.mouse.down();
+  await page.mouse.move(...await board.point({ x: 100, y: -120 }), { steps: 5 });
+  await page.mouse.move(...await board.point({ x: -200, y: -60 }), { steps: 5 });
+  await shot(page, 'cellule-eclairee');
+  await page.mouse.up();
+  // La ligne du milieu grandit autour du post-it, à 8 unités de ses bords.
+  await expect.poll(() => sizeOf(board)).toEqual([600, 120 + 176 + 120]);
+  await expect.poll(() => boxOf(board, 'Idée').then(({ y }) => y)).toBe(-250 + 120 + 8);
+  await shot(page, 'cellule-agrandie');
+  await board.undo();
+  await expect.poll(async () => (await places(board)).Idée).toEqual([300, -250]);
+  expect((await places(board)).Voisin).toEqual([-80, -240]);
+  await board.redo();
+  await expect.poll(async () => (await places(board)).Idée[0]).toBeLessThan(0);
+});
+
+test('un post-it s’ajoute dans la cellule choisie, par la barre, le clic droit ou Alt+double-clic', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [tableOf(-500, -250, grid(3, 3))] }, view);
+  await page.keyboard.press('Escape');
+  const notes = async () => (await board.archive()).objects.filter(({ type }) => type === 'sticky');
+  const write = async text => { await page.keyboard.type(text); await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); };
+  await page.mouse.click(...await board.point({ x: -400, y: -190 }), { button: 'right' });
+  await menuItem(page, 'Ajouter un post-it dans la cellule').click();
+  await write('Menu');
+  await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['Menu']);
+  await expect.poll(async () => (await sizeOf(board))[1]).toBeGreaterThan(360);
+  const { y, h } = await boxOf(board, 'Menu');
+  expect([y, y + h]).toEqual([-242, -250 + h + 8]);
+  await page.keyboard.down('Alt');
+  await page.mouse.dblclick(...await board.point({ x: -200, y: -200 }));
+  await page.keyboard.up('Alt');
+  await write('Alt');
+  await expect.poll(async () => (await notes()).map(({ text }) => text).sort()).toEqual(['Alt', 'Menu']);
+  const alt = await boxOf(board, 'Alt');
+  expect(alt.x).toBeGreaterThanOrEqual(-292);
+  expect(alt.x + alt.w).toBeLessThanOrEqual(-108);
+  // Par la barre, une fois la cellule choisie.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await board.point({ x: 0, y: -200 }));
+  await page.mouse.click(...await board.point({ x: 0, y: -200 }));
+  await page.getByRole('button', { name: 'Ajouter un post-it dans la cellule', exact: true }).click();
+  await write('Barre');
+  await expect.poll(async () => (await notes()).map(({ text }) => text).sort()).toEqual(['Alt', 'Barre', 'Menu']);
+  expect((await boxOf(board, 'Barre')).x).toBeGreaterThan(-100);
+  await shot(page, 'cellules-garnies');
+});

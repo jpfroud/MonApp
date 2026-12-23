@@ -108,7 +108,7 @@ import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-ce
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
-import { tableContents } from './table-contents';
+import { tableContents, tablePoint, tableUnder } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
@@ -2945,6 +2945,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         drawObject(context, { ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / camera.zoom, opacity: .5 }, objects, false, makeImage);
       }
     }
+    if (action?.kind === 'move') drawCellTargets(context, action, camera.zoom);
     const areaDrop = areaPreview(action);
     if (areaDrop) drawAreaPreview(context, areaDrop, objects, view, camera.zoom);
     if (action?.kind === 'move' && action.alignment?.guides.length) {
@@ -5713,6 +5714,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return 'canvas';
   }
 
+  /** Un post-it neuf au milieu d’une cellule ; la ligne et la colonne s’ajustent ensuite à lui. */
+  function noteInCell(tableId: string, { row, column }: TableCell) {
+    const table = objectsById.current.get(tableId);
+    if (!canWriteCells(table)) return;
+    const cell = layoutTable(table, bounds(table)).cells.find(entry => entry.row <= row && row < entry.row + entry.rows && entry.column <= column && column < entry.column + entry.columns);
+    if (!cell) return;
+    const center = rotateShapePoint(table, { x: cell.x + cell.width / 2, y: cell.y + cell.height / 2 });
+    const note = { ...createCanvasSticky(center), ...current.current.getStickySizeForDoubleClick?.() };
+    Object.assign(note, cascade({ x: center.x - note.w / 2, y: center.y - note.h / 2 }, 16), table.layer ? { layer: table.layer } : undefined);
+    current.current.tableCells?.change(null);
+    createStickyOnCanvas({ x: note.x + note.w / 2, y: note.y + note.h / 2 }, note);
+  }
+
   /** Des clics répétés dans un panneau empilent les objets en cascade au lieu de les superposer. */
   function cascade(corner: Vector, step: number) {
     const taken = orderedObjects.current;
@@ -5969,6 +5983,37 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       action.areas ??= currentAreas();
       const box = dragBox(action.start, action.end);
       return createArea(action.areas, { id: action.id, type: 'frame', x: box.x, y: box.y, w: box.width, h: box.height }, undefined, movedObjects(waiting.current.held));
+    }
+  }
+
+  /** Cellules qui recevront les objets glissés s’ils sont lâchés ici. */
+  function drawCellTargets(context: CanvasRenderingContext2D, action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
+    const dx = action.end.x - action.start.x, dy = action.end.y - action.start.y;
+    if (!current.current.tableContents || Math.hypot(dx, dy) * zoom <= 3) return;
+    const scene = currentAreas();
+    const moving = new Set(action.ids);
+    const units = new Set(action.ids.flatMap(id => scene.unitOf.get(id) ?? []));
+    if (units.size > 20) return;
+    const seen = new Set<string>();
+    for (const unit of units) {
+      if (!unit.box || unit.frames.length || !unit.eligible) continue;
+      const center = { x: unit.box.x + unit.box.w / 2 + dx, y: unit.box.y + unit.box.h / 2 + dy };
+      const table = tableUnder(scene, unit.members, center);
+      if (!table || moving.has(table.id)) continue;
+      const local = tablePoint(table, center);
+      const cell = layoutTable(table, bounds(table)).cells.find(entry => contains(entry, local));
+      if (!cell || seen.has(`${table.id}:${cell.row}:${cell.column}`)) continue;
+      seen.add(`${table.id}:${cell.row}:${cell.column}`);
+      const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([right, bottom]) => rotateShapePoint(table, { x: cell.x + cell.width * right, y: cell.y + cell.height * bottom }));
+      context.save();
+      context.globalAlpha = 1;
+      context.beginPath();
+      corners.forEach(({ x, y }, index) => index ? context.lineTo(x, y) : context.moveTo(x, y));
+      context.closePath();
+      context.strokeStyle = SELECTED;
+      context.lineWidth = 3 / zoom;
+      context.stroke();
+      context.restore();
     }
   }
 
@@ -9835,7 +9880,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, holdView: () => { initialViewEstablished.current = true; },
-    placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
+    noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
@@ -10049,6 +10094,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (current.current.onOpenObjectLink?.(object)) return;
             if (object.type === 'table') {
               const opened = current.current.tableCells?.selection;
+              const chosen = event.altKey && canWriteCells(object) ? cellAt(object, point) : undefined;
+              if (chosen) return noteInCell(object.id, chosen);
               const cell = canWriteCells(object) && (opened?.id !== object.id || opened.chosen)
                 ? cellAt(object, point) : undefined;
               if (cell) openTableCell(object, cell);

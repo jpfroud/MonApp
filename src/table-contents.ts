@@ -11,6 +11,27 @@ export const tablePoint = (table: BoardObject, point: Point): Point => rotateSha
 export const centerOf = ({ x, y, w, h }: Box): Point => ({ x: x + w / 2, y: y + h / 2 });
 const inside = ({ x, y, w, h }: Box, point: Point) => point.x >= x && point.x < x + w && point.y >= y && point.y < y + h;
 
+type Tables = { place: ReadonlyMap<string, number>; tables: readonly BoardObject[] };
+const ranked = new WeakMap<AreaScene, Tables>();
+/** Tableaux de la scène, celui du dessus d’abord. */
+function tablesOf(scene: AreaScene): Tables {
+  const found = ranked.get(scene);
+  if (found) return found;
+  const place = new Map<string, number>(), tables: BoardObject[] = [];
+  for (const object of scene.objects.values()) { place.set(object.id, place.size); if (object.type === 'table') tables.push(object); }
+  const rank = { place, tables: tables.sort((first, second) => above(place, second, first)) };
+  ranked.set(scene, rank);
+  return rank;
+}
+const above = (place: ReadonlyMap<string, number>, first: BoardObject, second: BoardObject) =>
+  (first.layer ?? 0) - (second.layer ?? 0) || (place.get(first.id) ?? Infinity) - (place.get(second.id) ?? Infinity);
+
+/** Tableau du dessus qui recevrait ces objets, leur centre posé là. */
+export function tableUnder(scene: AreaScene, members: readonly BoardObject[], center: Point): BoardObject | undefined {
+  const { place, tables } = tablesOf(scene);
+  return tables.find(table => members.every(member => member !== table && above(place, member, table) > 0) && inside(table, tablePoint(table, center)));
+}
+
 const known = new WeakMap<AreaScene, Map<string, AreaUnit[]>>();
 
 /**
@@ -22,18 +43,10 @@ export function tableContents(scene: AreaScene): ReadonlyMap<string, readonly Ar
   if (found) return found;
   const contents = new Map<string, AreaUnit[]>();
   known.set(scene, contents);
-  const objects = [...scene.objects.values()];
-  const tables = objects.filter(object => object.type === 'table');
-  if (!tables.length) return contents;
-  const place = new Map(objects.map((object, index) => [object.id, index]));
-  const above = (first: BoardObject, second: BoardObject) =>
-    (first.layer ?? 0) - (second.layer ?? 0) || place.get(first.id)! - place.get(second.id)!;
-  tables.sort((first, second) => above(second, first));
+  if (!tablesOf(scene).tables.length) return contents;
   for (const unit of scene.units) {
     if (!unit.box || unit.frames.length || !unit.eligible && !unit.covered) continue;
-    const center = centerOf(unit.box);
-    const table = tables.find(table => unit.members.every(member => member !== table && above(member, table) > 0)
-      && inside(table, tablePoint(table, center)));
+    const table = tableUnder(scene, unit.members, centerOf(unit.box));
     if (!table || unit.parentId && unit.parentId !== table.frameParentId && scene.objects.get(unit.parentId)?.gridArea) continue;
     const list = contents.get(table.id);
     if (list) list.push(unit);
