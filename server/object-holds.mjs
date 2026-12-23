@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Verrou d’animation des objets que la table `board_facilitator_locks` n’accepte pas : images, tableaux, zones, traits, rectangles…
  *
@@ -13,19 +15,26 @@ export const heldObjectSql = object => `EXISTS (SELECT 1 FROM board_objects AS h
       AND json_extract(hold.payload, '$.generation') = ${object}.created_revision AND json_type(hold.payload, '$.removed') IS NULL
       AND json_extract(${object}.payload, '$.locked') = 1)`;
 
-/** Un objet dans une zone ou un groupe suit son ensemble : son verrou reste ouvert à tout membre. Une dépendance suit ses deux cartes. */
-export function isHoldTarget(object) {
-  return typeof object?.type === 'string' && object.groupId == null && object.frameParentId == null && object.cardDependency == null
-    && (object.locked === undefined || typeof object.locked === 'boolean');
-}
+/** Même ligne cherchée par sa seule clé, sans relire l’objet : pour ce qui se montre en direct et revient à chaque envoi. */
+export const holdAtSql = `EXISTS (SELECT 1 FROM board_objects AS hold WHERE hold.board_id = :boardId AND hold.id = '${holdRow}' || :id
+    AND hold.deleted = 1 AND json_extract(hold.payload, '$.generation') = :generation AND json_type(hold.payload, '$.removed') IS NULL)`;
 
 /**
- * Filet propre à cette connexion, sans trace dans le fichier : aucune écriture ne change un objet retenu, quel que soit son chemin.
+ * Filet propre à cette connexion, sans trace dans le fichier : aucune écriture ne change ni n’efface un objet retenu, quel que soit son chemin.
  * Les commandes refusent avant, avec leur message.
  */
 export const objectHoldGuard = `CREATE TEMP TRIGGER IF NOT EXISTS object_hold_update
   BEFORE UPDATE ON main.board_objects WHEN OLD.deleted = 0 AND ${heldObjectSql('OLD')}
+  BEGIN SELECT RAISE(ABORT, 'monapp_facilitator_lock'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS object_hold_delete
+  BEFORE DELETE ON main.board_objects WHEN OLD.deleted = 0 AND ${heldObjectSql('OLD')}
   BEGIN SELECT RAISE(ABORT, 'monapp_facilitator_lock'); END;`;
+
+/** Empreinte d’un objet enregistré, sans égard à l’ordre de ses champs. */
+export function contentDigest(payload) {
+  const ordered = (_key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
+  return createHash('sha256').update(JSON.stringify(JSON.parse(payload), ordered)).digest('base64url');
+}
 
 export function createObjectHolds(db) {
   const select = db.prepare(`SELECT json_extract(hold.payload, '$.generation') AS created_revision, json_extract(hold.payload, '$.token') AS token
@@ -42,9 +51,9 @@ export function createObjectHolds(db) {
       save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token }));
     },
     release(boardId, objectId) { remove.run(boardId, holdRow + objectId); },
-    /** Une personne qui anime a retiré l’objet : le niveau du verrou attend son retour. */
-    remember(boardId, objectId, generation, token) {
-      save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token, removed: true }));
+    /** Une personne qui anime a retiré l’objet : le niveau du verrou attend son retour, à l’identique de ce contenu. */
+    remember(boardId, objectId, generation, token, payload) {
+      save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token, removed: true, digest: contentDigest(payload) }));
     },
     remembered(boardId, objectId, generation) {
       const row = read.get(boardId, holdRow + objectId);

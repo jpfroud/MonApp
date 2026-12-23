@@ -405,7 +405,7 @@ import { projectTableRows } from '../server/table-row-layout.mjs';
 import { atomicLifecycleMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { updateBatchLimit } from '../server/turn-batch.mjs';
 import { heldEditLimit } from '../server/held-edit.mjs';
-import { isHoldTarget } from '../server/object-holds.mjs';
+import { isHoldTarget } from '../server/hold-target.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
@@ -5287,7 +5287,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     function verify() {
       requestVoting<unknown>({ ...votingAccess, path: `${votingAccess.path}/${shownVotesId}` }, controller.signal).catch(failure => {
         if (controller.signal.aborted) return;
-        if (failure instanceof VotingRequestError && failure.status === 404) setShownVotes(shown => shown?.id === shownVotesId ? undefined : shown);
+        if (failure instanceof VotingRequestError && [401, 403, 404].includes(failure.status)) setShownVotes(shown => shown?.id === shownVotesId ? undefined : shown);
         else {
           timer = window.setTimeout(verify, delay);
           delay = Math.min(30_000, delay * 2);

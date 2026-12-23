@@ -87,7 +87,8 @@ import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { strokeCutChanged } from './stroke-cut.mjs';
-import { heldObjectSql, isHoldTarget, objectHoldGuard } from './object-holds.mjs';
+import { isHoldTarget } from './hold-target.mjs';
+import { heldObjectSql, objectHoldGuard } from './object-holds.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -1983,7 +1984,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireUnlocked = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
     validatedStickyStyle = false,
-    verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
+    verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
     stickyContentReset = false,
@@ -2001,6 +2002,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
+      if (previous && !savedReturn) facilitatorLocks.requireExactReturn(boardId, object.cardAssigneeId === undefined ? object : stripCardAssignee(object), previous.created_revision);
       // Retiré avec des cellules mises en forme, un tableau attend un retour complet : une création ordinaire ne prend pas sa place.
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
@@ -2059,7 +2061,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
         }
         deletedObjects.clearObject(boardId, object.id);
-        facilitatorLocks.restore(boardId, object.id, previous.created_revision);
+        facilitatorLocks.restore(boardId, object.id, previous.created_revision, savedReturn);
       } else {
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
@@ -2098,6 +2100,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      if (operation.kind === 'update' && operation.patch.locked === true) facilitatorLocks.forget(boardId, object.id);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
       if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
       if (operation.kind === 'update' && picturedByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) {
@@ -8821,6 +8824,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (kind === 'create' && stored.some(row => !row)) throw missingObject();
         const live = ids.flatMap((id, index) => stored[index] && !stored[index].deleted ? [{ id, ...JSON.parse(stored[index].payload) }] : []);
         const types = kind === 'create' ? operations.map(({ object }) => object.type) : live.map(({ type }) => type);
+        // Une grille range son contenu en partant et en revenant : son retrait garde ses propres commandes.
+        if (kind === 'delete' && live.some(({ gridArea }) => gridArea)) throw gridAreaManaged();
         const resume = facilitatorLocks.suspend(boardId, ids);
         liftedLocks = new Set(kind === 'create' ? ids : live.filter(({ locked }) => locked).map(({ id }) => id));
         liftedLocks.boardId = boardId;
@@ -9245,7 +9250,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         let restored;
         try {
           boardRichText.withPermit(boardId, object.id, () => {
-            const written = writeWithGrids(board, userId, op, payload, revision, time, { verifiedRecovery: true });
+            const written = writeWithGrids(board, userId, op, payload, revision, time, { verifiedRecovery: true, savedReturn: true });
             restored = tableSidecars.moveCells(boardId, object.id, generation, revision, written);
             boardRichText.write(boardId, object.id, revision, textFormat);
           });

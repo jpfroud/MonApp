@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { centeredOnCanvas } from './canvas-area.mjs';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
-import { createObjectHolds, isHoldTarget } from './object-holds.mjs';
+import { isHoldTarget } from './hold-target.mjs';
+import { contentDigest, createObjectHolds } from './object-holds.mjs';
 import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
 
 const linkedRectangle = `CASE WHEN json_valid(object.payload) THEN json_extract(object.payload, '$.type') = 'rect' AND EXISTS (
@@ -145,6 +146,7 @@ export function restoreFacilitatorLocksV1(db) {
 }
 
 const unavailableTarget = () => new RequestError(404, 'facilitator_lock_target_unavailable', 'Choisissez un objet sans zone ni groupe.');
+const objectLocked = () => new RequestError(409, 'object_locked', 'Seules les personnes qui animent le tableau peuvent lever ce verrou.');
 const lockChanged = () => new RequestError(409, 'facilitator_lock_changed', 'Le verrou ou l’objet a changé. Relisez son état.');
 
 export function requireFacilitatorLockPrincipal(userId, principal) {
@@ -200,7 +202,7 @@ export function createFacilitatorLocks(db) {
     },
     requireMutable(boardId, objectId) {
       if (active.get(boardId, objectId)) {
-        throw new RequestError(409, 'object_locked', 'Seules les personnes qui animent le tableau peuvent lever ce verrou.');
+        throw objectLocked();
       }
     },
     listV3(boardId, after, bounds) {
@@ -245,25 +247,32 @@ export function createFacilitatorLocks(db) {
         if (!held) return [];
         const inTable = Boolean(claim.get(boardId, objectId));
         release(boardId, objectId, held);
-        return [{ objectId, inTable, ...held }];
+        return [{ objectId, inTable, payload: objectAt.get(boardId, objectId).payload, ...held }];
       });
       return () => {
-        for (const { objectId, inTable, created_revision: generation, token } of suspended) {
+        for (const { objectId, inTable, payload, created_revision: generation, token } of suspended) {
           const row = objectAt.get(boardId, objectId);
-          if (row.deleted) holds.remember(boardId, objectId, generation, token);
+          if (row.deleted) holds.remember(boardId, objectId, generation, token, payload);
           else if (inTable) insert.run(boardId, objectId, generation, token);
           else holds.place(boardId, objectId, generation, token);
         }
       };
     },
-    /** Un objet retiré malgré son verrou d’animation le retrouve à son retour, quel que soit le chemin de ce retour. */
-    restore(boardId, objectId, removedGeneration) {
+    /** Un membre verrouille un objet libre : le verrou d’animation qu’une version antérieure y aurait laissé ne renaît pas. */
+    forget(boardId, objectId) { if (!active.get(boardId, objectId)) holds.release(boardId, objectId); },
+    /** Un objet retiré malgré son verrou d’animation revient à l’identique, ou pas du tout. À vérifier avant la première écriture : un refus n’annule rien. */
+    requireExactReturn(boardId, object, removedGeneration) {
+      const hold = holds.remembered(boardId, object.id, removedGeneration);
+      if (hold && contentDigest(JSON.stringify(object)) !== hold.digest) throw objectLocked();
+    },
+    /** Il retrouve alors son niveau. La corbeille rend la copie du serveur, sans un lien vers un écran disparu : `saved` accepte cet écart. */
+    restore(boardId, objectId, removedGeneration, saved = false) {
       const hold = holds.remembered(boardId, objectId, removedGeneration);
       if (!hold) return;
       holds.release(boardId, objectId);
       const { payload, created_revision: generation } = objectAt.get(boardId, objectId);
-      const object = JSON.parse(payload);
-      if (object.locked === true && isHoldTarget(object)) place(boardId, objectId, generation);
+      if (!saved && contentDigest(payload) !== hold.digest) throw new Error('Un objet réservé aux animateurs est revenu changé.');
+      place(boardId, objectId, generation);
     },
   };
 }

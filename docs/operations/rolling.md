@@ -106,6 +106,14 @@ Pendant la bascule, une page ouverte avant la mise à jour montre le même texte
 
 Une liaison peut viser une cellule. Cela tient dans deux points de plus, `points[4]` et `points[5]` (colonne et ligne à partir de 1, zéro pour l’objet entier) : ni DDL, ni option. Les images `63cd2828` et `e45dd7c` ouvrent le tableau, relient la liaison au bord du tableau entier et gardent ces deux points quand on déplace, écrit ou colore. Elles les perdent si on y déplace un bout de la liaison. Elles ne les corrigent pas quand on y ajoute, déplace ou retire une ligne : au retour de la version récente, la liaison vise alors la cellule qui a pris cette place. Rien n’est effacé et le démarrage n’est jamais bloqué. Essai : `node --test tests/product/connector-cells.test.mjs`.
 
+### Verrou d’animation de tous les types
+
+Le verrou « Seuls les animateurs peuvent déverrouiller » s’étend aux images, tableaux, zones, formes, traits, cartes et documents hors zone et hors groupe. Ni DDL, ni option, et le contrat `sqlite-v3` reste éteint : chaque verrou occupe une ligne masquée de `board_objects`, nommée `:hold:` suivi de l’identifiant de l’objet.
+
+**Une image antérieure (`63cd2828`, `7fd81eda`) ignore ce niveau.** Elle montre un verrou ordinaire, que tout éditeur peut lever. Les post-it, textes et ellipses gardent leur protection habituelle. Pendant une bascule progressive, la même limite vaut pour les personnes servies par l’ancienne image. Avant un retour arrière, prévenir les animateurs : ce qui ne doit pas bouger se protège alors en retirant le droit de modifier.
+
+Au retour de la version récente, un objet resté verrouillé retrouve son niveau. Un objet levé entre-temps reste libre ; s’il a été levé puis verrouillé de nouveau **là-bas**, il redevient réservé aux animateurs. Le démarrage n’est jamais bloqué et aucun objet n’est effacé. Essai : `node --test tests/product/object-holds.test.mjs`, qui relance les deux images depuis l’historique Git.
+
 ### Étapes masquées du plan de présentation
 
 Le masquage d'une étape est un champ `hidden` ajouté à l'entrée du plan, dans le JSON existant, sans DDL ni option. L'image `856a63a` lit ces entrées et ignore le champ. Elle ne le conserve pas : la première modification du plan faite par un ancien réplica (ajout, déplacement, retrait) enlève tous les caches de ce tableau, et ses clients voient le contenu. Pendant une bascule progressive ou un retour arrière, ne pas compter sur une étape masquée et remettre les caches après coup. Le contenu des objets n'est jamais modifié. Un cache est un rideau d'animation, pas un droit d'accès : les membres et les visiteurs qui contribuent reçoivent le contenu. Un lien visiteur en lecture, une publication en direct et les vignettes de l'accueil en sont privés par le serveur ; un ancien réplica l'y remet. Masquer et révéler ajoutent les types `board.outline_step.hidden` et `board.outline_step.revealed` à l'audit : une ancienne console les affiche sous ce nom technique.

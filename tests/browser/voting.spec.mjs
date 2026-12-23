@@ -664,6 +664,19 @@ test('un vote effacé quitte les écrans malgré une lecture refusée, une coupu
     expect(refused).toBe(2);
     for (const view of [member, visitor]) await view.unrouteAll({ behavior: 'wait' });
 
+    // Un accès refusé retire aussi les totaux, sans attendre la relecture suivante.
+    id = await finished('Accès refusé');
+    await show();
+    for (const view of [member, visitor]) await view.route(url => /\/voting(\/|$)/u.test(url.pathname), route => route.request().method() === 'GET'
+      ? route.fulfill({ status: 403, json: { code: 'forbidden', message: 'Accès refusé.' } }) : route.continue());
+    await change({ action: 'delete', id });
+    for (const view of [member, visitor]) await expect(mark(view, home)).toHaveCount(0, { timeout: 15_000 });
+    for (const view of [member, visitor]) {
+      await view.unrouteAll({ behavior: 'wait' });
+      await view.reload();
+      await expect(view.locator('#connection-status').or(view.getByTestId('board-canvas')).first()).toBeVisible();
+    }
+
     // Un nouveau vote retire les totaux du précédent, chez le visiteur aussi.
     await finished('Deuxième tour');
     id = randomUUID();

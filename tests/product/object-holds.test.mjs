@@ -161,6 +161,20 @@ test('l’animation déplace et supprime des objets verrouillés aux deux niveau
   assert.equal((await f.op(f.member, { kind: 'create', object: scene.byId.get(held[1].id) })).type, 'op');
   assert.equal((await f.state(held[1])).data.mode, 'facilitator');
 
+  // Retiré malgré son verrou, un objet revient à l’identique ou pas du tout : ni libre, ni dans un groupe, ni avec un autre contenu.
+  const picture = (await f.scene()).byId.get(held[0].id);
+  await f.batch(f.lead, 'op-batch-held-edit', [{ kind: 'delete', objectId: picture.id }]);
+  for (const change of [{ locked: false }, { groupId: 'g' }, { x: 9 }, { type: 'rect', url: undefined, text: 'Autre' }]) {
+    const object = { ...picture, ...change };
+    assert.equal((await f.op(f.member, { kind: 'create', object })).code, 'object_locked', JSON.stringify(change));
+    assert.equal((await f.batch(f.lead, 'op-batch-held-edit', [{ kind: 'create', object }])).code, 'object_locked', JSON.stringify(change));
+    assert.equal((await f.scene()).byId.has(picture.id), false, 'le refus n’a rien écrit');
+  }
+  // Rejoué, le même retour ne change rien.
+  const again = [{ id: randomUUID(), kind: 'create', object: picture }];
+  for (let turn = 0; turn < 2; turn++) assert.notEqual((await f.batch(f.lead, 'op-batch-held-edit', again)).type, 'batch-error');
+  assert.equal((await f.state(picture)).data.mode, 'facilitator');
+
   for (const operations of [
     [{ kind: 'update', objectId: held[0].id, patch: { locked: false } }], [{ kind: 'update', objectId: held[0].id, patch: { x: 1, text: 'Autre' }, expectedFrameLayout: layout(held[0]) }],
     [{ kind: 'create', object: at('rect', 40) }], [shift(held[0]), shift(held[0])], [shift(held[0]), { kind: 'delete', objectId: held[1].id }],
@@ -186,6 +200,34 @@ test('une zone verrouillée se déplace et se supprime avec ce qu’elle contien
   const back = await f.batch(f.lead, 'op-batch-held-edit', [area, ...inside].map(({ id }) => ({ kind: 'create', object: objects.find(object => object.id === id) })));
   assert.notEqual(back.type, 'batch-error', back.message);
   assert.equal((await f.state(area)).data.mode, 'facilitator');
+});
+
+test('la corbeille rend un objet retiré malgré son verrou, à son niveau, même si l’écran qu’il ouvrait a disparu', { timeout: 30_000 }, async t => {
+  const screen = at('frame', 20, { w: 400, h: 300, text: 'Écran' });
+  const link = at('rect', 0, { text: 'Ouvrir', prototypeTargetId: screen.id });
+  const others = everyType();
+  const f = await fixture(t, [screen, link, ...others.map(object => ({ ...object, y: 600 }))]);
+  await f.protect([link, ...others]);
+  const kept = await f.scene();
+  const restore = (revision, user) => f.call(user, `${f.path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope: (user === f.owner ? f.lead : f.member).snapshot.draftScope });
+  const remove = async object => {
+    assert.notEqual((await f.batch(f.lead, 'op-batch-held-edit', [{ kind: 'delete', objectId: object.id }])).type, 'batch-error', object.type);
+    return (await f.scene()).revision;
+  };
+  const removed = await remove(link);
+  assert.equal((await f.op(f.member, { kind: 'delete', objectId: screen.id })).type, 'op');
+  const { prototypeTargetId: _target, ...cut } = kept.byId.get(link.id);
+  assert.equal((await f.op(f.member, { kind: 'create', object: cut })).code, 'object_locked');
+  const back = await restore(removed, f.owner);
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.equal((await f.state(link)).data.mode, 'facilitator');
+  for (const object of others) {
+    const revision = await remove(object);
+    const { status, data } = await restore(revision, f.editor);
+    assert.equal(status, 200, `${object.type} ${JSON.stringify(data)}`);
+    assert.equal((await f.state(object)).data.mode, 'facilitator', object.type);
+    assert.deepEqual((await f.scene()).byId.get(object.id), kept.byId.get(object.id), object.type);
+  }
 });
 
 test('le filet de la base arrête une écriture qui oublierait le contrôle, et une copie du tableau n’emporte pas de ligne interne', { timeout: 30_000 }, async t => {
@@ -219,6 +261,8 @@ for (const release of ['63cd2828', '7fd81eda']) {
     assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { locked: false } })).type, 'op');
     await f.start();
     assert.equal((await f.state(rect)).data.mode, 'open');
+    // Le verrou d’un membre ne ranime pas le niveau levé là-bas.
+    for (const locked of [true, false]) assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { locked } })).type, 'op');
     assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { x: 7 } })).type, 'op');
     for (const kept of [image, note]) {
       assert.equal((await f.state(kept)).data.mode, 'facilitator', 'intact, il retrouve son niveau');

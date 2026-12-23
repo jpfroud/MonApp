@@ -160,6 +160,9 @@ export function useVoting(access: VotingAccess | null) {
           else {
             setState(null);
             setJoinedId(undefined);
+            // Un droit retiré emporte aussi les totaux affichés.
+            showClosed(null);
+            setEnded(undefined);
             delay = 60_000;
           }
         } else delay = Math.min(15_000, 2_000 * 2 ** (failures - 1));

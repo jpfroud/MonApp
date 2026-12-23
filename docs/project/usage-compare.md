@@ -124,14 +124,14 @@ Le relevé en compte 117 (lignes 141 à 418) ; les 127 de la première partie co
 |---|---|
 | 145 | Vidéo d’aide et assistance ; documentation pour un visiteur |
 | 162 | Six réactions fixes, sans ✅ |
-| 168 | L’animateur doit déverrouiller avant de déplacer ; ajout au plan un par un ; zone, groupe et grille verrouillés ne se suppriment pas |
-| 169 | Deux niveaux de verrou pour les post-it, textes et ellipses seulement |
+| 168 | L’animateur déplace et supprime sans déverrouiller depuis le lot 62, zones et groupes compris ; une grille verrouillée ne se supprime toujours pas ; ajout au plan un par un |
+| 169 | Deux niveaux pour tous les types depuis le lot 62, sauf ce qui est déjà dans une zone ou un groupe |
 | 171 | Aucune poignée commune si la sélection contient une zone ou un objet verrouillé |
 | 199 | Zones, tableaux, documents, cartes de tâche et nœuds ne tournent pas |
 | 202 | Le SVG devient une image de 1 400 px, floue de très près |
 | 209, 210 | Pages extraites des PDF seulement ; image d’un autre onglet selon ce que le navigateur transmet |
 | 286 | Style des branches éteint par défaut, sans flèche au bout |
-| 309 | Images et tableaux refusés en mode privé ; les autres ne voient pas de contour |
+| 309 | Une image ou un tableau attend la fin de la manche dans la page de son auteur ; les autres membres voient un contour neutre du reste, pas les visiteurs |
 | 352, 353 | Aucun courriel ; refus d’accès et ajout à un tableau non annoncés |
 | 354 | « Toute personne ayant un compte » éteint par défaut |
 | 357 | Un an au plus ; retirer la phrase secrète demande un nouveau lien |
