@@ -38,3 +38,41 @@ for (const [name, source, grid] of [['une note', note], ['une note d’une zone 
       .filter(({ type }) => type === source.type).map(({ text }) => text)).toEqual(['Première', letters, letters, letters, letters]);
   });
 }
+
+for (const [name, leave, kept] of [
+  ['clic sur une autre note', (page, at) => page.mouse.click(...at(140, 64)), 'Seconde'],
+  ['Échap', page => page.keyboard.press('Escape'), 'Première'],
+]) {
+  test(`${name}, sans cesser de taper : chaque lettre s’ajoute à la note choisie, dans l’ordre`, async ({ page }) => {
+    const network = await slowReceipts(page);
+    await registerByApi(page, 'Anne Rafale');
+    const response = await page.request.post('/api/boards/import', { data: { name: 'Frappe sans pause',
+      objects: [note, { ...note, id: 'autre', x: 40, text: 'Seconde' }] } });
+    expect(response.status()).toBe(201);
+    const { board } = await response.json();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openAtStartView(page, board.id);
+    const area = await page.getByTestId('board-canvas').boundingBox();
+    const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+    const texts = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.map(({ text }) => text);
+    let expected = kept;
+    for (const delay of [5, 14, 23, 32]) {
+      await page.mouse.dblclick(...at(-160, 0));
+      await expect(editor(page)).toBeFocused();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Control+b');
+      network.hold();
+      await leave(page, at);
+      await expect.poll(network.waiting).toBeGreaterThan(0);
+      const typing = page.keyboard.type(letters, { delay: 1 });
+      await page.waitForTimeout(delay);
+      network.resume();
+      await typing;
+      expected += letters;
+      await expect(editor(page)).toHaveValue(expected);
+      await page.keyboard.press('Escape');
+      await expect.poll(texts).toEqual(kept === 'Première' ? [expected, 'Seconde'] : ['Première', expected]);
+      await expect(editor(page)).toHaveCount(0);
+    }
+  });
+}
