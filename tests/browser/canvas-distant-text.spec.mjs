@@ -44,7 +44,8 @@ function ink(canvas, view, boxes) {
         const line = marked.slice(row * width, (row + 1) * width);
         return line.includes(true) ? (line.lastIndexOf(true) - line.indexOf(true) + 1) / width : 0;
       });
-      return { points: marked.filter(Boolean).length, span: Math.max(...spans) };
+      const covered = Array.from({ length: height }, (_, row) => tones.slice(row * width, (row + 1) * width).filter(tone => Math.abs(tone - body) > 10).length / width);
+      return { points: marked.filter(Boolean).length, covered: Math.max(...covered), span: Math.max(...spans) };
     });
   }, { view, boxes });
 }
@@ -73,12 +74,13 @@ for (const zoom of zooms) {
     };
     const { canvas, view } = await openBoard(page, Object.values(kinds), zoom);
     const { frame } = kinds;
-    const boxes = Object.entries(kinds).map(([name, object]) => name === 'frame' ? { x: frame.x, y: frame.y - 45, w: 240, h: 40 }
+    const boxes = Object.entries(kinds).map(([name, object]) => name === 'frame' ? { x: frame.x, y: frame.y - 62, w: 240, h: 62 }
       : name === 'code' ? { x: object.x + 40, y: object.y + 40, w: 220, h: 60 } : inside(object));
     let marks;
     await expect.poll(async () => {
       marks = Object.fromEntries((await ink(canvas, view(), boxes)).map((mark, index) => [Object.keys(kinds)[index], mark]));
-      return Object.entries(marks).filter(([, { points }]) => points === 0).map(([name]) => name);
+      // Sur le tableau, un point de la grille ne compte pas pour une ligne.
+      return Object.entries(marks).filter(([name, { points, covered }]) => name === 'frame' || name === 'text' ? covered < 0.2 : points === 0).map(([name]) => name);
     }).toEqual([]);
     // Un trait garde la largeur de sa ligne.
     expect(marks.long.span).toBeGreaterThan(marks.short.span * 1.5);
@@ -158,9 +160,11 @@ test('a wheel notch keeps 83 % of the zoom, a pinch keeps its own pace and the f
   await step(1 / 0.83, -100);
   await step(0.83, 3, { deltaMode: 1 });
   await step(0.83, 100, { ctrlKey: true });
-  await step(Math.exp(0.09), -10, { ctrlKey: true });
-  await step(Math.exp(-0.54), 60, { ctrlKey: true });
 
   for (let notch = 0; notch < 24; notch++) await turn(100);
-  await expect.poll(() => view().zoom).toBeLessThanOrEqual(0.06);
+  await expect.poll(() => view().zoom).toBeCloseTo(0.05, 4);
+
+  zoom = view().zoom;
+  await step(Math.exp(0.09), -10, { ctrlKey: true });
+  await step(Math.exp(0.54), -60, { ctrlKey: true });
 });
