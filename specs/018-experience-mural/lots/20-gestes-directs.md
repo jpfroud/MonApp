@@ -92,10 +92,12 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Annuler après un gras, une liste ou un collage, sans rien avoir tapé, rend le texte tel qu’à l’ouverture. Un gras choisi pour la frappe à venir s’ôte d’abord | Revenir geste par geste | Le champ du navigateur ne connaît pas la mise en forme. Un historique complet dans le texte touche au lot 24 | `undoing` dans `Canvas.tsx` |
 | La frappe attend la fin de l’enregistrement précédent, puis s’écrit d’un bloc | La refuser par un message, ou ouvrir deux textes à la fois | Une note mise en forme n’est libérée qu’à la réponse du serveur. Avec 150 ms de réseau, « note » tapé après un clic se perdait entièrement | `keep` et `release` dans `src/typing/use-typing-field.ts` |
 | Échap, Tab et Entrée tapés pendant cette attente sont rejoués à leur place : la suite va dans la même note, la suivante ou une nouvelle branche | Les ignorer | On enchaîne sans regarder si le serveur a répondu | `replayedKeys` dans `src/typing/use-typing-field.ts` |
-| Un texte se ferme et le suivant s’ouvre dans le même affichage | Laisser deux affichages successifs | En tapant sans pause pendant la réponse du serveur, le début se perdait 35 fois sur 54, et dans une grille les lettres retournaient dans la note précédente | `openAtOnce` et les deux `flushSync` de fin d’enregistrement dans `Canvas.tsx` |
+| Un texte se ferme et le suivant s’ouvre dans le même affichage ; dans une grille, la frappe attend que la note soit confirmée | Laisser deux affichages successifs | En tapant sans pause pendant la réponse du serveur, le début se perdait le plus souvent, et dans une grille les lettres retournaient dans la note précédente | `openAtOnce` et les deux `flushSync` de fin d’enregistrement dans `Canvas.tsx` |
+| Une frappe toute effacée pendant l’attente garde la main sur Retour arrière ; l’objet choisi reste fermé | Rendre la touche au tableau | Un Retour arrière de trop aurait supprimé la note choisie, alors que rien ne se voit encore à l’écran | `keep` dans `src/typing/use-typing-field.ts` |
+| Une branche de carte mentale demandée par Tab n’est pas créée si l’on est parti ailleurs avant la réponse du serveur | La créer sans l’ouvrir | Elle prenait le curseur au champ de recherche, ou la frappe à l’objet choisi entre-temps | `addBranch` dans `Canvas.tsx` |
 | Une carte neuve s’ouvre par son titre, remplacé par la frappe | La laisser seulement choisie | La frappe s’ajoutait à l’exemple : « CarteBudget » | `placePanelObject('card', …)` dans `App.tsx` |
 | Poser une zone en grille, même autour d’une seule note choisie, ou une note dans une grille retire la sélection précédente | L’attendre | Leur texte s’ouvre à la réponse du serveur : la frappe allait à l’objet choisi avant | `createGridArea` dans `App.tsx`, `createStickyOnCanvas` dans `Canvas.tsx` |
-| Parcourir les objets au clavier (Tab, Alt et flèches) rend le curseur au tableau | Garder le champ discret | Un lecteur d’écran annoncerait ce champ à chaque pas | `browsesByKey` dans `src/typing/typed-keys.ts` |
+| Parcourir les objets au clavier (Tab, ou Alt avec une flèche, Origine, Fin ou H) rend le curseur au tableau | Garder le champ discret | Un lecteur d’écran annoncerait ce champ à chaque pas | `browsesByKey` dans `src/typing/typed-keys.ts` |
 | Un objet retiré, par `Suppr` ou « Annuler », ne reçoit plus la frappe, même si le serveur n’a pas encore répondu | Attendre la réponse | La lettre suivante s’écrivait dans l’objet en train de disparaître, au lieu de choisir l’outil | `awaitsRemoval` dans `App.tsx` |
 | `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux. Le délai seul décide : un clavier vif répète une lettre à peine appuyée | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
@@ -130,7 +132,7 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 
 ## Résultat
 
-Livré le 22 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Curseur, Tab et annulation : `5c22715e`. Frappe pendant un enregistrement et corrections des deux relectures : `69444e8d`, `e4f54fb3`, `7d3b425b`, `af969b5f`, `77cfe12d` et `c571dd62`. Rien ne change côté serveur ni dans les tableaux existants.
+Livré les 22 et 23 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Curseur, Tab et annulation : `5c22715e`. Frappe pendant un enregistrement et corrections des trois relectures : `69444e8d`, `e4f54fb3`, `7d3b425b`, `af969b5f`, `77cfe12d`, `b5fa4096` et `e5c9f6c2`. Rien ne change côté serveur ni dans les tableaux existants.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -140,7 +142,7 @@ Livré le 22 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Cu
 | Téléphone | Toucher « Post-it » pose la note, s’en approche et ouvre le clavier. « Dessiner » et « Photo » sont dans la barre du bas. Pour leur faire place, « Icônes », « Images », « Carte mentale » et « Tableaux et zones » passent sous « Plus d’outils ». |
 | Curseur | Un clic dans le texte d’un objet déjà choisi y place le curseur ; deux prennent le mot, trois tout le texte. |
 | Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. |
-| Réseau lent | Taper aussitôt après un clic, Tab ou Échap : rien ne se perd, même sans pause. Si la frappe n’a plus où aller, un message le dit. |
+| Réseau lent | Taper aussitôt après un clic, Tab ou Échap : la frappe attend, puis s’écrit en entier, même sans pause (deux exceptions dans les limites). Si elle n’a plus où aller, un message le dit. |
 | Raccourcis clavier | La liste montre ces gestes. |
 
 ### Essais d’autres lots adaptés
@@ -154,4 +156,12 @@ La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxiè
 
 ### Contrôles
 
-À compléter.
+| Contrôle | Commit | Résultat |
+|---|---|---|
+| Suite navigateur complète, Chromium | `4f2249b5` | 393 fichiers, 1 578 réussis, aucun échec, 4 ignorés d’avance |
+| Parcours du lot et 40 fichiers voisins, Chromium | `ca133d54` | 50 fichiers, 421 réussis, aucun échec, 2 ignorés d’avance |
+| `pnpm check` et construction | `ca133d54` | passés |
+
+**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : trois. Tous les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf l’accent d’une touche morte pendant un enregistrement, écrit dans les limites.
+
+**Pas essayé** : vrai téléphone, stylet, lecteur d’écran, clavier Mac.
