@@ -281,7 +281,8 @@ test('une note créée dans une zone y revient après deux annulations, et survi
 
   const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
   const [zone, added] = ['frame', 'sticky'].map(type => objects.find(object => object.type === type && object.text !== 'Repère'));
-  await mouse.click({ x: -300, y: -50 });
+  // Au milieu : le coin du post-it porte le bouton de réaction.
+  await mouse.click({ x: -220, y: 30 });
   await page.keyboard.press('Delete');
   await expect.poll(parent).toBe(undefined);
   const context = await browser.newContext({ baseURL, locale: 'fr-FR' });
