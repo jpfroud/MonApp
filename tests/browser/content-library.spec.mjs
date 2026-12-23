@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { fullContent } from '../product/portable-content.mjs';
+import { libraryIcon } from '../support/icons.mjs';
 import { chooseContextCommand, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView,
-  redoReady, registerByApi, undoReady } from './support.mjs';
+  redoReady, registerByApi, showObjectProperties, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
@@ -118,6 +120,59 @@ async function wholeBoard(page, id) {
     'X-MonApp-Native-Archive-Links': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Cell-Formats': '1' } });
   expect(response.status()).toBe(200);
   return response.json();
+}
+const revisionOf = async (page, id) => (await (await page.request.get(boardPath(id))).json()).revision;
+/** De quoi agir sur un objet du tableau, désigné par son texte ou son type. */
+function hands(page, id, at) {
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  /** Place à l’écran d’un point de l’objet, en part de sa largeur et de sa hauteur. */
+  const spot = async (name, across = 0.5, down = 0.5) => {
+    const { x, y, w, h } = (await objectsOf(page, id)).find(({ type, text }) => type === name || text === name);
+    return at(Math.round(x + w * across), Math.round(y + h * down));
+  };
+  const click = async (...target) => { const { x, y } = await spot(...target); await page.mouse.click(x, y); };
+  const command = async (text, name, folder) => {
+    const { x, y } = await spot(text);
+    await page.mouse.click(x, y, { button: 'right' });
+    await chooseContextCommand(selectionMenu(page), name, folder);
+  };
+  /** Ouvre l’éditeur de cet objet et y écrit. */
+  const type = async (editor, target, text) => {
+    const { x, y } = await spot(...target);
+    if (editor === 'table-cell-editor') await page.mouse.click(x, y);
+    else await page.mouse.dblclick(x, y);
+    await expect(page.getByTestId(editor)).toBeFocused();
+    await page.keyboard.type(text);
+  };
+  return { bar, spot, click, command, type };
+}
+/** Fait ces gestes sur le contenu qui vient d’être posé, annule tout, puis rétablit tout : le tableau repasse par les mêmes états. */
+async function replay(page, id, gestures) {
+  /** Le tableau sans l’heure ni le numéro de ses écritures. */
+  const state = async () => {
+    const { objects, textFormats, tableTextFormats } = await wholeBoard(page, id);
+    return JSON.stringify([objects, textFormats ?? [], tableTextFormats ?? []].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))));
+  };
+  const step = async gesture => {
+    const before = await revisionOf(page, id);
+    await gesture();
+    await expect.poll(() => revisionOf(page, id)).toBeGreaterThan(before);
+  };
+  const states = [['pose', await state()]];
+  for (const [name, gesture] of Object.entries(gestures)) await test.step(name, async () => {
+    await step(gesture);
+    await undoReady(page);
+    const changed = await state();
+    expect(changed).not.toBe(states.at(-1)[1]);
+    states.push([name, changed]);
+    await page.keyboard.press('Escape');
+  });
+  for (const [name] of states.toReversed()) await test.step(`annuler : ${name}`, () => step(async () => { await undoReady(page); await page.keyboard.press('Control+z'); }));
+  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+  for (const [name, expected] of states) await test.step(`rétablir : ${name}`, async () => {
+    await step(async () => { await redoReady(page); await page.keyboard.press('Control+Shift+z'); });
+    await expect.poll(state).toBe(expected);
+  });
 }
 
 test('un clic droit enregistre l’objet sous son premier texte, et la bibliothèque montre ce qu’il contient', async ({ page }) => {
@@ -295,27 +350,7 @@ test('des gestes annulés ne retiennent pas un contenu posé', async ({ page }) 
   await expect.poll(async () => (await objectsOf(page, id)).length).toBe(8);
   await page.keyboard.press('Escape');
 
-  const revision = async () => (await (await page.request.get(boardPath(id))).json()).revision;
-  /** Place à l’écran d’un point de l’objet de ce texte ou de ce type, en part de sa largeur et de sa hauteur. */
-  const spot = async (name, across = 0.5, down = 0.5) => {
-    const { x, y, w, h } = (await objectsOf(page, id)).find(({ type, text }) => type === name || text === name);
-    return at(Math.round(x + w * across), Math.round(y + h * down));
-  };
-  const click = async (...target) => { const { x, y } = await spot(...target); await page.mouse.click(x, y); };
-  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  const command = async (text, name) => {
-    const { x, y } = await spot(text);
-    await page.mouse.click(x, y, { button: 'right' });
-    await chooseContextCommand(selectionMenu(page), name);
-  };
-  const type = async (editor, target, text) => {
-    const { x, y } = await spot(...target);
-    if (editor === 'table-cell-editor') await page.mouse.click(x, y);
-    else await page.mouse.dblclick(x, y);
-    await expect(page.getByTestId(editor)).toBeFocused();
-    await page.keyboard.type(text);
-    await page.keyboard.press('Escape');
-  };
+  const { bar, spot, click, command, type } = hands(page, id, at);
   const gestures = {
     couleur: async () => { await click('Note'); await button(bar, 'Couleur du post-it').click(); await button(bar, 'Appliquer la couleur Menthe').click(); },
     'premier plan': () => command('Étape 1', 'Mettre au premier plan'),
@@ -330,10 +365,11 @@ test('des gestes annulés ne retiennent pas un contenu posé', async ({ page }) 
     gras: async () => { await click('Titre'); await button(bar, 'Gras').click(); },
     'texte pivoté en gras': async () => { await click('Pivoté'); await button(bar, 'Gras').click(); },
     'encre d’un texte surligné': async () => { await click('Surligné'); await button(bar, 'Couleur du texte').click(); await button(bar, 'Appliquer la couleur Rouge').click(); },
-    'texte modifié': () => type('canvas-text-editor', ['Note'], 'Autre'),
-    'cellule modifiée': () => type('table-cell-editor', ['table', 0.25, 0.75], '9'),
+    'texte modifié': async () => { await type('canvas-text-editor', ['Note'], 'Autre'); await page.keyboard.press('Escape'); },
+    'cellule modifiée': async () => { await type('table-cell-editor', ['table', 0.25, 0.75], '9'); await page.keyboard.press('Escape'); },
     verrou: () => command('Étape 2', 'Verrouiller'),
   };
+  const revision = () => revisionOf(page, id);
   for (const [name, gesture] of Object.entries(gestures)) await test.step(name, async () => {
     const before = await revision();
     await gesture();
@@ -358,58 +394,73 @@ test('les gestes faits sur un contenu se rétablissent après lui', async ({ pag
   await tile(page, 'Fiche').click();
   await expect.poll(() => textsOf(page, id)).toEqual(['Note', 'Titre']);
   await page.keyboard.press('Escape');
-  const spot = async name => {
-    const { x, y, w, h } = (await objectsOf(page, id)).find(({ type }) => type === name);
-    return at(Math.round(x + w / 2), Math.round(y + h / 2));
-  };
-  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  const click = async name => { const { x, y } = await spot(name); await page.mouse.click(x, y); };
+  const { bar, click, command, type } = hands(page, id, at);
   const background = async () => { await click('text'); return button(bar, 'Arrière-plan du texte'); };
-  const gestures = [
-    async () => {
-      const { x, y } = await spot('sticky');
-      await page.mouse.dblclick(x, y);
-      await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
-      await page.keyboard.type('Autre');
+  await replay(page, id, {
+    'texte en gras': async () => {
+      await type('canvas-text-editor', ['sticky'], 'Autre');
       for (const keys of ['Control+a', 'Control+b', 'Escape']) await page.keyboard.press(keys);
     },
-    async () => {
-      const { x, y } = await spot('sticky');
-      await page.mouse.click(x, y, { button: 'right' });
-      await chooseContextCommand(selectionMenu(page), 'Rotation du post-it');
+    rotation: async () => {
+      await command('sticky', 'Rotation du post-it');
       await page.getByRole('dialog', { name: 'Rotation du post-it', exact: true }).getByLabel('Angle en degrés').fill('30');
       await page.keyboard.press('Enter');
     },
-    async () => { await (await background()).click(); await button(bar, 'Appliquer la couleur Menthe').click(); },
-  ];
-  /** Le tableau sans l’heure ni le numéro de ses écritures. */
-  const state = async () => {
-    const { objects, textFormats } = await wholeBoard(page, id);
-    return JSON.stringify([objects, textFormats ?? []].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))));
-  };
-  const revision = async () => (await (await page.request.get(boardPath(id))).json()).revision;
-  const step = async gesture => {
-    const before = await revision();
-    await gesture();
-    await expect.poll(revision).toBeGreaterThan(before);
-  };
-  const states = [await state()];
-  for (const gesture of gestures) {
-    await step(gesture);
-    await undoReady(page);
-    states.push(await state());
-    await page.keyboard.press('Escape');
-  }
-  await expect(await background()).toHaveAccessibleDescription(/menthe/iu);
-  await page.keyboard.press('Escape');
-  for (let left = states.length; left > 0; left -= 1) await step(async () => { await undoReady(page); await page.keyboard.press('Control+z'); });
-  await expect.poll(() => objectsOf(page, id)).toEqual([]);
-  for (const expected of states) {
-    await step(async () => { await redoReady(page); await page.keyboard.press('Control+Shift+z'); });
-    await expect.poll(state).toBe(expected);
-  }
+    'fond de texte': async () => { await (await background()).click(); await button(bar, 'Appliquer la couleur Menthe').click(); },
+  });
   await page.keyboard.press('Escape');
   await expect(await background()).toHaveAccessibleDescription(/menthe/iu);
+});
+
+test('cellules, verrous, niveaux, icône et prototype se rétablissent après leur contenu', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await createBoardByApi(page, 'Arrivée');
+  const make = (type, more) => ({ id: randomUUID(), type, ...more });
+  const [first, second] = ['Écran 1', 'Écran 2'].map((text, index) => make('frame', { x: 460, y: 190 * index, w: 200, h: 160, text }));
+  const [grid, plan] = ['Cadrer', 'Livrer'].map((text, index) => make('table', { x: 230 * index, y: 0, w: 220, h: 120, text: serializeTableText([['Tâche', 'Fin'], [text, '2026-12-04']]) }));
+  await keep(page, id, 'Atelier', { objects: [grid, plan, note('Un', { x: 0, y: 160, w: 120, h: 120 }), note('Deux', { x: 140, y: 160, w: 120, h: 120 }),
+    make('rect', { x: 0, y: 310, w: 160, h: 90, text: 'Dessous' }), make('rect', { x: 120, y: 340, w: 160, h: 90, text: 'Dessus', layer: 1 }),
+    make('image', { x: 330, y: 170, w: 90, h: 90, url: libraryIcon('rocket', '#243e52'), imageAlt: 'Fusée' }), first, second,
+    make('rect', { x: 490, y: 60, w: 140, h: 60, text: 'Continuer', frameParentId: first.id })],
+  ...portableTableFields([grid, plan].map(table => ({ objectId: table.id, fields: ['text', 'date'].map(kind => ({ id: randomUUID(), kind })), rowLayout: { ids: [randomUUID()], edges: [] } }))) });
+  const at = await open(page, id);
+  await openLibrary(page);
+  await tile(page, 'Atelier').click();
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(10);
+  await page.keyboard.press('Escape');
+  const { bar, click, command, type } = hands(page, id, at);
+  /** Règle un objet dans son volet, puis rend toute sa place au canevas. */
+  const adjust = async (target, change) => {
+    await click(...target);
+    const properties = await showObjectProperties(page);
+    await change(properties);
+    await button(properties, 'Fermer le volet').click();
+  };
+  const paint = async color => { await click('image'); await button(bar, 'Couleur du pictogramme').click(); await button(bar, `Appliquer la couleur ${color}`).click(); };
+  await replay(page, id, {
+    'cellule mise en forme': () => adjust([plan.text, 0.99, 0.5], async properties => {
+      await properties.getByRole('textbox', { name: 'Cellule A2', exact: true }).focus();
+      await button(properties, 'Mettre en forme la cellule A2').click();
+      const draft = properties.getByRole('region', { name: 'Mise en forme de la cellule A2', exact: true });
+      await draft.getByRole('textbox', { name: 'Cellule A2', exact: true }).press('Control+a');
+      await button(draft, 'Gras').click();
+      await button(draft, 'Terminer').click();
+      await expect(draft).toHaveCount(0);
+    }),
+    'cellule d’une colonne typée': async () => { await type('table-cell-editor', ['table', 0.25, 0.75], ' tout'); await page.keyboard.press('Escape'); },
+    'deux verrous': async () => {
+      await click('Un');
+      await page.keyboard.down('Shift');
+      await click('Deux');
+      await page.keyboard.up('Shift');
+      await command('Deux', 'Tout membre peut déverrouiller', 'Verrouiller');
+    },
+    'un niveau plus haut': () => command('Dessous', 'Avancer d’un niveau'),
+    'icône bleue': () => paint('Bleu'),
+    'puis jaune': () => paint('Jaune'),
+    'écran suivant': () => adjust(['Continuer'], properties =>
+      properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true }).selectOption({ label: 'Écran 2' })),
+  });
 });
 
 test('un fond de texte est gardé, posé et retiré avec son texte', async ({ page }) => {

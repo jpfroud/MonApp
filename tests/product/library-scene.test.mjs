@@ -159,18 +159,61 @@ test('les gestes à rétablir après un contenu le visent sous ses nouveaux iden
   const elsewhere = { order: 4, undo: [guarded('ailleurs', 12)], redo: [guarded('ailleurs', 11)] };
   const other = { order: 5, undo: [], redo: [], scenePlacement: { id: 'pose', scene: { objects: [{ id: 'dedans', frameParentId: 'note' }] } } };
 
-  const same = followPlacement([turned, written, elsewhere, other], [{ id: 'note' }], 20);
+  const same = followPlacement([turned, written, elsewhere, other], [{ id: 'note' }], new Map([['note', 18]]), 20);
   assert.deepEqual(same[0], { order: 2, undo: [guarded('note', 20)], redo: [guarded('note', 20)] });
   assert.deepEqual(same[1], { ...written, richText: { ...written.richText, observedRevision: 20 } });
   // Un geste sur autre chose garde la révision où il l’a vu ; une autre pose ne se recopie pas.
   assert.equal(same[2], elsewhere);
   assert.equal(same[3], other);
 
-  const copied = followPlacement([turned, written, elsewhere, other], [{ id: 'copie' }], 20, new Map([['note', 'copie']]));
+  const copied = followPlacement([turned, written, elsewhere, other], [{ id: 'copie' }], new Map([['copie', 18]]), 20, new Map([['note', 'copie']]));
   assert.deepEqual(copied[0].redo, [guarded('copie', 20)]);
   assert.deepEqual(copied[1].richText, { ...written.richText, objectId: 'copie', observedRevision: 20 });
   assert.equal(copied[2], elsewhere);
   assert.equal(copied[3].scenePlacement.scene.objects[0].frameParentId, 'copie');
+});
+
+test('chaque preuve d’un geste à rétablir suit le retour de l’objet qu’elle vise', () => {
+  const created = new Map([['grille', 17], ['note', 18], ['zone', 19]]);
+  const follow = step => followPlacement([step], [...created.keys()].map(id => ({ id })), created, 20)[0];
+  const fields = generation => ({ generation, fields: [{ id: 'colonne', kind: 'date' }] });
+  const cell = generation => ({ kind: 'update', objectId: 'grille', patch: { text: 'A' }, expectedText: 'B', expectedTableFields: fields(generation) });
+  assert.deepEqual(follow({ undo: [cell(3)], redo: [cell(3)] }), { undo: [cell(17)], redo: [cell(17)] }, 'cellule d’une colonne typée');
+
+  const styled = (generation, afterRevision) => ({ afterRevision, undo: [], redo: [],
+    richCell: { op: { id: 'operation', objectId: 'grille', rowId: 'ligne', expectedTableFields: fields(generation) }, originalRevision: 9 } });
+  assert.deepEqual(follow(styled(3, 12)), styled(17, 20), 'cellule mise en forme');
+
+  const remove = expectedCreatedRevision => ({ undo: [], redo: [{ kind: 'delete', objectId: 'note', expectedCreatedRevision }, { kind: 'delete', objectId: 'ailleurs', expectedCreatedRevision: 5 }] });
+  assert.deepEqual(follow(remove(4)), remove(18), 'suppression ; celle d’un autre objet garde la sienne');
+
+  const step = originRevision => ({ undo: [], redo: [], layerStep: { guard: { objectId: 'ailleurs', neighborId: 'note', direction: 1, originRevision } } });
+  assert.deepEqual(follow(step(11)), step(20), 'niveau échangé avec un objet revenu');
+
+  const paint = (objectId, pictogramSeries) => ({ undo: [], redo: [{ kind: 'update', objectId, patch: { url: 'data:,' } }], pictogramSeries });
+  const [series, others] = [11, 12].map(seen => ({ draftScope: 'portée', revision: seen }));
+  const [red, blue, away] = followPlacement([paint('note', series), paint('note', series), paint('ailleurs', others)], [{ id: 'note' }], created, 20);
+  assert.deepEqual(red, paint('note', { draftScope: 'portée', revision: 20 }), 'couleur d’une icône');
+  // La première couleur rétablie fait avancer le repère de la seconde.
+  assert.equal(blue.pictogramSeries, red.pictogramSeries);
+  assert.equal(away.pictogramSeries, others);
+
+  const linked = expectedPrototypeRevision => ({ undo: [], redo: [{ kind: 'update', objectId: 'note', patch: { prototypeTargetId: 'zone' }, expectedPrototypeRevision }] });
+  assert.deepEqual(follow(linked(11)), linked(20), 'liaison de prototype');
+
+  // Tourner ensemble un objet revenu et un autre, ranger un post-it resté en place dans une zone revenue.
+  const turn = (objectId, observedRevision) => ({ kind: 'update', objectId, patch: { rotation: 30 }, expectedFrameLayout: { shapeRotation: { observedRevision, w: 1 } } });
+  assert.deepEqual(follow({ undo: [], redo: [turn('note', 11), turn('ailleurs', 11)] }).redo, [turn('note', 20), turn('ailleurs', 11)]);
+  const tidy = observedRevision => ({ undo: [], redo: [{ kind: 'update', objectId: 'ailleurs', patch: { frameParentId: 'zone' },
+    expectedFrameLayout: { parentId: null, drop: { observedRevision, frames: [{ id: 'zone', w: 400 }] } } }] });
+  assert.deepEqual(follow(tidy(11)), tidy(20));
+  const clear = observedRevision => ({ undo: [], redo: [], stickyClear: { draftScope: 'portée', guard: { observedRevision, items: [{ objectId: 'note', text: 'Un' }, { objectId: 'ailleurs', text: 'Deux' }] } } });
+  assert.deepEqual(follow(clear(11)), clear(20), 'preuve commune à plusieurs post-it');
+
+  const locks = { afterRevision: 12, undo: [], redo: [], stickyLockBatch: { items: [{ objectId: 'note', locked: true, expectedLocked: false }] } };
+  assert.deepEqual(follow(locks), locks, 'le suivi des verrous connaît déjà le retour');
+  // Une coupure a caché les créations : la preuve exacte reste ancienne, et le serveur refusera plutôt que de se tromper d’objet.
+  assert.deepEqual(followPlacement([remove(4)], [{ id: 'note' }], new Map(), 20)[0], remove(4));
 });
 
 test('seules les valeurs laissées par un geste annulé sont déclarées au serveur', () => {

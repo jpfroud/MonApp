@@ -38,6 +38,17 @@ export function removeLibraryItem(accountId: string, id: string, signal: AbortSi
   return request(itemPath(id), signal, 'DELETE', undefined, access(accountId));
 }
 
+/** Retire un contenu dont l’enregistrement vient d’être coupé. L’envoi, déjà sorti du navigateur, peut n’arriver au serveur qu’après ce retrait : il se répète une fois. */
+export async function withdrawLibraryItem(accountId: string, id: string) {
+  const { signal } = new AbortController();
+  try { await removeLibraryItem(accountId, id, signal); }
+  catch (failure) {
+    if (!isGone(failure)) throw failure;
+    await new Promise(resolve => { window.setTimeout(resolve, 10_000); });
+    await removeLibraryItem(accountId, id, signal);
+  }
+}
+
 /** Contenus du compte connecté, gardés en mémoire et jetés au changement de compte. Un contenu enregistré ne change plus, sauf son nom. */
 let owner: string | undefined;
 let scenes = new Map<string, { scene: LibraryScene; bytes: number }>();

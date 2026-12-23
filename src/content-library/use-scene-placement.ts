@@ -20,18 +20,21 @@ type Attempt<History, Selection> = {
   copies?: ReadonlyMap<string, string>;
   /** Une demande est restée sans réponse : elle est peut-être écrite. */
   uncertain?: boolean;
+  /** Révision annoncée par la réponse : la demande est écrite, ses objets arrivent par la liaison en direct. */
+  written?: number;
 };
-/** Ce qui retient une demande : une réponse qui manque, ou un tableau que cette page ne peut pas modifier pour l’instant. */
-type Hold = 'unanswered' | 'busy';
+/** Ce qui retient une demande : une réponse qui manque, des modifications encore en route, ou un tableau que cette page ne peut pas modifier pour l’instant. */
+type Hold = 'unanswered' | 'unsettled' | 'busy';
 
 const texts = {
   place: { sending: 'Pose du contenu…', offline: 'La pose attend le retour de la connexion.', private: 'La pose attend la fin du mode privé.',
     busy: 'La pose attend que le tableau soit de nouveau modifiable.', unanswered: 'Le serveur n’a pas confirmé la pose.',
-    dropped: 'Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau.' },
+    dropped: 'Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau.', written: 'Ce contenu est déjà posé. Annulez pour le retirer.' },
   undo: { sending: 'Retrait du contenu…', offline: 'Le retrait attend le retour de la connexion.', private: 'Le retrait attend la fin du mode privé.',
     busy: 'Le retrait attend que le tableau soit de nouveau modifiable.', unanswered: 'Le serveur n’a pas confirmé le retrait.',
-    dropped: 'Retrait abandonné. Si le contenu disparaît quand même, posez-le de nouveau.' },
+    dropped: 'Retrait abandonné. Si le contenu disparaît quand même, posez-le de nouveau.', written: 'Ce contenu est déjà retiré.' },
 };
+const unsettled = 'Vos dernières modifications de ce contenu ne sont pas encore enregistrées.';
 const refusals = {
   ready: 'Rouvrez le tableau pour poser ou retirer ce contenu.',
   offline: 'Attendez le retour de la connexion pour poser ou retirer un contenu.',
@@ -53,14 +56,18 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   access: PlacementAccess;
   /** Portée d’écriture, ou rien tant que ce tableau ne peut pas recevoir de contenu. */
   scope: () => string | null;
-  /** Vrai tant qu’une demande n’a pas reçu sa réponse. */
+  /** Vrai tant qu’une demande n’est pas réglée. */
   writing: RefObject<boolean>;
+  /** Révision du tableau que cette page affiche. */
+  revision: number;
   clock: { historyOrder: number };
   /** Attend que les objets n’aient plus de modification à confirmer ; « false » si la confirmation tarde. */
   settled: (objectIds: string[]) => Promise<boolean>;
   /** Réglages qu’un geste annulé a laissés en clair sur ces objets, qui ne les portaient pas. */
   restored: (objects: readonly BoardObject[]) => { objectId: string; fields: Record<string, unknown> }[];
   record: (placement: PlacedScene, order: number, afterRevision: number) => History;
+  /** Objets que cette page vient de remettre entre ces deux révisions, chacun avec celle de sa création. */
+  returned: (first: number, last: number) => ReadonlyMap<string, number>;
   setUndoHistory: Dispatch<SetStateAction<History[]>>;
   setRedoHistory: Dispatch<SetStateAction<History[]>>;
   selection: () => Selection;
@@ -73,11 +80,27 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   const alive = useRef(false);
   /** Envoi en cours ; l’abandonner coupe aussi sa demande. */
   const flight = useRef<AbortController>(undefined);
+  /** Une réponse précède parfois ses objets : ce qui attend qu’ils soient là. */
+  const arrival = useRef<{ revision: number; resolve: () => void }>(undefined);
+  /** L’écriture est redevenue possible pendant un envoi. */
+  const woken = useRef(false);
   const [progress, setProgress] = useState<{ action: 'place' | 'undo'; state: 'sending' | Hold }>();
-  const { access, writing } = options;
+  const [pending, setPending] = useState(false);
+  const { access, revision, writing } = options;
+
+  const mark = useCallback(() => {
+    writing.current = queue.current.length > 0;
+    setPending(writing.current);
+  }, [writing]);
+
+  useEffect(() => {
+    if (!arrival.current || revision < arrival.current.revision) return;
+    arrival.current.resolve();
+    arrival.current = undefined;
+  }, [revision]);
 
   const settle = useCallback((current: Attempt<History, Selection>, scene: LibraryScene, revision: number) => {
-    const { clock, record, setUndoHistory, setRedoHistory, placed } = host.current;
+    const { clock, record, returned, setUndoHistory, setRedoHistory, placed } = host.current;
     const { previousId, history, copies, order, selection, id, draftScope } = current;
     const placement = { id, draftScope, scene };
     const entry = record(placement, order, revision);
@@ -87,8 +110,10 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
       return;
     }
     setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
-    if (history) setRedoHistory(entries => followPlacement(entries.filter(item => item !== history), scene.objects, revision, copies));
-    else if (clock.historyOrder === order) setRedoHistory([]);
+    if (history) {
+      const created = returned(revision - scene.objects.length + 1, revision);
+      setRedoHistory(entries => followPlacement(entries.filter(item => item !== history), scene.objects, created, revision, copies));
+    } else if (clock.historyOrder === order) setRedoHistory([]);
     placed(placement, revision, selection);
   }, []);
 
@@ -103,18 +128,22 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   /** Renonce à toutes les demandes en attente, même à celle qui est en route. */
   const drop = useCallback((reason?: string) => {
     flight.current?.abort();
-    flight.current = undefined;
-    const dropped = queue.current.splice(0);
-    writing.current = false;
+    flight.current = arrival.current = undefined;
+    const [first, ...others] = queue.current.splice(0);
+    mark();
     setProgress(undefined);
-    if (!dropped.length) return;
-    forget(dropped);
-    host.current.notify(reason ?? (dropped.length > 1 ? 'Gestes en attente abandonnés.' : texts[actionOf(dropped[0])].dropped));
-  }, [forget, writing]);
+    if (!first) return;
+    const { written } = first;
+    // Écrite, la demande garde sa place dans l’historique. Un retrait aussi : le refaire est sans risque, alors qu’une pose refaite ferait un doublon.
+    if (written !== undefined && typeof first.scene !== 'function') settle(first, first.scene, written);
+    forget([...written === undefined ? [first] : [], ...others].filter(({ previousId }) => !previousId));
+    const outcome = texts[actionOf(first)][written === undefined ? 'dropped' : 'written'];
+    host.current.notify(reason ?? (others.length ? `${outcome} Les gestes suivants sont abandonnés aussi.` : outcome));
+  }, [forget, mark, settle]);
 
   /** Rend ce qui retient encore la demande, ou rien quand elle est réglée. */
   const deliver = useCallback(async (current: Attempt<History, Selection>, signal: AbortSignal): Promise<Hold | undefined> => {
-    const { boardId, accountId, scope, notify, settled, restored } = host.current;
+    const { boardId, accountId, notify } = host.current;
     const { id, draftScope, previousId } = current;
     if (typeof current.scene === 'function') {
       try { current.scene = await current.scene(); }
@@ -125,22 +154,30 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
       if (signal.aborted) return;
     }
     const { scene } = current;
-    const allowed = scope();
+    if (previousId && !await host.current.settled(scene.objects.map(object => object.id))) return 'unsettled';
+    if (signal.aborted) return;
+    // Un vote, une manche ou un changement de droits a pu commencer pendant ces attentes.
+    const allowed = host.current.scope();
     if (!allowed) return 'busy';
     if (allowed !== draftScope) {
       // Retirés puis rendus, les droits ne valent plus pour une demande faite avant.
-      notify('Vos droits sur ce tableau ont changé. Recommencez ce geste.');
+      notify(current.uncertain ? 'Vos droits sur ce tableau ont changé. Regardez si ce geste est déjà fait avant de le recommencer.'
+        : 'Vos droits sur ce tableau ont changé. Recommencez ce geste.');
       return;
     }
-    if (previousId && !await settled(scene.objects.map(object => object.id))) return 'unanswered';
-    const body = previousId ? { action: 'undo', id, draftScope, previousId, restored: restored(scene.objects) } : { action: 'place', id, draftScope, scene };
+    const body = previousId ? { action: 'undo', id, draftScope, previousId, restored: host.current.restored(scene.objects) }
+      : { action: 'place', id, draftScope, scene };
     for (let left = 2; left > 0 && !signal.aborted; left -= 1) {
       try {
         const { receipt } = await request<{ receipt?: Receipt }>(`/api/boards/${encodeURIComponent(boardId)}/scene-placements`, signal, 'POST', body,
           { 'X-MonApp-Account': accountId }, scenePatience);
         if (signal.aborted) return;
         if (receipt?.id === id && Number.isSafeInteger(receipt.revision)) {
-          settle(current, scene, receipt.revision);
+          const { revision } = receipt;
+          current.written = revision;
+          // Rétablir un geste sur un objet qui n’est pas encore là le ferait échouer, et sortir de l’historique.
+          if (host.current.revision < revision) await new Promise<void>(resolve => { arrival.current = { revision, resolve }; });
+          settle(current, scene, revision);
           return;
         }
       } catch (failure) {
@@ -167,31 +204,38 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     while ((current = queue.current[0])) {
       if (revoked()) return drop(refusals.revoked);
       const action = actionOf(current);
+      woken.current = false;
       const slow = window.setTimeout(() => { if (!signal.aborted) setProgress({ action, state: 'sending' }); }, 1000);
       const hold = await deliver(current, signal);
       window.clearTimeout(slow);
       if (signal.aborted) return;
-      if (hold && revoked()) continue;
+      if (hold && (woken.current || revoked())) continue;
       setProgress(hold && { action, state: hold });
       if (hold) break;
       queue.current.shift();
-      writing.current = queue.current.length > 0;
+      mark();
     }
     flight.current = undefined;
-  }, [deliver, drop, writing]);
+  }, [deliver, drop, mark]);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       flight.current?.abort();
-      flight.current = undefined;
+      flight.current = arrival.current = undefined;
       queue.current = [];
       writing.current = false;
     };
   }, [writing]);
   // Une demande retenue repart dès que l’écriture est de nouveau possible, et s’efface si elle ne l’est plus.
-  useEffect(() => { if (access === 'ready' || access === 'revoked') void send(); }, [access, send]);
+  useEffect(() => {
+    if (access !== 'ready' && access !== 'revoked') return;
+    // Sans accès, rien n’arrivera plus.
+    if (access === 'revoked' && arrival.current) { drop(refusals.revoked); return; }
+    woken.current = true;
+    void send();
+  }, [access, drop, send]);
 
   /** Vrai si une demande attend sa réponse ; elle repart au besoin, avant tout autre geste d’historique. */
   const resume = useCallback(() => {
@@ -210,12 +254,12 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     }
     queue.current.push({ ...step, id: crypto.randomUUID(), draftScope, scene, selection: selection(),
       order: step.previousId ? clock.historyOrder : ++clock.historyOrder });
-    writing.current = true;
+    mark();
     // Ce qui s’est dit du geste d’avant ne vaut pas pour celui-ci.
     notify('');
     void send();
     return true;
-  }, [send, writing]);
+  }, [mark, send]);
 
   /** La lecture du contenu fait partie de la pose : elle s’annonce, s’abandonne et retient la page comme elle. */
   const place = useCallback((read: () => Promise<LibraryScene>) => begin(read), [begin]);
@@ -226,6 +270,7 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
   }, [begin]);
   const abandon = useCallback(() => drop(), [drop]);
   const held = progress && progress.state !== 'sending';
-  const cause = progress && (held && access !== 'ready' && access !== 'revoked' ? access : progress.state);
-  return { resume, abandon, place, undo, redo, progress: progress && cause && { message: texts[progress.action][cause], retry: Boolean(held && access === 'ready') } };
+  const cause = progress && (access === 'offline' || held && access !== 'ready' && access !== 'revoked' ? access : progress.state);
+  return { pending, resume, abandon, place, undo, redo, progress: progress && cause && {
+    message: cause === 'unsettled' ? unsettled : texts[progress.action][cause], retry: Boolean(held && access === 'ready') } };
 }
