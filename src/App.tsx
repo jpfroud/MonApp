@@ -269,7 +269,7 @@ import { projectTableRows } from '../server/table-row-layout.mjs';
 import { atomicLifecycleMessageLimit, atomicUpdateMessageLimit, detachVideoAttachment } from '../server/validation.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from '../server/facilitator-lock-contract.mjs';
 import { SelectionLockHistory } from './selection-lock-history';
-import type { CommandQueue, OpenAction, OwnWrites, QueuedCommand } from './command-queue';
+import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
 import { ForeignChanges } from './foreign-changes';
 import { dropNotices, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { useSelectionName } from './use-selection-name';
@@ -2083,9 +2083,8 @@ type TableIndependentCopyAttempt = {
   command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand;
   objectIds: string[];
   order: number;
-  rank: number;
+  origin: Origin;
   history?: HistoryEntry;
-  selection: Parameters<typeof sameSelection>[0];
   connection?: WebSocket;
   timer?: number;
 };
@@ -2217,11 +2216,6 @@ const connectedShapeDirections = [
 type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
 type BoardPeer = BoardParticipant & Pick<Presence, 'color'>;
 const emptyPeerRoster: readonly BoardPeer[] = [];
-
-/** Même sélection, même outil : ouvrir un volet ou recevoir une confirmation n’empêche pas de choisir un résultat attendu. */
-function sameSelection(now: { selectedIds: readonly string[]; tool: Tool }, then: { selectedIds: readonly string[]; tool: Tool }) {
-  return now.tool === then.tool && now.selectedIds.join() === then.selectedIds.join();
-}
 
 function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[]) {
   return before.length === next.length && before.every((peer, index) => {
@@ -3958,7 +3952,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number }>();
   const [recoveredObject, setRecoveredObject] = useState<{ id: string; revision: number; attempt: RecoveryAttempt }>();
   const [createdGridNote, setCreatedGridNote] = useState<{
-    id: string; areaId: string; revision: number; draftScope: string; selection: typeof selectionContext.current;
+    id: string; areaId: string; revision: number; draftScope: string; origin: Origin;
   }>();
   const gridHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string; plan?: GridAreaPlan } | undefined>(undefined);
   const [noteClusterBusy, setNoteClusterBusy] = useState(false);
@@ -4304,7 +4298,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const sendWindow = useRef({ since: 0, count: 0 });
   const sendTimer = useRef(0);
   const paint = useRef(0);
-  const connectedShapeSelection = useRef<{ sourceId: string; targetId: string; scope: string | undefined; rank: number }>(undefined);
+  const connectedShapeSelection = useRef<{ sourceId: string; targetId: string; scope: string | undefined; origin: Origin }>(undefined);
   const seeded = useRef(false);
   const draftWarningShown = useRef(false);
   const [sync] = useState<SyncState>(() => ({
@@ -4901,10 +4895,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (selection) {
         connectedShapeSelection.current = undefined;
         if (sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === selection.scope
-          && sync.publishedIndices.has(selection.targetId)) {
+          && sync.publishedIndices.has(selection.targetId) && commandQueue.current?.still(selection.origin)) {
           // Keep the focused properties control mounted while publishing the new shape.
-          commandQueue.current?.follow(selection.sourceId, selection.targetId, selection.rank);
-          setSelectedIds(ids => ids.length === 1 && ids[0] === selection.sourceId ? [selection.targetId] : ids);
+          commandQueue.current.follow(selection.targetId, selection.origin);
+          setSelectedIds([selection.targetId]);
         }
       }
       setRevision(sync.revision);
@@ -6924,15 +6918,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const currentAreaScene = useCallback((objects: readonly BoardObject[] = projectObjects(sync)) =>
     boardAreaScene(objects, object => linkedCopyIds.has(object.id), sync.areaGrids), [linkedCopyIds, sync]);
-  /** Un objet nouveau appartient à la zone où il est posé. */
+  /** Un objet nouveau appartient à la zone où il est posé. Une zone dont le déplacement attend prendra elle-même, en partant, ce qu’elle couvre. */
   const placeInAreas = useCallback((created: BoardObject[]) => areaGestures.current
-    ? joinAreas(currentAreaScene([...projectObjects(sync), ...created]), created) : created, [currentAreaScene, sync]);
+    ? joinAreas(currentAreaScene([...projectObjects(sync), ...created]), created, canvasPlacement.current?.moving()) : created, [currentAreaScene, sync]);
 
   /** Une demande HTTP, un texte mis en forme ou un changement de verrou de cette personne attend sa réponse. */
   const requestInFlight = () => Boolean(commands.open || shapeCopyFlight.current || conversionFlight.current || stickyLockFlight.current || unlockAllFlight.current
     || lockLevelChanging.current || sync.richTextWrite || sync.richCellWrite || noteClusterWriting.current || connectorStepWriting.current
-    || gridAreaWriting.current || scenePlacementWriting.current || imageCropFlight.current || tableCopyLookup.current
-    || tableCopyAttempt.current?.timer !== undefined);
+    || gridAreaWriting.current || imageCropFlight.current || tableCopyLookup.current || tableCopyAttempt.current?.timer !== undefined
+    // Sans réponse, la pose d’un contenu repart avec l’annulation suivante : elle ne la retient plus.
+    || scenePlacementWriting.current && !scenePlacementProgress?.retry);
   const canSendNow = () => sync.ready && sync.writeAllowed && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   /** Une réponse HTTP peut devancer le message du direct : l’écran montre encore l’état d’avant. */
   const receiptAhead = () => canSendNow() && [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision);
@@ -6941,6 +6936,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && (scene.observedRevision ?? revision) === revision && !connectedShapeSelection.current && undoHistoryShown() && redoHistoryShown() && !receiptAhead(),
     online: canSendNow,
     selection: () => selectionContext.current.selectedIds.join(),
+    tool: () => selectionContext.current.tool,
     context: () => JSON.stringify([sync.draftScope, replication.current.role, replication.current.epoch, privateRoundEpoch.current, cursorChatPrivate.current,
       breakoutNavigation.current, Boolean(liveBreakoutSession.current), diagramPresentation.current, activeDiagram.current?.frameId]),
     calm: () => !requestInFlight() && !sync.pendingBatches.size && !sync.pendingCompletions.size,
@@ -6979,9 +6975,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     },
   });
   const gridSettled = useRef(true);
+  /** Places que donne le rangement d’une grille encore en route. */
+  const arrangedPlaces = useRef<GridAreaPreview>(undefined);
   /** Le verrou que cette personne vient de changer n’est pas encore visible. */
   const lockSettling = () => Boolean(stickyLockFlight.current || unlockAllFlight.current || lockLevelChanging.current || noteLockRequest.current) || receiptAhead();
-  const noteSettled = (id: string) => !requestInFlight() && !receiptAhead() && settledObjects([id], true);
+  const noteSettled = (id: string) => !commands.size && !requestInFlight() && !receiptAhead() && settledObjects([id], true);
   /** Gestes du canevas : retenus tant que les écritures précédentes de la personne occupent leurs objets, sinon appliqués tout de suite. */
   const ownWrites: OwnWrites = {
     awaits: id => !settledObjects([id], false),
@@ -6994,12 +6992,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const ready = () => {
         if (!canSendNow()) return true;
         if (lockSettling() || grid && !gridSettled.current) return false;
+        const arranged = arrangedPlaces.current;
+        if (!sync.pending.size && !arranged) return true;
         const objects = touched();
+        if (arranged && objects.some(id => arranged.has(id))) return false;
         return settledObjects(objects, true) || !(typeof confirmed === 'function' ? confirmed() : confirmed) && settledObjects(objects, false);
       };
       if (!commands.size && ready()) { gesture.run(); return; }
       const [observed, revision] = [touched(), shownRevision()];
       commands.request({ ...gesture, ready, lost: () => !typed && sync.others.since(observed, revision) ? 'object' : undefined });
+    },
+    returnText: (text, reason) => {
+      setNotice('');
+      setRefusedText(current => ({ reason: dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré'), texts: [...current?.texts ?? [], text] }));
     },
   };
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
@@ -7502,11 +7507,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { selectedIds } = selectionContext.current, revision = shownRevision();
     return { ...selectionRule(true, once), lost: () => sync.others.since(selectedIds, revision) ? 'object' : undefined };
   };
-  /** Une commande vient de choisir son propre résultat : celles demandées après elle le visent aussi. `rank` : son rang, relevé à la demande. */
-  const selectResult = useCallback((ids: string[], rank?: number) => {
-    commands.follow(selectionContext.current.selectedIds.join(), ids.join(), rank);
+  /** Une commande remplace elle-même la sélection : celles demandées après elle visent son résultat. */
+  const replaceSelection = useCallback((ids: string[], origin?: Origin) => {
+    commands.follow(ids.join(), origin);
     onSelection(ids);
   }, [commands, onSelection]);
+  /** Une commande vient de faire disparaître ces objets : la sélection garde les autres. */
+  const leaveSelection = useCallback((removed: ReadonlySet<string>, origin: Origin) => {
+    const { selectedIds } = selectionContext.current;
+    if (!selectedIds.some(id => removed.has(id))) return;
+    const left = (ids: string[]) => ids.filter(id => !removed.has(id));
+    commands.follow(left(selectedIds).join(), origin);
+    setSelectedIds(left);
+  }, [commands]);
+  /** La personne a gardé la même sélection et le même outil depuis cette demande. */
+  const stillThere = useCallback((origin: Origin) => commands.still(origin) && selectionContext.current.tool === origin.tool, [commands]);
+  /** Choisit le résultat d’une création, sauf si la personne a choisi autre chose depuis sa demande. `origin` se relève avant toute attente. */
+  const selectResult = useCallback((ids: string[], origin: Origin) => {
+    if (!stillThere(origin)) return false;
+    replaceSelection(ids, origin);
+    return true;
+  }, [replaceSelection, stillThere]);
 
   const selectMindMapBranch = useCallback((childId: string) => {
     onSelection([childId]);
@@ -7561,8 +7582,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!selectedIds.length) return;
     const existing = selectedIds.filter(id => !mindMapView.hidden.has(id) && getProjectedObject(sync, id));
-    if (existing.length !== selectedIds.length) onSelection(existing);
-  }, [objects, mindMapView.hidden, selectedIds, onSelection, sync]);
+    if (existing.length === selectedIds.length) return;
+    commands.expect(existing.join());
+    onSelection(existing);
+  }, [commands, objects, mindMapView.hidden, selectedIds, onSelection, sync]);
 
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
@@ -8584,13 +8607,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return false;
       }
       const order = ++sync.historyOrder;
-      const selection = selectionContext.current;
+      const { origin } = commands;
       void applyGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
         recordGridAreaHistory(receipt, draftScope, order);
         if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
         if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
-          setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, selection });
+          setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, origin });
         }
       }, error => setNotice(errorText(error)));
       return true;
@@ -8598,7 +8621,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(errorText(error));
       return false;
     }
-  }, [applyGridArea, gridAreaScope, recordGridAreaHistory, sync]);
+  }, [applyGridArea, commands, gridAreaScope, recordGridAreaHistory, sync]);
 
   const changeAreaLayout = useCallback((areaId: string) => {
     const draftScope = gridAreaScope();
@@ -8698,18 +8721,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   useEffect(() => {
     if (!createdGridNote) return;
-    const { id, areaId, revision: committedRevision, draftScope, selection } = createdGridNote;
+    const { id, areaId, revision: committedRevision, draftScope, origin } = createdGridNote;
     if (gridAreaScope() === draftScope && revision < committedRevision) return;
     setCreatedGridNote(undefined);
-    if (gridAreaScope() !== draftScope || selectionContext.current !== selection || dialog) return;
+    if (gridAreaScope() !== draftScope || !stillThere(origin) || dialog) return;
     const surface = canvasArea.current?.querySelector('canvas[tabindex="0"]');
     if (!surface || !isBoardCanvasSurface(surface.ownerDocument.activeElement)) return;
     const note = sync.objects.get(id);
     if (note?.type !== 'sticky' || note.frameParentId !== areaId || note.locked || note.text !== '' || sync.richTextFormats.has(id)) return;
-    if (selection.tool === 'sticky') setTool('select');
-    onSelection([id]);
+    if (origin.tool === 'sticky') setTool('select');
+    replaceSelection([id], origin);
     setNodeToEdit(id);
-  }, [createdGridNote, dialog, gridAreaScope, onSelection, revision, sync]);
+  }, [createdGridNote, dialog, gridAreaScope, replaceSelection, revision, stillThere, sync]);
 
   useEffect(() => {
     if (gridAreaPreview?.revision === undefined || revision < gridAreaPreview.revision) return;
@@ -9214,14 +9237,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [enqueueOperations, recoverRemoved, sync]);
 
   type WorkshopCopyAttempt = {
-    input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number; rank: number;
-    redo?: HistoryEntry; selection: typeof selectionContext.current;
+    input: WorkshopShapeCopyInput | WorkshopShapeBatchInput; sourceIds: string[]; order: number; origin: Origin;
+    redo?: HistoryEntry;
   };
   const shapeCopyAttempt = useRef<WorkshopCopyAttempt | undefined>(undefined);
   const [unconfirmedCopy, setUnconfirmedCopy] = useState<WorkshopCopyAttempt>();
   const shapeCopyFlight = useRef<AbortController | undefined>(undefined);
   const [placedShapeCopy, setPlacedShapeCopy] = useState<{
-    objectIds: string[]; revision: number; scope: string; epoch: number; selection: typeof selectionContext.current; rank: number;
+    objectIds: string[]; revision: number; scope: string; epoch: number; origin: Origin;
   }>();
   useEffect(() => () => {
     shapeCopyAttempt.current = undefined;
@@ -9233,10 +9256,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!placedShapeCopy || revision < placedShapeCopy.revision) return;
     setPlacedShapeCopy(undefined);
     if (sync.draftScope === placedShapeCopy.scope && replication.current.epoch === placedShapeCopy.epoch
-      && sameSelection(selectionContext.current, placedShapeCopy.selection) && placedShapeCopy.objectIds.every(id => sync.objects.has(id))) {
-      selectResult(placedShapeCopy.objectIds, placedShapeCopy.rank);
-      setTool('select');
-    }
+      && placedShapeCopy.objectIds.every(id => sync.objects.has(id)) && selectResult(placedShapeCopy.objectIds, placedShapeCopy.origin)) setTool('select');
   }, [placedShapeCopy, revision, selectResult, sync]);
 
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
@@ -9249,9 +9269,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id),
       (object, field) => [undefined, sync.textBackgrounds.get(object.id)].flatMap(under => [false, true].map(pasted => undoneValue(object, field, background, under, pasted)))),
     record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
-    selection: () => ({ selection: selectionContext.current, rank: commands.rank }),
-    placed: ({ scene, draftScope }, revision, asked) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
-      scope: draftScope, epoch: replication.current.epoch, ...asked }),
+    selection: () => commands.origin,
+    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
+      scope: draftScope, epoch: replication.current.epoch, origin }),
   });
 
   const tableCopyScope = useCallback(() => {
@@ -9319,10 +9339,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
         if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         else if (sync.historyOrder === attempt.order) setRedoHistory([]);
-        if (sameSelection(selectionContext.current, attempt.selection) && attempt.objectIds.every(id => sync.objects.has(id))) {
-          selectResult(attempt.objectIds, attempt.rank);
-          setTool('select');
-        }
+        if (attempt.objectIds.every(id => sync.objects.has(id)) && selectResult(attempt.objectIds, attempt.origin)) setTool('select');
       }
     };
   }, [clearTableCopyAttempt, selectResult, sync]);
@@ -9354,10 +9371,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const base = { id: crypto.randomUUID(), draftScope: scope };
     const selection = selectionContext.current;
-    const { rank } = commands;
+    const { origin } = commands;
     const begin = (command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand, targets: string[], tracked?: OpenAction) => {
       const order = action === 'undo' ? sync.historyOrder : nextHistoryOrder(sync, tracked);
-      const attempt = { command, objectIds: targets, selection, order, rank, history };
+      const attempt = { command, objectIds: targets, order, origin, history };
       tableCopyAttempt.current = attempt;
       sendTableCopy(attempt);
     };
@@ -9409,7 +9426,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, initialBoard.id, linkedCopyIds, sendTableCopy, sync, tableCopyScope, user.id]);
 
   const sendWorkshopCopy = useCallback(async (attempt: WorkshopCopyAttempt) => {
-    const { input, order, redo, selection } = attempt;
+    const { input, order, origin, redo } = attempt;
     const history = redo?.workshopShapeCopy;
     const draftScope = sync.draftScope;
     const batch = 'items' in input;
@@ -9464,7 +9481,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
-          setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, selection, rank: attempt.rank });
+          setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, origin });
           if (resuming) setNotice(batch && input.paste ? 'Collage confirmé.' : 'Duplication confirmée.');
           return;
         } catch (error) {
@@ -9508,7 +9525,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const scope = { draftScope, observedRevision, ...(history && { previousId: history.requestId }) };
     const input = batch && workshopVersion !== undefined
       ? { ...scope, items, workshopVersion, ...(mixed && { mixed: true as const }), ...(paste && { paste }) } : { ...scope, ...items[0] };
-    return sendWorkshopCopy({ order: ++sync.historyOrder, rank: commands.rank, sourceIds, input, redo, selection: selectionContext.current });
+    return sendWorkshopCopy({ order: ++sync.historyOrder, origin: commands.origin, sourceIds, input, redo });
   }, [commands, sendWorkshopCopy, sync]);
 
   const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], options: ConversionOptions) => {
@@ -10188,8 +10205,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pasteIntact = useCallback((laid: readonly BoardObject[]) => laid.every(object => !sync.richTextFormats.has(object.id)
     && !sync.tableTextFormats.has(object.id) && !sync.textBackgrounds.has(object.id) && pasteUntouched(object, getProjectedObject(sync, object.id), field => undoneValue(object, field, background))),
   [background, sync]);
-  const showPasted = useCallback((form: Omit<PastedForm, 'objects'>, ids: string[], rank: number) => {
-    selectResult(ids, rank);
+  const showPasted = useCallback((form: Omit<PastedForm, 'objects'>, ids: string[], origin: Origin) => {
+    if (!selectResult(ids, origin)) return;
     setTool('select');
     const objects = ids.flatMap(id => getProjectedObject(sync, id) ?? []);
     setPasted(objects.length === ids.length ? { ...form, objects } : undefined);
@@ -10197,7 +10214,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const changePasteHistory = useCallback((entry: HistoryEntry, action: 'undo' | 'redo') => {
     const step = entry.pasteChange;
     if (!step) return;
-    const { rank } = commands;
+    const { origin } = commands;
     const undo = action === 'undo';
     const from = undo ? setUndoHistory : setRedoHistory;
     const lose = () => from(history => withoutLostForms(history, action, entry));
@@ -10209,7 +10226,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const order = undo ? sync.historyOrder : ++sync.historyOrder;
     const shown = pasted?.objects.length === laid.length && pasted.objects.every(({ id }) => laid.some(object => object.id === id));
-    const selectionScope = selectionContext.current;
     const operations = entry[action].map(body => replayOperation(body, members));
     enqueueOperations(operations, false, {
       pasteChange: step,
@@ -10217,9 +10233,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         from(history => history.filter(candidate => candidate !== entry));
         if (!undo) setUndoHistory(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
         else if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
-        if (shown && selectionContext.current === selectionScope) {
+        if (shown) {
           showPasted({ plan: step.plan, frame: step.frame, kind: undo ? step.from : step.to },
-            operations.flatMap(operation => operation.kind === 'create' ? [operation.object.id] : []), rank);
+            operations.flatMap(operation => operation.kind === 'create' ? [operation.object.id] : []), origin);
         }
       },
       reject: (_message, code) => { if (pasteChangeLost(code)) lose(); },
@@ -10760,18 +10776,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Une copie glissée est comparée à sa source, et le contenu d’une grille garde sa place.
     if (!noteDrag && !gridAreas?.length) newObjects = placeInAreas(newObjects);
     const operations = newObjects.map(object => creationOperation(object, sources));
-    const { rank } = commands;
+    const { origin } = commands;
     const selectCreatedObjects = () => {
-      selectResult(newObjects.map(object => object.id), rank);
-      setTool('select');
+      if (selectResult(newObjects.map(object => object.id), origin)) setTool('select');
       if (plainTables) setNotice('Le type des colonnes et la mise en forme des cellules n’ont pas pu être copiés.');
     };
     const selectionBatch = enriched || tables;
     if (selectionBatch || operations.some(usesCompoundPrototype)) {
-      const context = selectionContext.current;
-      return enqueueOperations(operations, true, { selects: true, accept: () => {
-        if (sameSelection(selectionContext.current, context)) selectCreatedObjects();
-      }, ...(selectionBatch && { richSelection: { kind: 'create', noteDrag, scene: {
+      return enqueueOperations(operations, true, { selects: true, accept: selectCreatedObjects, ...(selectionBatch && { richSelection: { kind: 'create', noteDrag, scene: {
         objects: newObjects, textFormats: textFormats ?? [], ...(tables && { tables }), ...(gridAreas?.length && { gridAreas }),
       } } }) });
     }
@@ -11473,20 +11485,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function duplicateFrameShell(frame: BoardObject, point?: Point) {
     if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
-      || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return;
+      || sync.objects.get(frame.id) !== frame || sync.pendingByObject.has(frame.id) || linkedCopyIds.has(frame.id)) return false;
     let shell = frame;
     if (isGridArea(frame)) {
       if (!sync.gridAreaCopyBatches || gridAreaWriting.current) {
         setNotice('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
-        return;
+        return false;
       }
       const { w, h } = layoutGridArea(frame, []);
       shell = { ...frame, w, h, gridArea: { ...frame.gridArea, noteIds: [] } };
     }
     try {
       const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] }, point);
-      createObjects(copy.objects, copy.textFormats, copy.gridAreas, undefined, copy.sources);
-    } catch (error) { setNotice(errorText(error)); }
+      return createObjects(copy.objects, copy.textFormats, copy.gridAreas, undefined, copy.sources);
+    } catch (error) {
+      setNotice(errorText(error));
+      return false;
+    }
   }
 
   function prepareFrameShellDrag(frame: BoardObject) {
@@ -11497,10 +11512,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const roundEpoch = privateRoundEpoch.current;
     return (point: Point) => {
       const current = selectionReplicationAccess();
-      if (current?.scope === observed.scope && current.epoch === observed.epoch && socket.current === connection
-        && privateRoundEpoch.current === roundEpoch) {
-        duplicateFrameShell(sync.objects.get(frame.id) ?? frame, point);
-      }
+      return current?.scope === observed.scope && current.epoch === observed.epoch && socket.current === connection
+        && privateRoundEpoch.current === roundEpoch && duplicateFrameShell(sync.objects.get(frame.id) ?? frame, point);
     };
   }
 
@@ -11509,7 +11522,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const selection = selectionContext.current;
     const connection = socket.current;
     const epoch = privateRoundEpoch.current;
-    const observedRevision = sync.revision;
+    const observedRevision = shownRevision();
     const ids = sources.map(source => source.id);
     const available = () => {
       const access = selectionReplicationAccess();
@@ -11528,15 +11541,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!sources.length || sources.length > 200 || !current()) return;
     return { current, place: (translation: Point) => {
       const latest = ids.flatMap(id => sync.objects.get(id) ?? []);
-      if (latest.length !== ids.length || !available()) return;
+      if (latest.length !== ids.length || !available()) return false;
       try {
         const { x, y } = clipboardSelectionCenter(sources);
         const portable = selectionWithTextFormats(latest, sync);
         const copy = copyClipboardScene(portable, {
           x: x + translation.x, y: y + translation.y,
         }, { shapeLabels: supportsShapeLabels(sync) });
-        createObjects(copy.objects, copy.textFormats, undefined, { observedRevision: sync.revision, sources: ids }, copy.sources);
-      } catch (error) { setNotice(errorText(error)); }
+        return createObjects(copy.objects, copy.textFormats, undefined, { observedRevision: sync.revision, sources: ids }, copy.sources);
+      } catch (error) {
+        setNotice(errorText(error));
+        return false;
+      }
     } };
   }
 
@@ -11677,11 +11693,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;
-    const { rank } = commands;
+    const { origin } = commands;
     let removed = getSelection().filter(object => !object.locked);
     let withContent = false;
     if (removed.length === 1 && isGridArea(removed[0])) {
-      if (editGridArea({ kind: 'remove', source: removed[0] })) selectResult([]);
+      if (editGridArea({ kind: 'remove', source: removed[0] })) replaceSelection([]);
       return;
     }
     const grids = removed.flatMap(object => gridOfNote(object, id => getProjectedObject(sync, id)) ?? []);
@@ -11706,7 +11722,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!released.ok) { setNotice(released.error.message); return; }
         if (enqueueAtomic([...released.operations.map(newOperation),
           ...orderGridCutObjects(removed.filter(object => areas.has(object.id)), { allowExternalFrames: true }).reverse()
-            .map(object => newOperation({ kind: 'delete', objectId: object.id }))], true)) selectResult([]);
+            .map(object => newOperation({ kind: 'delete', objectId: object.id }))], true)) replaceSelection([]);
         return;
       }
       const selected = new Set(removed.map(object => object.id));
@@ -11765,14 +11781,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const scene = selectionWithTextFormats(ordered, sync);
         enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
-          accept: () => {
-            const kept = (ids: string[]) => ids.filter(id => !removed.some(object => object.id === id));
-            const { selectedIds } = selectionContext.current;
-            const left = kept(selectedIds);
-            if (left.length === selectedIds.length) return;
-            commands.follow(selectedIds.join(), left.join(), rank);
-            setSelectedIds(kept);
-          },
+          accept: () => leaveSelection(new Set(removed.map(object => object.id)), origin),
         });
       } catch (error) { setNotice(errorText(error)); }
       return;
@@ -11781,7 +11790,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
     // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
     if ((withContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
-      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) selectResult([]);
+      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) replaceSelection([]);
       return;
     }
     // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
@@ -11789,8 +11798,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
       removed.sort((left, right) => (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
-    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) selectResult([]);
-  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, getSelection, selectResult, sync]);
+    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) replaceSelection([]);
+  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, getSelection, leaveSelection, replaceSelection, sync]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
@@ -11848,6 +11857,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [copiedContent, linkedCopyIds, noteClusterPath, selectionReplicationAccess, sync, user.id]);
 
   const cutRichSelection = useMemo(() => commands.track(async (action, selection: BoardObject[]) => {
+    const { origin } = commands;
     const cutSketch = containsStickySketch(selection);
     if (cutSketch && !sync.stickySketchClipboard) { setNotice(sketchCutUnavailable); return; }
     const activeSession = contextWriteSession.current;
@@ -11899,15 +11909,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       action.write(() => enqueueOperations(operations, true, {
         richSelection,
         accept: () => {
-          const removed = new Set(selection.map(object => object.id));
-          setSelectedIds(ids => ids.filter(id => !removed.has(id)));
+          leaveSelection(new Set(selection.map(object => object.id)), origin);
           setNotice('Sélection coupée.');
         },
       }));
     } catch (error) { setNotice(errorText(error)); }
-  }), [commands, enqueueOperations, sync, writeBoardSelection]);
+  }), [commands, enqueueOperations, leaveSelection, sync, writeBoardSelection]);
 
   const cutGridSelection = useMemo(() => commands.track(async (action, selection: BoardObject[]) => {
+    const { origin } = commands;
     if (gridCutWriting.current) return;
     if (!sync.gridAreaCutBatches) { setNotice(gridCutUnavailable); return; }
     const scope = gridAreaScope();
@@ -11970,14 +11980,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!action.write(() => enqueueOperations(operations, true, {
         richSelection,
         accept: () => {
-          const removed = new Set(scene.objects.map(object => object.id));
-          setSelectedIds(ids => ids.filter(id => !removed.has(id)));
+          leaveSelection(new Set(scene.objects.map(object => object.id)), origin);
           setNotice('Zone en grille coupée.');
         },
       }))) setNotice('La zone est copiée dans le presse-papiers. La coupe n’a pas été effectuée.');
     } catch (error) { setNotice(errorText(error)); }
     finally { gridCutWriting.current = false; }
-  }), [commands, copiedContent, enqueueOperations, gridAreaScope, linkedCopyIds, sync]);
+  }), [commands, copiedContent, enqueueOperations, gridAreaScope, leaveSelection, linkedCopyIds, sync]);
 
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
   const cutConfirmed = useQueued(commands, useCallback(() => {
@@ -13141,15 +13150,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setNotice('Toutes les images doivent tenir dans le canevas. Déposez-les plus près du centre.');
           return;
         }
-        const selection = selectionContext.current;
-        const { rank } = commands;
+        const { origin } = commands;
         enqueueOperations(placements.map(object => newOperation({ kind: 'create', object })), true, {
           waitForCommit: true,
           selects: true,
           accept: () => {
-            if (!sameSelection(selectionContext.current, selection)) return;
-            selectResult(placements.map(image => image.id), rank);
-            setTool('select');
+            if (selectResult(placements.map(image => image.id), origin)) setTool('select');
           },
         });
         return;
@@ -13341,7 +13347,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const source = sync.objects.get(visible.id);
         if (!current() || !isConnectorDropSource(source)) return false;
         try {
-          const { rank } = commands;
+          const { origin } = commands;
           const sourceRevision = sync.revision;
           const drop = supportedConnectorDrop(sync, drawn);
           const pair = connectedShapePair(source, drop, crypto.randomUUID(), crypto.randomUUID());
@@ -13352,10 +13358,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
           const queued = enqueueOperations(pair.map(object => newOperation({ kind: 'create', object })), true, {
             connectedShape: { sourceId: source.id, sourceRevision, drop },
-            accept: () => { connectedShapeSelection.current = { sourceId: source.id, targetId: pair[0].id, scope: access.scope, rank }; },
+            accept: () => { connectedShapeSelection.current = { sourceId: source.id, targetId: pair[0].id, scope: access.scope, origin }; },
           });
-          if (queued) onSelection([source.id]);
-          else setNotice('Attendez la confirmation de la liaison précédente avant de réessayer.');
+          if (!queued) setNotice('Attendez la confirmation de la liaison précédente avant de réessayer.');
+          else if (commands.still(origin)) replaceSelection([source.id], origin);
           return queued;
         } catch (error) { setNotice(errorText(error)); return false; }
       };
@@ -13378,7 +13384,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canExtendShape || extendingShape) return false;
     const source = sync.objects.get(sourceId);
     if (!isConnectedShapeSource(source) || linkedCopyIds.has(sourceId) || sync.pendingByObject.has(sourceId)) return false;
-    const { rank } = commands;
+    const { origin } = commands;
     try {
       const side = ({ right: 'e', down: 's', left: 'w', up: 'n' } as const)[direction];
       const edge = sideMiddle(source, side);
@@ -13391,7 +13397,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const scope = sync.draftScope;
       enqueueOperations(pair.map(object => newOperation({ kind: 'create', object })), true, {
         connectedShape,
-        accept: () => { connectedShapeSelection.current = { sourceId, targetId: pair[0].id, scope, rank }; },
+        accept: () => { connectedShapeSelection.current = { sourceId, targetId: pair[0].id, scope, origin }; },
       });
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -13768,7 +13774,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pendingGridPreview = gridAreaAvailable && gridAreaPreview && gridAreaPreview.draftScope === sync.draftScope
     && (gridAreaPreview.revision === undefined || revision < gridAreaPreview.revision) ? gridAreaPreview.changes : undefined;
   const gridAreaSettling = gridAreaBusy || pendingGridPreview !== undefined;
-  useLayoutEffect(() => { gridSettled.current = !gridAreaSettling; }, [gridAreaSettling]);
+  useLayoutEffect(() => {
+    gridSettled.current = !gridAreaSettling;
+    // Entre deux essais du même rangement, ses places restent celles que la personne a vues.
+    if (pendingGridPreview || !gridAreaSettling) arrangedPlaces.current = pendingGridPreview;
+  }, [gridAreaSettling, pendingGridPreview]);
   const historyBusy = syncingBatch || sync.pendingCompletions.size > 0 || richTextWriting || richCellWriting || noteClusterBusy
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   // Un enregistrement en cours donnera son étape : les deux boutons gardent leur aspect et prennent l’appui, qui attendra son tour.
@@ -15269,8 +15279,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [liveNotePlacement]);
   useLayoutEffect(() => {
     if (!placingNote) return;
-    if (!notePlacement) setPlacingNote(null);
-    else if (!placingNote.confirmed && noteSettled(placingNote.id)) setPlacingNote({ ...placingNote, confirmed: sync.objects.get(placingNote.id) });
+    if (!notePlacement) {
+      setPlacingNote(null);
+      if (sync.others.since([placingNote.id], placingNote.revision)) setNotice(dropNotices.object);
+    } else if (!placingNote.confirmed && noteSettled(placingNote.id)) setPlacingNote({ ...placingNote, confirmed: sync.objects.get(placingNote.id) });
   });
   useEffect(() => {
     if (quickDestination && !destinationObject) {
@@ -15302,7 +15314,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else textSources = getSelection();
     setMenu(false);
     setToolPanel(null);
-    setBoardContext({ ...request, textSources, revision: sync.revision });
+    setBoardContext({ ...request, textSources, revision: shownRevision() });
   }
 
   function openWireframe(anchor: HTMLButtonElement | null = null) {
@@ -15351,6 +15363,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** `cut` : la suppression qui suit la copie, et compte pour une seule action. */
   async function copyBoardContext(cut?: OpenAction) {
+    const { origin } = commands;
     workshopClipboard.current = undefined;
     const selection = getSelection();
     if (!selection.length || !replication.current.allowed) return;
@@ -15370,7 +15383,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (contextWriteSession.current !== activeSession || !sync.writeAllowed || !replication.current.allowed
           || getProjectedObject(sync, forCut.id) !== forCut || !checkOrganizationProof.current()) return;
         if (cut.write(() => enqueue(newOperation({ kind: 'delete', objectId: forCut.id })))) {
-          setSelectedIds(ids => ids.filter(id => id !== forCut.id));
+          leaveSelection(new Set([forCut.id]), origin);
           setNotice('Note coupée.');
         }
         return;
@@ -15428,16 +15441,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const { objects, bounds } = placeExternalBoardPaste(mode, draft.point, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight);
       const operations = objects.map(object => newOperation({ kind: 'create', object }));
-      const selectionScope = selectionContext.current;
-      const { rank } = commands;
+      const { origin } = commands;
       if (enqueueOperations(operations, true, {
         selects: true,
         accept: () => {
           // Une fenêtre ouverte pendant l’envoi n’empêche pas de sélectionner ce qui vient d’être collé.
           if (sync.draftScope !== draft.scope || !sync.writeAllowed || cursorChatPrivate.current || presenting || !isCurrentPasteFrame(draft.frame)
-            || !sameSelection(selectionContext.current, selectionScope)) return;
+            || !stillThere(origin)) return;
           resumeNavigation();
-          showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id), rank);
+          showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id), origin);
           setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
         reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
@@ -15457,18 +15469,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const form = pastedShown;
     if (!form) return false;
     if (mode.kind === form.kind) return;
-    const { rank } = commands;
+    const { origin } = commands;
     const current = form.objects.flatMap(({ id }) => getProjectedObject(sync, id) ?? []);
     try {
       const { objects } = placePastedForm(mode, current, defaultStickyColor, form.frame, canvasModule.fittedTextHeight);
       const placed = form.frame ? objects : placeInAreas(objects);
-      const selectionScope = selectionContext.current;
       enqueueOperations([...current.map(({ id }) => newOperation({ kind: 'delete', objectId: id })),
         ...placed.map(object => newOperation({ kind: 'create', object }))], true, {
         pasteChange: { plan: form.plan, frame: form.frame, from: form.kind, to: mode.kind },
-        accept: () => {
-          if (selectionContext.current === selectionScope) showPasted({ ...form, kind: mode.kind }, placed.map(({ id }) => id), rank);
-        },
+        accept: () => showPasted({ ...form, kind: mode.kind }, placed.map(({ id }) => id), origin),
         reject: (_message, code) => { if (pasteChangeLost(code)) setPasted(undefined); },
       });
     } catch (error) { setNotice(errorText(error)); }
@@ -15728,7 +15737,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setMenu(false);
     setToolPanel(null);
     const bounds = anchor.getBoundingClientRect();
-    setBoardContext({ objectId: first.id, point, textSources: selection, revision: sync.revision,
+    setBoardContext({ objectId: first.id, point, textSources: selection, revision: shownRevision(),
       clientX: bounds.left, clientY: bounds.bottom, anchor, selectedIds, scope: sync.draftScope, frameId: navigationFrame?.id });
   }
 
@@ -15781,7 +15790,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function prepareShapeRotationDrag(shape: BoardObject) {
     if (!supportsRotation(shape) || !sync.draftScope || declaredCanvasBounds || getSyncedCopySource(shape.id)) return;
     const scope = sync.draftScope;
-    const observedRevision = sync.revision;
+    const observedRevision = shownRevision();
     const selection = selectionContext.current;
     const connection = socket.current;
     const roundEpoch = privateRoundEpoch.current;
@@ -15792,7 +15801,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!current()) return;
     return { current, place: (angle: number) => {
       const latest = sync.objects.get(shape.id);
-      if (canRotateShape(latest) && applyShapeRotation(latest, sync.revision, angle)) finishCanvasMove();
+      if (!canRotateShape(latest) || !applyShapeRotation(latest, sync.revision, angle)) return false;
+      finishCanvasMove();
     } };
   }
 
@@ -16516,7 +16526,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         size={<FontSizeControl label="Taille du texte de la note" value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>}
         align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>
       <BarGroup>
-        {appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} busy={pending}
+        {appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} toggles busy={pending}
           run={() => changeStickyAppearance(note, { strokeWidth: border ? 0 : 2 })}/>}
         <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
       </BarGroup>
@@ -16640,7 +16650,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {close => <ImageCaption key={image.id} image={image} close={() => close(true)} save={saveImageCaption}/>}
       </BarPanel>}
       {canEdit && hasImageCaption(image) && !linkedCopyIds.has(image.id) && <BarAction label={imageCaptionHidden(image) ? 'Afficher la légende' : 'Masquer la légende'}
-        icon={imageCaptionHidden(image) ? <CaptionsOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>} busy={sync.pendingByObject.has(image.id)}
+        icon={imageCaptionHidden(image) ? <CaptionsOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>} toggles busy={sync.pendingByObject.has(image.id)}
         run={() => updateObject(imageCaptionPatch(!imageCaptionHidden(image)))}/>}
     </BarGroup>;
   }
@@ -16710,7 +16720,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         align={noteAlignments && <AlignControl value={noteAlignments.size === 1 ? noteAlignments.values().next().value ?? null : null} busy={selectionFormatPending}
           change={textAlign => applyStickyTypography('textAlign', textAlign)}/>}/>
       <BarGroup>
-        {appearanceSelection && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} busy={selectionFormatPending}
+        {appearanceSelection && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} toggles busy={selectionFormatPending}
           pressed={borders.size > 1 ? 'mixed' : borders.has(true)} run={() => applyStickySelectionAppearance(notes.map(() => ({ strokeWidth: borders.has(false) ? 2 : 0 })))}/>}
         {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
@@ -16810,13 +16820,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const { line, change, pending } = mindMapBranchFormatting;
       return <ConnectorControls line={line} branch={{ reset: () => { change(null); } }} busy={pending} change={patch => change(patch as Partial<MindMapBranchStyle>)}/>;
     }
-    const untouched = () => untouchedRule().lost;
-    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock} guard={untouched}
+    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock}
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
         : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
       levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
-      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} guard={untouched} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
+      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
@@ -16848,7 +16857,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const selectionName = useSelectionName(selectedIds, id => getProjectedObject(sync, id) !== undefined);
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
-    queue={commands} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
+    queue={commands} untouched={() => untouchedRule().lost} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;

@@ -32,7 +32,7 @@ export type QueuedCommand = {
   /** Répétition d’une touche tenue : s’ajoute à la commande qui attend déjà, au lieu de prendre rang. */
   joins?: (held: QueuedCommand) => boolean;
   /** Abandonnée après avoir attendu. */
-  dropped?: () => void;
+  dropped?: (reason: DropReason) => void;
 };
 
 /** Geste terminé sur le canevas, qui modifie des objets existants. */
@@ -42,9 +42,9 @@ export type CanvasGesture = {
   confirmed?: boolean | (() => boolean);
   /** Le geste ne touche que `ids`, sans leur groupe ni le contenu de leur zone. */
   alone?: boolean;
-  /** Passe par la commande des zones en grille. */
+  /** Passe par la commande des zones en grille. Sans cela, il n’attend que le rangement qui déplace l’un de ses objets. */
   grid?: boolean;
-  /** Texte saisi : la modification d’une autre personne ailleurs sur l’objet ne le perd pas. */
+  /** Texte saisi : la modification d’une autre personne ailleurs sur l’objet ne le perd pas. À `run` de vérifier que le texte est libre. */
   typed?: boolean;
 } & Pick<QueuedCommand, 'once' | 'joins' | 'dropped'> & { run: () => unknown };
 
@@ -60,6 +60,8 @@ export type OwnWrites = {
   changedByOthers: (objectId: string, since: number) => boolean;
   /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
   apply: (gesture: CanvasGesture) => void;
+  /** Rend à la personne un texte qui n’a pas pu être enregistré après une attente. */
+  returnText: (text: string, reason: DropReason) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */
@@ -70,12 +72,16 @@ export type OpenAction = {
   done: (nothing?: boolean) => void;
 };
 
+/** Ce que la personne regardait en demandant une action : son rang, le nombre de sélections qu’elle avait choisies jusque-là, et son outil. */
+export type Origin = { at: number; choice: number; tool: string };
+
 export type CommandEnvironment = {
   /** L’écran et l’historique affichés contiennent toutes les écritures de la personne. */
   fresh: () => boolean;
   /** La connexion permet d’écrire ; une commande retenue n’est jamais tentée hors ligne. */
   online: () => boolean;
   selection: () => string;
+  tool: () => string;
   /** Accès, mode privé, présentation : ce qui change le sens d’une commande. */
   context: () => string;
   /** Aucune écriture de la personne en vol dont l’étape reste à inscrire. */
@@ -91,9 +97,7 @@ export type CommandEnvironment = {
 };
 
 /** Une action de la personne, passée ou non par la file, depuis le dernier moment calme. */
-type Action = {
-  /** Rang de la demande. */
-  at: number;
+type Action = Origin & {
   kind?: QueuedCommand['kind'];
   /** Numéros pris par elle ; ses étapes portent les mêmes. */
   orders: number[];
@@ -123,6 +127,11 @@ export class CommandQueue {
   #views: Held[] = [];
   #actions: Action[] = [];
   #rank = 0;
+  /** Sélections choisies par la personne elle-même : le résultat d’une commande n’en est pas une. */
+  #choices = 0;
+  #shown?: string;
+  /** Sélection qu’une commande vient de poser et que l’écran ne montre pas encore. */
+  #coming?: string;
   /** Numéros déjà rattachés à une action. */
   #seen = 0;
   /** Actions suivies par `begin` et pas encore terminées, avec le nombre de suivis ouverts. */
@@ -145,8 +154,8 @@ export class CommandQueue {
   get waiting() { return this.#held.length + this.#views.length > 0; }
   /** Une action suivie par `begin` n’est pas terminée. */
   get open() { return this.#open.size > 0; }
-  /** Rang de l’action qui part ou qui écrit ; sinon, de la dernière demandée. */
-  get rank() { return (this.#writing ?? this.#running)?.at ?? this.#rank; }
+  /** Demande de l’action qui part ou qui écrit ; hors de la file, ce que la personne regarde maintenant. À relever avant toute attente. */
+  get origin(): Origin { return this.#writing ?? this.#running ?? this.#here(); }
   /** Une étape à annuler arrive : une action est en vol, ou retenue. */
   get acting() {
     this.#observe();
@@ -176,11 +185,14 @@ export class CommandQueue {
     if (last && (command.joins?.(last) || command.once !== undefined && last.once === command.once && last.target === command.target)) {
       return () => this.#withdraw(last);
     }
-    const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.environment.context(), later: new Set() };
+    this.#rank++;
+    const held: Held = { ...command, ...this.#here(), orders: [], context: this.environment.context(), later: new Set() };
+    // Demandée entre l’arrivée d’un résultat et son affichage : elle le vise déjà.
+    if (this.#coming !== undefined && held.target === this.#shown) this.#aimAt(held, this.#coming);
     const view = command.kind === 'view';
     if (!view && command.kind !== 'aside') this.#actions.push(held);
     const step = command.kind === 'undo' ? this.#top() : 0;
-    if ((view || !last) && this.environment.fresh() && command.ready(step)) {
+    if ((view || !last) && held.leaving === undefined && this.environment.fresh() && command.ready(step)) {
       this.#start(held, step);
       if (this.#held[0] !== held) return () => false;
     } else (view ? this.#views : this.#held).push(held);
@@ -240,9 +252,40 @@ export class CommandQueue {
     };
   }
 
-  /** L’action de ce rang a elle-même changé la sélection : les commandes demandées après elle visent son résultat. */
-  follow(from: string, to: string, rank = this.rank) {
-    for (const held of [...this.#held, ...this.#views]) if (held.at > rank && held.target === from) { held.leaving = from; held.target = to; }
+  /** La personne a-t-elle choisi autre chose ? `drawn` : après un rendu, plus aucun changement de sélection n’est attendu. */
+  look(drawn = false) {
+    const selection = this.environment.selection();
+    if (selection !== this.#shown) {
+      if (this.#shown !== undefined && selection !== this.#coming) this.#choices++;
+      this.#shown = selection;
+      this.#coming = undefined;
+    } else if (drawn) this.#coming = undefined;
+  }
+
+  /** La sélection va changer d’elle-même, parce qu’un objet a disparu : ce n’est pas un choix de la personne. */
+  expect(to: string) {
+    this.look();
+    this.#coming = to;
+  }
+
+  /** Rien d’autre choisi depuis cette demande ? Sinon, son résultat ne remplace pas ce que la personne a choisi depuis. */
+  still({ choice }: Origin) {
+    this.look();
+    return choice === this.#choices;
+  }
+
+  /** Cette action remplace elle-même la sélection affichée : les commandes demandées après elle visent son résultat. */
+  follow(to: string, { at }: Origin = this.origin) {
+    this.look();
+    const from = this.#coming ?? this.#shown;
+    if (from === to) return;
+    this.#coming = to;
+    for (const held of [...this.#held, ...this.#views]) if (held.at > at && held.target === from) this.#aimAt(held, to);
+  }
+
+  #aimAt(held: Held, target: string) {
+    held.leaving = this.#shown;
+    held.target = target;
   }
 
   /** Après chaque rendu, et à intervalle court tant que quelque chose attend. Un seul départ par passage : son effet doit s’afficher d’abord. */
@@ -300,8 +343,14 @@ export class CommandQueue {
     this.#rest();
   }
 
+  #here(): Origin {
+    this.look();
+    return { at: this.#rank, choice: this.#choices, tool: this.environment.tool() };
+  }
+
   #add() {
-    const action: Action = { at: ++this.#rank, orders: [] };
+    this.#rank++;
+    const action: Action = { ...this.#here(), orders: [] };
     this.#actions.push(action);
     return action;
   }
@@ -377,7 +426,7 @@ export class CommandQueue {
   #drop(dropped: Held[], reason: DropReason) {
     this.#remove(dropped);
     this.environment.report(reason);
-    for (const held of dropped) held.dropped?.();
+    for (const held of dropped) held.dropped?.(reason);
     this.#changed();
   }
 

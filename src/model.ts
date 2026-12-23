@@ -660,6 +660,8 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
+  moving: () => ReadonlySet<string>;
   /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
   write: (event: KeyboardEvent) => boolean;
 };

@@ -167,11 +167,25 @@ export function axisOrder(before: readonly string[], after: readonly string[], i
 /** Place actuelle d’une cellule repérée dans une version antérieure du tableau ; indéfinie si elle a disparu ou reste ambiguë. */
 export function followCell(before: TableRows, after: TableRows, { row, column }: TableCell): TableCell | undefined {
   const sameRows = before.length === after.length, sameColumns = before[0].length === after[0].length;
-  if (sameRows && sameColumns) return { row, column };
   if (!sameRows && !sameColumns) return;
-  const lines = (rows: TableRows) => sameColumns ? rows.map(cells => JSON.stringify(cells)) : rows[0].map((_, index) => JSON.stringify(rows.map(cells => cells[index])));
+  const rowLines = (rows: TableRows) => rows.map(cells => JSON.stringify(cells));
+  const columnLines = (rows: TableRows) => rows[0].map((_, index) => JSON.stringify(rows.map(cells => cells[index])));
+  if (sameRows && sameColumns) {
+    const next = { row: followLine(rowLines(before), rowLines(after), row), column: followLine(columnLines(before), columnLines(after), column) };
+    return next.row < 0 || next.column < 0 ? undefined : next;
+  }
+  const lines = sameColumns ? rowLines : columnLines;
   const next = axisOrder(lines(before), lines(after)).indexOf(sameColumns ? row : column);
   return next < 0 ? undefined : sameColumns ? { row: next, column } : { row, column: next };
+}
+
+/** Autant de lignes qu’avant : celle-ci a pu être déplacée ; −1 si une autre a pris sa place. Une ligne en double ne prouve rien. */
+function followLine(before: readonly string[], after: readonly string[], index: number) {
+  const line = before[index], there = after[index];
+  if (line === there) return index;
+  const only = (lines: readonly string[], value: string) => lines.includes(value) && lines.indexOf(value) === lines.lastIndexOf(value);
+  if (only(before, line) && only(after, line)) return after.indexOf(line);
+  return only(before, there) && only(after, there) ? -1 : index;
 }
 
 /** Une ligne ou une colonne retirée laisse le texte et le fond d’une fusion à sa première cellule restante. */

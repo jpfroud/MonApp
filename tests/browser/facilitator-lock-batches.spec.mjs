@@ -518,8 +518,7 @@ test('après deux rétablissements, annuler reprend d’abord le dernier changem
   };
   await canvas.press('Control+Shift+l');
   await expectModes('ordinary');
-  // La page doit avoir traité la réponse : avant, elle refuse le niveau suivant et le dit.
-  await expect(undo(page)).toBeEnabled();
+  // Le serveur a répondu, la page pas encore : le niveau suivant attend son tour.
   await canvas.press('Control+Shift+s');
   await expectModes('facilitator');
   await click(undo(page), 'ordinary');

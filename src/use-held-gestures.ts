@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { placeObjects, type HeldGesture, type PlacedFields } from './held-gestures';
 import type { BoardObject } from './model';
 
-type Scene = { objects: BoardObject[]; layoutObjects?: readonly BoardObject[]; gridAreaPreview?: PlacedFields };
+type Scene = { objects: BoardObject[]; layoutObjects?: readonly BoardObject[]; gridAreaPreview?: PlacedFields; notePlacement?: BoardObject };
 
 /** Geste montré en attendant son tour. */
 export type ShownGesture = { redraw: (gesture: HeldGesture) => void; release: () => void };
@@ -13,7 +13,7 @@ export type ShownGesture = { redraw: (gesture: HeldGesture) => void; release: ()
  */
 export function useHeldGestures<Props extends Scene>(received: Props) {
   const [held, setHeld] = useState<readonly HeldGesture[]>([]);
-  const { objects, layoutObjects, gridAreaPreview } = received;
+  const { objects, layoutObjects, gridAreaPreview, notePlacement } = received;
   const place = useMemo(() => {
     const layers = [...gridAreaPreview ? [gridAreaPreview] : [], ...held.map(({ changes }) => changes)].filter(({ size }) => size);
     return layers.length ? placeObjects(layers) : undefined;
@@ -35,5 +35,6 @@ export function useHeldGestures<Props extends Scene>(received: Props) {
       },
     };
   }, []);
-  return { props: place ? { ...received, objects: shownObjects, layoutObjects: shownLayout } : received, held, hold };
+  // La note à poser est comparée à celle du tableau : c’est la même copie.
+  return { props: place ? { ...received, objects: shownObjects, layoutObjects: shownLayout, notePlacement: notePlacement && place(notePlacement) } : received, held, hold };
 }

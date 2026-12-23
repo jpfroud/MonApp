@@ -24,13 +24,15 @@ type Bar = {
   request: (command: QueuedCommand) => () => boolean;
   /** Les écritures précédentes laissent agir sur la cible ; `confirmed` : plus aucune n’est en route sur elle. */
   settled: (confirmed: boolean) => boolean;
+  /** Relevé maintenant, il dit plus tard si une autre personne a modifié la cible. */
+  untouched?: () => QueuedCommand['lost'];
   /** Annonce une commande retenue que le dernier état ne permet plus. */
   drop: () => void;
 };
 
 /** Barre sans tableau partagé, comme celle d’un post-it privé : rien n’est jamais en route. */
-const alone: CommandEnvironment = { fresh: () => true, online: () => true, selection: () => '', context: () => '', calm: () => true,
-  lastOrder: () => 0, steps: () => [], undone: () => undefined, report: () => {} };
+const alone: CommandEnvironment = { fresh: () => true, online: () => true, selection: () => '', tool: () => '', context: () => '',
+  calm: () => true, lastOrder: () => 0, steps: () => [], undone: () => undefined, report: () => {} };
 
 const BarContext = createContext<Bar | null>(null);
 
@@ -50,8 +52,8 @@ type Readiness = {
   endsText?: boolean;
   /** Ne laisse pas d’étape à annuler : ouvre une fenêtre, change la sélection ou l’affichage. */
   aside?: boolean;
-  /** Relevé à l’appui : motif d’abandon propre à la commande. */
-  guard?: () => QueuedCommand['lost'];
+  /** Inverse ou remplace ce que l’écran montre : retenue, elle est abandonnée si une autre personne vient de le changer. */
+  toggles?: boolean;
 };
 
 /**
@@ -60,12 +62,12 @@ type Readiness = {
  * les abandonne, en le disant. L’appel rend de quoi retirer la commande : faux si elle est déjà partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
-  { busy, disabled = false, endsText = false, aside = false, view = false, guard, dropped }: Readiness & {
+  { busy, disabled = false, endsText = false, aside = false, view = false, toggles = false, dropped }: Readiness & {
     view?: boolean;
     /** Appelée à la place de la commande si elle est abandonnée. */
     dropped?: (...args: Args) => void;
   }) {
-  const { request, settled } = useObjectBar();
+  const { request, settled, untouched } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const mounted = useRef(true);
   useEffect(() => {
@@ -81,7 +83,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
-    const lost = guard?.();
+    const lost = toggles ? untouched?.() : undefined;
     const withdraw = request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
       run: () => (waited ? latest.current.run : run)(...args), dropped: () => latest.current.dropped?.(...args),
       lost: step => mounted.current ? lost?.(step) : 'late' });
@@ -94,7 +96,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, kind = '', locked = false, request, focusCanvas, queue, settled, children }: {
+export default function ObjectBar({ label, description, owner, kind = '', locked = false, request, focusCanvas, queue, settled, untouched, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
@@ -109,6 +111,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   /** File des commandes du tableau : celles de la barre y prennent rang avec les autres. */
   queue?: CommandQueue;
   settled?: Bar['settled'];
+  untouched?: Bar['untouched'];
   children: ReactNode;
 }) {
   const editing = useContext(TextEditingContext);
@@ -138,20 +141,23 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   const show = useCallback<Bar['show']>((id, keyboard, lost) => setPanel({ owner, kind, locked, id, keyboard, lost }), [owner, kind, locked]);
   const own = useCommandQueue(alone);
   const commands = queue ?? own;
-  const latest = useRef({ target: '', settled });
-  useLayoutEffect(() => { latest.current = { target: JSON.stringify([owner, kind]), settled }; });
+  const latest = useRef({ target: '', settled, untouched });
+  useLayoutEffect(() => { latest.current = { target: JSON.stringify([owner, kind]), settled, untouched }; });
   const enqueue = useCallback((command: QueuedCommand) => {
     // Une commande retenue vise l’objet et sa nature : elle ne part pas sur un objet converti entre-temps.
     const { target } = latest.current;
     return commands.request({ ...command, lost: step => target === latest.current.target ? command.lost?.(step) : 'late' });
   }, [commands]);
   const context = useMemo<Bar>(() => ({ open, host, show, close, leave, request: enqueue,
-    settled: confirmed => latest.current.settled?.(confirmed) ?? true, drop: () => commands.environment.report('late') }),
+    settled: confirmed => latest.current.settled?.(confirmed) ?? true, untouched: () => latest.current.untouched?.(),
+    drop: () => commands.environment.report('late') }),
   [open, host, show, close, leave, enqueue, commands]);
 
   useLayoutEffect(() => {
     if (panel && !open) setPanel(undefined);
-  }, [panel, open]);
+    // Le verrou posé par la personne laisse le panneau ouvert ; celui qu’une autre change ensuite le ferme.
+    else if (open && open.locked !== locked) setPanel({ ...open, locked });
+  }, [panel, open, locked]);
   useLayoutEffect(() => {
     if (!request) return;
     setPanel({ owner, kind, locked, id: request.id, keyboard: true });
@@ -258,13 +264,13 @@ type ButtonProps = Readiness & {
   ref?: RefObject<HTMLButtonElement | null>;
 };
 
-export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, guard, id, ref, run }: ButtonProps & {
+export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, toggles, id, ref, run }: ButtonProps & {
   /** Fenêtre ouverte par la commande, si elle en a une. */
   expanded?: boolean;
   run: () => unknown;
 }) {
   const press = usePressAction();
-  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, guard });
+  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, toggles });
   return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
     aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
     aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}
@@ -490,7 +496,7 @@ export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarC
 }
 
 /** Bouton ouvrant une liste de choix ; `inline` les aligne en icônes, comme l’alignement du texte. */
-export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, guard, menuLabel, inline, align, chevron, choices }: ButtonProps & {
+export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, toggles, menuLabel, inline, align, chevron, choices }: ButtonProps & {
   id: string;
   menuLabel?: string;
   inline?: boolean;
@@ -503,9 +509,9 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const press = usePressAction();
   const panelId = useId();
   const expanded = bar.open?.id === id && !disabled;
-  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard, guard?.()), { disabled, endsText, view: true });
+  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard, toggles ? bar.untouched?.() : undefined), { disabled, endsText, view: true });
   const done = () => bar.close(true);
-  const ready = useReadyChoices(choices, { busy, disabled, aside, guard });
+  const ready = useReadyChoices(choices, { busy, disabled, aside, toggles });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}

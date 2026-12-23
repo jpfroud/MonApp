@@ -20,6 +20,11 @@ export function gestureChanges(before: ReadonlyMap<string, BoardObject>, after: 
   return changes;
 }
 
+/** Objets que ces gestes déplacent ou redimensionnent. */
+export function movedObjects(gestures: readonly HeldGesture[]) {
+  return new Set(gestures.flatMap(({ changes }) => [...changes].flatMap(([id, fields]) => ['x', 'y', 'w', 'h'].some(field => Object.hasOwn(fields, field)) ? [id] : [])));
+}
+
 /**
  * Donne à chaque objet reçu sa place affichée ; la dernière couche l’emporte. Un même objet reçu rend toujours la même copie : les gestes
  * reconnaissent leurs objets par identité.

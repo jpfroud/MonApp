@@ -719,14 +719,14 @@ export function createArea(scene: AreaScene, frame: BoardObject): AreaDrop & { p
   return { ...drop, crowded: full || layout.isCrowded(), parentId: parent?.id ?? null };
 }
 
-/** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. */
-export function joinAreas(scene: AreaScene, created: readonly BoardObject[]): BoardObject[] {
+/** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. Les zones de `moving` ne sont pas là où le tableau les croit. */
+export function joinAreas(scene: AreaScene, created: readonly BoardObject[], moving?: ReadonlySet<string>): BoardObject[] {
   const layout = areaLayout(scene);
   const units = new Set(created.flatMap(object => scene.unitOf.get(object.id) ?? []));
   const added = new Set(created.map(object => object.id));
   for (const unit of units) {
     if (!unit.eligible || unit.parentId !== null || unit.objects.some(object => !added.has(object.id))) continue;
-    const area = scene.frames.find(frame => !added.has(frame.id) && holdsUnit(frame, unit, unit.box!) && layout.accepts(unit, frame));
+    const area = scene.frames.find(frame => !added.has(frame.id) && !moving?.has(frame.id) && holdsUnit(frame, unit, unit.box!) && layout.accepts(unit, frame));
     if (area) layout.attach(unit, area.id);
   }
   return created.map(object => {

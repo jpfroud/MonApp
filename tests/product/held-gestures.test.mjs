@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gestureChanges, placeObjects } from '../../src/held-gestures.ts';
+import { gestureChanges, movedObjects, placeObjects } from '../../src/held-gestures.ts';
 
 const note = (id, fields = {}) => ({ id, type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: id, ...fields });
 const byId = objects => new Map(objects.map(object => [object.id, object]));
@@ -17,6 +17,12 @@ test('un objet créé ou disparu pendant le geste n’est pas retenu', () => {
   assert.equal(gestureChanges(byId([note('a')]), byId([note('nouveau')])).size, 0);
   const same = byId([note('a')]);
   assert.equal(gestureChanges(same, same).size, 0);
+});
+
+test('un texte ou un trait en attente ne passe pas pour un déplacement', () => {
+  const gesture = (...changes) => ({ changes: new Map(changes), ghosts: [] });
+  assert.deepEqual([...movedObjects([gesture(['a', { x: 10 }], ['b', { text: 'Titre' }]), gesture(['c', { h: 40 }])])], ['a', 'c']);
+  assert.equal(movedObjects([]).size, 0);
 });
 
 test('la place affichée suit l’ordre des gestes et laisse le reste évoluer', () => {

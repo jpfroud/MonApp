@@ -95,8 +95,8 @@ import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacing
 import SpacingSliders, { placeSpacingSliders, type SpacingBoxes, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
-import type { CanvasGesture } from './command-queue';
-import { gestureChanges, type HeldGesture } from './held-gestures';
+import type { CanvasGesture, DropReason } from './command-queue';
+import { gestureChanges, movedObjects, type HeldGesture } from './held-gestures';
 import { useHeldGestures, type ShownGesture } from './use-held-gestures';
 import './canvas.css';
 import './board-rich-text-fonts.css';
@@ -4941,6 +4941,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note,
             index: gridAreaInsertionIndex(gridAreaNotes(grid), point) }));
           if (created) initialViewEstablished.current = true;
+          return created;
         }), () => ({ changes: new Map(), ghosts: [note] }));
         if (created) return 'grid';
       }
@@ -5230,7 +5231,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean, since?: number) {
     const { gridAreaControls, layoutObjects, onInteractionError } = current.current;
     // Le point visé est celui du geste ; la grille et la note, celles d’à présent.
-    const source = isGridArea(drag.source) ? latestGrid(drag.source, since) : objectsById.current.get(drag.source.id) ?? drag.source;
+    const source = latestOwn(drag.source, since);
     const preview = gridDropPreview({ ...drag, source: { ...source, x: drag.source.x, y: drag.source.y } }, dx, dy, keepParent);
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
@@ -5253,10 +5254,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return true;
   }
 
-  /** Zone en grille d’à présent, sauf si une autre personne l’a changée depuis : l’envoi le signale alors. */
-  function latestGrid<Grid extends BoardObject>(source: Grid, since: number | undefined): Grid {
+  /** Objet d’à présent, sauf si une autre personne l’a changé depuis : l’envoi le signale alors. */
+  function latestOwn<Source extends BoardObject>(source: Source, since: number | undefined): Source {
     const latest = objectsById.current.get(source.id);
-    return latest && since !== undefined && current.current.ownWrites?.changedByOthers(source.id, since) === false ? latest as Grid : source;
+    return latest && since !== undefined && current.current.ownWrites?.changedByOthers(source.id, since) === false ? latest as Source : source;
   }
 
   const areaLimit = () => current.current.areaBatches ? areaMemberLimit : undefined;
@@ -5306,6 +5307,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function stillPlaced(source: BoardObject, latest: BoardObject, since = pressRevision.current) {
     return sameDropGeometry(source, latest) || source.type === latest.type && source.x === latest.x && source.y === latest.y
       && since !== undefined && current.current.ownWrites?.changedByOthers(source.id, since) === false;
+  }
+
+  /** Une autre personne lui a donné une autre place depuis l’appui : appliquer ce geste annulerait le sien. */
+  function movedByOthers(source: BoardObject, latest: BoardObject, since: number | undefined) {
+    return !sameDropGeometry(source, latest) && since !== undefined && current.current.ownWrites?.changedByOthers(source.id, since) === true;
   }
 
   function dropWitnessFrames(sourceParentId: string | null, targetParentId: string | null) {
@@ -6096,14 +6102,33 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
       ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
     };
-    whenWritable({ ids: [object.id], alone: true, typed: true, dropped: () => {
-      current.current.onInteractionError?.(`Texte non enregistré, à saisir de nouveau : « ${value} »`);
-    } }, () => {
+    const returnText = (reason: DropReason) => current.current.ownWrites?.returnText(value, reason);
+    const [before, since] = [receivedText(object.id), current.current.ownWrites?.revision()];
+    let waited = false;
+    whenWritable({ ids: [object.id], alone: true, typed: true, dropped: returnText }, () => {
+      if (waited) {
+        // Pendant l’attente, l’objet a pu disparaître, être verrouillé, ou recevoir le texte d’une autre personne : le sien reste.
+        const latest = receivedText(object.id);
+        const overtaken = since !== undefined && current.current.ownWrites?.changedByOthers(object.id, since);
+        if (!latest || latest.locked && !before?.locked || overtaken && (latest.text !== before?.text || latest.format !== before?.format)) {
+          returnText(overtaken ? 'object' : 'unable');
+          return;
+        }
+      }
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
-      if (accepted === false) notePermissions?.preserveDraft(value);
+      if (accepted === false) {
+        notePermissions?.preserveDraft(value);
+        if (waited) returnText('unable');
       // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
-      else current.current.onTextFinished?.();
+      } else current.current.onTextFinished?.();
     }, () => ({ changes: new Map([[object.id, patch]]), ghosts: [] }));
+    waited = true;
+  }
+
+  /** Texte reçu de cet objet, sans ce que montrent les gestes retenus. */
+  function receivedText(id: string) {
+    const object = withReceived(() => objectsById.current.get(id));
+    return object && { text: object.text ?? '', locked: Boolean(object.locked), format: current.current.richTextFormats?.get(id) };
   }
 
   function clearLocalLaser() {
@@ -7072,7 +7097,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const link = current.current.prototypeLink;
     if (link) {
-      if (canEdit && event.isPrimary && hitTest(start) === link.source && !link.source.locked) {
+      if (canEdit && event.isPrimary && hitTest(start)?.id === link.source.id && !link.source.locked) {
         const frames = orderedObjects.current.filter(object => object.type === 'frame');
         interaction.current = { kind: 'prototype-link', link, frames, start, end: start };
         requestDraw();
@@ -7658,10 +7683,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action?.kind === 'duplicate-frame') {
       const { width, height } = dimensions.current;
       const frame = objectsById.current.get(action.frame.id);
-      if (save && current.current.canEdit && current.current.tool === 'select'
-        && frame && sameDropGeometry(action.frame, frame) && pointInCanvas(action.end)
+      if (save && current.current.canEdit && current.current.tool === 'select' && pointInCanvas(action.end)
         && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
+        if (!frame || !stillPlaced(action.frame, frame)) return current.current.onInteractionError?.('La zone a changé pendant la copie. Reprenez le geste.');
         const origin = frameShellOrigin(action);
         whenWritable({ ids: [frame.id], alone: true, confirmed: true, grid: isGridArea(frame) },
           () => action.place({ x: origin.x + action.size.w / 2, y: origin.y + action.size.h / 2 }), () => heldGesture(action));
@@ -7687,11 +7712,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const point = toWorld(screen, viewport.current);
       if (distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
       moveLineEnd(action, point, event.shiftKey);
+      const since = pressRevision.current;
       if (pointInCanvas(action.end)) whenWritable({ ids: [line.id], alone: true }, () => fromReceived(() => {
         const latest = objectsById.current.get(line.id);
-        if (!latest) return;
-        current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch: lineEndPatch(latest, action) });
+        if (!latest) return false;
+        if (movedByOthers(action.object, latest, since)) return current.current.onInteractionError?.('La ligne a changé. Reprenez son extrémité.');
+        const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch: lineEndPatch(latest, action) });
         current.current.onMoveFinished?.();
+        return accepted;
       }), () => heldGesture(action));
       return;
     }
@@ -7702,7 +7730,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const previous = shapeRotationDegrees(action.object);
         // Preserve the exact orientation when the pointer returns to its starting ray.
         if (Math.abs(normalizedShapeAngle(action.angle - previous)) >= 0.05) {
-          whenWritable({ ids: [action.object.id], alone: true, confirmed: true }, () => action.place(Number(action.angle.toFixed(1))), () => heldGesture(action));
+          action.angle = Number(action.angle.toFixed(1));
+          whenWritable({ ids: [action.object.id], alone: true, confirmed: true }, () => action.place(action.angle), () => heldGesture(action));
         }
       }
       return;
@@ -7759,20 +7788,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Applique un geste : tout de suite, sauf si un enregistrement précédent retient ses objets. En attendant, `shown` le montre. */
   function whenWritable(writes: Omit<CanvasGesture, 'run'> | undefined, run: () => unknown, shown?: () => HeldGesture) {
-    const { ownWrites, gridAreaPreview } = current.current;
+    const { ownWrites } = current.current;
     if (!writes || !ownWrites) { run(); return undefined; }
     let waits = true;
     let gesture: ShownGesture | undefined;
     const release = () => { waits = false; gesture?.release(); };
     const depart = () => { release(); return run(); };
     ownWrites.apply({ ...writes, run: depart,
-      grid: writes.grid || writes.ids.some(id => gridAreaPreview?.has(id)),
       joins: writes.joins && (last => {
         const joined = writes.joins!(last);
         if (joined) waits = false;
         return joined;
       }),
-      dropped: () => { release(); writes.dropped?.(); } });
+      dropped: reason => { release(); writes.dropped?.(reason); } });
     if (!waits || !shown) return undefined;
     gesture = hold(shown());
     return { run: depart, redraw: gesture.redraw };
@@ -7852,14 +7880,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function applyGesture(action: WritingGesture, event: ReactPointerEvent<HTMLElement>, canvas: HTMLCanvasElement, temporaryConnector: boolean,
     released: { zoom: number; selection: string; tool: CanvasProps['tool']; since: number | undefined; tapped: string[] | null }) {
     const { canEdit, selectedIds, shape, onOperation, onSelection, onToolChange } = current.current;
-    if (!canEdit) return;
+    if (!canEdit) return false;
     if (action.kind === 'erase') {
       const ids = Array.from(action.hits).filter(([id, object]) => {
         const stroke = objectsById.current.get(id);
         return stroke && stillPlaced(object, stroke, released.since) && canErase(stroke);
       }).map(([id]) => id);
-      if (ids.length) current.current.onEraseStrokes?.(ids);
-      else if (!action.hits.size && !action.dragged) {
+      if (ids.length) return current.current.onEraseStrokes?.(ids);
+      if (action.hits.size) return false;
+      if (!action.dragged) {
         const target = hitTest(action.start, false, true);
         if (target) onSelection(selectTarget(target, selectedIds, action.toggle));
       }
@@ -7884,6 +7913,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (action.clickSelection && still) onSelection(action.clickSelection);
         return;
       }
+      if (!action.ids.some(id => objectsById.current.has(id))) return false;
       const autoParent = !event.ctrlKey && !event.metaKey;
       if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent, released.since)) {
         current.current.onMoveFinished?.();
@@ -7916,7 +7946,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const object = objectsById.current.get(action.object.id);
       const permissions = current.current.notePermissions;
-      if (!object || !canResizeSelection(object, permissions) || action.end === action.grip) return;
+      if (action.end === action.grip) return;
+      if (!object || !canResizeSelection(object, permissions)) return false;
       if ((action.keepProportions || shapeRotationDegrees(action.object) || shapeRotationDegrees(object))
         && (!stillPlaced(action.object, object, released.since) || object.w !== action.object.w || object.h !== action.object.h
         || object.groupId !== action.object.groupId || shapeRotationDegrees(object) !== shapeRotationDegrees(action.object)
@@ -7925,13 +7956,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       if (isGridArea(object)) {
         const { gridAreaControls } = current.current;
-        if (gridAreaControls && !gridAreaControls.busy) {
-          const { w } = gridResizeLayout(object, action.end.x);
-          gridAreaControls.edit({ kind: 'geometry', source: latestGrid(action.object, released.since), geometry: { x: action.object.x, y: action.object.y, w } });
-        }
+        if (!gridAreaControls || gridAreaControls.busy) return false;
+        const { w } = gridResizeLayout(object, action.end.x);
+        gridAreaControls.edit({ kind: 'geometry', source: latestOwn(action.object, released.since), geometry: { x: action.object.x, y: action.object.y, w } });
         return;
       }
-      if (gridAreaParent(object)) return;
+      if (gridAreaParent(object)) return false;
       const patch = resizedGeometry(action);
       if (permissions) {
         if (action.note && sameNoteResizeTarget(action.note, permissions.resize?.target)) {
@@ -7942,6 +7972,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
+      if (movedByOthers(action.object, object, released.since)) return current.current.onInteractionError?.('L’objet a changé. Reprenez le redimensionnement.');
       if (action.areas) return commitAreaResize(object, { x, y, w, h });
       if (action.textRevision !== undefined) {
         if (!sameResizedText(action.object)) return current.current.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
@@ -8027,9 +8058,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const followed = selectedIds.join() === released.selection;
       if (followed) onSelection([object.id]);
       if (current.current.tool === released.tool && object.type !== 'pen' && !recognized && !temporaryConnector) onToolChange('select');
-      if (!followed || action.type === 'frame' && editing.current) return;
+      if (!followed || action.type === 'frame' && editing.current) return accepted;
       if (action.type === 'table') openNewTable(object);
       if (action.type === 'text' || action.type === 'card' || action.type === 'frame' || action.type === 'image' || action.type === 'code' || action.type === 'document' || action.type === 'chart') beginEditing(object);
+      return accepted;
     }
   }
 
@@ -8499,7 +8531,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky,
     placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
-    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), takeText: id => {
+    placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);

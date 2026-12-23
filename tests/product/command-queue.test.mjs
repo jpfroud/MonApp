@@ -17,15 +17,15 @@ function pass(time) {
  */
 function board(latency = () => 250) {
   const state = { places: { a: 0, b: 0, c: 0 }, undo: [], redo: [], order: 0, flights: new Set(), selection: 'a', context: 'édition',
-    online: true, fresh: true, hidden: false, reports: [], log: [], held: 0 };
+    online: true, fresh: true, hidden: false, reports: [], log: [], held: 0, selecting: 0 };
   let drawing;
   const drawn = () => {
     state.fresh = false;
     clearTimeout(drawing);
-    drawing = setTimeout(() => { state.fresh = true; queue.advance(); }, frame);
+    drawing = setTimeout(() => { state.fresh = true; queue.look(true); queue.advance(); }, frame);
   };
   const queue = new CommandQueue({
-    fresh: () => state.fresh, online: () => state.online, selection: () => state.selection, context: () => state.context,
+    fresh: () => state.fresh, online: () => state.online, selection: () => state.selection, tool: () => 'select', context: () => state.context,
     calm: () => !state.flights.size, lastOrder: () => state.order,
     steps: () => state.undo.map(({ order }) => order), undone: () => state.redo.at(-1), hidden: () => state.hidden,
     report: reason => state.reports.push(reason),
@@ -111,7 +111,25 @@ function board(latency = () => 250) {
       done?.(entry.action);
     });
   } });
-  return { state, queue, move, level, create, undo, redo };
+  /** La personne choisit un autre objet. */
+  const choose = id => { state.selection = id; drawn(); };
+  /** Une création choisit son résultat, sauf si la personne a choisi autre chose depuis `origin`. */
+  const select = (id, origin) => {
+    if (!queue.still(origin)) return;
+    queue.follow(id, origin);
+    state.selection = id;
+    drawn();
+  };
+  /** Copie d’un objet déplacé : elle n’a pas de cible, et ne se choisit qu’à la confirmation du serveur. */
+  const copy = (id, name) => queue.request({ ready: () => free(id), run() {
+    const { origin } = queue;
+    const order = ++state.order;
+    state.selecting++;
+    send(name, false, () => { state.selecting--; record({ order, id: name, step: 0, created: true, action: name }); select(name, origin); });
+  } });
+  const remove = () => queue.request({ target: state.selection, ready: () => !state.selecting && free(state.selection),
+    run: () => { state.log.push(['supprimé', state.selection]); } });
+  return { state, queue, move, level, create, undo, redo, choose, select, copy, remove };
 }
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'setInterval'] }));
@@ -374,9 +392,9 @@ test('choisir un autre objet, changer d’accès ou perdre sa cible abandonne la
 test('la sélection posée par la commande précédente est suivie, une fois affichée', () => {
   const { move, queue, state } = board();
   move('a', 1);
-  const { rank } = queue;
+  const { origin } = queue;
   move('a', 10);
-  queue.follow('a', 'copie', rank);
+  queue.follow('copie', origin);
   pass(300);
   assert.equal(state.log.length, 1, 'l’ancienne sélection est encore à l’écran');
   assert.deepEqual(state.reports, []);
@@ -526,8 +544,9 @@ test('un panneau retenu ne s’ouvre pas sur une autre sélection', () => {
   assert.deepEqual([opened, state.reports, queue.waiting], [0, ['selection'], false]);
   // Il suit en revanche la sélection posée par une commande demandée avant lui.
   ready = false;
+  const { origin } = queue;
   open();
-  queue.follow('b', 'c', 0);
+  queue.follow('c', origin);
   state.selection = 'c';
   ready = true;
   pass(50);
@@ -541,7 +560,7 @@ test('couper puis coller : la coupe retenue garde sa cible, le collage passe apr
   const removed = [];
   queue.request({ target: state.selection, ready: () => !state.flights.size, run: () => { state.order++; removed.push(state.selection); } });
   // Une création immédiate change la sélection : la coupe, demandée avant elle, ne vise pas la copie.
-  const paste = id => { const { rank } = queue; state.order++; queue.follow(state.selection, id, rank); state.selection = id; };
+  const paste = id => { const { origin } = queue; state.order++; queue.follow(id, origin); state.selection = id; };
   paste('copie');
   pass(600);
   assert.deepEqual([removed, state.reports], [[], ['selection']]);
@@ -553,6 +572,66 @@ test('couper puis coller : la coupe retenue garde sa cible, le collage passe apr
   queue.request({ target: 'a', ready: () => true, run: () => { state.order++; removed.push(`${state.selection}, dupliquée`); } });
   pass(900);
   assert.deepEqual([removed, state.reports], [['a', 'copie, dupliquée'], ['selection']]);
+});
+
+test('une copie retenue ne détourne pas une commande demandée ensuite sur un autre objet', () => {
+  const { choose, copy, move, remove, state } = board();
+  move('a', 1);
+  copy('a', 'copie');
+  choose('b');
+  remove();
+  pass(900);
+  assert.deepEqual(state.log, [['a', 1], ['supprimé', 'b']]);
+  assert.deepEqual([state.selection, state.reports], ['b', []]);
+});
+
+test('sans autre choix entre-temps, la commande suivante vise la copie', () => {
+  const { copy, move, remove, state } = board();
+  move('a', 1);
+  copy('a', 'copie');
+  remove();
+  pass(900);
+  assert.deepEqual(state.log, [['a', 1], ['supprimé', 'copie']]);
+  assert.deepEqual(state.reports, []);
+});
+
+test('revenir à l’objet de départ est aussi un choix : la commande reste sur lui', () => {
+  const { choose, copy, move, remove, state } = board();
+  move('a', 1);
+  copy('a', 'copie');
+  choose('b');
+  pass(2 * frame);
+  choose('a');
+  remove();
+  pass(900);
+  assert.deepEqual([state.log.at(-1), state.selection, state.reports], [['supprimé', 'a'], 'a', []]);
+});
+
+test('entre l’arrivée d’un résultat et son affichage, la commande demandée le vise déjà', () => {
+  const { copy, remove, state } = board();
+  copy('a', 'copie');
+  pass(250);
+  assert.equal(state.selection, 'copie');
+  // Le résultat est arrivé, l’écran montre encore l’original.
+  state.selection = 'a';
+  state.fresh = true;
+  remove();
+  assert.deepEqual(state.log, []);
+  state.selection = 'copie';
+  pass(5 * frame);
+  assert.deepEqual([state.log, state.reports], [[['supprimé', 'copie']], []]);
+});
+
+test('un objet choisi qui disparaît n’est pas un choix de la personne : le collage demandé avant se choisit quand même', () => {
+  const { copy, move, queue, remove, state } = board();
+  move('a', 1);
+  copy('a', 'copie');
+  // L’objet choisi vient d’être supprimé par quelqu’un d’autre : ce qui le visait est abandonné, avec un message.
+  remove();
+  queue.expect('');
+  state.selection = '';
+  pass(900);
+  assert.deepEqual([state.log, state.selection, state.reports], [[['a', 1]], 'copie', ['selection']]);
 });
 
 test('une commande refusée sur place, ou qui ouvre une fenêtre, n’en fait annuler aucune autre', () => {

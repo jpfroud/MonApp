@@ -18,6 +18,7 @@ export function useCommandQueue(environment: CommandEnvironment) {
   useLayoutEffect(() => {
     drawing.current.render++;
     queue.environment = { ...environment, fresh: () => drawing.current.settled === drawing.current.render && environment.fresh() };
+    queue.look(true);
   });
   useSyncExternalStore(queue.subscribe, () => queue.version);
   // Après tous les effets de ce rendu : ils peuvent encore changer la sélection, ou effacer ce qu’une commande vient de poser.

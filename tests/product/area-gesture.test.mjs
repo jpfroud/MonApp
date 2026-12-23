@@ -159,6 +159,10 @@ test('a new area takes what it surrounds and joins the area around it', () => {
   const fresh = [note('fresh', 50, 50), note('edge', 1950, 50), link('tied', 'member', 'loose'), note('held', 60, 60, { frameParentId: 'other' }),
     note('pair', 60, 60, { groupId: 'g' }), note('mate', 1950, 60, { groupId: 'g' })];
   assert.deepEqual(joinAreas(areaScene([...objects, ...fresh]), fresh).map(object => object.frameParentId), ['host', undefined, undefined, 'other', undefined, undefined]);
+  // Le déplacement de cette zone attend : elle n’est plus à l’écran là où le tableau la croit, et l’objet va à celle d’en dessous.
+  const nested = [...objects, area('near', 0, 0, 500, 500, { frameParentId: 'host' })];
+  assert.deepEqual([undefined, new Set(['near']), new Set(['near', 'host'])]
+    .map(moving => joinAreas(areaScene([...nested, fresh[0]]), [fresh[0]], moving)[0].frameParentId), ['near', 'host', undefined]);
 });
 
 test('an area stops at 600 objects and says so', () => {
