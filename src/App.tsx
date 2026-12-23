@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+  DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
@@ -104,9 +104,11 @@ import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameView
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
-import CommentMentionField, { type CommentMention } from './CommentMentionField';
-import type { CommentFollowPreferences } from './CommentNotificationPreferences';
-import CommentRevisionActions from './CommentRevisionActions';
+import CommentCard from './board-panels/CommentCard';
+import CommentsPanel from './board-panels/CommentsPanel';
+import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
+import { commentPlace, commentPoint } from './board-panels/comment-threads';
+import { useBoardComments } from './board-panels/use-board-comments';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
@@ -278,7 +280,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
-import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCommentPin, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, FrameDropGuard,
+import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
 import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -748,7 +750,7 @@ export default function App() {
   }, []);
 
   const identityUserId = user?.id;
-  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); }, [identityUserId]);
+  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); forgetCommentDrafts(identityUserId); }, [identityUserId]);
   const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
@@ -991,6 +993,7 @@ export default function App() {
 
   async function logout(onStarted?: () => void) {
     if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
+    confirmCommentLoss();
     logoutPending.current = true;
     setLoggingOut(true);
     try {
@@ -2303,6 +2306,7 @@ interface SyncState {
   stickyTextSizeBatches: boolean;
   stickyTypographyBatches: boolean;
   stickyTagBatches: boolean;
+  commentPlaces: boolean;
   stickyAppearanceBatches: boolean;
   mindMapStyleBatches: boolean;
   mindMapRichFontBatches: boolean;
@@ -2531,6 +2535,7 @@ function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
 const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: string }> = [
   { id: 'select', icon: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', icon: 'hand', label: 'Déplacer la vue', shortcut: 'H' },
   { id: 'sticky', icon: 'note', label: 'Post-it', shortcut: 'N' }, { id: 'text', icon: 'text', label: 'Texte', shortcut: 'T' },
+  { id: 'comment', icon: 'comment', label: 'Commentaire', shortcut: 'C' },
   { id: 'rect', icon: 'rectangle', label: 'Rectangle', shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: 'Ellipse', shortcut: 'O' },
   { id: 'connector', icon: 'connector', label: 'Connecteur', shortcut: 'L' }, { id: 'pen', icon: 'pen', label: 'Crayon', shortcut: 'P' },
   { id: 'frame', icon: 'frame', label: 'Zone libre', shortcut: 'F' },
@@ -2633,39 +2638,6 @@ function mergeComment(comments: Comment[], comment: Comment) {
   if (!existing) return [...comments, comment];
   if ((existing.version ?? 0) > (comment.version ?? 0)) return comments;
   return comments.map(entry => entry.id === comment.id ? comment : entry);
-}
-
-function commentThreadReplies(comments: readonly Comment[], focusedId?: string) {
-  const index = new Map(comments.map(comment => [comment.id, comment]));
-  const replies = new Map<string, Comment[]>();
-  for (const comment of comments) {
-    if (!comment.parentId || (comment.deletedAt && comment.id !== focusedId)) continue;
-    let root = comment.parentId;
-    let parent = index.get(root)?.parentId;
-    while (parent) {
-      root = parent;
-      parent = index.get(root)?.parentId;
-    }
-    const thread = replies.get(root);
-    if (thread) thread.push(comment);
-    else replies.set(root, [comment]);
-  }
-  return replies;
-}
-
-function pinsForCommentThreads(comments: readonly Comment[]) {
-  const replies = commentThreadReplies(comments);
-  const pins = new Map<string, CanvasCommentPin>();
-  for (const root of comments) {
-    if (!root.objectId || root.parentId || root.resolved) continue;
-    const message = root.deletedAt ? replies.get(root.id)?.[0] : root;
-    if (!message) continue;
-    const existing = pins.get(root.objectId);
-    if (existing) existing.count++;
-    else pins.set(root.objectId, { objectId: root.objectId, commentId: root.id, count: 1,
-      authorName: message.authorName, preview: message.text.replace(/\s+/gu, ' ').trim().slice(0, 140) });
-  }
-  return pins;
 }
 
 function ignorePresence() {}
@@ -3636,6 +3608,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
   const [comments, setComments] = useState(initialSnapshot.comments);
+  const [commentDrafts] = useState(() => keptCommentDrafts(user.id, initialBoard.id));
   const commentCache = useRef(comments);
   const publishComments = useCallback((next: Comment[]) => {
     commentCache.current = next;
@@ -3644,8 +3617,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const acceptComment = useCallback((comment: Comment) => {
     publishComments(mergeComment(commentCache.current, comment));
   }, [publishComments]);
-  const commentPinsByObject = useMemo(() => pinsForCommentThreads(comments), [comments]);
-  const commentPins = useMemo(() => [...commentPinsByObject.values()], [commentPinsByObject]);
   const [presentationCommentResult, setPresentationCommentResult] = useState<PresentationCommentResult>();
   const presentationCommentAttempt = useRef<PresentationCommentAttempt | undefined>(undefined);
   const livePresentationCommentScope = useRef<string | undefined>(undefined);
@@ -3688,6 +3659,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const coveredSteps = useMemo(() => coveredView(objects, outlineCovers), [objects, outlineCovers]);
   const coverPanels = useRef(coveredSteps.panels);
   coverPanels.current = coveredSteps.panels;
+  const commentUnderCover = useCallback((place: CommentPlace) => 'objectId' in place ? coveredSteps.hidden.has(place.objectId)
+    : underCover(coveredSteps.panels, { ...place.position, w: 0, h: 0 }), [coveredSteps]);
+  /** Une étape masquée cache aussi ses commentaires. */
+  const uncoveredComments = useMemo(() => coveredSteps.panels.length ? comments.filter(comment => {
+    const place = commentPlace(comment);
+    return !place || !commentUnderCover(place);
+  }) : comments, [commentUnderCover, comments, coveredSteps]);
   /** Vue du canevas : sans les branches repliées ni les étapes masquées. Les exports gardent tout le tableau. */
   const mindMapView = useMemo(() => coveredSteps.hidden.size ? { ...unfoldedView,
     objects: withoutCovered(unfoldedView.objects, coveredSteps.hidden),
@@ -3763,6 +3741,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [chosenTool, setTool] = useState<Tool>('select');
   const [temporaryConnector, setTemporaryConnector] = useState(false);
   const tool = temporaryConnector ? 'connector' : chosenTool;
+  const canPlaceComment = useRef(false);
   const [temporaryLaser, setTemporaryLaser] = useState(false);
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
@@ -4085,12 +4064,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
   const noteLockRequest = useRef<AbortController | null>(null);
-  const [commentPinFocus, setCommentPinFocus] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null);
-  useLayoutEffect(() => {
-    if (commentPinFocus && panel !== 'comments') setCommentPinFocus(null);
-  }, [commentPinFocus, panel]);
-  const [commentComposeRequest, setCommentComposeRequest] = useState<{ objectId: string } | null>(null);
-  const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(null), []);
+  const [commentComposeRequest, setCommentComposeRequest] = useState<object>();
+  const clearCommentComposeRequest = useCallback(() => setCommentComposeRequest(undefined), []);
   const [grid, setGrid] = useState(() => readGridPreferences(user.id));
   const [canvasWheelMode, setCanvasWheelMode] = useState(() => readCanvasWheelMode(user.id));
   const [canvasDragPans, setCanvasDragPans] = useState(() => readCanvasDragPans(user.id));
@@ -4308,7 +4283,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     pending: new Map(), pendingByObject: new Map(), settled: new Set(),
     editorUnlockNeedsCommit: initialBoard.role === 'editor', awaitingCommit: new Set(), facilitatorLockShapes: false, facilitatorLockV3Release: false, facilitatorLockV3Placement: false, connectedShapeActions: false, connectorDropActions: false, connectorDropLines: false, lineEndRelease: false, connectorStepActions: false,
     diagramMoves: false, diagramMovesSent: new Set(), documentMerges: false, prototypeBranchAnd: false, stickyResizeBatches: false,
-    stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false,
+    stickyFillBatches: false, stickyTextSizeBatches: false, stickyTypographyBatches: false, stickyTagBatches: false, commentPlaces: false,
     stickyAppearanceBatches: false, mindMapStyleBatches: false, mindMapRichFontBatches: false, stickyRichFontBatches: false, objectRichFontBatches: false,
     connectionStyleBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
@@ -5447,8 +5422,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
-      if (revoked) discardDrafts();
-      else {
+      if (revoked) {
+        discardDrafts();
+        forgetCommentDrafts(user.id, initialBoard.id);
+      } else {
         invalidateRichTextScope();
         discardConversion();
         discardConnectorStep();
@@ -5753,6 +5730,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.stickyTextSizeBatches = false;
         state.stickyTypographyBatches = false;
         state.stickyTagBatches = false;
+        state.commentPlaces = false;
         state.stickyAppearanceBatches = false;
         state.mindMapStyleBatches = false;
         state.mindMapBranchStyles = false;
@@ -6192,6 +6170,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.stickyTextSizeBatches = data.stickyTextSizeBatches === true;
             state.stickyTypographyBatches = data.stickyTypographyBatches === true;
             state.stickyTagBatches = data.stickyTagBatches === true;
+            state.commentPlaces = data.commentPlaces === true;
             state.boardTags = readBoardTags(data.boardTags);
             state.stickyAppearanceBatches = data.stickyAppearanceBatches === true;
             state.mindMapStyleBatches = data.mindMapStyleBatches === true;
@@ -7568,6 +7547,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setCameraCommand(current => ({ action: 'center', bounds: { x: point.x, y: point.y, w: 0, h: 0 }, token: (current?.token ?? 0) + 1 }));
   }, [resumeNavigation]);
 
+  /** Centre la vue sur la place d’un commentaire, sans toucher à la sélection. */
+  const showCommentPlace = useCallback((place: CommentPlace) => {
+    const bounds = 'position' in place ? { ...place.position, w: 0, h: 0 } : canvasPlacement.current?.bounds(place.objectId);
+    if (!bounds) return false;
+    resumeNavigation();
+    setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
+    return true;
+  }, [resumeNavigation]);
+
   const boardSurface = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]') ?? null, []);
   const placePrivateNote = useCallback((object: BoardObject) => {
     const note = privateNoteFrom(object);
@@ -7642,12 +7630,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!contentReady || !linkedComment || openedComment.current === linkedComment || (sharedMode && presenting)) return;
     openedComment.current = linkedComment;
     const comment = comments.find(item => item.id === linkedComment.id);
-    setCommentPinFocus(null);
     setCommentsOnlySelection(false);
     setPanel('comments');
-    if (comment?.objectId) selectAndCenter(comment.objectId, 'comments');
+    const place = comment && commentPlace(comment);
     if (!comment) setNotice('Ce commentaire n’est plus disponible sur le tableau.');
-  }, [comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode]);
+    else if (place && commentUnderCover(place)) setNotice('Ce commentaire est sous une étape masquée du plan.');
+    else if (comment.objectId) selectAndCenter(comment.objectId, 'comments');
+    else if (comment.position) showCommentPlace({ position: comment.position });
+  }, [commentUnderCover, comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode, showCommentPlace]);
 
   useEffect(() => {
     if (cameraCommand?.action !== 'center' && !(cameraCommand?.action === 'selection' && cameraCommand.propertyFocusFrom)) return;
@@ -7686,7 +7676,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     resumeNavigation();
     setCameraCommand(current => ({ action, zoomScale, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
   }, [declaredCanvasBounds, publishScene, resumeNavigation, showOutsideCanvas, sync]);
-  const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
+  const togglePanel = (value: Panel) => {
+    if (value === 'comments' && panel === value && holdsRevision('.comments-panel')) return;
+    setPanel(current => current === value ? null : value);
+  };
 
   function sendFollowControl(message: FollowControlRequest) {
     const connection = socket.current;
@@ -8290,7 +8283,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setNotice('Reconnectez le tableau pour modifier les commentaires de présentation.');
           }
         } : undefined,
-      render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={comments}
+      render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={uncoveredComments}
         writer={commentScope && canComment && presentationCommentSocket ? {
           connection: presentationCommentSocket, id: activeShared.id, step: activeShared.step, frameId: presentationCommentFrame.id,
           viewEpoch: presentationCommentViewEpoch,
@@ -11744,7 +11737,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (withContent) removed = orderGridCutObjects(removed, { allowExternalFrames: true }).reverse();
-    removed.sort((left, right) => Number(isCardMirror(right)) - Number(isCardMirror(left)));
+    // Les lignes partent d’abord : le commentaire de l’une d’elles reste au milieu des objets qu’elle reliait.
+    const rank = (object: BoardObject) => isConnectionLine(object) ? 0 : isCardMirror(object) ? 1 : 2;
+    removed.sort((left, right) => rank(left) - rank(right));
     // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
     if ((withContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
       if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) onSelection([]);
@@ -11753,7 +11748,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
     if (grids.length) {
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
-      removed.sort((left, right) => (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
+      removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
   }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, getSelection, onSelection, removeAreasAlone, sync]);
@@ -12359,7 +12354,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
       if (event.key === '-') { event.preventDefault(); command('out'); return; }
       const next = commandTools.find(item => item.shortcut?.toLowerCase() === event.key.toLowerCase());
-      if (next?.id === 'hand' && (event.repeat || event.isComposing || event.shiftKey || event.getModifierState('AltGraph'))) return;
+      if ((next?.id === 'hand' || next?.id === 'comment') && (event.repeat || event.isComposing || event.shiftKey || event.getModifierState('AltGraph'))) return;
+      if (next?.id === 'comment') {
+        // Sur le canevas, cette touche tient aussi le connecteur : c’est lui qui tranche au lâcher.
+        const heldByCanvas = canEdit && workshopCreationAllowed('connector') && isBoardCanvasSurface(event.target);
+        if (canPlaceComment.current && !heldByCanvas) setTool(current => current === 'comment' ? 'select' : selectedIds.length ? current : 'comment');
+        return;
+      }
       if (next && workshopCreationAllowed(next.id) && (canEdit || next.id === 'select' || next.id === 'hand')) {
         if (next.id === 'rect') setShape('rounded-rectangle');
         setTool(next.id);
@@ -12373,7 +12374,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
-    if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand') setTool('select');
+    if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand' && chosenTool !== 'comment') setTool('select');
     if (!canvasToolAllowed(hiddenFromMe, chosenTool)) setTool('select');
   }, [canEdit, canLaser, chosenTool, dialog, hiddenFromMe]);
   useEffect(() => {
@@ -14187,10 +14188,34 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     requestAnimationFrame(() => objectActivityHeading.current?.focus({ preventScroll: true }));
   }
 
-  const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
-  const commentPinsAvailable = contextMenuEnabled && !canvasOnlyActive && !renewingSession && !privateRoundActive
-    && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer
-    && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
+  const canvasFree = contentReady && !accessLost && !loggingOut && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const contextMenuEnabled = canvasFree && !dialog;
+  const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
+    && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
+  const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
+  const boardComments = useBoardComments({ boardId: board.id, user, comments: uncoveredComments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden, underCover: commentUnderCover,
+    onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, privateRound: privateRoundActive, canComment, canEdit: editorRole, selectedId: selected?.id,
+    compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
+    request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
+    landing: (id, place) => canvasPlacement.current?.commentPlace(id, place) ?? place,
+    link: id => {
+      const url = boardLink(board.id);
+      url.hash = new URLSearchParams({ comment: id }).toString();
+      return url.href;
+    },
+    allowed: () => !logoutPending.current && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN
+      && checkOrganizationProof.current() && !cursorChatPrivate.current && !liveBreakoutSession.current,
+    viewCenter: () => commentPoint(getViewCenter(), declaredCanvasBounds) });
+  useLayoutEffect(() => {
+    canPlaceComment.current = boardComments.canPlace;
+    if (chosenTool !== 'comment') return;
+    if (boardComments.canPlace) setToolPanel(null);
+    else setTool('select');
+  }, [boardComments.canPlace, chosenTool]);
+  // La carte qui s’ouvre rend la sélection, comme un objet tout juste posé.
+  useLayoutEffect(() => {
+    if (boardComments.card) setTool(current => current === 'comment' ? 'select' : current);
+  }, [boardComments.card]);
   const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && offered('import') && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
   useLayoutEffect(() => {
@@ -15517,39 +15542,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } })), true, outcome);
   }
 
-  function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
-    if (!commentPinsAvailable || logoutPending.current || !sync.ready || sync.terminal
-      || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
-      || cursorChatPrivate.current || liveBreakoutSession.current || object.opacity === 0 || object.id !== pin.objectId
-      || mindMapView.hidden.has(object.id) || !confirmedProjectedObject(sync, object) || sync.pendingByObject.has(object.id)
-      || commentCache.current !== comments || commentPinsByObject.get(object.id)?.commentId !== pin.commentId) return;
-    if (selected?.id !== pin.objectId) setCommentsOnlySelection(false);
-    setCommentPinFocus({ id: pin.commentId, trigger });
-    setPanel('comments');
-  }
-
-  function closeCommentPinPanel() {
-    const trigger = commentPinFocus?.trigger;
-    setCommentPinFocus(null);
-    setPanel(null);
-    if (trigger?.isConnected && !trigger.disabled && trigger.tabIndex >= 0 && trigger.getClientRects().length) {
-      trigger.focus({ preventScroll: true });
-    } else focusBoardSurface();
-  }
-
   function closeBoardPanel() {
     if (desktopOutlineOpen) { closeDesktopOutline(); return; }
-    if (panel === 'comments' && commentPinFocus) { closeCommentPinPanel(); return; }
+    if (panel === 'comments' && holdsRevision('.comments-panel')) return;
     setPanel(null);
     if (panel === 'discussion') boardOptionsButton.current?.focus({ preventScroll: true });
     else focusBoardSurface();
   }
 
-  function openObjectComments(object: BoardObject) {
-    if (!canComment) return;
-    setCommentPinFocus(null);
-    setCommentsOnlySelection(true);
-    setCommentComposeRequest({ objectId: object.id });
+  /** Le commentaire s’écrit sur le canevas ; le volet le remplace quand les pastilles sont absentes. */
+  function addComment(place: CommentPlace) {
+    if (!canComment || boardComments.compose(place)) return;
+    setCommentsOnlySelection('objectId' in place);
+    setCommentComposeRequest({});
     setPanel('comments');
   }
 
@@ -15868,7 +15873,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     information.push(menuItem('Objet', 'Propriétés', 'settings', () => setPanel('properties')));
 
     const content: BoardContextAction[] = [];
-    if (single && canComment) content.push(menuItem('Contenu', 'Commentaire', 'comment', () => openObjectComments(single)));
+    if (single && canComment) {
+      const { point, anchor } = context;
+      // Dans le vide d’une zone, le commentaire reste où l’on a cliqué.
+      const place: CommentPlace = boardComments.canPlace && !anchor && single.type === 'frame' && canvasBoundsContainPoint(single, point)
+        ? { position: commentPoint(point) } : { objectId: single.id };
+      content.push(menuItem('Contenu', 'Ajouter un commentaire', 'comment', () => addComment(place)));
+    }
     if (single && quickDestinationTarget?.id === single.id) {
       content.push(menuItem('Contenu', single.linkUrl ? 'Modifier le lien associé' : 'Lien associé', 'link', () => openQuickDestination(single)));
     }
@@ -15994,9 +16005,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function canvasContextActions(context: BoardContext): BoardContextAction[] {
     const actions: BoardContextAction[] = [];
     if (context.leaveContainer) actions.push(menuItem('Position', 'Sortir du conteneur', 'keyboard', context.leaveContainer));
+    const comment = boardComments.canPlace
+      ? [menuItem('Ajout', 'Ajouter un commentaire', 'comment', () => addComment({ position: commentPoint(context.point) }))] : [];
+    if (!canEdit) actions.push(...comment);
     if (canEdit) {
       if (offered('sticky')) actions.push(menuItem('Ajout', 'Ajouter un post-it', 'note', () => insertContextSticky(context.point)));
       if (offered('text')) actions.push(menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
+      actions.push(...comment);
       if (offered('tables') && canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
         actions.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));
         if (gridAreaAvailable && !gridAreaSettling) {
@@ -17160,11 +17175,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setToolPanel(null);
     chooseLocalImage();
   } }] : [];
+  const commentTool: BoardTool = { id: 'comment', label: 'Commentaire', shortcut: 'C', icon: <MessageCirclePlus size={20}/>, active: tool === 'comment',
+    disabled: !boardComments.canPlace, run: () => pickTool(tool === 'comment' ? 'select' : 'comment') };
   const stickyTools = offered('sticky') ? [stickyTool] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? stickyTools : canEdit ? [
     ...stickyTools,
     ...(compactBoard ? [...drawTools, ...photoTools] : []),
     ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
+    commentTool,
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
     ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
     ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
@@ -17176,7 +17194,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(compactBoard ? [] : drawTools),
     ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
     ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
-  ] : [];
+  ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 
   /** Outils que l’animation peut retirer, dans l’ordre de la barre. */
   const participantTools: ParticipantTool[] = [
@@ -17382,8 +17400,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
           </>}
           placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
-          commentPins={commentPinsAvailable && !voting.joined ? commentPins : undefined}
-          onOpenCommentPin={commentPinsAvailable ? openCommentPin : undefined}
+          commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
+          onOpenCommentPin={boardComments.open} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
+          onPlaceComment={boardComments.canPlace ? addComment : undefined}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking && scene.observedRevision !== undefined
             ? reportStickyReactionViewport : undefined}
           noteEditorLabels={sharedCanvas ? undefined : noteEditorLabels}
@@ -17516,6 +17535,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <span className="sr-only" aria-live="polite" aria-atomic="true" data-testid="canvas-object-announcement">
           {!accessLost && !loggingOut && canvasObjectAnnouncement && <span key={canvasObjectAnnouncement.attempt}>{canvasObjectAnnouncement.text}</span>}
         </span>
+        {boardComments.card && <CommentCard comments={boardComments} members={members} sheet={compactBoard} objectName={id => {
+          const object = getProjectedObject(sync, id);
+          return object && outlineObjectLabel(object);
+        }}/>}
         {boardContext && availableContextActions.length > 0 && <BoardContextMenu
           {...(boardContext.anchor ? { anchor: boardContext.anchor } : { x: boardContext.clientX, y: boardContext.clientY })}
           label={boardContext.objectId ? 'Actions de la sélection' : 'Actions du tableau'}
@@ -17587,8 +17610,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             </>}
             <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Arrêter la présentation commune' : 'Quitter la présentation'}</button>
           </div>}
-          {armedTool && !presenting && <div className="board-lens" role="status">{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
+          {armedTool && !presenting && <div className="board-lens" role="status" data-held={temporaryConnector || undefined}>{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
             <span>{tool === 'laser' ? 'Tracez sur le tableau · Échap pour arrêter' : tool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler'
+              : tool === 'comment' ? 'Cliquez sur un objet ou à un endroit libre · Échap pour annuler'
               : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
           {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
@@ -17628,7 +17652,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       </div>
       {!presenting && <div className="board-tools">
         <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
-          more={{ expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools }}/>
+          more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
@@ -17667,11 +17691,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <div className={`side-panel-column${presentationBar && desktopOutlineOpen ? ' is-plan' : ''}`} ref={sidePanelColumn}>
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
-        blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
-        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
+        blockShortcuts={desktopOutlineOpen || (panel === 'people' || panel === 'comments' ? 'plain' : undefined)}
+        closeOnEscape={desktopOutlineOpen ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
-          tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (canEdit && (!privateRoundActive || id === 'sticky')
-            && canvasToolAllowed(hiddenFromMe, id)))}
+          tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
+            : canEdit && (!privateRoundActive || id === 'sticky') && canvasToolAllowed(hiddenFromMe, id)))}
           can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent,
             style: canReplicateSelection && !privateRoundActive, lock: lockKeys, animatorLock: lockKeys && ownerLocks,
             clearNotes: lockKeys && canReplicateSelection && sync.stickyClearBatches && !sharedPresentation && !presentationOffer,
@@ -17840,8 +17864,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setObjectLinkId(object.id);
           setDialog('object-link');
         }}/>}
-        {panel === 'comments' && <CommentsPanel boardId={board.id} userId={user.id} comments={comments} hiddenObjectIds={mindMapView.hidden} members={members} followRevision={commentFollowsRevision} focusRequest={commentPinFocus ?? linkedComment} selectedId={selected?.id} showSelection={!!selected && commentsOnlySelection} setShowSelection={setCommentsOnlySelection} canComment={canComment} canResolveAny={editorRole} onComment={acceptComment}
-          composeRequest={commentComposeRequest ?? undefined} onComposeFocused={clearCommentComposeRequest}/>}
+        {panel === 'comments' && <CommentsPanel comments={boardComments} members={members} link={linkedComment}
+          onlySelection={commentsOnlySelection} setOnlySelection={setCommentsOnlySelection}
+          composeRequest={commentComposeRequest} onComposeFocused={clearCommentComposeRequest}/>}
         {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
           draft={roomChatDraft} refresh={roomChatRevision} privateWorkshop={privateRoundActive} request={request} onRead={readRoomChat}/>
           : roomChatLoadError ? <p className="panel-empty" role="alert">La discussion n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>
@@ -18437,7 +18462,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       close={() => setDialog(null)} items={exportCommandMode ? exportCommands : [
       ...commandGroup('Outils', [
       ...commandTools.filter(item => canvasToolAllowed(hiddenFromMe, item.id)
-        && (item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
+        && (item.id === 'laser' ? canLaser : item.id === 'comment' ? boardComments.canPlace : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');
         setTool(item.id);
       } })),
@@ -19103,10 +19128,12 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
   frameId: string; objects: ReadonlyMap<string, BoardObject>; comments: Comment[]; writer?: PresentationCommentWriter;
 }) {
   const anchors = new Set(frameContentSelection([...objects.values()], [frameId]).map(object => object.id));
+  const frame = objects.get(frameId);
   const roots: Comment[] = [];
   const children = new Map<string, Comment[]>();
   for (const comment of comments) {
-    if (!comment.objectId || !anchors.has(comment.objectId)) continue;
+    const { objectId, position } = comment;
+    if (objectId ? !anchors.has(objectId) : !frame || !position || !canvasBoundsContainPoint(frame, position)) continue;
     if (!comment.parentId) roots.push(comment);
     else {
       const replies = children.get(comment.parentId);
@@ -19146,151 +19173,6 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
       {replies.map(reply => <div key={reply.id} className="comment-reply">{message(reply)}</div>)}
     </article>)}
   </>;
-}
-
-type CommentFollowSnapshot = CommentFollowPreferences & { commentIds: string[] };
-
-function CommentsPanel({ boardId, userId, comments, hiddenObjectIds, members, focusRequest, followRevision, selectedId, showSelection, setShowSelection, canComment, canResolveAny, onComment, composeRequest, onComposeFocused }: { boardId: string; userId: string; comments: Comment[]; hiddenObjectIds: ReadonlySet<string>; members: Member[]; focusRequest: CommentLink; followRevision: number; selectedId: string | undefined; showSelection: boolean; setShowSelection: (checked: boolean) => void; canComment: boolean; canResolveAny: boolean; onComment: (comment: Comment) => void; composeRequest?: { objectId: string }; onComposeFocused: () => void }) {
-  const [draft, setDraft] = useState('');
-  const [mentions, setMentions] = useState<CommentMention[]>([]);
-  const [replyTo, setReplyTo] = useState<Comment | null>(null);
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
-  const [follows, setFollows] = useState<CommentFollowSnapshot | null>(null);
-  const [updatingFollow, setUpdatingFollow] = useState<string | null>(null);
-  const [followError, setFollowError] = useState('');
-  const [followRetry, setFollowRetry] = useState(0);
-  const followMutation = useRef(0);
-  const commentTarget = useRef<HTMLDivElement>(null);
-  const composer = useRef<HTMLFormElement>(null);
-  const focusedComment = useRef<CommentLink>(null);
-  useLayoutEffect(() => {
-    if (!composeRequest) return;
-    if (composeRequest.objectId === selectedId && canComment) {
-      setReplyTo(null);
-      composer.current?.querySelector('textarea')?.focus({ preventScroll: true });
-    }
-    onComposeFocused();
-  }, [canComment, composeRequest, onComposeFocused, selectedId]);
-  const focusedId = focusRequest?.id;
-  const threadReplies = useMemo(() => commentThreadReplies(comments, focusedId), [comments, focusedId]);
-  const roots = comments.filter(comment => !comment.parentId && (!showSelection || comment.objectId === selectedId)
-    && (!comment.objectId || !hiddenObjectIds.has(comment.objectId))
-    && (!comment.deletedAt || comment.id === focusedId || threadReplies.has(comment.id)));
-  const followsPath = `/boards/${encodeURIComponent(boardId)}/comment-follows`;
-  const explicitFollows = useMemo(() => new Set(follows?.commentIds), [follows]);
-  const mutedThreads = useMemo(() => new Set(follows?.mutedCommentIds), [follows]);
-
-  function followsThread(id: string) {
-    return !!follows && !mutedThreads.has(id) && (follows.followAll || explicitFollows.has(id));
-  }
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const started = followMutation.current;
-    request<CommentFollowSnapshot>(followsPath, 'GET', undefined, controller.signal, { 'X-MonApp-Account': userId }).then(snapshot => {
-      if (controller.signal.aborted || started !== followMutation.current) return;
-      setFollows(snapshot);
-      setFollowError('');
-    }).catch(failure => {
-      if (controller.signal.aborted || started !== followMutation.current) return;
-      setFollows(null);
-      setFollowError(errorText(failure));
-    });
-    return () => controller.abort();
-  }, [followRevision, followRetry, followsPath, userId]);
-
-  async function toggleFollow(root: Comment) {
-    if (!follows || updatingFollow) return;
-    followMutation.current++;
-    setUpdatingFollow(root.id);
-    setFollowError('');
-    try {
-      const method = followsThread(root.id) ? 'DELETE' : 'PUT';
-      const result = await request<CommentFollowSnapshot>(`${followsPath}/${encodeURIComponent(root.id)}`, method, undefined, undefined, { 'X-MonApp-Account': userId });
-      setFollows(result);
-    } catch (failure) { setFollowError(errorText(failure)); }
-    finally { setUpdatingFollow(null); }
-  }
-
-  useLayoutEffect(() => {
-    const target = commentTarget.current;
-    if (!focusRequest || !target || focusedComment.current === focusRequest) return;
-    // Lay out the thread after the Activity dialog closes, before WebKit focuses it.
-    target.scrollIntoView({ block: 'nearest' });
-    target.focus({ preventScroll: true });
-    if (target.ownerDocument.activeElement === target) focusedComment.current = focusRequest;
-  }, [comments, focusRequest, showSelection]);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft.trim()) return;
-    const available = new Set(members.map(member => member.userId));
-    const validMentions = mentions.filter(mark => mark.userId ? available.has(mark.userId) : canResolveAny);
-    if (validMentions.length !== mentions.length) {
-      setMentions(validMentions);
-      setError('Les destinataires d’une mention ont changé. Relisez le commentaire avant de le publier.');
-      return;
-    }
-    setWorking(true);
-    setError('');
-    try {
-      const recipients = [...new Set(mentions.flatMap(mark => mark.userId ? [mark.userId] : []))];
-      const { comment } = await request<{ comment: Comment }>(`/boards/${encodeURIComponent(boardId)}/comments`, 'POST', {
-        text: draft.trim(), objectId: replyTo ? replyTo.objectId : selectedId, parentId: replyTo?.id,
-        ...(recipients.length && { mentions: recipients }),
-        ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
-      });
-      onComment(comment);
-      setDraft('');
-      setMentions([]);
-      setReplyTo(null);
-    } catch (error) { setError(errorText(error)); }
-    finally { setWorking(false); }
-  }
-
-  async function resolve(comment: Comment) {
-    setError('');
-    try {
-      const data = await request<{ comment: Comment }>(`/boards/${encodeURIComponent(boardId)}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', { resolved: !comment.resolved });
-      onComment(data.comment);
-    } catch (error) { setError(errorText(error)); }
-  }
-
-  function message(comment: Comment) {
-    const linked = comment.id === focusedId;
-    return <div className={`comment-message${linked ? ' comment-linked' : ''}`} tabIndex={linked ? -1 : undefined} ref={linked ? commentTarget : undefined}>
-      <Avatar name={comment.authorName} small/><div>
-        <strong>{comment.authorName}</strong><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
-        {comment.editedAt && !comment.deletedAt && <time dateTime={comment.editedAt} title={formatDate(comment.editedAt)}>Modifié</time>}
-        <p className={comment.deletedAt ? 'comment-removed' : undefined}>{comment.deletedAt ? 'Commentaire supprimé' : comment.text}</p>
-        {canComment && !comment.deletedAt && comment.userId === userId && <CommentRevisionActions comment={comment} request={request} onComment={onComment}/>}
-      </div>
-    </div>;
-  }
-
-  return <div className="comments-panel">
-    <div className="panel-body comments-list">
-      {followError && <p className="form-error" role="alert">{followError} <button type="button" className="text-button" onClick={() => setFollowRetry(value => value + 1)}>Réessayer</button></p>}
-      {selectedId && <label className="checkbox-field selection-filter"><input type="checkbox" checked={showSelection} onChange={event => setShowSelection(event.target.checked)}/> Objet sélectionné uniquement</label>}
-      {!roots.length && <p className="panel-empty">{showSelection ? 'Aucun commentaire sur cet objet.' : 'Aucun commentaire pour le moment.'}</p>}
-      {roots.map(root => <article className="comment-thread" key={root.id}>
-        {message(root)}
-        {threadReplies.get(root.id)?.map(reply => <div className="comment-reply" key={reply.id}>{message(reply)}</div>)}
-        <div className="thread-actions">
-          {canComment && <><button type="button" className="text-button" onClick={() => setReplyTo(root)}>Répondre</button>{(canResolveAny || root.userId === userId) && <button type="button" className="text-button" onClick={() => void resolve(root)}>{root.resolved ? 'Rouvrir' : 'Résoudre'}</button>}</>}
-          <button type="button" className="text-button" aria-pressed={followsThread(root.id)} disabled={!follows || updatingFollow !== null} onClick={() => void toggleFollow(root)}>{followsThread(root.id) ? 'Ne plus suivre le fil' : 'Suivre le fil'}</button>
-        </div>
-        {root.resolved && <span className="resolved-label"><Icon name="check" size={13}/> Résolu</span>}
-      </article>)}
-    </div>
-    {canComment && <form className="comment-compose" ref={composer} onSubmit={submit}>
-      {replyTo && <div className="reply-target">Réponse à {replyTo.authorName}<IconButton icon="close" label="Annuler la réponse" onClick={() => setReplyTo(null)}/></div>}
-      <CommentMentionField value={draft} mentions={mentions} members={members} allowBoard={canResolveAny} reply={Boolean(replyTo)} disabled={working} onChange={(next, marks) => { setDraft(next); setMentions(marks); }}/>
-      <div className="comment-compose-actions">{selectedId && !replyTo && <span>Lié à l’objet</span>}<button className="button button-primary" disabled={!draft.trim() || working}>Publier</button></div>
-      {error && <p className="form-error" role="alert">{error}</p>}
-    </form>}
-  </div>;
 }
 
 function BoardDetailsDialog({ board, accountId, ownerName, canEdit, trigger, close, onSaved }: { board: BoardSummary; accountId: string; ownerName?: string; canEdit: boolean; trigger: HTMLElement | null; close: () => void; onSaved: (board: BoardSummary) => void }) {

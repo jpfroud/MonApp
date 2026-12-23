@@ -365,14 +365,15 @@ test('right-click gives each account the permitted sticky actions and comments t
     await expect(button(commenter, 'Réactions du post-it')).toBeVisible();
     await expect(button(commenter, 'Déplacer la note')).toHaveCount(0);
     await at(target, center(sticky), 'right');
-    await expect(await command(commenter, 'Commentaire')).toBeVisible();
+    await expect(await command(commenter, 'Ajouter un commentaire')).toBeVisible();
     for (const name of ['Couper', 'Coller ici', 'Mettre au premier plan']) await expect(await command(commenter, name)).toHaveCount(0);
     for (const name of ['Verrouiller', 'Déverrouiller', 'Dupliquer', 'Vider le contenu', 'Supprimer']) await expect(item(commenter, name)).toHaveCount(0);
-    await (await command(commenter, 'Commentaire')).click();
-    const compose = commenter.getByRole('textbox', { name: 'Commentaire', exact: true });
+    await (await command(commenter, 'Ajouter un commentaire')).click();
+    const bubble = commenter.getByRole('dialog', { name: /^Nouveau commentaire sur « / });
+    const compose = bubble.getByRole('textbox', { name: 'Commentaire', exact: true });
     await expect(compose).toBeFocused();
     await compose.fill('Témoin de commentaire dirigé');
-    await button(commenter, 'Publier').click();
+    await button(bubble, 'Envoyer').click();
     await expect.poll(async () => (await scene(page, boardId)).comments.map(({ objectId, text }) => ({ objectId, text })))
       .toContainEqual({ objectId: sticky.id, text: 'Témoin de commentaire dirigé' });
   } finally { await context.close(); }
@@ -385,7 +386,7 @@ test('cut waits for the clipboard and the shared object menu keeps controls scop
   const boardId = await install(page, [sticky, shape]);
   const canvas = await open(page, boardId);
   await at(canvas, center(shape), 'right');
-  for (const name of ['Mettre au premier plan', 'Commentaire', 'Lien associé', 'Coller ici']) await expect(await command(page, name)).toBeVisible();
+  for (const name of ['Mettre au premier plan', 'Ajouter un commentaire', 'Lien associé', 'Coller ici']) await expect(await command(page, name)).toBeVisible();
   await expect(await contextCommand(selectionMenu(page), 'Copier', 'Copier')).toBeVisible();
   for (const name of ['Dupliquer', 'Copier le lien']) await expect(item(page, name)).toBeVisible();
   await expect(item(page, 'Vider le contenu')).toHaveCount(0);

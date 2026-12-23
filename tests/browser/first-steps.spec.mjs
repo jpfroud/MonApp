@@ -299,7 +299,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 640 }, 
     const targets = [
       ['Nommez le tableau', button(page.locator('.board-title'), 'Atelier produit')],
       ['Posez un post-it', page.locator('.board-toolbar [data-tool="sticky"]')],
-      ['Ajoutez une forme ou une image', page.locator('.board-toolbar [data-tool="shapes"]')],
+      // À 390 px, « Formes » passe dans « Plus d’outils » : la bulle montre « Photo ».
+      ['Ajoutez une forme ou une image', page.locator(`.board-toolbar [data-tool="${size.width === 390 ? 'photo' : 'shapes'}"]`)],
       ['Déplacez-vous, zoomez', page.getByRole('group', { name: 'Navigation dans le tableau', exact: true })],
       ['Invitez les autres', page.locator('#share-board')],
       ['À vous de jouer', compact ? page.getByRole('button', { name: /^Plus de commandes/u }) : button(page, 'Aide')],

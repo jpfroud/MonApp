@@ -101,6 +101,7 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
@@ -451,7 +452,7 @@ const sessionSummary = ({ public_id, created_at, expires_at, token_hash, auth_me
 const commentProjection = `SELECT c.*, u.name AS author_name, coalesce(r.version, 0) AS comment_version, r.edited_at, r.deleted_at
   FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN comment_revisions r ON r.comment_id = c.id`;
 const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_name, body, resolved, created_at, comment_version, edited_at, deleted_at }) => ({
-  id, boardId: board_id, objectId: object_id, parentId: parent_id, userId: user_id,
+  id, boardId: board_id, ...commentPlaceSummary(object_id), parentId: parent_id, userId: user_id,
   authorName: author_name, text: deleted_at ? '' : body, resolved: Boolean(resolved), createdAt: created_at,
   version: comment_version, editedAt: edited_at, deletedAt: deleted_at,
 });
@@ -753,7 +754,7 @@ export function installAccountColorPaletteMigration(db) {
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
-  visitorBreakoutActive = () => false,
+  visitorBreakoutActive = () => false, publishComments = () => {},
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -780,6 +781,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
+  let objectThreads;
   let facilitatorV3Generation;
   let visitorV13Generation;
   let reactionCounterGeneration;
@@ -1112,22 +1114,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     insertComment: 'INSERT INTO comments (id, board_id, object_id, parent_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     setCommentResolved: 'UPDATE comments SET resolved = ? WHERE id = ? AND board_id = ?',
     setCommentBody: 'UPDATE comments SET body = ? WHERE id = ? AND board_id = ?',
+    commentThread: `WITH RECURSIVE thread(id) AS (
+      SELECT id FROM comments WHERE board_id = :boardId AND id = :rootId
+      UNION SELECT c.id FROM comments c JOIN thread ON c.parent_id = thread.id WHERE c.board_id = :boardId
+    ) ${commentProjection} JOIN thread ON thread.id = c.id ORDER BY c.created_at, c.id`,
+    setCommentPlace: 'UPDATE comments SET object_id = ? WHERE id = ? AND board_id = ?',
     setCommentRevision: `INSERT INTO comment_revisions (comment_id, version, edited_at, deleted_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (comment_id) DO UPDATE SET version = excluded.version, edited_at = excluded.edited_at, deleted_at = excluded.deleted_at`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
   const cardDependencies = createCardDependencies(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const cardMirrors = createCardMirrors(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
+  const requireCommentPlace = (boardId, place) => {
+    if (!place || decodeCommentPoint(place)) return;
+    const object = statement.objectById.get(boardId, place);
+    if (!object || object.deleted) throw missingObject();
+  };
   const frameHierarchy = createFrameHierarchy(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const facilitatorLocks = createFacilitatorLocks(db);
 
   function transaction(work, mode) {
     flushCanvasWritesBeforeTransaction?.();
-    if (!checkRollingVersion) return runTransaction(db, work, mode);
-    return runTransaction(db, () => {
-      checkRollingVersion();
+    objectThreads?.begin();
+    const result = runTransaction(db, () => {
+      checkRollingVersion?.();
       return work();
     }, mode);
+    objectThreads?.commit();
+    return result;
   }
 
   const hasVisitorV13Objects = db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1');
@@ -1728,6 +1742,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
+        objectThreads.rejoin(boardId, object.id);
         presentationOutline.restoreCover(boardId, object.id, previous.created_revision, revision);
         // Les colonnes tiennent à la création retirée et à l’empreinte de son texte : elles reviennent même sans la sauvegarde de l’objet.
         if (stored.type === 'table') {
@@ -1874,6 +1889,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
+        objectThreads.leave(boardId, object);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
         if (visitorStyleField !== null) {
@@ -2957,6 +2973,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
+  objectThreads = createObjectThreads(db, {
+    objectById(boardId, id) {
+      const row = statement.objectById.get(boardId, id);
+      return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    },
+    move(boardId, id, place) {
+      const { comment_version, edited_at, deleted_at } = statement.commentById.get(id, boardId);
+      statement.setCommentPlace.run(place, id, boardId);
+      statement.setCommentRevision.run(id, comment_version + 1, edited_at, deleted_at);
+    },
+    publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
+  });
   const organizationAudit = createOrganizationAudit(db, { transaction, requireOrganizationSso });
 
   function members(boardId, userId, role) {
@@ -5122,6 +5150,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const time = revisionTime();
     let changes;
     let tags;
+    const threadsBefore = objectThreads.mark();
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
       if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
@@ -5131,6 +5160,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     catch (error) {
       if (!isTerminalFailure(error)) throw error;
+      objectThreads.rewind(threadsBefore);
       statement.rememberRejection.run(scope, 'op', operation.id, error.code);
       return { rejection: error };
     }
@@ -5709,6 +5739,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const rejected = !frameDropBatch && statement.batchRejection.get(scope, id);
     if (rejected) throw previousRejection(rejected.code);
     let fresh = false;
+    const threadsBefore = objectThreads.mark();
     db.exec('SAVEPOINT arrangement');
     try {
       const frameDropBatchHash = frameDropBatch && createHash('sha256').update(signature([id, operations])).digest('hex');
@@ -5915,6 +5946,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? richTextChanged() : error;
       if (!isTerminalFailure(failure)) throw failure;
       db.exec('ROLLBACK TO arrangement; RELEASE arrangement;');
+      objectThreads.rewind(threadsBefore);
       if (!frameDropBatch && ((!richCopy && !stickyClearBatch && !mindMapRichFontBatch && !stickyRichFontBatch && !objectRichFontBatch) || fresh)) statement.rememberRejection.run(scope, 'batch', id, failure.code);
       if (fresh) for (const { id: operationId } of operations) statement.rememberRejection.run(scope, 'op', operationId, failure.code);
       return { rejection: failure };
@@ -8286,7 +8318,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (stickyReactionCompensationAvailable()) createStickyReactionCompensation(db, { now: archiveNow }).prune();
       });
     },
-    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false }, principal, presentation) {
+    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {
       return transaction(() => {
         if (presentation) requireCurrentSession(userId, presentation.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, canComment, principal);
@@ -8320,20 +8352,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             }
             return { comment: commentSummary(previous), duplicate: true };
           }
+        } else if (requestId) {
+          // Un envoi dont la réponse s’est perdue revient avec le même identifiant : son commentaire est déjà écrit.
+          id = createHash('sha256').update(JSON.stringify([boardId, userId, requestId])).digest('hex')
+            .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
+          const previous = statement.commentById.get(id, boardId);
+          if (previous) {
+            if (previous.parent_id !== parentId || !previous.edited_at && !previous.deleted_at && previous.body !== text) {
+              throw new RequestError(409, 'comment_request_reused', 'Cet envoi porte déjà un autre commentaire.');
+            }
+            return { comment: commentSummary(previous), duplicate: true };
+          }
         }
         let parent;
         if (parentId) {
           parent = statement.commentById.get(parentId, boardId);
           if (!parent) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
           if (parent.deleted_at && !statement.commentHasReplies.get(boardId, parentId)) throw deletedComment();
-          if (objectId !== null && objectId !== parent.object_id) {
-            throw new RequestError(400, 'invalid_request', 'La réponse doit concerner le même objet.');
+          if (objectId !== null && !sameCommentPlace(objectId, parent.object_id)) {
+            throw invalid('Une réponse garde la place de son fil.');
           }
           objectId = parent.object_id;
-        } else if (objectId) {
-          const object = statement.objectById.get(boardId, objectId);
-          if (!object || object.deleted) throw missingObject();
-        }
+        } else requireCommentPlace(boardId, objectId);
         const recipients = notifications.recipientsFor(board, userId, { mentions, mentionBoard });
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
@@ -8379,6 +8419,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.setCommentResolved.run(Number(resolved), commentId, boardId);
         statement.setCommentRevision.run(commentId, comment.comment_version + 1, comment.edited_at, comment.deleted_at);
         return commentSummary(statement.commentById.get(commentId, boardId));
+      });
+    },
+    moveComment(boardId, userId, commentId, { place, expectedVersion }, principal) {
+      return transaction(() => {
+        const board = requireBoardWithSso(boardId, userId, canComment, principal);
+        const root = statement.commentById.get(commentId, boardId);
+        if (!root) throw new RequestError(404, 'comment_not_found', 'Commentaire introuvable.');
+        if (!canEdit(board.role) && root.user_id !== userId) throw forbidden();
+        if (root.parent_id !== null) throw invalid('Une réponse garde la place de son fil.');
+        if (root.deleted_at && !statement.commentHasReplies.get(boardId, commentId)) {
+          return { comment: commentSummary(root), conflict: deletedComment() };
+        }
+        if (root.object_id === place) return { comment: commentSummary(root), replies: [], changed: false };
+        if (root.comment_version !== expectedVersion) return { comment: commentSummary(root), conflict: changedComment() };
+        requireCommentPlace(boardId, place);
+        const thread = statement.commentThread.all({ boardId, rootId: commentId });
+        for (const { id, comment_version, edited_at, deleted_at } of thread) {
+          statement.setCommentPlace.run(place, id, boardId);
+          statement.setCommentRevision.run(id, comment_version + 1, edited_at, deleted_at);
+        }
+        return { comment: commentSummary(statement.commentById.get(commentId, boardId)), changed: true,
+          replies: thread.filter(({ id }) => id !== commentId).map(({ id }) => commentSummary(statement.commentById.get(id, boardId))) };
       });
     },
   };

@@ -144,5 +144,8 @@ test('a comment pin near the left edge stays available outside the dock', async 
   const dockBounds = await dock(page).boundingBox();
   expect(pinBounds.x).toBeGreaterThanOrEqual(dockBounds.x + dockBounds.width);
   await pin.click();
-  await expect(page.getByRole('complementary', { name: 'Commentaires', exact: true })).toContainText('Fils préservés près des outils');
+  const card = page.getByRole('dialog', { name: 'Fil de Commentaires près du dock sur « Repère »', exact: true });
+  await expect(card).toContainText('Fils préservés près des outils');
+  const cardBounds = await card.boundingBox();
+  expect(cardBounds.x).toBeGreaterThanOrEqual(pinBounds.x + pinBounds.width);
 });
