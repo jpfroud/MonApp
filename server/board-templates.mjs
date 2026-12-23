@@ -12,6 +12,9 @@ import { identifier, invalid, nameText, RequestError, requireRecord } from './va
 // et hors de la recherche. Aucune lecture de tableau ne le voit ; les versions précédentes l’ignorent et le gardent.
 // Le serveur relève lui-même le tableau publié : la page ne peut ni y glisser un contenu, ni annoncer une autre origine.
 const templateState = 4;
+/** Relever un tableau le lit et le reconstruit en entier : au-delà, le refus vient avant. */
+const sourceObjects = 2_000;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const kinds = { mine: 'user', space: 'space' };
 const favoritesId = userId => `template:favorites:${userId}`;
 const missing = () => new RequestError(404, 'template_not_found', 'Ce modèle n’est plus disponible.');
@@ -54,6 +57,7 @@ export function createBoardTemplates(db, {
     rename: db.prepare(`UPDATE boards SET name = ?, updated_at = ? WHERE id = ? AND archived = ${templateState}`),
     clear: db.prepare('DELETE FROM board_objects WHERE board_id = ?'),
     remove: db.prepare(`DELETE FROM boards WHERE id = ? AND archived = ${templateState}`),
+    weight: db.prepare('SELECT count(*) AS count FROM board_objects WHERE board_id = ? AND deleted = 0'),
     recorded: db.prepare(`SELECT 1 FROM organization_audit WHERE organization_id = ? AND type = ? AND actor_id = ? AND board_id IS ? AND created_at > ? LIMIT 1`),
   };
   const about = row => JSON.parse(row.about);
@@ -78,7 +82,7 @@ export function createBoardTemplates(db, {
   }
 
   /** Le modèle désigné, si ce compte peut le lire. Un refus ne dit pas s’il existe. */
-  function readable(id, userId, principal) {
+  function readable(id, userId, principal, prove = true) {
     const text = identifier(id);
     const known = delivered.get(text);
     if (known) return { scope: 'canevif', template: deliveredSummary(known), payload: () => known.payload, background: known.background };
@@ -95,13 +99,13 @@ export function createBoardTemplates(db, {
     if (!row) throw missing();
     const { boardId, organizationId: origin, background } = about(row);
     // Une copie personnelle garde l’exigence d’identité de l’organisation d’où elle vient.
-    if (scope === 'mine' && origin) requireOrganizationSso(origin, userId, principal);
+    if (prove && scope === 'mine' && origin) requireOrganizationSso(origin, userId, principal);
     return { scope, organizationId, row, boardId, background, template: summary(row, userId, scope, organizationId),
       payload: () => statement.part.get('scene', row.id).payload };
   }
 
-  function managed(id, userId, principal) {
-    const found = readable(id, userId, principal);
+  function managed(id, userId, principal, prove) {
+    const found = readable(id, userId, principal, prove);
     if (!found.template.manage) {
       throw forbidden('template_forbidden', found.row ? 'Seuls son auteur et les administrateurs de l’espace modifient ce modèle.' : 'Les modèles de Canevif ne se modifient pas.');
     }
@@ -119,12 +123,20 @@ export function createBoardTemplates(db, {
     if (!statement.recorded.get(organizationId, type, userId, boardId, since)) audit(organizationId, { type, actorId: userId, boardId });
   }
 
+  /** Le geste d’un administrateur sur le modèle d’une autre personne laisse toujours sa ligne, avec son auteur. */
+  function recordManagement(organizationId, type, userId, row, boardId) {
+    if (row.owner_id === userId) record(organizationId, type, userId, boardId);
+    else audit(organizationId, { type, actorId: userId, subjectId: row.owner_id, boardId });
+  }
+
   /** Vérifie qui publie et pour qui, et rend le tableau. */
   function requirePublication(boardId, userId, organizationId, principal) {
     const board = requireCopy(boardId, userId, principal);
     if (board.organization_id && roleOf(board.organization_id, userId) === 'guest') {
       throw forbidden('template_guest', 'Un invité ne publie pas de modèle.');
     }
+    // Même pour soi : le modèle deviendrait un tableau personnel sans classification, que plus rien n’empêcherait de publier.
+    if (reservesCopies(board)) throw forbidden('board_replication_restricted', 'La classification de ce tableau ne permet pas de le publier comme modèle.');
     if (organizationId === null) return board;
     let member = true;
     try { requireSpaceMember(organizationId, userId, principal); }
@@ -135,7 +147,6 @@ export function createBoardTemplates(db, {
     // Donner à tout un espace demande plus que lire : modifier un tableau de cet espace, ou posséder un tableau personnel.
     const allowed = board.organization_id ? board.organization_id === organizationId && ['owner', 'editor'].includes(board.role) : board.role === 'owner';
     if (!member || !allowed) throw forbidden('template_space_forbidden', 'Vous ne pouvez pas publier ce tableau pour cet espace.');
-    if (reservesCopies(board)) throw forbidden('board_replication_restricted', 'La classification de ce tableau ne permet pas de le publier pour l’espace.');
     return board;
   }
 
@@ -187,7 +198,7 @@ export function createBoardTemplates(db, {
       const source = identifier(boardId);
       const [scope, holder] = organizationId === null ? ['mine', userId] : ['space', identifier(organizationId)];
       const target = `${prefix(scope, holder)}:${identifier(requestId)}`;
-      if (/[.:;]/u.test(requestId) || scope === 'space' && /[.:;]/u.test(holder)) throw invalid('La demande de publication est invalide.');
+      if (!uuid.test(requestId) || scope === 'space' && /[.:;]/u.test(holder)) throw invalid('La demande de publication est invalide.');
       const digest = createHash('sha256').update(JSON.stringify([name, description, category, source, holder])).digest('hex');
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
@@ -201,6 +212,9 @@ export function createBoardTemplates(db, {
         }
         if (privateRound(source) || breakoutActive(source)) {
           throw new RequestError(409, 'template_private_round', 'Attendez la fin du mode privé ou du travail en groupes pour publier ce tableau.');
+        }
+        if (statement.weight.get(source).count > sourceObjects) {
+          throw new RequestError(413, 'template_too_large', `Ce tableau réunit trop d’objets. Un modèle en garde jusqu’à ${portableSceneLimits.objects}.`);
         }
         const { scene: { layouts, ...parts }, background, omitted } = capture(board);
         if (!parts.objects.length) throw invalid('Ce tableau n’a rien à publier.');
@@ -228,20 +242,22 @@ export function createBoardTemplates(db, {
       if (Object.keys(rest).length) throw invalid('Le modèle à modifier est invalide.');
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const { row } = managed(id, userId, principal);
+        const { row, organizationId, boardId } = managed(id, userId, principal);
         statement.rename.run(name, new Date().toISOString(), row.id);
         statement.write.run(row.id, 'about', JSON.stringify({ ...about(row), description, category }));
+        if (organizationId && row.owner_id !== userId) recordManagement(organizationId, 'board.template_updated', userId, row, about(row).organizationId ? boardId : null);
         return { template: readable(id, userId, principal).template };
       });
     },
     remove(userId, sessionHash, id, principal) {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const { row, organizationId, boardId } = managed(id, userId, principal);
+        // Retirer sa propre copie ne montre rien : aucune preuve n’est demandée.
+        const { row, organizationId, boardId } = managed(id, userId, principal, false);
         // Les clés étrangères demandent d’effacer le contenu avant sa ligne.
         statement.clear.run(row.id);
         statement.remove.run(row.id);
-        if (organizationId) record(organizationId, 'board.template_removed', userId, about(row).organizationId ? boardId : null);
+        if (organizationId) recordManagement(organizationId, 'board.template_removed', userId, row, about(row).organizationId ? boardId : null);
         return { removed: true };
       });
     },
@@ -270,9 +286,12 @@ export function createBoardTemplates(db, {
       const place = { spaceId: spaceId === null ? undefined : identifier(spaceId), organizationId: organizationId === null ? undefined : identifier(organizationId) };
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
-        const { payload, boardId, background } = readable(id, userId, principal);
+        const { payload, boardId, background, organizationId: from } = readable(id, userId, principal);
         const { version, ...scene } = JSON.parse(payload());
-        return createBoard(userId, title, scene, { ...place, sourceId: boardId, background, origin, principal });
+        const board = createBoard(userId, title, scene, { ...place, sourceId: boardId, background, origin, principal });
+        // Le contenu quitte l’espace : comme pour la bibliothèque, son journal le dit.
+        if (from && board.organizationId !== from) record(from, 'board.content_saved', userId, null);
+        return board;
       });
     },
   };

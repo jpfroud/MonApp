@@ -6,7 +6,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isBoardTemplatesPath = path => route.test(path);
 
 /** Modèles que le compte connecté peut lire, publier, modifier, retirer, garder en favori ou ouvrir en nouveau tableau. */
-export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReadRate, json, readJson, segment }) {
+export async function answerBoardTemplates({ request, response, url, user, hash, principal, templates, breakoutActive, withinBudget, heavyReadRate, templateRate, json, readJson, segment }) {
   const [, encoded, action] = route.exec(url.pathname) ?? [];
   const { method } = request;
   if (url.search) throw notFound();
@@ -14,6 +14,8 @@ export async function answerBoardTemplates({ request, response, url, user, hash,
   if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
     throw new RequestError(403, 'template_account_changed', 'Le compte actif a changé. Rouvrez les modèles avec ce compte.');
   }
+  // La lecture d’une vignette a sa propre limite.
+  if (method !== 'GET' || encoded === undefined) templateRate(user.id);
   // Relever ou recréer un tableau entier compte comme un envoi lourd, même pour une demande de quelques octets.
   const heavy = work => withinBudget(user.id, request, 4096, async charge => {
     charge(2 * 1024 * 1024);

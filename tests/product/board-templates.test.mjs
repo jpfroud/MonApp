@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { templateLimits } from '../../server/template-categories.mjs';
+import { templateScene } from '../../server/template-scene.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
@@ -187,7 +188,7 @@ test('le serveur refuse chaque publication interdite sans rien écrire', async t
   // Compte changé dans un autre onglet.
   refused(await f.call(f.owner, '/api/templates', 'POST', visitor, { 'X-MonApp-Account': f.member.id }), 403, 'template_account_changed');
   // Demandes mal formées, tableau vide.
-  for (const bad of [{ category: 'inconnue' }, { name: ' ' }, { description: 'x'.repeat(templateLimits.description + 1) }, { requestId: 'a:b' }, { scene: { objects: [] } }]) {
+  for (const bad of [{ category: 'inconnue' }, { name: ' ' }, { description: 'x'.repeat(templateLimits.description + 1) }, { requestId: 'a:b' }, { requestId: 'a'.repeat(100) }, { requestId: 'a'.repeat(100), ...to }, { scene: { objects: [] } }]) {
     assert.equal((await f.publish(f.owner, mine, bad)).status, 400, JSON.stringify(bad));
   }
   assert.equal((await f.publish(f.owner, await f.personal(f.owner, []))).status, 400);
@@ -204,6 +205,8 @@ test('une classification qui réserve la copie interdit de publier pour l’espa
   await f.ok(f.owner, `${f.path}/classification/publish`, 'POST', { expectedVersion: state.version });
   const boardId = await f.shared(f.owner);
   refused(await f.publish(f.owner, boardId, { organizationId: f.organization.id }), 403, 'board_replication_restricted');
+  // Même pour soi : un tableau personnel tiré du modèle échapperait ensuite à la règle.
+  refused(await f.publish(f.owner, boardId), 403, 'board_replication_restricted');
   assert.deepEqual(templateRows(f), [0, 0]);
 });
 
@@ -316,6 +319,35 @@ test('fond de texte, liens internes et travail en groupes', async t => {
   const copy = (await f.ok(f.owner, `/api/boards/${board.id}`)).objects.find(({ type }) => type === 'text');
   assert.equal(copy.linkUrl, link(board.id));
   assert.deepEqual(f.sql(db => db.prepare('SELECT object_id, color FROM board_text_backgrounds WHERE board_id = ?').all(board.id)).map(({ object_id, color }) => [object_id, color]), [[copy.id, '#ffe08a']]);
+});
+
+test('le journal garde chaque geste d’un administrateur sur le modèle d’un autre, et ce qui sort de l’espace', async t => {
+  const f = await workspace(t);
+  const to = { organizationId: f.organization.id };
+  const source = await f.personal(f.member, [note()]);
+  const ids = [];
+  for (let index = 0; index < 2; index += 1) ids.push((await f.publish(f.member, source, to)).data.template.id);
+  await f.ok(f.other, `/api/templates/${ids[0]}/boards`, 'POST', { name: 'Chez moi' });
+  await f.ok(f.other, `/api/templates/${ids[0]}/boards`, 'POST', { name: 'Dans l’espace', spaceId: f.space.id });
+  await f.ok(f.admin, `/api/templates/${ids[0]}`, 'PATCH', { name: 'Renommé', category: 'ideas' });
+  for (const id of ids) await f.ok(f.admin, `/api/templates/${id}`, 'DELETE');
+  const lines = f.sql(db => db.prepare("SELECT type, actor_id, subject_id FROM organization_audit WHERE type LIKE 'board.template_%' OR type = 'board.content_saved' ORDER BY rowid").all());
+  assert.deepEqual(lines.map(({ type, actor_id, subject_id }) => [type.slice(6), actor_id, subject_id]), [
+    ['template_published', f.member.id, null], ['content_saved', f.other.id, null], ['template_updated', f.admin.id, f.member.id],
+    ['template_removed', f.admin.id, f.member.id], ['template_removed', f.admin.id, f.member.id]]);
+});
+
+test('une longue chaîne de liaisons part d’un seul passage, et un tableau trop grand est refusé avant sa lecture', async t => {
+  const video = { id: 'video', type: 'video', x: 0, y: 0, w: 10, h: 10 };
+  const chain = Array.from({ length: 10_000 }, (_, index) => ({ id: `lien-${index}`, type: 'connector', x: 0, y: 0, w: 10, h: 0, fromId: index === 9_999 ? 'video' : `lien-${index + 1}` }));
+  const objects = [...chain, note('Seul', { groupId: 'groupe' }), { ...video, groupId: 'groupe' }];
+  const started = performance.now();
+  const { scene, omitted } = templateScene({ objects, textFormats: [], layouts: [], tableTextFormats: [], stickyTags: [], textBackgrounds: [] }, ({ type }) => type === 'video');
+  assert.ok(performance.now() - started < 1_000);
+  assert.equal(omitted, 10_001);
+  assert.deepEqual(scene.objects.map(({ text, groupId }) => [text, groupId]), [['Seul', undefined]]);
+  const f = await workspace(t);
+  refused(await f.publish(f.owner, await f.personal(f.owner, Array.from({ length: 2_001 }, () => note()))), 413, 'template_too_large');
 });
 
 test('favoris : gardés par compte, oubliés avec le modèle', async t => {

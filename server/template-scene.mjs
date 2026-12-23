@@ -41,16 +41,27 @@ function cellsWithoutPeople({ objectId, format }, table, layout) {
  * reste avec lui : une liaison sans son bout, une carte synchronisée sans la sienne.
  */
 export function templateScene({ objects: all, textFormats, layouts, tableTextFormats, stickyTags, textBackgrounds }, left) {
-  let kept = all.filter(object => !left(object));
-  for (let size = -1; size !== kept.length;) {
-    size = kept.length;
-    const ids = new Set(kept.map(({ id }) => id));
-    kept = kept.filter(({ fromId, toId, cardMirrorOf }) => [fromId, toId, cardMirrorOf].every(id => id == null || ids.has(id)));
+  const known = new Set(all.map(({ id }) => id));
+  const dependents = new Map();
+  const gone = new Set(all.filter(left).map(({ id }) => id));
+  for (const { id, fromId, toId, cardMirrorOf } of all) {
+    for (const need of [fromId, toId, cardMirrorOf]) {
+      if (need == null) continue;
+      if (!known.has(need)) gone.add(id);
+      else if (dependents.has(need)) dependents.get(need).push(id);
+      else dependents.set(need, [id]);
+    }
   }
+  // Un `Set` se parcourt avec ce qu’on y ajoute en chemin : une longue chaîne se suit en un seul passage.
+  for (const id of gone) for (const dependent of dependents.get(id) ?? []) gone.add(dependent);
+  const kept = all.filter(({ id }) => !gone.has(id));
+  const hiddenGroups = new Set(all.filter(({ id, groupId }) => groupId && gone.has(id)).map(({ groupId }) => groupId));
   const byId = new Map(kept.map(object => [object.id, object]));
   const grids = [];
   const objects = kept.map(source => {
     const { gridArea, locked, cardAssigneeId, ...object } = detachUnavailablePrototypeBranch(source, id => byId.get(id));
+    // Partager un groupe avec un objet laissé en dirait l’existence.
+    if (hiddenGroups.has(object.groupId)) delete object.groupId;
     if (gridArea) grids.push({ objectId: object.id, noteIds: gridArea.noteIds });
     if (object.frameParentId != null && !byId.has(object.frameParentId)) delete object.frameParentId;
     if (object.prototypeTargetId != null && !byId.has(object.prototypeTargetId)) delete object.prototypeTargetId;

@@ -6590,6 +6590,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return row && !row.deleted && boardSyncedCopies.isLinked(board.id, id, row.created_revision) ? [id] : [];
       }));
       const curtain = presentationOutline.curtain(board.id);
+      const byId = new Map(objects.map(object => [object.id, object]));
       const layouts = Array.from(tableFields.active(board.id), ([objectId, layout]) => ({ objectId, ...layout }));
       return {
         ...templateScene({
@@ -6597,7 +6598,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
           stickyTags: boardTags.read(board.id).tags,
           textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
-        }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id))),
+        }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
         background: boardAppearance.read(board.id),
       };
     },
