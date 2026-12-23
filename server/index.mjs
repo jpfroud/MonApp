@@ -423,7 +423,8 @@ export function createMonAppServer({
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
-  const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides }) : undefined;
+  const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
+    report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);

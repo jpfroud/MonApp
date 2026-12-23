@@ -192,7 +192,8 @@ test('a reading link learns that the step presented is hidden, not which object 
 test('a failed read of the timer is tried again, and stops neither the step presented nor the server', t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let broken = true;
-  const audience = createVisitorAudience({ hides: () => false, timer: () => { if (broken) throw new Error('lecture impossible'); return { endsAt: null }; } });
+  const failures = [];
+  const audience = createVisitorAudience({ report: error => failures.push(error.message), hides: () => false, timer: () => { if (broken) throw new Error('lecture impossible'); return { endsAt: null }; } });
   const sent = [];
   let room = false;
   const client = {};
@@ -202,6 +203,8 @@ test('a failed read of the timer is tried again, and stops neither the step pres
   room = true;
   t.mock.timers.tick(100);
   assert.deepEqual(sent, ['visitor-presentation']);
+  t.mock.timers.tick(300);
+  assert.deepEqual(failures, ['lecture impossible']);
   broken = false;
   t.mock.timers.tick(200);
   assert.deepEqual(sent, ['visitor-presentation', 'visitor-timer']);
@@ -222,9 +225,10 @@ test('a private round keeps a guest from reacting and stops what was presented',
   const opened = await server.call(`/api/boards/${boardId}/private-workshop`, { ...owner, method: 'POST',
     body: { action: 'start', anonymous: false, allowOthersToClose: false } });
   assert.equal(opened.status, 200, JSON.stringify(opened.data));
+  // Dès la réponse, avant même que sa liaison n’apprenne la manche.
+  ana.send({ type: 'visitor-reaction', kind: 'love' });
   await heard(ana, 'visitor-presentation', message => ana.frames.indexOf(message) >= before && message.presentation === null);
   await heard(ana, 'board-changed', ({ writable }) => writable === false);
-  ana.send({ type: 'visitor-reaction', kind: 'love' });
   lou.send({ type: 'laser', points: [{ x: 1, y: 1 }, { x: 9, y: 9 }] });
   lou.send({ type: 'reaction', kind: 'think' });
   await heard(ana, 'visitor-reactions', ({ reactions }) => reactions.some(({ kind }) => kind === 'think'));

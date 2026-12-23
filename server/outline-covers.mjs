@@ -8,8 +8,8 @@ export const hiddenStepLimit = 200;
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
 const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
-/** Un déplacement arrondi au dixième par la page ne suit son étape qu’à cet écart près. */
-const rounding = .2;
+/** Deux déplacements égaux ne diffèrent que d’un arrondi de calcul. */
+const rounding = 1e-6;
 const same = (object, next, field) => {
   const [former, value] = [object[field] ?? null, next[field] ?? null];
   return former === value || typeof former === 'object' && typeof value === 'object' && signature(former) === signature(value);
@@ -96,7 +96,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
      * s’il est supprimé ; `check` une fois à la fin, car une zone et son contenu bougent ensemble.
      *
      * Un visiteur, sans compte, ne change rien d’un objet caché, sauf sa place quand il suit l’étape ou la zone que l’on déplace : `watch` reçoit
-     * alors aussi les écritures qui ne déplacent rien, texte et mise en forme compris.
+     * alors aussi les écritures qui ne déplacent rien, et `formatted` quand la mise en forme, enregistrée à part, change avec elles.
      */
     guard(boardId, userId, patch) {
       const guest = userId === null;
@@ -108,7 +108,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       let before;
       const formerly = readNow => drawCurtains(steps, id => former.has(id) ? former.get(id) : readNow(id));
       return {
-        watch(object, next) {
+        watch(object, next, formatted = false) {
           const stays = object && next && placeFields.every(field => same(object, next, field));
           if (stays && !guest) return;
           const { id } = object ?? next;
@@ -120,7 +120,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             before = formerly(read);
           }
           if (guest && next && before.hides(former.get(id) ?? object)
-            && (stays || Object.keys({ ...object, ...next }).some(field => !placeFields.includes(field) && !same(object, next, field)))) {
+            && (stays || formatted || Object.keys({ ...object, ...next }).some(field => !placeFields.includes(field) && !same(object, next, field)))) {
             throw covered();
           }
           if (next) return;
@@ -132,14 +132,20 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
           const touched = [...former].flatMap(([id, object]) => object ? [{ object, current: read(id) }] : []);
           const after = drawCurtains(steps, read);
           if (guest) {
-            // Une étape emporte son contenu ; une zone visible emporte aussi une liaison que seul son autre bout cache.
-            const carries = object => before.has(object.id) || object.type === 'frame' && !before.hides(object);
-            const carried = touched.flatMap(({ object, current }) => current && carries(object) ? [{ x: current.x - object.x, y: current.y - object.y }] : []);
+            const formerRead = id => former.has(id) ? former.get(id) : read(id);
+            // Une étape emporte ce qu’elle porte ; une zone visible emporte aussi une liaison que seul son autre bout cache.
+            const carriers = touched.flatMap(({ object, current }) => {
+              const [x, y] = current ? [current.x - object.x, current.y - object.y] : [0, 0];
+              const step = before.has(object.id);
+              if (!x && !y || !step && (object.type !== 'frame' || before.hides(object))) return [];
+              const { nested, holds } = drawCurtains([object], formerRead);
+              return [{ x, y, carries: step ? holds : nested }];
+            });
             for (const { object, current } of touched) {
-              if (!current || before.has(object.id) || !before.hides(object) || placeFields.every(field => same(object, current, field))) continue;
+              if (!current || !before.hides(object) || placeFields.every(field => same(object, current, field))) continue;
               const [x, y] = [current.x - object.x, current.y - object.y];
-              if (!placeFields.slice(2).every(field => same(object, current, field))
-                || !carried.some(step => Math.abs(step.x - x) <= rounding && Math.abs(step.y - y) <= rounding)) throw covered();
+              if (!placeFields.slice(2).every(field => same(object, current, field)) || !before.has(object.id)
+                && !carriers.some(step => Math.abs(step.x - x) <= rounding && Math.abs(step.y - y) <= rounding && step.carries(object))) throw covered();
             }
           }
           // Ce qui change l’état d’objets que l’on n’a pas touchés : une étape masquée qui a bougé, une zone cachée que l’on a détachée,

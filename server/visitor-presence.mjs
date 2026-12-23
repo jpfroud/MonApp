@@ -197,6 +197,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     const board = boards.get(boardId);
     const time = now();
     if (time - (guest.reactedAt ?? -Infinity) < liveReactionLimits.interval || board.reactions.size >= liveReactionLimits.waiting) return;
+    // La liaison n’apprend l’ouverture d’une manche privée qu’à son passage suivant.
+    if (suspended(boardId)) return;
     guest.reactedAt = time;
     const reaction = { id: randomUUID(), name: visitorName(guest.identity), kind };
     board.reactions.set(guest.id, { ...reaction, person: guest.id });

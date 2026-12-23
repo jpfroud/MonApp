@@ -6,9 +6,10 @@ const flushInterval = 100;
  *
  * `hides` dit qu’une étape masquée cache un objet : ce lecteur ne connaît pas son identifiant, il apprend seulement qu’elle est masquée.
  */
-export function createVisitorAudience({ timer: timerOf, hides }) {
+export function createVisitorAudience({ timer: timerOf, hides, report = () => {} }) {
   const boards = new Map();
   let presentationOf = () => undefined;
+  const failing = new Set();
   let timer;
 
   function presentationFor(boardId) {
@@ -29,8 +30,15 @@ export function createVisitorAudience({ timer: timerOf, hides }) {
         const waiting = [...clients].filter(({ audience }) => audience.waiting.has(kind));
         if (!waiting.length) continue;
         let message;
-        // Une lecture de la base qui échoue se refait au passage suivant.
-        try { message = JSON.stringify(read(boardId)); } catch { continue; }
+        // Une lecture de la base qui échoue se refait au passage suivant, et ne s’écrit qu’une fois dans les journaux.
+        try {
+          message = JSON.stringify(read(boardId));
+          failing.delete(kind);
+        } catch (error) {
+          if (!failing.has(kind)) report(error);
+          failing.add(kind);
+          continue;
+        }
         for (const { audience } of waiting) if (audience.offer(message)) audience.waiting.delete(kind);
       }
     }

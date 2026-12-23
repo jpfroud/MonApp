@@ -288,3 +288,46 @@ test('a visible area carries a link hidden by its far end, and nothing else move
   await accepted(guest.edit([await update(area, { x: 60 }), await update(near, { x: 100 }), await update(link, { x: 260 })]));
   assert.equal((await current(link.id)).x, 260);
 });
+
+test('a hidden step only moves: neither its size, its area nor its formatting changes under a forged request', { timeout: 15_000 }, async t => {
+  const around = frame(0, 0, { w: 900, h: 700, text: 'Autour' });
+  const step = sticky(60, 60, { frameParentId: around.id });
+  const title = { id: randomUUID(), type: 'text', x: 3000, y: 0, w: 300, h: 60, text: 'Titre réservé' };
+  const { guest, scene, update, ...workshop } = await visitorWorkshop(t, [around, step, title]);
+  const cover = covers(workshop);
+  for (const object of [step, title]) {
+    await cover.pin(object);
+    await cover.turn('hide', object);
+  }
+  const formats = async () => (await guest.read()).textFormats ?? [];
+  const before = (await scene()).objects;
+  for (const forged of [await update(step, { w: 170 }), await update(step, { h: 150 }), await update(step, { x: 70 }, { frameParentId: null }),
+    { kind: 'text', objectId: title.id, createdRevision: await guest.generation(title.id), expected: { text: title.text, format: null, h: 60 },
+      text: title.text, format: { version: 1, label: { basis: title.text, runs: [{ start: 0, end: 5, bold: true }] } }, h: 90 },
+  ]) await refused(guest.edit([forged]));
+  assert.deepEqual((await scene()).objects, before);
+  assert.deepEqual(await formats(), []);
+});
+
+test('what does not carry a hidden object gives no reason to move it', { timeout: 15_000 }, async t => {
+  const { guest, caption, scene, update } = await hiddenZone(t);
+  const elsewhere = frame(4000, 0);
+  await accepted(guest.edit([create(elsewhere)]));
+  const before = (await scene()).objects;
+  await refused(guest.edit([await update(elsewhere, { x: 4050 }), await update(caption, { x: 1350 })]));
+  await refused(guest.edit([await update(elsewhere, { color: '#a7f3d0' }), await update(caption, { x: 1300.1 })]));
+  assert.deepEqual((await scene()).objects, before);
+});
+
+test('a guest writes no comment on a note under a curtain', { timeout: 15_000 }, async t => {
+  const { server, owner, boardId, zone, secret, open, cover } = await hiddenZone(t);
+  const issued = await server.call(`/api/boards/${boardId}/visitor-link`, { ...owner, method: 'POST', body: { durationHours: 1, role: 'contribute', noteComments: true } });
+  assert.equal(issued.status, 201);
+  const guest = await server.guest({ token: issued.data.token, id: issued.data.link.id });
+  const comment = async object => server.call('/api/visitors/comments', { cookie: guest.cookie, headers: guest.headers, method: 'POST',
+    body: { id: randomUUID(), objectId: object.id, expectedCreatedRevision: await guest.generation(object.id), text: 'Remarque' } });
+  await refused(comment(secret));
+  assert.equal((await comment(open)).status, 201);
+  await cover.turn('reveal', zone);
+  assert.equal((await comment(secret)).status, 201);
+});

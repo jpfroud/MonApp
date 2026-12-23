@@ -40,7 +40,7 @@
 
 **Séance, 23 décembre 2026.** Code : `server/visitor-audience.mjs`, `server/visitor-presence.mjs`, `server/outline-covers.mjs`, `src/visitor/use-visitor-stage.ts`, `src/visitor/VisitorPresentation.tsx`.
 
-- **Objets cachés** : un visiteur ne change plus rien d’un objet caché par une étape masquée, même par requête fabriquée. Seul reste permis le déplacement qui suit l’étape ou la zone. Le refus vaut aussi pour les commandes des anciennes pages, et pour l’annulation d’un texte tant que l’étape est masquée.
+- **Objets cachés** : un visiteur ne change plus rien d’un objet caché par une étape masquée, même par requête fabriquée. L’étape elle-même ne fait que se déplacer, et son contenu la suit ou suit la zone qui le porte. Un visiteur ne commente pas non plus un post-it caché. Le refus vaut aussi pour les commandes des anciennes pages, et pour l’annulation d’un texte tant que l’étape est masquée.
 - **Minuteur** : compte à rebours, pause, fin et son choisi par l’animation. Il continue pendant une coupure. Personne ne le règle depuis cette page.
 - **Présentation** : « {nom} présente les zones. » invite à la rejoindre. La barre des membres s’affiche, sans ses commandes de conduite. Le tableau ne se modifie pas pendant ce temps. L’invitation écartée se retrouve en haut, sous « Rejoindre ». Une coupure ramène à l’étape atteinte entre-temps.
 - **Laser et réactions** : un visiteur voit les deux et réagit.
@@ -49,7 +49,13 @@
 - **Défaut corrigé** : sous HTTPS, le premier message d’un envoi groupé faisait croire la liaison encombrée. Les suivants, curseurs, liste ou réactions, attendaient ou se perdaient.
 - Une lecture de la base qui échoue s’écrit une fois dans les journaux.
 
-@@CONTROLES@@
+**Contrôles de la séance, 23 décembre 2026.**
+
+- Types et construction sans erreur. Suite serveur complète : @@TOTAL@@.
+- `visitor-stage`, `visitor-presence`, `visitor-covers` et `visitor-live` sous Chromium, Firefox et WebKit. @@BROWSER@@
+- Écrans regardés à 1440 et 390 px, liens « Peut modifier » et « Peut voir ».
+- Relecture de sécurité par un agent, fichiers laissés de côté la dernière fois compris : un constat bloquant et deux importants, corrigés avec leurs essais négatifs. L’étape masquée elle-même pouvait changer de taille ou de mise en forme, un objet caché pouvait suivre une zone sans rapport, et une réaction passait dans l’instant qui suit l’ouverture d’une manche privée. Deux constats mineurs corrigés aussi : le commentaire sur un post-it caché, et une panne de lecture muette. Ces corrections n’ont pas été relues. Aucune validation humaine.
+- Constat mineur laissé : si l’objet présenté glisse sous une étape masquée sans changer d’étape, un lien en lecture ne l’apprend qu’à l’étape suivante. Non relus : le vote d’un visiteur sur un objet caché, le stockage des commentaires et la charge réelle.
 
 **Pas encore vérifié :** la suppression par un visiteur d’un post-it commenté, son fil et l’annulation (lot 08) ; une image réutilisée depuis le tableau ; une image déposée depuis le bureau ; une salle de 120 personnes. Le droit d’un lien ne se change pas en place : passer à « Peut voir » demande un nouveau lien, et retirer l’ancien ferme la visite, ce qu’essaie déjà `visitor-presence.test.mjs`.
 

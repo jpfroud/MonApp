@@ -367,7 +367,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], now = Date.now }) {
+  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -936,6 +936,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       return transaction(() => {
         const time = now();
         const topic = authorizeComments(sessionHash, linkId, scope, { objectId, createdRevision }, time);
+        if (hidesObject(topic.boardId, objectId)) throw new RequestError(409, 'presentation_outline_step_hidden', 'Ce post-it est sous une étape masquée.');
         let author = readAuthor.get(sessionHash)?.author_id;
         if (!author) {
           author = randomUUID();
