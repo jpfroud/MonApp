@@ -1363,7 +1363,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
-      ?? (area ? areaBatchOperations(input.operations) : undefined)
+      ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
       ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map(operation => knownView(client, operation)));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;

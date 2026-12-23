@@ -16,7 +16,9 @@ const lines = new Set(['line', 'arrow', 'connector']);
 /** Vrai si cette liaison, attachée au tableau écrit par le lot, change seulement de cellule : ses bouts et ses côtés restent. */
 export function relinksTo(object, patch, tableId) {
   if (!lines.has(object.type) || tableId === undefined || object.fromId !== tableId && object.toId !== tableId) return false;
-  const kept = points => JSON.stringify([0, 1, 2, 3].map(index => [points?.[index]?.x ?? 0, points?.[index]?.y ?? 0]));
+  // Les bouts et les côtés, puis la cellule d’un autre tableau : seul le bout attaché à celui-ci suit ses rangs.
+  const fixed = [0, 1, 2, 3, ...(object.fromId === tableId ? [] : [4]), ...(object.toId === tableId ? [] : [5])];
+  const kept = points => JSON.stringify(fixed.map(index => [points?.[index]?.x ?? 0, points?.[index]?.y ?? 0]));
   return kept(patch.points) === kept(object.points);
 }
 
@@ -28,7 +30,12 @@ export function followsTable(object, patch, batch, readObject) {
   if (Object.hasOwn(patch, 'points')) {
     const { points, ...place } = patch;
     // Le tableau écrit est le seul du lot à changer sans dire sa place d’avant.
-    if (![...batch.values()].some(operation => !operation.expectedFrameLayout && relinksTo(object, { points }, operation.objectId))) return false;
+    if (![...batch.values()].some(operation => {
+      const table = !operation.expectedFrameLayout && readObject(operation.objectId);
+      // Verrouillée, elle ne change de cellule que si ce tableau change vraiment.
+      return table && relinksTo(object, { points }, operation.objectId)
+        && ['text', 'points'].some(field => Object.hasOwn(operation.patch, field) && JSON.stringify(operation.patch[field] ?? null) !== JSON.stringify(table[field] ?? null));
+    })) return false;
     if (Object.keys(place).every(field => place[field] === (object[field] ?? null))) return true;
     patch = place;
   }

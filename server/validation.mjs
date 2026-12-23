@@ -11,7 +11,7 @@ import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { isTableContentField } from './table-content-patch.mjs';
-import { isLargeTableText, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
+import { isLargeTableText, lacksLargeSpaces, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
 import { isChosenTextSize } from './text-size.mjs';
 import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
@@ -1101,6 +1101,7 @@ function boundedString(value, maxLength) {
 
 /** Seul un tableau bien formé dépasse la longueur d’un texte. */
 function objectText(value) {
+  if (lacksLargeSpaces(value)) throw invalid('Ce grand tableau vient d’une page à recharger.');
   if (!isLargeTableText(value)) return boundedString(value, ordinaryTable.text);
   try { validateTableEditText(boundedString(value, tableTextLimit)); } catch (cause) { throw invalid(cause.message); }
   return value;

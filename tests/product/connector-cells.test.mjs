@@ -5,7 +5,8 @@ import { serializeTableText } from '../../server/table-text.mjs';
 import { connectionEndpoints } from '../../src/connection-line.ts';
 import { connectorCells, followedCells } from '../../src/connector-cells.ts';
 import { lineEndPatch } from '../../src/line-end.ts';
-import { emptyTableStyle, writeTableStyle } from '../../src/table-style.ts';
+import { rankChange, relinkedStep } from '../../src/connector-history.ts';
+import { emptyTableStyle, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
 import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -63,8 +64,8 @@ async function session(t, objects) {
   assert.equal(imported.status, 201, JSON.stringify(imported.data));
   const { id } = imported.data.board;
   const read = async () => new Map((await call(`/api/boards/${id}`)).data.objects.map(object => [object.id, object]));
-  const live = async () => {
-    const connection = connectBoard(state.app.url, id, owner.cookie, [['account', owner.id], ['tableViews', '1'], ['dynamicTables', '1'], ['largeTables', '1']]);
+  const live = async (known = ['tableViews', 'dynamicTables', 'largeTables']) => {
+    const connection = connectBoard(state.app.url, id, owner.cookie, [['account', owner.id], ...known.map(name => [name, '1'])]);
     await connection.open;
     const snapshot = await connection.next(message => message.type === 'snapshot');
     const { draftScope } = snapshot;
@@ -97,6 +98,56 @@ test('le serveur reçoit la cellule avec le tableau, même d’une liaison verro
   assert.equal(await page.batch([grown, relink(below)]), undefined);
   assert.deepEqual((await read()).get('lien').points[5], below);
   page.close();
+});
+
+test('une liaison verrouillée ne change de cellule ni sans changement du tableau, ni dans un autre tableau', async t => {
+  const other = table({ id: 'autre', x: 600 });
+  const { read, live } = await session(t, [table(), other, link({ locked: true, fromId: 'autre', points: [...ends, none, none, { x: 1, y: 1 }, { x: 3, y: 2 }] })]);
+  const page = await live();
+  const cells = (from, to) => ({ ...relink(to), patch: { x: 0, y: 0, points: [...ends, none, none, from, to] } });
+  const same = { x: 1, y: 1 };
+  assert.equal(await page.batch([{ kind: 'update', objectId: 'grille', patch: { x: 0 } }, cells(same, { x: 2, y: 2 })]), 'object_locked');
+  assert.equal(await page.batch([{ kind: 'update', objectId: 'grille', patch: { text: table().text }, expectedText: table().text }, cells(same, { x: 2, y: 2 })]), 'object_locked');
+  assert.equal(await page.batch([grown, cells({ x: 2, y: 2 }, { x: 3, y: 3 })]), 'invalid_request');
+  assert.equal(await page.batch([grown, cells(same, { x: 3, y: 3 })]), undefined);
+  assert.deepEqual((await read()).get('lien').points.slice(4), [same, { x: 3, y: 3 }]);
+  page.close();
+});
+
+test('un lot venu d’une page ancienne garde les réglages d’un tableau dynamique et n’écrit pas dans un grand tableau', async t => {
+  const dynamic = { ...emptyTableStyle, dynamic: { name: 'Équipe', columns: [undefined, { kind: 'choice', list: 1 }] } };
+  const big = table({ id: 'grand', x: 2000, text: serializeTableText(grid(30, 2)) });
+  const { read, live } = await session(t, [table({ points: writeTableStyle(dynamic) }), big, note]);
+  const page = await live([]);
+  const aside = { kind: 'update', objectId: 'note', patch: { x: 460 }, expectedFrameLayout: { x: 450, y: 100, parentId: null } };
+  assert.equal(await page.batch([{ ...grown, patch: { ...grown.patch, points: [] } }, aside]), undefined);
+  const { name, columns } = readTableStyle((await read()).get('grille').points).dynamic;
+  assert.deepEqual([name, columns[1]], ['Équipe', { kind: 'choice', list: 1 }]);
+  assert.equal(await page.batch([{ kind: 'update', objectId: 'grand', patch: { points: [], h: 500 } }, { ...aside, expectedFrameLayout: { x: 460, y: 100, parentId: null } }]), 'page_outdated');
+  page.close();
+});
+
+test('un post-it étiqueté pendant le geste n’est pas retiré avec son texte', async t => {
+  const { read, live } = await session(t, [table(), { ...note, tags: ['urgent'] }]);
+  const page = await live();
+  assert.equal(await page.batch([grown, { kind: 'delete', objectId: 'note', expectedText: 'Idée' }]), 'note_not_plain');
+  assert.equal((await read()).size, 2);
+  page.close();
+});
+
+test('annuler un changement de lignes suit les liaisons telles qu’elles sont', () => {
+  const order = { rows: [0, 1, null, 2], columns: [0, 1, 2] }, ranks = rankChange('grille', order, grid(3, 3));
+  assert.deepEqual(ranks.undo.rows, [0, 1, 3]);
+  const at = (x, y) => [...ends, none, none, none, { x, y }];
+  const step = points => ({ kind: 'update', objectId: 'lien', patch: { x: 0, y: 0, points }, expectedFrameLayout: { x: 0, y: 0, parentId: null } });
+  const write = { kind: 'update', objectId: 'grille', patch: { text: table().text } };
+  const undo = (...objects) => relinkedStep([write, step(at(3, 3))], [grown, step(at(3, 4))], ranks, 'undo', scene(table(), ...objects));
+  assert.deepEqual(undo(link({ points: at(3, 4) })), [write, step(at(3, 3))]);
+  assert.deepEqual(undo(), [write], 'supprimée depuis');
+  const moved = [none, { x: 700, y: 9 }, none, none, none, { x: 1, y: 4 }];
+  assert.deepEqual(undo(link({ x: 5, points: moved }))[1], { ...step([...moved.slice(0, 5), { x: 1, y: 3 }]), patch: { x: 5, y: 0, points: [...moved.slice(0, 5), { x: 1, y: 3 }] }, expectedFrameLayout: { x: 5, y: 0, parentId: null } }, 'déplacée depuis');
+  assert.deepEqual(undo(link({ points: at(1, 1) })), [write], 'elle vise une ligne qui ne bouge pas');
+  assert.deepEqual(undo(link({ points: at(3, 4) }), link({ id: 'neuve', points: at(2, 4) }))[2].patch.points[5], { x: 2, y: 3 }, 'arrivée depuis');
 });
 
 for (const release of publishedReleases) test(`une liaison vers une cellule traverse un retour à ${release}`, { skip: missingRelease(release), timeout: 60_000 }, async t => {

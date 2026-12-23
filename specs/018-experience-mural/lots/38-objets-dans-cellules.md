@@ -26,7 +26,7 @@
 
 **Vérifier.** Un essai par type d’objet, plus petit puis plus grand que la cellule, dans une cellule fusionnée, à cheval sur deux. Tableau de 24 × 10 garni de 200 post-it : déplacement fluide, un seul envoi. Insérer, déplacer, supprimer une ligne au milieu ; annuler, rétablir, recharger. L’une déplace le tableau, l’autre un objet qu’il contient. Zone qui contient un tableau garni, manche privée, vote en cours, exports, bibliothèque. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** Points 1 à 4 livrés, sauf le verrou commun. Point 5 (liaison vers une cellule) et point 6 (limites) non commencés : voir la reprise. T56 reste ouverte.
+**Résultat.** Points 1 à 4 livrés, sauf le verrou commun. Les points 5 et 6 sont décrits dans « Suite ».
 
 - *Suivre.* Déplacer un tableau, à la souris, au clavier ou par ses valeurs, emporte ce qui est posé dessus, objets verrouillés compris ; il entre avec eux dans une zone. Dupliquer, copier, couper et ranger dans la bibliothèque prennent le contenu et les liaisons internes. Insérer, déplacer, agrandir ou supprimer une ligne ou une colonne garde chaque objet dans sa cellule. Un envoi et une annulation par geste ; 200 post-it partent en un seul lot.
 - *Ajouter.* Bouton de la barre, clic droit, Alt+double-clic ; tout objet lâché, collé ou créé sur une cellule. La cellule visée s’éclaire pendant le glisser.
@@ -55,7 +55,26 @@
 
 **Relecture indépendante.** Un bloquant (une annulation refusée retenait les précédentes) et cinq importants, corrigés : ajustement hors de l’historique, objets supprimés sans avoir été vus, alignement qui laissait le contenu, tableau rendu derrière un fond, liaisons orphelines d’une ligne supprimée. Un objet verrouillé ne sort plus de son tableau par une écriture sans effet. Le code corrigé n’a pas été relu une seconde fois.
 
-**Reprise.**
-1. *Liaison vers une cellule.* `fromId` et `toId` désignent le tableau entier, et `points` garde `[départ, arrivée, côté, côté]`. `connectorSides` exige quatre points exactement : deux points de plus portant ligne et colonne feraient oublier les côtés à une ancienne page, sans la bloquer. Le rang doit suivre `order` : joindre ces liaisons au lot dans `tableFollowers` et l’admettre dans `areaBatchOperations`. Prendre le côté d’attache dans `connectionEndpoints` et `sidedConnectorRoute`. À régler avec le lot 34.
-2. *Limites 100 × 26 × 64 000.* `server/table-text.mjs`, les adresses de `points` (colonnes à 9300, lignes à 9400 : 100 lignes y tiennent tout juste) et la borne de 8 192 caractères de `expectedText`.
-3. *Rangs figés.* Décaler et découper les objets avec `stuckOf` et `drawStuckTable`, au dessin puis au clic.
+**Suite, 23 décembre 2026 : points 5 et 6.** Livrés, sans changer le schéma SQLite ni créer de contrat ou d’option.
+
+- *Limites.* Tout tableau va jusqu’à 100 lignes, 26 colonnes et 64 000 caractères (`src/table-capacity.ts`, drapeau `largeTables`). Les types et les vues de la fenêtre de données restent à 24 × 10 et 8 192 caractères.
+- *Liaison vers une cellule.* Lâchée dans une cellule, ou tirée depuis elle, la liaison s’arrête à son bord et la suit quand les lignes ou les colonnes changent, dans le même envoi et la même annulation. Lâchée sur un point d’attache du tableau, elle tient le tableau entier. `src/connector-cells.ts`, drapeau `connectorCells`, deux points de plus dans `points`.
+
+**Décisions prises en autonomie, suite.**
+- Aucun contrat facultatif pour les grands tableaux : le schéma les accepte. Écarté : la commande d’exploitation, inutile ici.
+- Une cellule trop petite pour être lue, un visiteur et la vue Colonnes relient le tableau entier. Pas de liaison d’une cellule à une autre du même tableau.
+- La ligne visée est supprimée : la liaison revient au tableau entier. Écarté : la supprimer aussi.
+
+**Retour à la version précédente** ([procédure](../../../docs/operations/rolling.md)). Joué sur `63cd2828` et `e45dd7c` : le service démarre, un grand tableau garde son texte et ses objets, une liaison vers une cellule reste accrochée au tableau. Sur `63cd2828`, la suppression d’un grand tableau ne s’annule pas : il se reprend dans Versions, ou depuis une version récente dans les 30 minutes.
+
+**Limites, suite.**
+- Un visiteur qui colore une cellule depuis une page ancienne perd les couleurs et les tailles d’un grand tableau, jamais le texte.
+- Pendant une manche privée ou des sous-groupes, une liaison ne suit pas le changement des lignes. Une version ou une page ancienne qui ajoute des lignes ne corrige pas la cellule visée.
+- Une liaison créée par « créer l’objet qui manque » depuis une cellule peut tenir le tableau entier. Elle ne tient pas compte des lignes figées. Des lignes ajoutées par quelqu’un pendant le geste peuvent la décaler d’un rang.
+
+**Relecture de la suite**, `enterprise-reviewer`, en lecture seule. Corrigés, avec un essai chacun sauf mention :
+- *Bloquant.* Un lot envoyé par une page ancienne contournait les gardes des grands tableaux, du figeage et des tableaux dynamiques (`knownView`, `server/live.mjs`).
+- *Importants.* L’annulation d’une ligne était perdue si quelqu’un avait supprimé ou retouché la liaison (`src/connector-history.ts`) ; deux gestes rapides se refusaient quand le tableau n’avait qu’une liaison ; une liaison verrouillée pouvait changer de cellule sans que le tableau change, ou dans un autre tableau ; la mise en page d’un grand tableau se recalculait plusieurs fois par image et peignait les cellules hors de la vue (durée non mesurée, sans essai dédié).
+- *Mineurs.* Un grand tableau créé sans ses espaces est refusé ; une cellule se vise de nouveau quand la vue Colonnes est retirée ; une liaison déjà comptée ne l’est plus deux fois près de la limite.
+
+**Reprise.** *Rangs figés* : décaler et découper les objets avec `stuckOf` et `drawStuckTable`, au dessin puis au clic.
