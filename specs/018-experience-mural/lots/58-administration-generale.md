@@ -60,6 +60,8 @@ Les sept points sont livrés, éteints tant que l’exploitation n’a pas insta
 
 **Retour.** `63cd2828` et `e45dd7c` essayés en mode classique : le compte suspendu reste dehors et le plafond tient ; un retour à une image antérieure **ne lève pas** une suspension. En mode roulant, refus propre. Avec les verrous V3, ces images refusaient déjà de démarrer sans ce contrat.
 
+**Essais, 23 décembre 2026.** Suite produit : 3270 réussis, 0 échec, 67 ignorés. Neuf fichiers navigateur : tout réussit sous Chromium et WebKit. Sous Firefox, trois scénarios s’arrêtent parce que la page plante pendant l’analyse d’accessibilité ; `administrators` et `administration` plantent de même sur la branche sans ce lot. Les deux parcours de ce lot réussissent sous Firefox sans cette analyse, qui n’y a donc pas été vérifiée.
+
 **GStack.** Installé et vérifié. Ses skills de revue n’ont pas été lancés : l’agent `enterprise-security-reviewer` en a tenu lieu.
 
 **Limites.** Une image antérieure ignore la partie « connexion obligatoire » du plafond. Les intégrations publiques et les activités restent hors de la règle. Les personnes désignées voient les noms et adresses de tous les comptes. Le parcours visiteur sous connexion obligatoire avec un plafond est couvert par les essais du serveur, pas dans un navigateur. Le lot 44 devra reprendre ces quatre tables et leurs déclencheurs.
