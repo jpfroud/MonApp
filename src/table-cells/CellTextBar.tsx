@@ -9,7 +9,7 @@ import './cell-text-bar.css';
 export type CellMark = 'bold' | 'italic' | 'code';
 
 /** Petite barre au-dessus de la cellule en cours de saisie. Un clic laisse le curseur dans la cellule. */
-export default function CellTextBar({ ref, table, selection, left, top, below, mark, link, back }: {
+export default function CellTextBar({ ref, table, selection, left, top, below, stuck, mark, link, back }: {
   ref: RefObject<HTMLDivElement | null>;
   table: BoardObject;
   selection: TableCellSelection;
@@ -17,6 +17,8 @@ export default function CellTextBar({ ref, table, selection, left, top, below, m
   top: number;
   /** Sous la cellule : au-dessus de l’en-tête se tient déjà la barre du tableau. */
   below: boolean;
+  /** Cellule d’un rang figé : la barre suit le bord de la vue avec elle. */
+  stuck: { 'data-rows'?: string; 'data-columns'?: string };
   mark: (mark: CellMark) => void;
   /** Écrit l’adresse dans la cellule, là où était le curseur. */
   link: (href: string) => void;
@@ -46,7 +48,7 @@ export default function CellTextBar({ ref, table, selection, left, top, below, m
     setAddress(null);
     link(href);
   }
-  return <div ref={ref} className="cell-text-bar" role="toolbar" aria-label="Mise en forme de la cellule" data-below={below || undefined} style={{ left, top } as CSSProperties}
+  return <div ref={ref} className="cell-text-bar" role="toolbar" aria-label="Mise en forme de la cellule" data-below={below || undefined} data-stuck-rows={stuck['data-rows'] === 'stuck' || undefined} data-stuck-columns={stuck['data-columns'] === 'stuck' || undefined} style={{ left, top } as CSSProperties}
     onPointerDown={event => { event.stopPropagation(); if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
     onDoubleClick={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}
     onKeyDown={event => {

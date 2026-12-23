@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openAtStartView, registerByApi } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -45,10 +45,11 @@ test('la barre met en forme la cellule sans quitter la saisie, au clic et au cla
   await table.write(1, 1);
   const before = JSON.stringify((await table.read()).points);
   await page.keyboard.type('Plan');
+  // La frappe continue aussitôt, sans attendre l’enregistrement.
   await mark(page, 'Gras').click();
+  await page.keyboard.type(' B');
   await expect(mark(page, 'Gras')).toHaveAttribute('aria-pressed', 'true');
   await expect(field(page)).toBeFocused();
-  await page.keyboard.type(' B');
   await expect(field(page)).toHaveValue('Plan B');
   await mark(page, 'Italique').click();
   await mark(page, 'Code').click();
@@ -104,14 +105,19 @@ test('sur un en-tête la barre passe dessous ; à 390 px elle reste entière, et
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
-    await page.keyboard.type('exemple.fr');
+    await page.keyboard.type('exemple');
+    // L’autre personne insère une ligne au-dessus : l’adresse en cours reste, et part dans la bonne cellule.
+    const { text } = await table.read(), inserted = [lines[0], ['Traiteur', ''], ...lines.slice(1)];
+    await writeAs(guest, table.id, { kind: 'update', objectId: (await table.read()).id, expectedText: text, patch: { text: `monapp-table/1\n${JSON.stringify(inserted)}` } });
+    await expect(field(page)).toHaveAttribute('aria-label', 'Cellule B3');
+    await page.keyboard.type('.fr');
     await page.keyboard.press('Enter');
     await expect(field(page)).toBeFocused();
     await mark(page, 'Gras').click();
-    await expect.poll(async () => (await table.rows())[1][1]).toBe('https://exemple.fr/');
+    await expect.poll(async () => (await table.rows())[2][1]).toBe('https://exemple.fr/');
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/cellule-390.png` });
     const box = await guest.getByTestId('dynamic-table').boundingBox();
-    const point = [box.x + box.width * .7, box.y + box.height / 2];
+    const point = [box.x + box.width * .7, box.y + box.height * .625];
     await guest.mouse.click(...point);
     await expect(guest.getByRole('button', { name: /^Renommer le tableau/u })).toBeVisible();
     await guest.mouse.click(...point);

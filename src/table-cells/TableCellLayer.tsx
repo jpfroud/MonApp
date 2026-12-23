@@ -60,6 +60,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const field = useRef<HTMLTextAreaElement>(null);
   const textBar = useRef<HTMLDivElement>(null);
   const caret = useRef(0);
+  /** Accent ou caractère en cours de composition ; la commande de la barre attend sa fin. */
+  const composing = useRef(false);
+  const afterComposition = useRef<() => void>(undefined);
   const painted = useRef<BoardObject | null>(null);
   const [, repaint] = useState(0);
   const ranges = selection ? selectedRanges(table.style, selection) : [];
@@ -219,6 +222,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Ce qui est tapé s’enregistre d’abord, puis la mise en forme : un seul endroit pour la barre et les raccourcis. */
   function format(mark: CellMark | 'underline') {
     if (!selection) return;
+    if (composing.current) { afterComposition.current = () => format(mark); return; }
     if (mark === 'code') withCellFont({ family: 'mono' }, () => editSame(current => toggleCellCode(current, selection), save()));
     else editSame(current => toggleCellMark(current, selection, mark), save());
   }
@@ -368,6 +372,13 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => {
+        composing.current = false;
+        const run = afterComposition.current;
+        afterComposition.current = undefined;
+        if (run) setTimeout(run);
+      }}
       onSelect={event => { caret.current = event.currentTarget.selectionEnd; }}
       onContextMenu={event => { if (menu && resting) event.preventDefault(); }}
       onKeyUp={event => event.stopPropagation()}
@@ -382,7 +393,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
-    {table.style.dynamic && !resting && !selection.axis && <CellTextBar key={address} ref={textBar} table={object} selection={selection} below={cell.row === 0}
+    {table.style.dynamic && !resting && !selection.axis && <CellTextBar key={`${object.id}:${opened}`} ref={textBar} table={object} selection={selection} below={cell.row === 0} stuck={frozenPlace(cell, table.frozen)}
       left={table.xs[cell.column]} top={table.ys[cell.row === 0 ? cell.row + cell.rows : cell.row]} mark={format} link={addLink} back={() => field.current?.focus({ preventScroll: true })}/>}
   </div>;
 }

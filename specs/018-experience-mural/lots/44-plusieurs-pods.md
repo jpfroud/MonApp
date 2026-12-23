@@ -17,6 +17,22 @@
 
 La base est donc **PostgreSQL**, dans son propre pod, livrée avec les descripteurs du projet : aucun service extérieur à demander. Le lot passe **en dernier**, après tous les lots fonctionnels et la recette. L’étude ouverte le 23 décembre a été arrêtée à cette demande ; elle n’avait rien produit.
 
+## Mise à jour sans coupure, exigence du propriétaire, 23 décembre
+
+« Une exigence, c’est aussi de pouvoir déployer une nouvelle version de l’application sans downtime en utilisant le mécanisme d’OpenShift qui le permette. »
+
+**Déjà livré, à essayer sur un vrai cluster :** le mode roulant de [rolling.md](../../../docs/operations/rolling.md) emploie `RollingUpdate` ; le nouveau pod prend la main avant l’arrêt de l’ancien. Ses limites : même nœud, même volume, un seul réplica ; première mise en place en `Recreate` ; appels et certaines animations perdus à la bascule ; tout changement de structure de la base demande une maintenance ; les onglets ouverts gardent l’ancienne page.
+
+**À tenir par ce lot :**
+
+- Toute mise à jour ordinaire passe par `RollingUpdate`, `maxUnavailable: 0`, sonde de disponibilité, arrêt propre et `PodDisruptionBudget`, sur des nœuds différents, sans fenêtre.
+- Un changement de structure se fait en deux livraisons : ajouter, puis retirer quand plus aucun pod ancien ne tourne. Deux versions qui se suivent travaillent ensemble sur la même base, dans les deux sens.
+- Vote, minuteur, présentation, mode privé et saisie en cours survivent à la bascule. Un appel se rétablit seul ou l’annonce.
+- Un onglet ouvert apprend qu’une version est parue et propose de recharger au bon moment, sans perdre une saisie.
+- Preuve : une mise à jour et un retour pendant que des personnes écrivent, sans requête refusée ni modification confirmée perdue. Relever la durée de reconnexion.
+
+La mise à jour de PostgreSQL lui-même coupe tant qu’il n’a qu’un pod : le dire.
+
 ## À faire, le moment venu
 
 1. **ADR 0005, court** : PostgreSQL ; soit tout pod sert tout tableau avec un canal entre pods, soit chaque tableau ouvert appartient à un pod par un bail. Choisir sur une maquette : 120 éditeurs, un pod ajouté, un pod tué, aucune opération confirmée perdue, droit retiré appliqué partout. Plan de reprise et de sauvegarde. Le propriétaire valide avant la suite.

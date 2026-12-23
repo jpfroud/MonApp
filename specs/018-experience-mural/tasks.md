@@ -34,7 +34,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | livré |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
 | [56 Saisie visible et gardée](lots/56-saisie-visible-et-gardee.md) | T71 | 42, 55 | `medium` | en cours |
-| [57 Carte mentale et cellules](lots/57-carte-mentale-et-cellules.md) | T72 | 41, 53 | `medium` | en cours |
+| [57 Carte mentale et cellules](lots/57-carte-mentale-et-cellules.md) | T72 | 41, 53 | `medium` | livré, délai du vote restant |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -132,7 +132,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T56 Objets dans les cellules
 - [x] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
-- [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
+- [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés, retirés ou mis à jour sans coupure (en dernier)
 - [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [x] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports (émojis : reste à faire, voir la fiche)
@@ -145,7 +145,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
 - [x] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 - [ ] T71 Lot 56 : saisie d’un visiteur vue en direct, saisie gardée au rechargement
-- [ ] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
+- [x] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
 
 ## Clôture
 

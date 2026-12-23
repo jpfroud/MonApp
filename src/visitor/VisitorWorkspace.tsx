@@ -701,7 +701,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
-        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, gestures.tableCells, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
+        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
         retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}

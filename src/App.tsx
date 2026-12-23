@@ -20512,7 +20512,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
   // L’outil ne reste pas armé derrière un autre outil, un panneau ou un dialogue.
-  if (mindMapArmed && (tool !== 'select' || toolPanel || dialog || boardContext || compactBoard || !toolPanelsAvailable || !offered('mindMaps'))) setMindMapArmed(false);
+  if (mindMapArmed && (privateRoundActive || tool !== 'select' || toolPanel || dialog || boardContext || compactBoard || !toolPanelsAvailable || !offered('mindMaps'))) setMindMapArmed(false);
   const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => { pickTool('pen'); inkTools.resume(); } }] : [];
   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
