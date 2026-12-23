@@ -25,6 +25,7 @@ async function fixture(t) {
   let text = 'Un post-it';
   let expiresAt = Date.now() + 60_000;
   let budget = 100;
+  let wide = false;
   let revokeAtProjection;
   const makeBasis = actor => ({ boardId, scope: actor.scope, revision, version: revision.toString(16).padStart(64, '0'),
     metadataVersion, budget, writable: true });
@@ -58,7 +59,8 @@ async function fixture(t) {
       if (basis.metadataVersion !== metadataVersion) return { kind: 'refresh' };
       if (basis.revision === revision) return { kind: 'unchanged' };
       return { kind: 'delta', basis: makeBasis(actor), projection: { objects: objects(), history,
-        freeTextHistory: history, basicShapesHistory: history, shapeColorsHistory: history, privateFixtureMetadata: 'not on the wire' } };
+        freeTextHistory: history, basicShapesHistory: history, shapeColorsHistory: history, privateFixtureMetadata: 'not on the wire',
+          ...(wide && { wide: true, created: [], removed: [], textFormats: [], textHighlights: [] }) } };
     },
   });
   const app = createServer((request, response) => {
@@ -125,6 +127,7 @@ async function fixture(t) {
   return { connect, base, attest, advance, actors, deltaReads,
     metadataChanged() { metadataVersion = token(); live.invalidate(); },
     setBudget(next) { budget = next; },
+    widen() { wide = true; },
     revoke(actor) { sessions.delete(actor.sessionHash); live.invalidate(); },
     revokeBeforeProjection(actor) { revokeAtProjection = actor.sessionHash; },
     expire() { expiresAt = Date.now() - 1; live.invalidate(); },
@@ -338,4 +341,37 @@ test('readers following live never take the last places of contributing guests, 
   assert.throws(() => read(first.projectionChannel, readers[1]), { code: 'visitor_projection_channel_unavailable' });
   role = 'contribute';
   assert.throws(() => read(first.projectionChannel), { code: 'visitor_projection_channel_unavailable' });
+});
+
+test('a slow visitor keeps its connection while a wide update leaves, within one fixed bound', async t => {
+  const f = await fixture(t);
+  f.widen();
+  // Le système absorbe plusieurs mégaoctets en local : la file d’attente d’une liaison lente est donc simulée.
+  let waiting = 0;
+  const natural = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'bufferedAmount');
+  Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { ...natural, get() { return waiting; } });
+  t.after(() => Object.defineProperty(WebSocket.prototype, 'bufferedAmount', natural));
+
+  const reader = await f.connect();
+  reader.send(baseAck((await f.attest(reader)).projectionBasis));
+  const revision = f.advance('x'.repeat(50 * 1024));
+  await reader.next(atRevision('projection-delta', revision));
+  // Le message étendu n’est pas encore parti : l’avis d’une nouvelle base passe quand même.
+  waiting = 52 * 1024;
+  f.metadataChanged();
+  reader.send(deltaAck(reader.frames.find(atRevision('projection-delta', revision)).ack));
+  await reader.next(isType('projection-refresh'));
+  assert.equal(reader.ws.readyState, WebSocket.OPEN);
+  waiting = 64 * 1024;
+  const closed = once(reader.ws, 'close', { signal: AbortSignal.timeout(2_000) });
+  f.advance('Suite');
+  await closed;
+
+  // Une page qui n’a rien reçu d’étendu garde le plafond ordinaire.
+  waiting = 0;
+  const plain = await f.connect(f.actors[1]);
+  waiting = 20 * 1024;
+  const cut = once(plain.ws, 'close', { signal: AbortSignal.timeout(2_000) });
+  f.advance('Fin');
+  await cut;
 });

@@ -2457,6 +2457,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       if (room) pauseFollowing(room);
     },
+    /** Un vote commence, finit ou s’efface. Le signal ne dit rien de plus : chacun relit le vote avec ses propres droits. */
+    votingChanged(boardId) {
+      const room = rooms.get(boardId);
+      if (room) distributeGroupEvent(room, '{"type":"voting-changed"}');
+    },
     publishPrivateWorkshop(boardId, operations, active, authorId) {
       const room = rooms.get(boardId);
       if (!room) return;

@@ -294,6 +294,25 @@ test('a private round hides every guest cursor and stops following, a vote only 
   assert.ok(!JSON.stringify([member.frames.slice(marks[0]).filter(({ type }) => type === 'presence' || type === 'follow-view'), bob.frames.slice(marks[2]), ana.frames.slice(marks[1])]).includes('666'));
 });
 
+test('a vote that starts, ends or is erased is told at once, without saying anything else', async t => {
+  const { server, owner, boardId, enter, command } = await room(t);
+  const member = await server.member(owner, boardId);
+  const ana = await enter('Ana');
+  const id = randomUUID();
+  for (const body of [{ action: 'start', id, name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null }, { action: 'close', id }, { action: 'delete', id }]) {
+    const marks = [member.frames.length, ana.frames.length];
+    await command('/voting', body);
+    assert.deepEqual(await member.next(({ type }) => type === 'voting-changed', marks[0]), { type: 'voting-changed' });
+    assert.deepEqual(await ana.next(({ type }) => type === 'visitor-voting', marks[1]), { type: 'visitor-voting' });
+    // La même demande rejouée ne change rien : personne n’est prévenu.
+    const replayed = [member.frames.length, ana.frames.length];
+    await command('/voting', body);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.ok(!member.frames.slice(replayed[0]).some(({ type }) => type === 'voting-changed'));
+    assert.ok(!ana.frames.slice(replayed[1]).some(({ type }) => type === 'visitor-voting'));
+  }
+});
+
 test('hiding participant cursors hides those of guests too, and only animators stay visible to them', async t => {
   const { server, owner, boardId, enter } = await room(t);
   const member = await server.member(owner, boardId, '&followControls=1');
