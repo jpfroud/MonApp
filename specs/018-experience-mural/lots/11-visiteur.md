@@ -32,11 +32,11 @@
 
 ## Reprise
 
-Pause du 23 décembre 2026, pour le quota. La première tranche est sur la branche (`38035b64`) : tout ce que décrit « Résultat ». La suite tient dans deux correctifs, faits sur ce commit et à appliquer dans cet ordre.
+Pause du 23 décembre 2026, pour le quota. La première tranche est sur la branche (`38035b64`) : tout ce que décrit « Résultat ». La suite tient dans deux correctifs, faits sur `4e6183b9` et à appliquer dans cet ordre.
 
 | Correctif | Contenu | État |
 |---|---|---|
-| `docs/plans/pause/lot-11.patch` | Présence, pour les seuls liens « Peut modifier » : avatars, curseurs et suivi entre membres et visiteurs. Ses documents sont dedans : menace TM-061, preuves, exploitation, guide, carte du code, cette fiche | Types sans erreur et 32 tests serveur sur 32 après fusion avec `38035b64`. Avant cette fusion, sous Chromium : `people-follow` passe, `visitor-presence` passe sauf un essai instable. Ni Firefox, ni WebKit, ni suite serveur complète |
+| `docs/plans/pause/lot-11.patch` | Présence, pour les seuls liens « Peut modifier » : avatars, curseurs et suivi entre membres et visiteurs. Ses documents sont dedans : menace TM-061, preuves, exploitation, guide, carte du code, cette fiche | Types sans erreur et 32 tests serveur sur 32 après fusion avec `4e6183b9`. Avant cette fusion, sous Chromium : `people-follow` passe, `visitor-presence` passe sauf un essai instable. Ni Firefox, ni WebKit, ni suite serveur complète |
 | `docs/plans/pause/lot-11-seance.patch` | Séance, côté serveur seulement : minuteur, laser, réactions et étape présentée | 37 tests sur 38, avec ceux de la présence. « a reading guest watches the session without reacting » échoue : un lien en lecture n’a plus de présence |
 
 **Prochaine action.** Sur la branche à jour, `git apply --index docs/plans/pause/lot-11.patch`, puis supprimer ce fichier dans le même commit. Ensuite, pour la présence :
