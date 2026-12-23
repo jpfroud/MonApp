@@ -523,7 +523,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(bar(page)).toHaveCount(0);
     await expect.poll(shared).toEqual(['Déjà là', 'Secret, gras et la suite']);
 
-    // Post-it déjà lu : il garde son texte, la suite passe dans une note privée posée à côté.
+    // Post-it déjà lu : il garde son texte, la suite passe dans une note privée, posée ailleurs puisque les auteurs ne sont pas affichés.
     const known = (await read(owner)).objects.find(({ text }) => text === 'Déjà là');
     await open(known.id);
     await expect(editor).toBeFocused();
@@ -532,7 +532,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await startRound(owner.page);
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveValue('mais confidentiel');
-    await expect(page.getByText('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Le mode privé a commencé : votre texte est dans un post-it privé, posé ailleurs. Sa place aurait dit que vous l’avez écrit.', { exact: true })).toBeVisible();
     await page.keyboard.type(', toujours');
     await page.keyboard.press('Escape');
     await expect.poll(own).toEqual(['mais confidentiel, toujours']);
@@ -585,6 +585,49 @@ test('starting a round never takes the text someone is typing', async ({ browser
     expect(await page.getByText('Une modification n’a pas pu être enregistrée.').count()).toBe(0);
     expect(await shared()).toHaveLength(count);
     await unseen('Refusé');
+  });
+});
+
+test('without authors, writing carried into a round never keeps the place that names its author', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    const { page } = member;
+    const notes = async () => (await read(member, '/private-workshop')).notes;
+    const seen = async () => (await read(owner, '/private-workshop')).outlines;
+    const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 60;
+
+    // Post-it neuf : sa création est partie à tous avec le nom de son auteur, et sa place.
+    await page.keyboard.press('n');
+    await page.mouse.click(700, 560);
+    await page.keyboard.type('Neuf');
+    await expect.poll(async () => (await read(owner)).objects.filter(({ type }) => type === 'sticky').length).toBe(2);
+    const fresh = (await read(owner)).objects.find(({ type, text }) => type === 'sticky' && text !== 'Déjà là');
+    await startRound(owner.page);
+    await expect(field(page)).toBeFocused();
+    await expect(field(page)).toBeInViewport();
+    await page.keyboard.type(' et la suite');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['Neuf et la suite']);
+    expect(far((await notes())[0], fresh)).toBe(true);
+    for (const outline of await seen()) expect(far(outline, fresh)).toBe(true);
+    await expect(page.getByText('posé ailleurs', { exact: false })).toBeVisible();
+    await revealAll(owner.page);
+    await expect(bar(page)).toHaveCount(0);
+    expect(far((await read(owner)).objects.find(({ text }) => text === 'Neuf et la suite'), fresh)).toBe(true);
+
+    // Objet déjà lu : la frappe y montrait son auteur, la suite ne se pose pas à son bord.
+    const known = (await read(owner)).objects.find(({ text }) => text === 'Déjà là');
+    await page.evaluate(() => { location.hash = ''; });
+    await selectByAddress(page, known.id);
+    await page.getByTestId('board-canvas').press('Enter');
+    await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' mais secret');
+    await startRound(owner.page);
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await notes()).map(({ text }) => text)).toEqual(['mais secret']);
+    expect(far((await notes())[0], { x: known.x + known.w + 16, y: known.y })).toBe(true);
   });
 });
 

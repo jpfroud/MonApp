@@ -18,12 +18,16 @@ export function createSuspensionRegister(db, installed) {
       find ??= db.prepare('SELECT 1 FROM organization_member_suspensions WHERE organization_id = ? AND user_id = ?');
       return Boolean(find.get(organizationId, userId));
     },
-    /** Restaurer un tableau efface les accès donnés en propre : une réactivation ne doit pas en rendre un. */
-    forgetBoard(organizationId, boardId) {
+    /**
+     * Restaurer un tableau efface les accès donnés en propre : une réactivation ne doit pas en rendre un. Avec `onlyUserId`,
+     * son propriétaire retire une seule personne, désactivée entre-temps.
+     */
+    forgetBoard(organizationId, boardId, onlyUserId) {
       if (!installed()) return;
       all ??= db.prepare('SELECT user_id AS userId, access FROM organization_member_suspensions WHERE organization_id = ?');
       write ??= db.prepare('UPDATE organization_member_suspensions SET access = ? WHERE organization_id = ? AND user_id = ?');
       for (const { userId, access } of all.all(organizationId)) {
+        if (onlyUserId !== undefined && userId !== onlyUserId) continue;
         const kept = JSON.parse(access);
         const boards = kept.boards.filter(([id]) => id !== boardId);
         if (boards.length < kept.boards.length) write.run(JSON.stringify({ ...kept, boards }), organizationId, userId);

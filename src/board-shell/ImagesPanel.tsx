@@ -1,3 +1,4 @@
+import { heavyPicture } from '../images/heavy-picture.ts';
 import { Camera, ImageUp } from 'lucide-react';
 import { useMemo, useState, type DragEvent } from 'react';
 import { pictogramColor } from '../../server/icons/color.mjs';
@@ -20,7 +21,7 @@ function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
   const images = new Map<string, ImagePanelChoice>();
   for (let index = objects.length - 1; index >= 0 && images.size < reusedLimit; index--) {
     const { type, url, w, h, imageAlt } = objects[index];
-    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url)) continue;
+    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || heavyPicture(url)) continue;
     const scale = Math.min(1, 280 / Math.max(w, h));
     images.set(url, { kind: 'image', url, label: imageAlt || `Image ${images.size + 1}`, w: w * scale, h: h * scale });
   }

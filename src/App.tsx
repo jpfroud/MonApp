@@ -108,6 +108,7 @@ import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/Pri
 import HeldImages from './facilitation/HeldImages';
 import { afterRound, holdImages, mixedAfterRound, restAfterRound, waitsForRound } from './facilitation/held-images';
 import { canBePrivate, privateFrom, privateNoteFrom, privateTools } from './facilitation/private-object';
+import { scatteredPlace } from './facilitation/scattered-place';
 import { opensEmpty, usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
 import VotingSetup, { type VotingDraft } from './facilitation/VotingSetup';
@@ -8693,6 +8694,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     selectPrivateNote(note.id, true);
     return true;
   }, [addPrivateNotes, onSelection, selectPrivateNote]);
+  /** Sans auteurs, un texte repris d’un objet commun est posé ailleurs, et la vue l’y suit : personne ne voit ce déplacement. */
+  const leaveWritingPlace = ({ w, h }: { w: number; h: number }) => {
+    const place = scatteredPlace({ w, h }, projectObjects(sync), declaredCanvasBounds);
+    resumeNavigation();
+    setCameraCommand(current => ({ action: 'center', bounds: { x: place.x + w / 2, y: place.y + h / 2, w: 0, h: 0 }, token: (current?.token ?? 0) + 1 }));
+    setNotice('Le mode privé a commencé : votre texte est dans un post-it privé, posé ailleurs. Sa place aurait dit que vous l’avez écrit.');
+    return place;
+  };
   /** La saisie passe dans une note privée. Un post-it neuf, encore vide pour les autres, quitte le tableau ; un texte déjà lu y reste. */
   const moveWriting = (object: BoardObject, before: string, value: string, typing: boolean) => {
     const fresh = (object.type === 'sticky' || object.type === 'text' && privateKeepsObjects) && !before.trim() && !object.text?.trim() && !object.locked
@@ -8706,14 +8715,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false);
       setUndoHistory(historyWithout(ids));
       setRedoHistory(historyWithout(ids));
-      reclaimPrivateNotes([{ ...note, text }], typing);
+      reclaimPrivateNotes([{ ...note, text }], typing, leaveWritingPlace);
       return;
     }
     const size = object.type === 'sticky' ? {} : { w: 160, h: 160, color: defaultStickyColor, round: false };
     // Un trait n’a pas de place à lui : celle qu’il occupe à l’écran.
     const box = canvasPlacement.current?.bounds(object.id) ?? object;
-    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing);
+    // Sans auteurs, la reprise dit ensuite que le texte est posé ailleurs.
     setNotice('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.');
+    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing, leaveWritingPlace);
   };
   const carryPrivateWriting = (object: BoardObject, before: string, value: string) => {
     // Création encore en route : le serveur la refusera, et la saisie passera alors avec elle dans une note privée.
