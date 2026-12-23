@@ -218,6 +218,22 @@ export class CommandQueue {
     if (action) action.failedAt ??= ++this.#rank;
   }
 
+  /** L’action de ce numéro vient d’être refusée et recommence aussitôt : elle garde son rang, et une annulation déjà demandée la vise encore. */
+  retry<Result>(order: number, write: () => Result): Result {
+    this.#observe();
+    const action = this.#actions.find(({ orders }) => orders.includes(order));
+    if (!action || this.#running || this.#writing) return write();
+    const taken = action.orders.length;
+    this.#writing = action;
+    try { return write(); }
+    finally {
+      this.#writing = undefined;
+      this.#number(action);
+      if (action.orders.length > taken) action.failedAt = undefined;
+      this.#changed();
+    }
+  }
+
   /**
    * Suit une action qui prendra son numéro plus tard : celle qui est en train de partir ou d’écrire, sinon une action qui n’attend pas
    * la file. À appeler dès la demande, avant toute attente.

@@ -11889,11 +11889,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ...orderGridCutObjects(scene.filter(object => areas.has(object.id)), { allowExternalFrames: true }).reverse()
           .map(object => newOperation({ kind: 'delete', objectId: object.id }))];
       // Une zone autour d’une seule grille ne rattache rien : elle part comme un objet ordinaire.
-      return operations.length < 2 ? enqueueOperations(operations) : enqueueOperations(operations, true, { area: true,
-        reject: (_message, code) => attempt < 3 && code !== undefined && changedMemberCodes.has(code) && send(attempt + 1) });
+      if (operations.length < 2) return enqueueOperations(operations);
+      const queued = enqueueOperations(operations, true, { area: true,
+        reject: (_message, code) => attempt < 3 && code !== undefined && changedMemberCodes.has(code) && commands.retry(order, () => send(attempt + 1)) });
+      const order = sync.historyOrder;
+      return queued;
     };
     return send(1);
-  }, [enqueueOperations, sync]);
+  }, [commands, enqueueOperations, sync]);
 
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;

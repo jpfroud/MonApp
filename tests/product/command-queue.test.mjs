@@ -47,19 +47,24 @@ function board(latency = () => 250) {
     state.redo = [];
   };
   /** Déplacer : une étape par objet, comme un groupe d’objets libres. */
-  const move = (id, step, { refused, known, done, pieces = 1, ...more } = {}) => {
+  const move = (id, step, { refused, again, known, done, pieces = 1, ...more } = {}) => {
     state.held++;
     queue.request({ target: state.selection, ready: () => free(id), ...more, run() {
       state.held--;
       state.log.push([id, step]);
-      for (let piece = 0; piece < pieces; piece++) {
+      const attempt = again => {
         const order = ++state.order;
-        send(id, refused, () => {
+        send(id, refused || again, () => {
           state.places[id] += step;
           record({ order, id, step, action: step });
           done?.();
-        }, () => { queue.refuse(order); known?.(); });
-      }
+        }, () => {
+          queue.refuse(order);
+          if (again) queue.retry(order, () => attempt(false));
+          known?.();
+        });
+      };
+      for (let piece = 0; piece < pieces; piece++) attempt(again);
     } });
   };
   /** Changer un niveau de verrou : une lecture puis plusieurs écritures, une seule étape numérotée à la fin. */
@@ -197,6 +202,30 @@ test('l’action refusée par le serveur n’en fait annuler aucune autre', () =
   undo();
   pass(300);
   assert.equal(state.places.a, 0);
+});
+
+test('un envoi refusé qui recommence reste la même action, pour une annulation demandée avant ou après le refus', () => {
+  const both = board();
+  both.move('a', 1);
+  pass(300);
+  both.move('a', 10, { again: true });
+  both.undo();
+  pass(260);
+  assert.equal(both.state.places.a, 1, 'le second envoi est en route');
+  both.undo();
+  pass(2000);
+  assert.equal(both.state.places.a, 0, 'chacune défait une étape');
+  assert.deepEqual(both.state.reports, []);
+
+  const after = board();
+  after.move('a', 1);
+  pass(300);
+  after.move('a', 10, { again: true });
+  pass(260);
+  after.undo();
+  pass(2000);
+  assert.equal(after.state.places.a, 1, 'l’action recommencée est défaite, pas la précédente');
+  assert.deepEqual(after.state.reports, []);
 });
 
 test('la seconde annulation vise l’étape précédente même si la première visait une action refusée', () => {
