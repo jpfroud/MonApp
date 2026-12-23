@@ -35,7 +35,7 @@ Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de po
 - La vue s’écarte seulement pour un modèle ou un contenu de bibliothèque posé sans viser et plus grand qu’elle. Écarté : le faire pour tout ajout, ce qui bougerait la vue pour un seul objet.
 - Le texte perdu au rechargement et celui du visiteur ne sont pas corrigés ici : ils touchent au direct et demandent un lot.
 
-**Essais, seconde partie.** `templates` et `content-library` sous les trois moteurs : 155 réussis, 1 échec WebKit (« les gestes faits sur un contenu se rétablissent après lui »), réussi trois fois sur trois à part ; cause non établie.
+**Essais, seconde partie.** `templates` et `content-library` sous les trois moteurs : 155 réussis, 1 échec WebKit (« les gestes faits sur un contenu se rétablissent après lui »), réussi trois fois sur trois à part ; cause non établie. Douze autres parcours touchés, trois moteurs : 276 réussis, 3 ignorés, aucun échec. Après fusion de la quatrième préversion : `templates`, `touch-tools` et `dynamic-table`, 105 réussis ; suite produit, 3 304 essais, 3 236 réussis, 67 ignorés, 1 échec de durée dans `styled-paste`, réussi trois fois sur trois à part. Suite navigateur complète et réseau lent non rejoués.
 
 ## Seconde relecture de sécurité
 
