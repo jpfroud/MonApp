@@ -4213,6 +4213,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineSearchInput = useRef<HTMLInputElement>(null);
   const outlineHeading = useRef<HTMLHeadingElement>(null);
   const openedComment = useRef<CommentLink>(null);
+  /** Lien ouvert vers un commentaire masqué : à la révélation, son fil ne prend pas le clavier. */
+  const [coveredComment, setCoveredComment] = useState<CommentLink>(null);
   const propertyHeading = useRef<HTMLHeadingElement>(null);
   const previousPanel = useRef<Panel | null>(null);
   const [presentedId, setPresentedId] = useState('');
@@ -7501,6 +7503,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     focusBoardSurface();
   }, [focusBoardSurface]);
 
+  // Les commentaires des invités se ferment avec l’étape qui masque leur post-it.
+  useEffect(() => {
+    if (!visitorCommentObjectId || !coveredSteps.hidden.has(visitorCommentObjectId)) return;
+    setVisitorCommentObjectId(undefined);
+    requestAnimationFrame(() => { if (document.activeElement === document.body) focusBoardSurface(); });
+  }, [coveredSteps, focusBoardSurface, visitorCommentObjectId]);
+
   const selectAndCenter = useCallback((id: string, destination?: Panel | { frame?: BoardObject },
     propertyFocusFrom?: Element | null, animate = true) => {
     const object = getProjectedObject(sync, id);
@@ -7642,7 +7651,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setPanel('comments');
     const place = comment && commentPlace(comment);
     if (!comment) setNotice('Ce commentaire n’est plus disponible sur le tableau.');
-    else if (place && commentUnderCover(place)) setNotice('Ce commentaire est sous une étape masquée du plan.');
+    else if (place && commentUnderCover(place)) {
+      setNotice('Ce commentaire est sous une étape masquée du plan.');
+      setCoveredComment(linkedComment);
+    }
     else if (comment.objectId) selectAndCenter(comment.objectId, 'comments');
     else if (comment.position) showCommentPlace({ position: comment.position });
   }, [commentUnderCover, comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode, showCommentPlace]);
@@ -8295,6 +8307,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         } : undefined,
       render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={uncoveredComments}
+        covered={coveredSteps.hidden.has(presentationCommentFrame.id)}
         writer={commentScope && canComment && presentationCommentSocket ? {
           connection: presentationCommentSocket, id: activeShared.id, step: activeShared.step, frameId: presentationCommentFrame.id,
           viewEpoch: presentationCommentViewEpoch,
@@ -17888,7 +17901,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setObjectLinkId(object.id);
           setDialog('object-link');
         }}/>}
-        {panel === 'comments' && <CommentsPanel comments={boardComments} members={members} link={linkedComment}
+        {panel === 'comments' && <CommentsPanel comments={boardComments} members={members} link={linkedComment === coveredComment ? null : linkedComment}
           onlySelection={commentsOnlySelection} setOnlySelection={setCommentsOnlySelection}
           composeRequest={commentComposeRequest} onComposeFocused={clearCommentComposeRequest}/>}
         {panel === 'discussion' && !loggingOut && (RoomChatPanel ? <RoomChatPanel boardId={board.id} userId={user.id} canPost={canComment} connected={status === 'live'}
@@ -19079,7 +19092,7 @@ function presentationCommentScope(userId: string, boardId: string, presentation:
   return JSON.stringify([userId, boardId, presentation.id, presentation.step, presentation.frameId]);
 }
 
-function PresentationCommentComposer({ connection, id, step, frameId, priorAttempt, result, submit }: PresentationCommentWriter) {
+function PresentationCommentComposer({ connection, id, step, frameId, priorAttempt, result, submit, covered }: PresentationCommentWriter & { covered: boolean }) {
   const [draft, setDraft] = useState('');
   const [attempt, setAttempt] = useState(priorAttempt);
   const [waiting, setWaiting] = useState(false);
@@ -19124,7 +19137,7 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
 
   function post(event: FormEvent) {
     event.preventDefault();
-    if (!value.trim() || waiting) return;
+    if (!value.trim() || waiting || covered) return;
     const sent = submit(value.trim(), attempt?.requestId);
     if (!sent) return;
     setAttempt(sent);
@@ -19139,17 +19152,18 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
       <textarea value={value} maxLength={4000} readOnly={attempt !== undefined} onChange={event => setDraft(event.currentTarget.value)}/>
     </label>
     <div className="comment-compose-actions">
-      <button className="button button-primary" disabled={!value.trim() || waiting}>
+      <button className="button button-primary" disabled={!value.trim() || waiting || covered}>
         {waiting ? 'Publication en cours…' : attempt ? 'Vérifier la publication' : 'Publier'}
       </button>
     </div>
+    {covered && <p>{underCoverNotice}</p>}
     {confirmation && <p role="status">{confirmation}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </form>;
 }
 
-function PresentationFrameComments({ frameId, objects, comments, writer }: {
-  frameId: string; objects: ReadonlyMap<string, BoardObject>; comments: Comment[]; writer?: PresentationCommentWriter;
+function PresentationFrameComments({ frameId, objects, comments, covered, writer }: {
+  frameId: string; objects: ReadonlyMap<string, BoardObject>; comments: Comment[]; covered: boolean; writer?: PresentationCommentWriter;
 }) {
   const anchors = new Set(frameContentSelection([...objects.values()], [frameId]).map(object => object.id));
   const frame = objects.get(frameId);
@@ -19189,9 +19203,9 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
 
   return <>
     <h2>Commentaires de la zone</h2>
-    {writer ? <PresentationCommentComposer key={writer.id + ':' + writer.step + ':' + writer.viewEpoch} {...writer}/>
+    {writer ? <PresentationCommentComposer key={writer.id + ':' + writer.step + ':' + writer.viewEpoch} {...writer} covered={covered}/>
       : <p>Lecture seule pendant la présentation.</p>}
-    {!threads.length && <p>Aucun commentaire dans cette zone.</p>}
+    {covered ? !writer && <p>Les commentaires sont masqués avec l’étape.</p> : !threads.length && <p>Aucun commentaire dans cette zone.</p>}
     {threads.map(({ root, replies }) => <article key={root.id} className="comment-thread">
       {message(root)}
       {replies.map(reply => <div key={reply.id} className="comment-reply">{message(reply)}</div>)}
