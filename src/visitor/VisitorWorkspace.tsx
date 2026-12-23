@@ -44,6 +44,8 @@ import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
+import { boardCanvasRectangle } from '../canvas-bounds';
+import { useUnaimedLanding } from '../use-unaimed-landing';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
@@ -159,7 +161,16 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const { tools, hiddenTools, setNotice, drafting } = editing;
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
-  const center = useCallback(() => viewCenter.current, []);
+  /** Ce qui s’ajoute sans viser se pose autour du milieu de la vue, à côté de ce qui s’y trouve déjà. */
+  const landing = useUnaimedLanding({
+    objects: () => objects,
+    covers: () => curtains ?? [],
+    view: () => placement.current?.shownArea(),
+    limit: () => { const { canvasBounds } = editing; return canvasBounds ? boardCanvasRectangle(canvasBounds) : undefined; },
+    spacing: () => grid.snap && grid.style !== 'none' ? visibleGridSpacing(shownView.current?.zoom ?? 1) : 0,
+    show: bounds => command('center', { bounds }),
+  });
+  const center = useCallback(() => landing.unaimed({ ...viewCenter.current }), [landing]);
   /** Cadre visible sur un petit écran : zones et tableaux neufs y tiennent en entier. */
   const phoneView = () => compact && surface && shownView.current
     ? { ...viewCenter.current, zoom: shownView.current.zoom, width: surface.clientWidth, height: surface.clientHeight } : undefined;
@@ -240,7 +251,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     const drawn = ids.filter(id => scene.some(object => object.id === id));
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
-  const gestures = useVisitorGestures({ sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
+  const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
     show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
@@ -386,7 +397,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
         if (code === 'Digit0') return act(() => command('reset'));
         const kind = event.ctrlKey ? insertShortcuts.get(code) : undefined;
-        if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(viewCenter.current, kind, true));
+        if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(center(), kind, true));
         return;
       }
       if (modified && !altKey) {
@@ -439,7 +450,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     clipboard.current = event => {
       const { target, clipboardData: data } = event;
       if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
-      const handled = event.type === 'paste' ? gestures.paste(data, viewCenter.current)
+      const handled = event.type === 'paste' ? gestures.paste(data, center())
         : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
       if (handled) event.preventDefault();
     };
@@ -633,7 +644,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
         arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
         create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
-        pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center} view={phoneView}/>
+        pickImage={pickImage} dropImages={files => void gestures.importImages(files, landing.imported(center()))} center={center} landing={landing} view={phoneView}/>
       {tapSelection.active && <MultiSelectBar count={selectedIds.length} done={() => { tapSelection.stop(); focusCanvas(); }}/>}
       {drawing && <DrawBar tool={inkTools.active} choose={inkTools.choose} pens={tools?.drawing ?? false} brush={inkTools.preset} change={inkTools.change}
         eraser={inkTools.eraser} changeEraser={inkTools.changeEraser}
@@ -685,7 +696,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
-      void gestures.importImages(files, viewCenter.current);
+      void gestures.importImages(files, landing.imported(center()));
     }}/>
     {gestures.externalPaste && canEdit && <PasteOptions plan={gestures.externalPaste.plan} error={gestures.externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste}

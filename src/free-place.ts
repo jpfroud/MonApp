@@ -74,9 +74,16 @@ export function freePlace(box: Place, taken: readonly Place[], { view, zone, lim
     if (found) return found;
   }
   const step = spacing || gap;
-  let next = wanted;
-  for (let attempt = 0; attempt < 40 && taken.some(({ x, y }) => Math.abs(x - next.x) < 1 && Math.abs(y - next.y) < 1); attempt++) {
-    next = { x: next.x + step, y: next.y + step };
-  }
-  return next;
+  // Le décalage reste dans le canevas ou la zone, et y recommence au bord, tant que l’objet y tient.
+  const along = (from: number, size: number, start = -Infinity, length = Infinity) => {
+    const room = length - size;
+    if (room === Infinity || room < 0) return (shift: number) => from + shift;
+    const offset = Math.min(room, Math.max(0, from - start));
+    const turn = Math.floor(room / step) * step + step;
+    return (shift: number) => shift && offset + shift > room ? start + (offset % step + shift) % turn : start + offset + shift;
+  };
+  const [atX, atY] = [along(box.x, box.w, limit?.x, limit?.w), along(box.y, box.h, limit?.y, limit?.h)];
+  const spots = Array.from({ length: 40 }, (_, index) => ({ x: atX(index * step), y: atY(index * step) }))
+    .filter(({ x, y }) => !limit || box.w > limit.w || box.h > limit.h || x + box.w <= limit.x + limit.w && y + box.h <= limit.y + limit.h);
+  return spots.find(spot => !taken.some(({ x, y }) => Math.abs(x - spot.x) < 1 && Math.abs(y - spot.y) < 1)) ?? spots[0];
 }

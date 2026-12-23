@@ -28,6 +28,8 @@ export function createMotionSender({ ready, busy, send, awaits }: {
   let sendTimer = 0;
   let signalTimer = 0;
   let settleTimer = 0;
+  /** Objets d’un geste remplacé avant sa fin : si le nouveau geste n’annonce rien, cette fin reste à envoyer. */
+  let owed: Gesture['ids'] | undefined;
 
   const nextKey = () => {
     const key = crypto.getRandomValues(new Uint32Array(1))[0];
@@ -43,8 +45,8 @@ export function createMotionSender({ ready, busy, send, awaits }: {
   }
   function end() {
     stop();
-    if (gesture?.sent && ready()) send({});
-    gesture = undefined;
+    if ((gesture?.sent || owed) && ready()) send({});
+    gesture = owed = undefined;
   }
   function publish() {
     sendTimer = 0;
@@ -68,6 +70,7 @@ export function createMotionSender({ ready, busy, send, awaits }: {
       send({ key: gesture.key, ids, from, kind, values });
     }
     gesture.sent = next;
+    owed = undefined;
     gesture.ids = ids;
     sentAt = performance.now();
     if (!signalTimer) signalTimer = window.setInterval(signal, signalInterval);
@@ -80,9 +83,9 @@ export function createMotionSender({ ready, busy, send, awaits }: {
   }
   function finish() {
     if (!gesture || settleTimer) return;
-    if (!gesture.sent) return end();
+    if (!gesture.sent && !owed) return end();
     stop();
-    const { ids } = gesture;
+    const ids = gesture.sent ? gesture.ids : owed!;
     const since = performance.now();
     const settle = () => {
       if (awaits(ids) && performance.now() - since < savingLimit) settleTimer = window.setTimeout(settle, 50);
@@ -97,6 +100,7 @@ export function createMotionSender({ ready, busy, send, awaits }: {
       if (gesture?.action !== action) {
         // Le serveur ne garde qu’un geste par personne : le suivant remplace celui-ci.
         stop();
+        if (gesture?.sent) owed = gesture.ids;
         gesture = { action, key: nextKey(), read, ids: [] };
       }
       gesture.read = read;
@@ -105,10 +109,11 @@ export function createMotionSender({ ready, busy, send, awaits }: {
     /** Nouvelle liaison : le geste en cours s’annonce de nouveau. */
     restart() {
       if (gesture) gesture.sent = undefined;
+      owed = undefined;
     },
     close() {
       stop();
-      gesture = undefined;
+      gesture = owed = undefined;
     },
   };
 }

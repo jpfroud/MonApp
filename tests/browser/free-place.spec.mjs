@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi } from './support.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
+import { syntheticXlsx } from './fixtures/xlsx.mjs';
+import { openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -28,7 +30,10 @@ async function open(page, objects = []) {
 const paste = (page, text) => page.getByTestId('board-canvas').evaluate((canvas, value) => {
   const clipboardData = new DataTransfer();
   clipboardData.setData('text/plain', value);
-  canvas.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  // Firefox n’accepte pas de contenu à la construction de l’événement.
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  canvas.dispatchEvent(event);
 }, text);
 
 function expectApart(objects) {
@@ -66,6 +71,39 @@ test.describe('sur un écran large', () => {
     const table = (await f.count(3)).find(({ type }) => type === 'table');
     for (const other of wall) expect(overlap(table, other)).toBe(false);
     await expect.poll(() => Math.abs(f.view().x - table.x - table.w / 2) + Math.abs(f.view().y - table.y - table.h / 2)).toBeLessThan(120);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('deux liens mis en forme collés coup sur coup ne se couvrent pas, même avant la réponse du serveur', async ({ page }) => {
+    const f = await open(page);
+    await page.getByTestId('board-canvas').focus();
+    await paste(page, 'https://example.test/premier');
+    await paste(page, 'https://example.test/second');
+    const objects = await f.count(2);
+    expectApart(objects);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('une feuille Excel importée se pose à côté du tableau et de la zone, jamais dedans', async ({ page }) => {
+    const text = serializeTableText([['Projet', 'Suivi'], ['Un', ''], ['Deux', '']]);
+    const table = { id: randomUUID(), type: 'table', x: -270, y: -150, w: 540, h: 300, text };
+    // Plus grande que l’écran : la vue doit en sortir.
+    const zone = { id: randomUUID(), type: 'frame', x: -900, y: -600, w: 1800, h: 1200, text: 'Zone' };
+    const f = await open(page, [zone, table]);
+    await button(page, 'Options du tableau').click();
+    await showBoardOptionsGroup(page, 'Insérer et importer');
+    await button(page, 'Importer un classeur Excel').click();
+    const dialog = page.getByRole('dialog', { name: 'Importer un classeur Excel', exact: true });
+    await dialog.getByLabel('Classeur Excel', { exact: true }).setInputFiles({
+      name: 'suivi.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from(syntheticXlsx({ sheets: [{ name: 'Suivi', rows: '<row><c t="inlineStr"><is><t>Lot</t></is></c><c><v>12</v></c></row>' }] })),
+    });
+    await button(dialog, 'Importer la feuille').click();
+    const objects = await f.count(3);
+    const added = objects.find(({ id }) => id !== zone.id && id !== table.id);
+    expect(overlap(added, zone)).toBe(false);
+    expect(objects.find(({ id }) => id === table.id)).toMatchObject({ x: -270, y: -150, w: 540, h: 300, text });
+    await expect.poll(() => Math.abs(f.view().x - added.x - added.w / 2) + Math.abs(f.view().y - added.y - added.h / 2)).toBeLessThan(120);
     expect(f.errors).toEqual([]);
   });
 

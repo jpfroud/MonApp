@@ -739,6 +739,8 @@ export type CanvasPlacement = {
   h: number;
   /** L’objet entier doit tenir dans les limites du canevas, pas seulement son origine. */
   contained?: boolean;
+  /** Les post-it qu’il recouvre y entrent : il ne les évite pas. */
+  gathers?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };
@@ -841,6 +843,8 @@ export interface CanvasProps {
   world?: ReactNode;
   /** Les calques de `world` en objets simples, pour la mini-carte. */
   worldObjects?: BoardObject[];
+  /** Objets en cours d’enregistrement, pas encore montrés : un ajout sans viser les évite aussi. */
+  arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */

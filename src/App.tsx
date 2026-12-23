@@ -236,6 +236,7 @@ import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { centeredOnCanvas } from '../server/canvas-area.mjs';
+import { frameContentTop } from '../server/frame-appearance.mjs';
 import { useUnaimedLanding } from './use-unaimed-landing';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { drawingChoiceFields } from './drawing-choices';
@@ -2400,6 +2401,11 @@ const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map(
 const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only',
   'rich_copy_referenced', 'rich_copy_recovery_unavailable']);
 /** Décalage de deux collages de suite, celui d’une copie sur place. */
+/** Partie d’une zone où poser un contenu, sous son titre. */
+const frameRoom = (frame: BoardObject) => {
+  const top = Math.min(frame.y + frame.h, Math.max(frame.y, frameContentTop(frame)));
+  return { x: frame.x, y: top, w: frame.w, h: frame.y + frame.h - top };
+};
 const centredOn = (object: BoardObject, { x, y }: Point): BoardObject => ({ ...object, x: x - object.w / 2, y: y - object.h / 2 });
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const coveredCutNotice = 'Le plan masque une partie de la zone. Faites-la révéler avant de la couper.';
@@ -8518,11 +8524,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     publishView();
   }, [publishView]);
   /** Ce qui s’ajoute sans viser se pose autour du milieu de la vue, à côté de ce qui s’y trouve déjà. */
+  const arrivingObjects = useCallback(() => Array.from(sync.pending.values()).flatMap(operation =>
+    operation.kind === 'create' && sync.awaitingCommit.has(operation.id) ? [operation.object] : []), [sync]);
   const landing = useUnaimedLanding({
-    objects: () => withoutCovered(projectObjects(sync), coveredSteps.hidden),
+    objects: () => [...withoutCovered(projectObjects(sync), coveredSteps.hidden), ...arrivingObjects()],
     covers: () => worldObjects,
     view: () => canvasPlacement.current?.shownArea(),
-    limit: () => navigationFrame ?? declaredCanvasBoundsRef.current,
+    limit: () => navigationFrame ? frameRoom(navigationFrame) : declaredCanvasBoundsRef.current,
     spacing: () => grid.snap ? visibleGridSpacing(viewCenter.current.zoom) : 0,
     show: bounds => {
       resumeNavigation();
@@ -12242,7 +12250,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const bounds = declaredCanvasBoundsRef.current;
       const kept = bounds ? { ...tile, x: Math.max(bounds.x, Math.min(bounds.x + bounds.w - tile.w, tile.x)), y: Math.max(bounds.y, Math.min(bounds.y + bounds.h - tile.h, tile.y)) } : tile;
       if (aimed) return createObjects([kept]);
-      const { made, show } = landing.land(landing.unaimed({ x: kept.x + kept.w / 2, y: kept.y + kept.h / 2 }),
+      const { made, show } = landing.land(landing.imported({ x: kept.x + kept.w / 2, y: kept.y + kept.h / 2 }),
         at => ({ ...kept, x: at.x - kept.w / 2, y: at.y - kept.h / 2 }), object => [object]);
       if (!createObjects([made])) return false;
       show();
@@ -12287,8 +12295,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : selected?.frameParentId ? getProjectedObject(sync, selected.frameParentId) : undefined;
     const target = navigationFrame ?? (screen ? undefined : selectedFrame);
     const parent = target?.type === 'frame' && !target.locked ? target : undefined;
-    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
-    const { made: { objects: inserted, bounds } } = landing.land(center, at => wireframeObjects(kind, at, { parentFrameId: parent?.id }), made => made.objects);
+    const center = parent ? landing.unaimed({ x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 }) : getViewCenter();
+    const { made: { objects: inserted, bounds } } = landing.land(center, at => wireframeObjects(kind, at, { parentFrameId: parent?.id }), made => made.objects, parent && frameRoom(parent));
     if (navigationFrame && (bounds.x < navigationFrame.x || bounds.y < navigationFrame.y
       || bounds.x + bounds.w > navigationFrame.x + navigationFrame.w || bounds.y + bounds.h > navigationFrame.y + navigationFrame.h)) {
       setWireframeError('Choisissez un composant qui tient dans la zone d’atelier.');
@@ -12315,7 +12323,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const center = getViewCenter();
     const { made: { bounds, objects: newNotes } } = landing.land(center, at => submission.mode === 'lines'
       ? stickyBatchModule.stickyBatchPlacement(submission.notes, at, defaultStickyColor, navigationFrame)
-      : stickyBatchModule.stickyCellBatchPlacement(submission.layout, at, defaultStickyColor, navigationFrame), made => navigationFrame ? [] : made.objects);
+      : stickyBatchModule.stickyCellBatchPlacement(submission.layout, at, defaultStickyColor, navigationFrame), made => made.objects);
     const operations = newNotes.map(object => newOperation({ kind: 'create', object }));
     await new Promise<void>((resolve, reject) => {
       if (!enqueueOperations(operations, true, {
@@ -12352,7 +12360,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
     try {
       const { made: { bounds, objects: placed } } = landing.land(getViewCenter(),
-        at => placeInGrid(made, at, navigationFrame ?? declaredCanvasBounds, navigationFrame?.id), set => navigationFrame ? [] : set.objects);
+        at => placeInGrid(made, at, navigationFrame ?? declaredCanvasBounds, navigationFrame?.id), set => set.objects);
       const operations = placed.map(object => newOperation({ kind: 'create', object }));
       const apart = cursorChatPrivate.current;
       if (!enqueueOperations(operations, true, { accept: () => setNotice(createdNotice(kind, count)) })) return false;
@@ -12384,7 +12392,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (assigned && (!parent || parent.type !== 'frame' || parent.locked || w > parent.w || h > parent.h)) {
       throw new Error('Le diagramme doit tenir dans la zone d’atelier déverrouillée.');
     }
-    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : landing.room(getViewCenter(), w, h).made;
+    const { made: center } = landing.room(landing.imported(parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter()), w, h, 'rect', parent && frameRoom(parent));
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
     const placed = scene.map(object => ({ ...object, x: bounds.x + (object.x - x), y: bounds.y + (object.y - y),
       ...(parent && object.frameParentId == null && { frameParentId: parent.id }) }));
@@ -12418,7 +12426,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (navigationFrame && (!parent || parent.type !== 'frame' || parent.locked || parent.w < w || parent.h < h)) {
       throw new Error('Le document doit tenir dans la zone d’atelier déverrouillée.');
     }
-    const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : landing.room(getViewCenter(), w, h).made;
+    const { made: center } = landing.room(landing.imported(parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter()), w, h, 'rect', parent && frameRoom(parent));
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
     const object: BoardObject = { id: crypto.randomUUID(), type: 'document', text, ...bounds,
       ...(parent && { frameParentId: parent.id }) };
@@ -13837,7 +13845,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const saved = workshopClipboard.current;
         if (!workshopToolAllowed('shapes') && selection.objects.some(({ type }) => isWorkshopShapeTool(type))
           && (!sync.facilitation || saved?.written && matchesClipboardScene(data, saved.encoded, code))) {
-          void pasteWorkshopSelection(data, point);
+          const { made: { at } } = landing.land(point, at => ({ at, copied: copyClipboardScene(selection, at, clipboardOptions).objects }), ({ copied }) => copied);
+          void pasteWorkshopSelection(data, at);
           return true;
         }
         let pasted = copyClipboardScene(selection, point, clipboardOptions);
@@ -13888,7 +13897,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!isCurrentPasteFrame(frame)) throw new Error('La zone d’atelier ne peut pas recevoir ce collage.');
         if ('kind' in plan) {
           const { made: note, show } = landing.land(point, at => placeExternalBoardPaste({ kind: 'row-notes', texts: [withoutSecretLinks(plan.text, window.location.origin)] },
-            at, defaultStickyColor, frame), ({ objects }) => frame ? [] : objects);
+            at, defaultStickyColor, frame), ({ objects }) => objects);
           if (createObjects(note.objects)) { reportMasked(); show(); }
           return true;
         }
@@ -14119,8 +14128,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object }))) return;
     // Privé, l’objet se choisit et s’écrit dans son propre calque.
-    if (cursorChatPrivate.current) { setTool('select'); return true; }
     show();
+    if (cursorChatPrivate.current) { setTool('select'); return true; }
     onSelection([object.id]);
     setTool('select');
     publishScene();
@@ -15067,7 +15076,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function addLocalImage(file: File, replace: BoardObject | null) {
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     try {
-      const point = getViewCenter();
+      const point = landing.imported(getViewCenter());
       const object = await readImage(file, point);
       if (cursorChatPrivate.current) keepImages([object]);
       else if (replace) {
@@ -15281,7 +15290,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   async function addCsv(file: File) {
-    const point = getViewCenter();
+    const point = landing.imported(getViewCenter());
     try { createImage(await readLocalFile(() => tableFromCsv(file, point)), point); }
     catch (failure) { setNotice(errorText(failure)); }
   }
@@ -17548,7 +17557,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => createFromPanel({ ...canvasModule.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
-    return canvasPlacement.current?.place({ ...size, contained: true,
+    return canvasPlacement.current?.place({ ...size, contained: true, gathers: true,
       refusal: 'Déposez toute la zone à l’intérieur du canevas.',
       create: origin => {
         if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
@@ -17604,7 +17613,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   };
   const placePdfPages: PlacePdfPages = (pages, corner, beside) => {
-    const { made: placed, show } = landing.land(beside ? corner : landing.unaimed({ ...corner }), at => layPdfPages(pages, at), made => made);
+    const { made: placed, show } = landing.land(beside ? corner : landing.imported({ ...corner }), at => layPdfPages(pages, at), made => made);
     if (placed.some(object => underCover(coverPanels.current, object))) { setNotice(underCoverNotice); return false; }
     if (!canPlacePdfPages || !afterHeld(() => placeScene(async () => ({ objects: placed, textFormats: [] })))) return false;
     show();
@@ -17630,9 +17639,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const trigger = boardToolbar.current?.querySelector<HTMLButtonElement>('[data-tool="images"]');
     if (trigger && toolPanel !== 'images') toggleToolPanel('images', trigger, false);
   };
+  const showSyncedCopy = useRef(() => {});
   const addMindMap = (point: Point) => {
     const root = landing.land(point, at => createMindMapRoot(crypto.randomUUID(), at), node => [node]);
     if (!addMindMapNode(root.made)) return false;
+    root.show();
     setToolPanel(null);
     focusBoardSurface();
     return true;
@@ -17832,7 +17843,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     try {
       const { made: placed } = landing.land(draft.point, at => placeExternalBoardPaste(mode, at, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight),
-        ({ objects }) => draft.frame ? [] : objects);
+        ({ objects }) => objects);
       const { objects: laid, bounds } = placed;
       const objects = mode.kind === 'link-cards' && !draft.frame ? placeInAreas(laid) : laid;
       const operations = objects.map(object => newOperation({ kind: 'create', object }));
@@ -20305,7 +20316,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
               paper={surfaceLook} areas={areas}/>}
           </>}
-          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
+          worldObjects={worldObjects} arriving={arrivingObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
           onOpenCommentPin={boardComments.open} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
           onPlaceComment={boardComments.canPlace ? addComment : undefined}
@@ -20603,7 +20614,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (restoreFocus) photoMenu.focus({ preventScroll: true });
           }}/>}
           {toolPanel === 'images' && <ImagesPanel objects={objects} accountId={user.id} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
-            drop={files => { setToolPanel(null); void dropLocalImages(files, getViewCenter()); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
+            drop={files => { setToolPanel(null); void dropLocalImages(files, landing.imported(getViewCenter())); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tableChoiceAvailable} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
@@ -20858,7 +20869,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     <input type="file" ref={fileInput} accept={attachmentAccept} multiple hidden aria-hidden="true" onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
-      if (files.length) addLocalFiles.current(files, getViewCenter());
+      if (files.length) addLocalFiles.current(files, landing.imported(getViewCenter()));
     }}/>
     <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
@@ -20869,7 +20880,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (replacement && files.length > 1) setNotice('Choisissez une seule image pour remplacer celle-ci.');
       else if (files.length === 1) void addLocalImage(files[0], replacement);
       else if (!workshopToolAllowed('images')) setNotice(workshopToolUnavailable);
-      else addImageBatch.current(files, getViewCenter());
+      else addImageBatch.current(files, landing.imported(getViewCenter()));
     }}/>
     <input type="file" ref={csvInput} data-testid="board-csv-file" accept=".csv,text/csv" hidden onChange={event => {
       const file = event.currentTarget.files?.[0];
@@ -20894,7 +20905,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </Dialog>}
     {dialog === 'excel-grid' && canEdit && <Dialog title="Importer un classeur Excel" icon="upload" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {ExcelGridImport ? <ExcelGridImport center={getViewCenter} close={() => setDialog(null)} insert={object => {
-        const { made, show } = landing.land(getViewCenter(), at => centredOn(object, at), table => [table]);
+        const { made, show } = landing.land(landing.imported(getViewCenter()), at => centredOn(object, at), table => [table]);
         if (!createObjects([made])) return false;
         show();
         return true;
@@ -20976,7 +20987,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         getViewCenter={getViewCenter} onPlacePdfPages={placePdfPages}
         onPlaceFile={(attachmentId, name) => {
           const { w, h } = tileSize(fileFormat({ attachmentId, text: name }).kind);
-          const { made: center, show } = landing.room(getViewCenter(), w, h);
+          const { made: center, show } = landing.room(landing.imported(getViewCenter()), w, h);
           const object: BoardObject = { id: crypto.randomUUID(), type: 'video', attachmentId, text: name, x: center.x - w / 2, y: center.y - h / 2, w, h };
           // Retenue ou partie, la demande ferme sa fenêtre : un second clic poserait un second fichier.
           if (afterHeld(() => {
@@ -21290,10 +21301,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </Dialog>}
     {dialog === 'synced-copy' && canInsertSyncedCopy && <Dialog title="Insérer une copie liée" icon="link" restoreFocus={syncedPrefill ? undefined : boardOptionsButton.current}
       onClose={() => { setSyncedPrefill(undefined); setDialog(null); }}>
-      <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={() => landing.room(getViewCenter(), 180, 110).made} insert={insertSyncedCopy}
+      <SyncedCopyForm key={`${board.role}:${sync.draftScope}`} initialLink={syncedPrefill} getCenter={() => {
+        const { made, show } = landing.room(getViewCenter(), 180, 110);
+        showSyncedCopy.current = show;
+        return made;
+      }} insert={insertSyncedCopy}
         close={() => { setSyncedPrefill(undefined); setDialog(null); }} done={() => {
         setSyncedPrefill(undefined);
         setDialog(null);
+        showSyncedCopy.current();
         setNotice('Copie liée ajoutée.');
       }}/>
     </Dialog>}

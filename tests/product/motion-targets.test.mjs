@@ -79,7 +79,7 @@ test('un verrou posé ou une étape recouvrante arrêtent un geste léger au plu
   f.write('n5', { locked: false });
   assert.equal(f.shows({ ids: f.ids }, 500), true);
   f.write('n5', { x: 200 });
-  assert.equal(f.shows({ ids: f.ids }, 750), false);
+  assert.equal(f.shows({ ids: f.ids }, 510), false, 'glissé sous une étape masquée, il disparaît aussitôt');
   f.db.exec(`UPDATE board_objects SET deleted = 1 WHERE id = 'n6'`);
   assert.equal(f.shows({ ids: ['n6'] }, 760), false, 'une suppression se voit tout de suite');
 });

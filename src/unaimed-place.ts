@@ -13,9 +13,11 @@ const backdropScale = 4;
 /**
  * Coin où poser un contenu ajouté sans viser : à côté de ce qui est déjà là. Une zone libre se remplit, une grande image de fond aussi ;
  * une liaison ne retient pas la place que son cadre entoure. `zones` : ce que l’on pose est une zone, qui n’en recouvre pas une autre.
+ * `gathers` : une zone ou une grille prend les post-it qu’elle recouvre, elle ne les évite pas. La zone d’atelier imposée contient forcément l’ajout.
+ * `apart` : un fichier importé n’entre dans aucune zone ni aucun tableau, même plus grands que la vue.
  */
-export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, covers = [] }:
-  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; covers?: readonly BoardObject[] } = {}): Point {
+export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view, limit, spacing = 0, zones = false, gathers = false, apart = false, covers = [] }:
+  { view?: Place; limit?: Place; spacing?: number; zones?: boolean; gathers?: boolean; apart?: boolean; covers?: readonly BoardObject[] } = {}): Point {
   const taken: Place[] = covers.map(shownPlace);
   let zone: Place | undefined;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2, w: 0, h: 0 };
@@ -24,8 +26,13 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
     const raw = shownPlace(object);
     const place = { x: Math.min(raw.x, raw.x + raw.w), y: Math.min(raw.y, raw.y + raw.h), w: Math.abs(raw.w), h: Math.abs(raw.h) };
     const open = object.type === 'frame' && !isGridArea(object);
-    if (open && !zones) {
+    if (open && !zones && !apart) {
       if (!object.locked && holds(place, middle) && (!zone || place.w * place.h < zone.w * zone.h)) zone = place;
+      continue;
+    }
+    if (object.type === 'frame' && limit && holds(place, limit) || gathers && object.type === 'sticky') continue;
+    if (apart && (open || object.type === 'table' || isGridArea(object))) {
+      taken.push(place);
       continue;
     }
     if (view && holds(place, view) || object.locked && !open && place.w * place.h >= backdropScale * box.w * box.h) continue;

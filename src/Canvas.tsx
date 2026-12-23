@@ -4324,8 +4324,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
-  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, zones?: boolean) {
-    return unaimedPlace(orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, covers: current.current.worldObjects });
+  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
+    const { arriving } = current.current;
+    return unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
   }
 
   /**
@@ -6120,7 +6121,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6134,7 +6135,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const limit = navigationFrame ?? (contained ? canvasBounds : activeBoardBounds());
-    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, contained);
+    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, { zones: contained, gathers });
     if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
       if (commit) onInteractionError?.(refusal);
       return;

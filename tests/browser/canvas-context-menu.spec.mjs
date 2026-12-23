@@ -879,7 +879,10 @@ test('the title shortcut opens native text at the center without interrupting an
   await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text))
     .toEqual(['Ordre du jour', 'Préparer les notes']);
   const paragraph = (await snapshot(page, boardId)).objects.find(object => object.text === 'Préparer les notes');
-  expect(paragraph).toMatchObject({ type: 'text', x: -250, y: -33.5, w: 500, h: 67, fontSize: 46 });
+  // Le titre tient déjà le centre : le texte se pose juste à côté.
+  expect(paragraph).toMatchObject({ type: 'text', x: -250, w: 500, h: 67, fontSize: 46 });
+  expect(Math.abs(paragraph.y + 33.5)).toBeGreaterThanOrEqual(74);
+  expect(Math.abs(paragraph.y + 33.5)).toBeLessThan(110);
   expect(paragraph.fontWeight).toBeUndefined();
 });
 

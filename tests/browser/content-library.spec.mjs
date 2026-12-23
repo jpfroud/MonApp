@@ -524,14 +524,17 @@ test('rien ne se pose sous une étape masquée du plan', async ({ page }) => {
   await open(page, board.id);
   await openLibrary(page);
   await tile(page, 'Persona').click();
-  await expect(page.getByRole('status').filter({ hasText: 'Rien ne peut être ajouté ici tant que cette étape est masquée.' })).toBeVisible();
-  expect(await textsOf(page, board.id)).toEqual(['Décision']);
+  // Sans viser, le contenu se range à côté de l’étape masquée, jamais dessous.
+  await expect.poll(() => textsOf(page, board.id)).toEqual(['Décision', 'Persona']);
+  const outside = (await objectsOf(page, board.id)).find(({ text }) => text === 'Persona');
+  expect(outside.frameParentId ?? null).toBe(null);
+  expect(outside.x >= area.x + area.w || outside.x + outside.w <= area.x || outside.y >= area.y + area.h || outside.y + outside.h <= area.y).toBe(true);
   await board.cover('reveal', area);
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(0);
   await openLibrary(page);
   await tile(page, 'Persona').click();
-  await expect.poll(() => textsOf(page, board.id)).toEqual(['Décision', 'Persona']);
-  expect((await objectsOf(page, board.id)).find(({ text }) => text === 'Persona').frameParentId).toBe(area.id);
+  await expect.poll(() => textsOf(page, board.id)).toEqual(['Décision', 'Persona', 'Persona']);
+  expect((await objectsOf(page, board.id)).find(({ id, text }) => text === 'Persona' && id !== outside.id).frameParentId).toBe(area.id);
 });
 
 test('un contenu que l’on retire ne reçoit plus la frappe, sans attendre le serveur', async ({ page }) => {

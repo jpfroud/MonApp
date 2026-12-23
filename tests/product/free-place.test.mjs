@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { freePlace } from '../../src/free-place.ts';
+import { placeInGrid } from '../../src/actions/create-many.ts';
+import { createUnaimedLanding } from '../../src/use-unaimed-landing.ts';
+import { unaimedPlace } from '../../src/unaimed-place.ts';
 
 const box = (x, y, w = 100, h = 100) => ({ x, y, w, h });
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -35,7 +38,9 @@ test('la zone où l’on ajoute passe avant la vue, et la vue avant le reste', (
 test('le canevas limité retient l’ajout ; plein, il le décale', () => {
   const limit = box(0, 0, 500, 100);
   assert.deepEqual(freePlace(box(200, 0), [box(150, 0, 300, 100)], { limit }), { x: 26, y: 0 });
-  assert.deepEqual(freePlace(box(200, 0), [box(200, 0), box(0, 0, 500, 100)], { limit }), { x: 224, y: 24 });
+  assert.deepEqual(freePlace(box(200, 0), [box(200, 0), box(0, 0, 500, 100)], { limit }), { x: 224, y: 0 });
+  // Demandée hors du canevas, la place y revient.
+  assert.deepEqual(freePlace(box(450, -30), [limit], { limit }), { x: 400, y: 0 });
 });
 
 test('la grille aimantée garde ses pas', () => {
@@ -63,4 +68,36 @@ test('la place trouvée est la plus proche, et un tableau très rempli répond v
   const found = freePlace(box(0, 0), crowd, { view: box(-5500, -5500, 11_000, 11_000) });
   assert.ok(!crowd.some(other => overlaps({ ...box(0, 0), ...found }, other)));
   assert.ok(performance.now() - started < 1500);
+});
+
+test('un import évite zones et tableaux, même plus grands que la vue ; un autre ajout remplit la zone', () => {
+  const view = box(-300, -300, 600, 600);
+  const area = { id: 'z', type: 'frame', text: '', ...box(-1000, -1000, 2000, 2000) };
+  const table = { id: 't', type: 'table', text: '', locked: true, ...box(-400, -400, 800, 800) };
+  const wanted = box(-50, -50);
+  assert.deepEqual(unaimedPlace([area], wanted, { view }), { x: -50, y: -50 });
+  for (const objects of [[area], [table], [area, table]]) {
+    const place = { ...wanted, ...unaimedPlace(objects, wanted, { view, apart: true }) };
+    for (const object of objects) assert.ok(!overlaps(place, object));
+  }
+  // Dans la zone d’atelier imposée, l’import reste dedans, à côté du tableau.
+  const held = { ...wanted, ...unaimedPlace([area, table], wanted, { view, limit: box(-1000, -1000, 2000, 2000), apart: true }) };
+  assert.ok(!overlaps(held, table) && held.x >= -1000 && held.y >= -1000 && held.x <= 900 && held.y <= 900);
+});
+
+test('un lot ramené dans le canevas se pose quand même à la place trouvée', () => {
+  const limit = box(0, 0, 2000, 900);
+  const scene = [{ id: 'p', type: 'rect', text: '', ...box(1300, 100, 700, 700) }];
+  const landing = createUnaimedLanding(() => ({ objects: () => scene, covers: () => [], view: () => limit, limit: () => limit, spacing: () => 0, show: () => {} }));
+  const notes = Array.from({ length: 9 }, (_, index) => ({ id: `n${index}`, type: 'sticky', text: '', ...box(0, 0, 200, 200) }));
+  const lay = point => landing.land(point, at => placeInGrid(notes, at, limit), ({ objects }) => objects).made.objects;
+  for (const note of lay(landing.unaimed({ x: 1900, y: 450 }))) assert.ok(!overlaps(note, scene[0]) && note.x >= 0 && note.x + note.w <= 2000);
+  // Un point visé garde sa place, même occupée.
+  assert.ok(lay({ x: 1650, y: 450 }).some(note => overlaps(note, scene[0])));
+});
+
+test('une grille recouvre les post-it qu’elle range, pas les autres objets', () => {
+  const wanted = box(0, 0, 400, 400);
+  assert.deepEqual(unaimedPlace([{ id: 'n', type: 'sticky', text: '', ...box(50, 50) }], wanted, { zones: true, gathers: true }), { x: 0, y: 0 });
+  assert.notDeepEqual(unaimedPlace([{ id: 'r', type: 'rect', text: '', ...box(50, 50) }], wanted, { zones: true, gathers: true }), { x: 0, y: 0 });
 });

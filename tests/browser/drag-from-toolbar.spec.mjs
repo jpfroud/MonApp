@@ -99,6 +99,9 @@ test('le dernier objet choisi avec un outil est celui que l’on glisse ensuite'
   await button(panel(page, 'Tableaux et zones'), 'Zone libre').click();
   await page.keyboard.press('Escape');
   const area = await added(5);
+  // Faute de place dans la vue, la zone s’est posée plus loin et la vue l’a suivie : le glisser se mesure à 100 %.
+  await page.keyboard.press('Control+Alt+Digit0');
+  await expect(button(page, 'Tableaux et zones')).toBeVisible();
   await pull(page, 'Tableaux et zones', at(-250, 170));
   await drop(page, at(-250, 170), [area.w, area.h]);
   await expect(editor(page)).toHaveValue('Zone');
