@@ -107,7 +107,7 @@ Livré : T19 en entier et la moitié « plan et présentation » de T18. T18 res
 
 Réellement passés, le 23 décembre 2026 :
 
-- **Après la dernière fusion** : types, construction, 143 essais produit sur le plan, le rideau, les grilles, les commentaires et les visiteurs, 140 réussis et 3 ignorés ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi.
+- **Sur la fusion `78e54b56`** : types, construction, 143 essais produit sur le plan, le rideau, les grilles, les commentaires et les visiteurs, 140 réussis et 3 ignorés ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi. Fusion suivante, `11e8501a` : types, construction et 89 essais du rideau, de la bibliothèque et des visiteurs, tous réussis. Depuis, types et construction seulement.
 - **Avant la fusion, sur `e81d56fa`**, 20 fichiers de parcours : Chromium 184 réussis et 1 échec corrigé (23 fichiers) ; Firefox 167 réussis, aucun échec ; WebKit 162 réussis et 5 échecs. Rejoués seuls, quatre des cinq passent, dont un essai corrigé ; `visitor-contribution:644` dépasse encore son délai à la fermeture des pages.
 - **Suite produit complète** : 2 340 réussis sur 2 402 au premier envoi, 61 ignorés, 1 échec d’un autre lot corrigé depuis. Sur `bc2bc59a`, elle a été arrêtée par la pause à 1 577 réussis et aucun échec.
 - **Écrans regardés** : Partager à 1440 et 390 px, présentation à 1440, 1200 et 390, plan à 1440 et 390, versions, journal et rideau du visiteur à 1440.
