@@ -40,7 +40,7 @@ test('the inbox clears stale excerpts when paging or updating finds access chang
 
   await page.goto('/');
   const activity = page.getByRole('button', { name: /^Activité/ });
-  await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
+  await expect(activity).toHaveAccessibleName('Activité : 1 notification non lue');
   await activity.click();
   const inbox = page.getByRole('dialog', { name: 'Activité' });
   await expect(inbox.getByText(first.snippet)).toBeVisible();

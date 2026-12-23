@@ -142,6 +142,7 @@ import { forgetBoardIntent, rememberBoardIntent, takeBoardIntent } from './shari
 import { enterBoard } from './sharing/enter-board';
 import ShareDialog from './sharing/ShareDialog';
 import { AccessNotices as AccessNoticeList } from './account/AccessNotices';
+import SpaceRequestNotices from './account/SpaceRequestNotices';
 import AccountProfile from './account/AccountProfile';
 import { byPeriod, formatMoment } from './account/inbox-periods';
 import { markAnswersSeen, waitingNotices } from './account/seen-answers';
@@ -675,7 +676,7 @@ interface InboxControls {
   unread: number;
   revision: number;
   refresh: () => void;
-  setUnread: (page: Pick<InboxPage, 'unreadCount' | 'accessRequests'>) => void;
+  setUnread: (page: Pick<InboxPage, 'unreadCount' | 'accessRequests' | 'spaceRequests'>) => void;
   /** Tableaux de cette personne où quelqu’un demande un accès. */
   requestedBoards: ReadonlySet<string>;
   /** Sans connexion en direct, la cloche se relit d’elle-même. */
@@ -1072,9 +1073,9 @@ export default function App() {
   const activeInboxUser = useRef(inboxUserId);
   activeInboxUser.current = inboxUserId;
   const [requestedBoards, setRequestedBoards] = useState<ReadonlySet<string>>(new Set());
-  const setInboxUnread = useCallback(({ unreadCount, accessRequests }: Pick<InboxPage, 'unreadCount' | 'accessRequests'>) => {
+  const setInboxUnread = useCallback(({ unreadCount, accessRequests, spaceRequests }: Pick<InboxPage, 'unreadCount' | 'accessRequests' | 'spaceRequests'>) => {
     if (activeInboxUser.current !== inboxUserId || !inboxUserId) return;
-    setUnread(unreadCount + waitingNotices(inboxUserId, accessRequests));
+    setUnread(unreadCount + waitingNotices(inboxUserId, accessRequests) + (spaceRequests?.length ?? 0));
     const next = new Set(accessRequests?.received.map(item => item.boardId));
     setRequestedBoards(current => current.size === next.size && [...next].every(id => current.has(id)) ? current : next);
   }, [inboxUserId]);
@@ -1143,7 +1144,7 @@ export default function App() {
   }
 
   const inbox: InboxControls = { accountId: user?.id ?? '', unread, revision: inboxRevision, refresh: refreshInbox, setUnread: setInboxUnread, requestedBoards, interval: inboxInterval, onUser: setUser, openBoard,
-    open: item => item.kind === 'card-assignment' ? openBoard(item.boardId, undefined, item.objectId) : openBoard(item.boardId, item.commentId) };
+    open: item => item.kind === 'card-assignment' ? openBoard(item.boardId, undefined, item.objectId) : openBoard(item.boardId, item.commentId ?? undefined) };
 
   const endCurrentSession = useCallback(() => {
     if (identityUserId) forgetDraftKey(identityUserId);
@@ -21679,7 +21680,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 }
 
 function InboxButton({ unread, open }: { unread: number; open: () => void }) {
-  const label = unread ? `Activité (${unread} ${unread === 1 ? 'notification non lue' : 'notifications non lues'})` : 'Activité';
+  const label = unread ? `Activité : ${unread} ${unread === 1 ? 'notification non lue' : 'notifications non lues'}` : 'Activité';
   return <button type="button" className="icon-button inbox-trigger" aria-label={label} title={label} aria-haspopup="dialog" onClick={open}>
     <Icon name="bell"/>{unread > 0 && <span className="inbox-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
   </button>;
@@ -21688,6 +21689,7 @@ function InboxButton({ unread, open }: { unread: number; open: () => void }) {
 const inboxDescriptions: Record<InboxNotification['kind'], string> = {
   mention: 'vous a mentionné', 'board-mention': 'a mentionné le tableau', 'thread-reply': 'a répondu à un fil que vous suivez',
   'board-comment': 'a ouvert un fil sur un tableau que vous suivez', 'card-assignment': 'vous a attribué une carte',
+  'board-entered': 'a ouvert votre tableau pour la première fois', 'invitation-used': 'a rejoint votre tableau par votre invitation', facilitator: 'vous confie l’animation de ce tableau',
 };
 
 function notificationAccountUnavailable(failure: unknown) {
@@ -21769,9 +21771,10 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       setPage(previous => previous && {
         ...result,
         accessRequests: previous.accessRequests,
+        spaceRequests: previous.spaceRequests,
         notifications: [...previous.notifications, ...result.notifications.filter(item => !previous.notifications.some(row => row.id === item.id))],
       });
-      setUnread({ unreadCount: result.unreadCount, accessRequests: page.accessRequests });
+      setUnread({ unreadCount: result.unreadCount, accessRequests: page.accessRequests, spaceRequests: page.spaceRequests });
     } catch (failure) {
       if (signal.aborted) return;
       const cursorChanged = failure instanceof ApiRequestError && failure.status === 409;
@@ -21791,7 +21794,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     try {
       const result = await request<{ notification: InboxNotification; unreadCount: number }>(`/notifications/${encodeURIComponent(item.id)}`,
         'PATCH', { read }, undefined, { 'X-MonApp-Account': accountId });
-      setUnread({ unreadCount: result.unreadCount, accessRequests: page?.accessRequests });
+      setUnread({ unreadCount: result.unreadCount, accessRequests: page?.accessRequests, spaceRequests: page?.spaceRequests });
       setPage(previous => previous && {
         ...previous,
         unreadCount: result.unreadCount,
@@ -21827,8 +21830,9 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     <InboxAssignmentPreferences accountId={inbox.accountId} request={request}/>
     {!page && !error && <p className="muted" role="status">Chargement de l’activité…</p>}
     {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>Réessayer</button></div>}
-    {page?.notifications.length === 0 && !page.accessRequests && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
+    {page?.notifications.length === 0 && !page.accessRequests && !page.spaceRequests && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
     <div className="inbox-groups">
+    <SpaceRequestNotices requests={page?.spaceRequests} close={close}/>
     <AccessNoticeList notices={page?.accessRequests} accountId={accountId} request={request} changed={refresh} openBoard={boardId => {
       if (inbox.openBoard(boardId)) close();
       else setError('Attendez la fin de la synchronisation du tableau ouvert.');

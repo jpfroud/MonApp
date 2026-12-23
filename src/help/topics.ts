@@ -41,6 +41,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
+          'Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',

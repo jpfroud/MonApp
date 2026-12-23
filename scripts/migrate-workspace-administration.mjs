@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { inspectVisitorOptionsMigration, inspectWorkspaceAdministrationMigration, installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../server/store.mjs';
+import { inspectSpaceOpeningsMigration, inspectVisitorOptionsMigration, inspectWorkspaceAdministrationMigration, installSpaceOpeningsMigration, installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../server/store.mjs';
 import { backupMonApp } from './backup.mjs';
 
 function verifyDatabase(path, requireWal) {
@@ -15,7 +15,8 @@ function verifyDatabase(path, requireWal) {
     if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
       throw new Error('La base SQLite ne passe pas le contrôle d’intégrité.');
     }
-    const complete = hasAdministration && inspectVisitorOptionsMigration(db, { requireWal }).hasVisitorOptions;
+    const complete = hasAdministration && inspectVisitorOptionsMigration(db, { requireWal }).hasVisitorOptions
+      && inspectSpaceOpeningsMigration(db, { requireWal }).hasSpaceOpenings;
     db.exec('COMMIT');
     return complete;
   } finally { db.close(); }
@@ -32,9 +33,9 @@ export async function migrateWorkspaceAdministration(database, backup, { legacyD
   const db = new DatabaseSync(source);
   try {
     db.exec('PRAGMA busy_timeout = 2500; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;');
-    // Deux contrats, une commande : une base qui porte déjà le premier ne reçoit que le second.
-    const administration = installWorkspaceAdministrationMigration(db);
-    return { migrated: installVisitorOptionsMigration(db) || administration };
+    // Trois contrats, une commande, chacun dans sa transaction : une base qui porte déjà les premiers ne reçoit que la suite.
+    const installed = [installWorkspaceAdministrationMigration, installVisitorOptionsMigration, installSpaceOpeningsMigration].map(install => install(db));
+    return { migrated: installed.includes(true) };
   } finally { db.close(); }
 }
 
@@ -45,5 +46,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   process.umask(0o007);
   const { migrated } = await migrateWorkspaceAdministration(values.db, values.backup, { legacyDrained: values['legacy-drained'], rollbackReady: values['rollback-ready'] });
-  console.log(migrated ? 'Administration avancée et réglages des visiteurs activés après sauvegarde vérifiée.' : 'Administration avancée et réglages des visiteurs déjà activés.');
+  console.log(migrated ? 'Administration avancée, réglages des visiteurs et espaces à rejoindre installés après sauvegarde vérifiée.' : 'Administration avancée, réglages des visiteurs et espaces à rejoindre déjà installés.');
 }

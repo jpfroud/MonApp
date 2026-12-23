@@ -299,13 +299,19 @@ export type InboxNotification = {
 } & (
   | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null; position?: Point }
   | { kind: 'card-assignment'; commentId: null; objectId: string }
+  | { kind: 'board-entered' | 'invitation-used' | 'facilitator'; commentId: null; objectId: null }
 );
 
 export interface ReceivedRequest { id: string; boardId: string; boardName: string; requestedRole: Exclude<Role, 'owner'>; requester: { name: string; email: string }; createdAt: string }
 export interface AcceptedRequest { id: string; boardId: string; boardName: string; role: Role; decidedAt: string }
 export interface AccessNotices { received: ReceivedRequest[]; accepted: AcceptedRequest[] }
 
+/** Demandes à trancher dans un espace que l’on administre : un nombre, sans nom. */
+export interface SpaceRequests { organizationId: string; organizationName: string; count: number }
+
 export interface InboxPage {
+  /** Absent sans demande, ou sans l’option des espaces à rejoindre. */
+  spaceRequests?: SpaceRequests[];
   /** Absent sans demande, au-delà de la première page, ou d’un serveur plus ancien. */
   accessRequests?: AccessNotices;
   notifications: InboxNotification[];

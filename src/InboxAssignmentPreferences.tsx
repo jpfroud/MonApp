@@ -3,11 +3,14 @@ import type { ApiRequest } from './model';
 import './inbox-assignment-preferences.css';
 
 type Props = { accountId: string; request: ApiRequest };
-type Preferences = { cardAssignments: boolean };
+export type NotificationKind = 'mention' | 'thread-reply' | 'board-comment' | 'board-entered' | 'invitation-used' | 'facilitator';
+/** `choices` manque quand l’installation ne propose pas de couper chaque type d’avis. */
+type Preferences = { cardAssignments: boolean; choices?: Record<NotificationKind, boolean> };
+type Change = { cardAssignments: boolean } | { kind: NotificationKind; enabled: boolean };
 type PreferenceState =
   | { phase: 'loading' }
-  | { phase: 'ready'; cardAssignments: boolean; saved: boolean }
-  | { phase: 'saving'; cardAssignments: boolean }
+  | Preferences & { phase: 'ready'; saved: boolean }
+  | Preferences & { phase: 'saving' }
   | { phase: 'error'; message: string };
 
 /** Préférence « cartes attribuées », lue et changée sur le serveur ; partagée par la cloche et les réglages du compte. */
@@ -16,7 +19,7 @@ export function useAssignmentPreference({ accountId, request }: Props) {
   const [readAttempt, setReadAttempt] = useState(0);
   const active = useRef<AbortController | null>(null);
 
-  const exchange = useCallback(async (method: 'GET' | 'PUT', body?: Preferences) => {
+  const exchange = useCallback(async (method: 'GET' | 'PUT', body?: Change) => {
     const controller = new AbortController();
     active.current = controller;
     try {
@@ -26,7 +29,7 @@ export function useAssignmentPreference({ accountId, request }: Props) {
       });
       if (controller.signal.aborted) return;
       if (typeof result?.cardAssignments !== 'boolean') throw new Error('Invalid activity preferences');
-      setState({ phase: 'ready', cardAssignments: result.cardAssignments, saved: method === 'PUT' });
+      setState({ phase: 'ready', cardAssignments: result.cardAssignments, choices: result.choices, saved: method === 'PUT' });
     } catch {
       if (controller.signal.aborted) return;
       setState({
@@ -47,14 +50,16 @@ export function useAssignmentPreference({ accountId, request }: Props) {
     };
   }, [exchange, readAttempt]);
 
-  function save(cardAssignments: boolean) {
+  function change(next: Change) {
     if (state.phase !== 'ready' || active.current) return;
-    setState({ phase: 'saving', cardAssignments: state.cardAssignments });
-    void exchange('PUT', { cardAssignments });
+    setState({ phase: 'saving', cardAssignments: state.cardAssignments, choices: state.choices });
+    void exchange('PUT', next);
   }
+  const save = (cardAssignments: boolean) => change({ cardAssignments });
+  const choose = (kind: NotificationKind, enabled: boolean) => change({ kind, enabled });
 
   const retry = () => { setState({ phase: 'loading' }); setReadAttempt(value => value + 1); };
-  return { state, save, retry };
+  return { state, save, choose, retry };
 }
 
 function AssignmentPreference(props: Props) {
