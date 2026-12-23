@@ -6,6 +6,7 @@ import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
+import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
@@ -887,7 +888,11 @@ export interface CanvasProps {
   containerNavigationScope?: string;
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
   onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
-  onAnnounceObject?: (object?: BoardObject, content?: boolean) => void;
+  /** `contents` : objets d’une zone. `rank` : place dans le parcours au clavier. */
+  onAnnounceObject?: (object?: BoardObject, spoken?: { whole?: boolean; selection?: ReadonlyArray<BoardObject>; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number }; outside?: boolean }) => void;
+  /** Type d’objet choisi avec Alt+↑ ou Alt+↓ ; aucun quand le parcours les prend tous. */
+  keyboardKind?: WalkedKind;
+  onKeyboardKind?: (kind?: WalkedKind) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

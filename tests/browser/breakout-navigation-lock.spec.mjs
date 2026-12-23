@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, searchChoice, setCanvasWheelMode,
   showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { announced } from './announcement-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée à la zone du groupe.', { exact: true });
@@ -205,9 +206,12 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await canvas(editor).press('Alt+ArrowDown');
     await expect(assigned).toHaveClass('is-selected');
     await canvas(editor).press('Alt+KeyD');
-    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText('Zone · ' + first.text);
+    await expect(editor.getByTestId('canvas-object-announcement')).toHaveText(announced('Zone', first.text));
     await expect(canvas(editor)).toBeFocused();
     expect(viewFits(wire.latest(), first, initialScreen)).toBe(true);
+    // La première fois, Échap rend tous les types au parcours ; la seconde, il désélectionne.
+    await canvas(editor).press('Escape');
+    await expect(assigned).toHaveClass('is-selected');
     await canvas(editor).press('Escape');
     await expect(assigned).not.toHaveClass('is-selected');
     const point = await centerOfCanvas(editor);

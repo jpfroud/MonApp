@@ -255,7 +255,7 @@ test('le dessin remplace les barres par la sienne, et « Terminer le dessin » l
   const { at, scene } = await setup(page);
   const bars = [page.locator('.board-toolbar'), page.locator('.board-identity')];
   for (const shown of bars) await expect(shown).toBeVisible();
-  await button(page, 'Dessiner (P)').click();
+  await button(page, 'Dessiner (D)').click();
   const tools = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
   await expect(tools).toBeVisible();
   for (const shown of bars) await expect(shown).toBeHidden();

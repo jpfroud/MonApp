@@ -220,6 +220,10 @@ import { countBoards, filterRooms, homeSections, matchesBoard, openedFirst, open
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
 import { isBackToBoard } from './keyboard/back-to-board';
+import { describeObject, describeSelection, listKinds, readWhole, spokenTypes } from './keyboard/describe-object';
+import KindChip from './keyboard/KindChip';
+import type { WalkedKind } from './keyboard/kind-walk';
+import { useFocusReturn } from './keyboard/use-focus-return';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -3374,15 +3378,8 @@ function outlineObjectLabel(object: BoardObject) {
 
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return 'Aucun objet accessible dans cette vue.';
-  const counts = new Map<string, number>();
-  for (const object of objects) {
-    const label = objectLabels[object.type];
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  const details = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
-    .format([...counts.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([label, count]) => `${label} (${count})`));
   const total = objects.length === 1 ? '1 objet accessible' : `${objects.length} objets accessibles`;
-  return `${total} dans cette vue. ${details}.`;
+  return `${total} dans cette vue. ${listKinds(objects)}.`;
 }
 
 const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
@@ -4298,6 +4295,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
+  const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
   const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
@@ -7698,6 +7696,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  useFocusReturn(focusBoardSurface);
   /** Ferme une fenêtre et rend le focus au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps. */
   const closeToBoard = useCallback((close: () => void) => {
     flushSync(close);
@@ -11179,6 +11178,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const addPlanningCard = offered('content') ? createPlanningCard : undefined;
 
   const cardLookup = useMemo(() => ({ get: (id: string) => getProjectedObject(sync, id) }), [sync]);
+  /** Pour montrer ou lire une carte : une source placée sous une étape masquée ne livre pas son contenu. */
+  const shownCards = useMemo(() => ({ get: (id: string) => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id) }), [coveredSteps, sync]);
 
   function placeCardMirror(object: BoardObject) {
     const current = cardLookup.get(object.id);
@@ -12536,7 +12537,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(`Terminez la saisie en cours avant d’ajouter ${label}.`);
       return;
     }
-    const spacing = grid.snap && grid.style !== 'none' && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const spacing = grid.snap && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
     let object = canvasModule.createCanvasObjectAt(point, variant, spacing);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (centered && variant !== 'line') {
@@ -12699,6 +12700,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if ((!desktopOutlineOpen || canvasFocused) && !isPlacementControl(event.target)) removeSelected();
         return;
       }
+      if (event.key === 'Escape' && walkedKind) {
+        setWalkedKind(undefined);
+        setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: 'Tous les objets.' }));
+        return;
+      }
       if (event.key === 'Escape') { resumeNavigation(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
       if (event.key === '?') {
         event.preventDefault();
@@ -12729,7 +12735,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, canvasOnlyActive, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
     desktopOutlineOpen, dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
     onSelection, openCursorChat, openOutline, openQuickDestination, openShortcuts, panel, performRedo, performUndo, quickDestinationTarget, removeSelected,
-    resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
+    resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed, walkedKind]);
 
   useEffect(() => {
     if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand' && chosenTool !== 'comment') setTool('select');
@@ -13121,7 +13127,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (selectionOnly && !chosen.length) return;
     const boardObjects = projectObjects(sync);
     const content = selectionOnly ? withoutCovered(frameContentSelection(boardObjects, chosen.map(object => object.id)), coveredSteps.hidden)
-      .map(object => resolveCardMirror(object, cardLookup)) : boardObjects;
+      .map(object => resolveCardMirror(object, shownCards)) : boardObjects;
     void downloadTextCsv(content, selectionOnly ? 'selection' : undefined);
   }
 
@@ -15811,7 +15817,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function insertContextSticky(point: Point) {
-    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const spacing = grid.snap ? visibleGridSpacing(viewCenter.current.zoom) : 0;
     const { w, h } = defaultStickyDimensions;
     const note = canvasModule.createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing);
     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: note }))) return;
@@ -16479,9 +16485,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
       { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
         icon: <Icon name={gridVisible ? 'check' : 'boards'} size={16}/>, run: toggleGrid },
-      { group: 'Affichage', label: 'Aligner sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
-        disabled: !gridVisible, icon: <Icon name={gridVisible && grid.snap ? 'check' : 'move'} size={16}/>,
-        run: () => changeGrid({ ...grid, snap: !grid.snap }) });
+      { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
+        icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
     }
@@ -17631,9 +17636,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const navigationTools: BoardTool[] = [
     { id: 'select', label: 'Sélection', shortcut: 'V', icon: <MousePointer2 size={20}/>,
       active: tool === 'select' && !toolPanel && !temporaryLaser, run: () => pickTool('select') },
-    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser, run: () => pickTool('hand') },
+    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
+      run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
-  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => pickTool(lastDrawingTool.current) }] : [];
   /** Le téléphone propose alors lui-même ses photos ou son appareil. */
   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, run: () => {
@@ -17793,7 +17799,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             disabled={!outlineAvailable || remoteOutline} onClick={event => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(event.currentTarget)}/>
           {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label="Présenter" icon={<PresentationIcon size={20} aria-hidden="true"/>}
             onClick={() => void startPresentation()}/>}
-          <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} onClick={() => togglePanel('comments')}/>
+          <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} expanded={panel === 'comments'} onClick={() => togglePanel('comments')}/>
           <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
         </>}
         <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
@@ -17977,7 +17983,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
               if (!containerNavigationScope || sync.terminal || !getProjectedObject(sync, id)) return false;
-              onSelection([id]);
+              onSelection(voting.joined ? [] : [id]);
               setTool('select');
               if (scoped.announcement) {
                 const text = scoped.announcement;
@@ -17985,16 +17991,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               }
               return true;
             }
-            if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
+            // Le clavier reste au tableau, même quand les propriétés sont ouvertes.
+            const reached = selectAndCenter(id, panel ?? { frame: navigationFrame }, null);
+            // Pendant un vote, rien ne se sélectionne : l’objet atteint est seulement montré et annoncé.
+            if (reached && voting.joined) onSelection([]);
+            if (reached) setTool('select');
+            return reached;
           }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
-          onAnnounceObject={(object, content) => {
-            let text = 'Aucun objet accessible sélectionné.';
+          keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
+          onAnnounceObject={(object, spoken) => {
+            let text = spoken?.selection ? describeSelection(spoken.selection) : 'Aucun objet accessible sélectionné.';
             if (object) {
-              const displayed = resolveCardMirror(object, cardLookup);
-              const type = objectLabel(displayed);
-              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim();
-              text = label && label !== type ? `${type} · ${content ? label : label.slice(0, 120)}` : type;
+              const displayed = resolveCardMirror(object, shownCards);
+              const kind = objectLabel(displayed);
+              const type = spokenTypes[kind] ?? kind;
+              const shown = outlineObjectLabel(displayed);
+              // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
+              const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
+              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? 'Copie liée. Contenu indisponible.'
+                : spoken?.whole ? readWhole(displayed, type, label) : describeObject(displayed, { type, label, ...spoken });
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}
@@ -18034,6 +18050,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
         {following && !presenting && !navigationFrame && <FollowFrame color={peers.find(peer => peer.userId === following.userId)?.color}/>}
         <div className="board-banners">
+          {walkedKind && !presenting && <KindChip walked={walkedKind}/>}
           {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
             place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
             cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}
@@ -18181,10 +18198,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
-             <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
+             <OutlineRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}

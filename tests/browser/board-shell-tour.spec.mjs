@@ -69,7 +69,7 @@ test('les barres gardent leur place et leur ordre, et un seul volet flotte sans 
     'Actions (Ctrl+/)', 'Animer', 'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager', 'Aide', 'Mon compte']);
   expect(await names(page, '.board-toolbar__block:nth-child(1)')).toEqual(['Sélection (V)', 'Déplacer la vue (H)']);
   expect(await names(page, '.board-toolbar__block:nth-child(2)')).toEqual(['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes',
-    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
+    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (D)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
   const canvas = await surface(page).boundingBox();
   const tools = await page.locator('.board-toolbar').boundingBox();
   const people = await page.getByRole('button', { name: 'Anne Coquille (vous)', exact: true }).boundingBox();
@@ -106,7 +106,7 @@ test('sur téléphone, les outils passent en bas et ceux qui débordent rejoigne
   expect(shown.at(-1)).toBe('Plus d’outils');
   await button(page, 'Plus d’outils').click();
   const more = page.getByRole('group', { name: 'Plus d’outils', exact: true });
-  const wanted = ['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes', 'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Importer'];
+  const wanted = ['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes', 'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (D)', 'Importer'];
   const missing = wanted.filter(name => !shown.includes(name));
   expect(missing).not.toEqual([]);
   for (const name of missing) await expect(more.getByRole('button', { name: new RegExp(`^${name.replace(/ \(.*/u, '')}`, 'u') })).toBeVisible();

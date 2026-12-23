@@ -166,6 +166,8 @@ test('un canevas se borne autour du contenu, et un objet sorti du cadre se chois
   // Hors du cadre : un clic choisit le post-it, un clic à côté le lâche sans rien créer.
   await page.mouse.click(...at(3300, 1140));
   await expect(bar).toBeVisible();
+  await canvas.press('Alt+KeyD');
+  await expect(page.getByTestId('canvas-object-announcement')).toHaveText(/^Post-it(?:, couleur [^.]+)?\. Sorti\. .+ Hors du canevas\.$/u);
   await page.mouse.click(...at(3300, 1330));
   await expect(bar).toHaveCount(0);
   await page.mouse.dblclick(...at(3300, 1330));

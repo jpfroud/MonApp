@@ -57,7 +57,9 @@ test('the shared board surface updates live and round-trips while grid settings 
     await expect(readerDialog.getByRole('button', { name: 'Brume', exact: true })).toBeDisabled();
     await expect(grid(readerDialog)).toHaveValue('dots');
     await grid(readerDialog).selectOption('none');
-    await expect(snap(readerDialog)).toBeDisabled();
+    // Masquer la grille n’empêche pas de s’y aligner.
+    await expect(snap(readerDialog)).not.toBeChecked();
+    await snap(readerDialog).check();
 
     const editorDialog = await appearance(editor);
     await expect(grid(editorDialog)).toHaveValue('dots');
@@ -73,6 +75,7 @@ test('the shared board surface updates live and round-trips while grid settings 
     await expect(stage(reader)).toHaveCSS('background-color', nightColor);
     await appearance(reader);
     await expect(grid(readerDialog)).toHaveValue('none');
+    await expect(snap(readerDialog)).toBeChecked();
     await expect(grid(editorDialog)).toHaveValue('dots');
     const after = await snapshot(page, id);
     expect(after.board.background).toBe('night');

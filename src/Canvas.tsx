@@ -84,6 +84,7 @@ import { serializeTableText } from './table';
 import { layoutTable, rangesMeet, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
+import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
@@ -148,7 +149,7 @@ const spacingCursor: Record<SpacingAxis, string> = { x: 'ew-resize', y: 'ns-resi
 const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
-type ObjectNavigationStep = { direction: 'previous' | 'next' | 'first' | 'last'; byType?: true };
+type ObjectNavigationStep = { direction: WalkStep; byType?: true };
 const readingModes = {
   layers: { next: 'position', announcement: 'Ordre de lecture par calque.' },
   position: { next: 'creation', announcement: 'Ordre de lecture par position.' },
@@ -2269,6 +2270,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const keyboardContainers = useRef<KeyboardContainer[]>([]);
   const keyboardReadingOrder = useRef<keyof typeof readingModes>('layers');
   const keyboardByLevel = useRef(false);
+  /** Dernier objet atteint au clavier : pendant un vote, où rien n’est sélectionné, le parcours repart de lui. */
+  const walkedObject = useRef<string>(undefined);
   const stickySketchDraft = useRef<StickySketchDraft>(undefined);
   const stickySketchBrush = useRef<'pencil' | 'eraser'>('pencil');
   const [stickySketchTool, setStickySketchTool] = useState(stickySketchBrush.current);
@@ -4681,7 +4684,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function focusContainerObject(target: BoardObject, fit?: BoardObject[], announcement?: string) {
     if (!current.current.onNavigateToObject) return;
-    if (current.current.onNavigateToObject(target.id, { announcement }) === false) return;
+    if (current.current.onNavigateToObject(target.id, { announcement }) === false) return false;
+    walkedObject.current = target.id;
     manualNavigation();
     const box = enclosingObjectBounds(fit ?? [target], objectsById.current);
     if (!box) return;
@@ -4690,19 +4694,27 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     else centerObject(area);
   }
 
-  function changeKeyboardContainer(leave: boolean, selection = current.current.selectedIds, expected?: KeyboardContainer) {
+  /** Pendant un vote, rien n’est sélectionné : le clavier part du dernier objet atteint. */
+  function keyboardSelection() {
+    const { selectedIds, voting } = current.current;
+    return selectedIds.length || !voting || !walkedObject.current ? selectedIds : [walkedObject.current];
+  }
+
+  function changeKeyboardContainer(leave: boolean, selection = keyboardSelection(), expected?: KeyboardContainer) {
     if (!current.current.containerNavigationScope || editing.current) return;
     const eligible = navigableCanvasObjects();
     const active = currentKeyboardContainer(eligible);
     if (leave) {
-      if (!active || expected && !sameKeyboardContainer(active.container, expected)) return;
+      if (!active) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.('Vous êtes déjà au niveau du tableau.'); return; }
+      if (expected && !sameKeyboardContainer(active.container, expected)) return;
       keyboardContainers.current.pop();
       focusContainerObject(active.anchor, active.container.kind === 'frame' ? [active.anchor] : active.children,
         'Retour au niveau précédent.');
       return;
     }
     const next = selectedKeyboardContainer(eligible, active, selection);
-    if (!next || expected && !sameKeyboardContainer(next.container, expected)) return;
+    if (!next) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.('Rien à ouvrir ici. Choisissez une zone ou un groupe.'); return; }
+    if (expected && !sameKeyboardContainer(next.container, expected)) return;
     keyboardContainers.current.push(next.container);
     const frame = next.container.kind === 'frame';
     const title = next.anchor.text?.trim().replace(/\s+/gu, ' ').slice(0, 100);
@@ -4731,33 +4743,50 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => { keyboardContainers.current = []; }, [props.containerNavigationScope]);
 
   function moveToCanvasObject({ direction, byType }: ObjectNavigationStep) {
-    const { selectedIds, onNavigateToObject, containerNavigationScope, navigationFrame } = current.current;
+    const { onNavigateToObject, containerNavigationScope, navigationFrame } = current.current;
     const all = navigableCanvasObjects();
     const container = currentKeyboardContainer(all);
     const level = container?.children ?? all;
     const projection = keyboardByLevel.current && containerNavigationScope && container?.container.kind !== 'group'
       ? keyboardLevelProjection(navigationFrame && !container ? level.filter(object => object.id !== navigationFrame.id) : level) : undefined;
     const eligible = projection?.objects ?? level;
-    if (!eligible.length) return;
-    const selection = selectedIds.length === 1 ? level.find(object => object.id === selectedIds[0] && (!projection || object.id !== navigationFrame?.id))
+    if (!eligible.length) {
+      current.current.onKeyboardNavigationAnnouncement?.('Aucun objet accessible dans cette vue.');
+      return;
+    }
+    const anchors = keyboardSelection();
+    const from = anchors.length === 1 ? anchors[0] : undefined;
+    const selection = from ? level.find(object => object.id === from && (!projection || object.id !== navigationFrame?.id))
       : undefined;
     const selected = selection && projection ? projection.anchor(selection) : selection;
-    const firstOfType = new Map<ObjectType, BoardObject>();
     if (byType) {
-      for (const object of eligible) {
-        if (!firstOfType.has(object.type)) firstOfType.set(object.type, object);
-      }
+      chooseKeyboardKind(nextKind(eligible, current.current.keyboardKind?.kind, direction === 'previous'));
+      return;
     }
-    const objects = byType ? [...firstOfType.values()] : eligible;
-    const anchor = byType && selected ? firstOfType.get(selected.type) : selected;
-    const index = anchor ? objects.indexOf(anchor) : -1;
-    const last = objects.length - 1;
-    let next = 0;
-    if (direction === 'last') next = last;
-    else if (direction === 'previous') next = index <= 0 ? last : index - 1;
-    else if (direction === 'next' && index < last) next = index + 1;
-    if (container) focusContainerObject(objects[next]);
-    else onNavigateToObject?.(objects[next].id);
+    const reached = walkTo(eligible, selected ? eligible.indexOf(selected) : -1, direction, current.current.keyboardKind?.kind);
+    if (!reached) {
+      current.current.onKeyboardNavigationAnnouncement?.('Aucun objet de ce type ici. Échap pour les parcourir tous.');
+      return;
+    }
+    const moved = container ? focusContainerObject(reached.object) : onNavigateToObject?.(reached.object.id);
+    if (moved === false) return;
+    walkedObject.current = reached.object.id;
+    speakObject(reached.object, { rank: reached.rank });
+  }
+
+  function chooseKeyboardKind(kind?: WalkedKind) {
+    current.current.onKeyboardKind?.(kind);
+    current.current.onKeyboardNavigationAnnouncement?.(kind ? `${kind.label}, ${kind.count} ${kind.count > 1 ? 'objets' : 'objet'}. Alt et flèche droite pour passer de l’un à l’autre.` : 'Tous les objets.');
+  }
+
+  function speakObject(object: BoardObject | undefined, spoken?: Parameters<NonNullable<CanvasProps['onAnnounceObject']>>[1]) {
+    const visible = object && presentedObject(object, current.current.syncedCopies);
+    // Un objet sorti du canevas borné se choisit à la souris : il se dit alors aussi.
+    const outside = Boolean(visible && !canvasObjectNavigable(visible) && visible.opacity !== 0 && !current.current.navigationFrame
+      && current.current.selectedIds.includes(visible.id));
+    if (!visible || !outside && !canvasObjectNavigable(visible)) { current.current.onAnnounceObject?.(undefined, spoken); return; }
+    const contents = visible.type === 'frame' ? navigableCanvasObjects().filter(({ frameParentId }) => frameParentId === visible.id) : undefined;
+    current.current.onAnnounceObject?.(visible, { ...spoken, contents, outside });
   }
 
   function summarizeCanvas() {
@@ -4766,11 +4795,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     current.current.onSummarizeCanvas?.(level?.children ?? all);
   }
 
-  function announceCanvasObject(content = false) {
-    const { selectedIds, syncedCopies, onAnnounceObject } = current.current;
-    const selected = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
-    const visible = selected && presentedObject(selected, syncedCopies);
-    onAnnounceObject?.(visible && canvasObjectNavigable(visible) ? visible : undefined, content);
+  function announceCanvasObject(whole = false) {
+    const objects = keyboardSelection().flatMap(id => objectsById.current.get(id) ?? []);
+    speakObject(objects.length === 1 ? objects[0] : undefined, { whole, ...(objects.length > 1 && { selection: objects }) });
   }
 
   function showKeyboardContextMenu(canvas: HTMLCanvasElement) {
@@ -4961,9 +4988,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const area = gridAreaAt(point);
     if (origin === 'double-click') {
       Object.assign(note, doubleClickPaper(point, area));
-      const { snapToGrid, gridStyle } = current.current;
+      const { snapToGrid } = current.current;
       const corner = { x: point.x - note.w / 2, y: point.y - note.h / 2 };
-      Object.assign(note, snapToGrid && gridStyle !== 'none' ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
+      Object.assign(note, snapToGrid ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
     }
     if (current.current.placePrivateNote) return current.current.placePrivateNote(note) ? 'canvas' : false;
     if (area) {
@@ -5016,7 +5043,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
-    const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, gridStyle, snapToGrid,
+    const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
     if (!canvas || !canEdit || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
       || activePointer.current !== null || touchGesture.current.navigating) return;
@@ -5024,7 +5051,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const corner = position ? aligned : cascade(aligned, spacing || 24);
@@ -5047,7 +5074,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onPlaceText, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
+      snapToGrid, onPlaceText, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
     if (!canvas || !direct && tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
@@ -5056,7 +5083,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
     const size = createCanvasObjectAt(point, choice);
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? activeBoardBounds();
@@ -5099,7 +5126,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onToolChange, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
+      snapToGrid, onToolChange, onPaletteChoice, onToolPanelClose, onInteractionError } = current.current;
     const visitor = current.current.notePermissions;
     const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && (!choice.shape || visitor.roundNotes) : keyboardCreation;
     if (!allowed) return;
@@ -5110,7 +5137,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
     const origin = { x: point.x - choice.w / 2, y: point.y - choice.h / 2 };
-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+    const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const area = gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
@@ -6953,7 +6980,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (event.isPrimary && activePointer.current === null) capturedToolbarControl.current = null;
     const control = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-selection-toolbar-move]');
     const canvas = surface.current;
-    const { selectionToolbarMove, selectionToolbarFocus, snapToGrid, gridStyle } = current.current;
+    const { selectionToolbarMove, selectionToolbarFocus, snapToGrid } = current.current;
     const source = selectionToolbarMove?.object;
     const touch = touchGesture.current;
     if (!control || !source || !canvas || event.defaultPrevented || !event.isPrimary || event.button !== 0 || control.disabled
@@ -6979,7 +7006,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     manualNavigation();
     stopCameraMotion();
     const start = toWorld(localPoint(event, canvas), viewport.current);
-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
+    const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
     prepareMove(source, current.current.selectedIds, start, spacing, {
       ...(event.pointerType !== 'touch' && !gridAreaParent(source) && { lockMoveAxis: true }),
       toolbar: { source, moved: false },
@@ -7006,6 +7033,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     wasChosenTable.current = undefined;
+    if (current.current.keyboardKind) current.current.onKeyboardKind?.();
     mindMapBranchPress.current = null;
     caretPress.current = null;
     refusedCopy.current = null;
@@ -7090,7 +7118,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     touch.suppressDoubleClick = false;
     manualNavigation();
-    const { assistedDrawing, brushPresets, canEdit, canLaser, tool, selectedIds, onSelection, snapToGrid, gridStyle } = current.current;
+    const { assistedDrawing, brushPresets, canEdit, canLaser, tool, selectedIds, onSelection, snapToGrid } = current.current;
     stopCameraMotion();
     const opensInlineEditor = canEdit && (tool === 'sticky' || tool === 'text');
     // A compatibility mouse press must not steal focus after the touch opens the editor.
@@ -7099,7 +7127,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!touching || !editing.current) canvas.focus({ preventScroll: true });
     const screen = localPoint(event, canvas);
     const start = toWorld(screen, viewport.current);
-    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
+    const spacing = snapToGrid ? visibleGridSpacing(viewport.current.zoom) : 0;
     activePointer.current = event.pointerId;
     if (zoomKey.current && !touching && !space.current && event.button === 0 && !event.ctrlKey && !event.metaKey) {
       const out = event.altKey;
@@ -8218,7 +8246,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!event.repeat && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
         && activePointer.current === null && !touchGesture.current.navigating) {
         const { width, height } = dimensions.current;
-        const { snapToGrid, gridStyle } = current.current;
+        const { snapToGrid } = current.current;
         const camera = viewport.current;
         const point = toWorld({ x: width / 2, y: height / 2 }, camera);
         if (creationAction) {
@@ -8226,7 +8254,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           return;
         }
         const { w, h } = stickySize(preset === 'wide' ? 'rectangle' : 'square', 'original');
-        const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+        const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
         const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing), w, h,
           ...(preset === 'round' && { shape: 'ellipse' as const }) };
         if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
@@ -8286,6 +8314,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         refreshResizeCursor(event.currentTarget);
       }
     }
+    if (event.key === 'Escape' && current.current.keyboardKind && !editing.current && !interaction.current && !notePlacement && !prototypeLink
+      && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      chooseKeyboardKind();
+      return;
+    }
+    // Même quand le parcours est inactif, Alt et une flèche ne quittent jamais la page.
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
     const objectStep = objectNavigationShortcuts.get(event.key);
     const announceContent = event.code === 'KeyC' || key === 'c';
     const announceObject = (announceContent || event.code === 'KeyD' || key === 'd') && current.current.onAnnounceObject;

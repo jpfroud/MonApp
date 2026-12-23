@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { announced } from './announcement-support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -76,11 +77,11 @@ test('enters nested frames and groups without moving objects or escaping the vis
       const canvas = page.getByTestId('board-canvas');
       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const announce = page.getByTestId('canvas-object-announcement');
-      const labels = { frame: 'Zone', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
-      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
+      const labels = { frame: 'Zone', sticky: 'Post-it', text: 'Texte', rect: 'Rectangle arrondi' };
+      const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + (object.type === 'sticky' ? 'Note' : labels[object.type]) + '(?:$| )', 'u') });
       async function selected(object) {
         await canvas.press('Alt+KeyD');
-        await expect(announce).toHaveText(labels[object.type] + ' · ' + object.text);
+        await expect(announce).toHaveText(announced(labels[object.type], object.text));
         await expectBoardFocused(page);
       }
       return { canvas, announce, selected,
@@ -111,11 +112,21 @@ test('enters nested frames and groups without moving objects or escaping the vis
     await editor.selected(nested);
     await expect.poll(() => editing.view().zoom).toBeGreaterThan(zoomBeforeFrame);
     const frameSteps = [['Alt+ArrowRight', first], ['Alt+End', last], ['Alt+ArrowRight', nested],
-      ['Alt+ArrowDown', first], ['Alt+Home', nested]];
+      ['Alt+Home', nested]];
     for (const [shortcut, expected] of frameSteps) {
       await editor.canvas.press(shortcut);
       await editor.selected(expected);
     }
+    // Un type choisi ne garde que ses objets, à ce niveau, sans bouger la sélection.
+    await editor.canvas.press('Alt+ArrowDown');
+    await expect(editor.announce).toHaveText(/^Post-it, \d+ objets?\./u);
+    await editor.selected(nested);
+    await editor.canvas.press('Alt+ArrowRight');
+    await editor.selected(first);
+    await editor.canvas.press('Escape');
+    await expect(editor.announce).toHaveText('Tous les objets.');
+    await editor.canvas.press('Alt+Home');
+    await editor.selected(nested);
     await editor.canvas.press('Alt+KeyH');
     await expect(editor.announce).toHaveText('Dans la zone « Discussion Quartz ».');
     await editor.selected(nestedNote);
@@ -133,8 +144,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
     await enterGroup.press('Enter');
     await expect(viewer.announce).toHaveText('Dans le groupe de 2 objets visibles.');
     await viewer.selected(groupFirst);
-    const groupSteps = [['Alt+End', groupOrigin], ['Alt+ArrowRight', groupFirst],
-      ['Alt+ArrowDown', groupOrigin], ['Alt+Home', groupFirst]];
+    const groupSteps = [['Alt+End', groupOrigin], ['Alt+ArrowRight', groupFirst]];
     for (const [shortcut, expected] of groupSteps) {
       await viewer.canvas.press(shortcut);
       await viewer.selected(expected);
@@ -173,7 +183,7 @@ test('switches reading between layers, position and creation without changing th
   async function checkSelection(shortcut, target) {
     await canvas.press(shortcut);
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Note · ' + target.text);
+    await expect(announcement).toHaveText(announced('Post-it', target.text));
     await expect(canvas).toBeFocused();
   }
   await checkSelection('Alt+Home', firstLayer);
@@ -237,7 +247,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
     const announcement = reader.getByTestId('canvas-object-announcement');
     async function selected(shortcut, target) {
       for (const key of shortcut ? [shortcut, 'Alt+KeyD'] : ['Alt+KeyD']) await canvas.press(key);
-      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Zone' : 'Note'} · ${target.text}`);
+      await expect(announcement).toHaveText(announced(target.type === 'frame' ? 'Zone' : 'Post-it', target.text));
       await expect(canvas).toBeFocused();
     }
 
@@ -316,8 +326,8 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const announcement = member.getByTestId('canvas-object-announcement');
     await canvas.press('Alt+KeyN');
     await expect(announcement).toHaveText('Navigation par niveau.');
-    for (const [key, expected] of [['Alt+Home', 'Zone · Zone de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
-      ['Alt+ArrowRight', 'Zone · Zone de synthèse']]) {
+    for (const [key, expected] of [['Alt+Home', announced('Zone', 'Zone de synthèse')], ['Alt+End', announced('Post-it', 'Post-it du groupe')],
+      ['Alt+ArrowRight', announced('Zone', 'Zone de synthèse')]]) {
       await canvas.press(key);
       await canvas.press('Alt+KeyD');
       await expect(announcement).toHaveText(expected);
@@ -325,12 +335,12 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await canvas.press('Alt+KeyH');
     await expect(announcement).toHaveText('Dans la zone « Zone de synthèse ».');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Note · Post-it de synthèse');
+    await expect(announcement).toHaveText(announced('Post-it', 'Post-it de synthèse'));
     await canvas.press('Alt+KeyH');
     await expect(announcement).toHaveText('Dans le groupe de 2 objets visibles.');
     await canvas.press('Alt+End');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
+    await expect(announcement).toHaveText(announced('Post-it', 'Autre post-it de synthèse'));
     await canvas.press('Alt+Shift+KeyH');
     await expect(announcement).toHaveText('Retour au niveau précédent.');
     await canvas.press('Alt+Shift+KeyH');
@@ -339,10 +349,10 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await expect(announcement).toHaveText('Navigation à plat.');
     await canvas.press('Alt+KeyH');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Zone · Zone de synthèse');
+    await expect(announcement).toHaveText(announced('Zone', 'Zone de synthèse'));
     await canvas.press('Alt+End');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Note · Autre post-it de synthèse');
+    await expect(announcement).toHaveText(announced('Post-it', 'Autre post-it de synthèse'));
     expect((await (await owner.request.get(path)).json()).revision).toBe(0);
     expect(activity.writes).toEqual([]);
   } finally { await context.close(); }

@@ -96,7 +96,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent
-- [ ] T38 Guide de démarrage, aide, mini-carte
+- [x] T38 Guide de démarrage, aide, mini-carte
 - [x] T39 Zones et grilles
 - [ ] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe

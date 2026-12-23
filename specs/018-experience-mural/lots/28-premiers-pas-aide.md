@@ -16,13 +16,9 @@
 
 **Vérifier.** Guide : compte neuf, ancien, lecteur, visiteur, 390 px, clavier seul, fermeture au milieu puis rechargement ; il ne cache jamais le bouton qu’il montre. Mini-carte : 0, 1, 24 et 2 000 objets, tableau borné, objets très éloignés, durée mesurée. Raccourcis : la liste annonce exactement ce qui marche, dans chaque rôle. Annonces lues dans la page pour chaque type d’objet ; un vrai lecteur d’écran reste à essayer par une personne. Relecture par `enterprise-reviewer`.
 
-## Reprise
-
-Points 1 à 4 terminés le 23 décembre 2026, `lot-28.patch` appliqué. Il ne reste que le point 5, le clavier, **après le lot 29** : voir « Reste à faire ».
-
 ## Résultat
 
-Points 1 à 4 poussés les 22 et 23 décembre 2026 : guide `754eb57b`, documentation, mini-carte et raccourcis `f8f30784`, puis `b07081dc`. Le point 5 est écrit mais pas actif. Ni le serveur ni les données n’ont changé.
+Les cinq points sont faits, les 22 et 23 décembre 2026 : guide `754eb57b`, documentation, mini-carte et raccourcis `f8f30784`, puis `b07081dc` ; le clavier ensuite, après le lot 29. Ni le serveur ni les données n’ont changé.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -30,8 +26,13 @@ Points 1 à 4 poussés les 22 et 23 décembre 2026 : guide `754eb57b`, documenta
 | Documentation | 38 rubriques et une recherche à l’adresse `/aide`, dans un nouvel onglet. On y arrive par le menu Aide, l’accueil et le volet des raccourcis. Elle se lit sans compte. |
 | Mini-carte | Silhouettes et couleurs des objets, contour des zones, dessins et liaisons en trait fin, bords du tableau borné, partie affichée encadrée. Les étapes masquées et les post-it du mode privé y sont aussi. Elle se range à côté d’un volet ouvert. |
 | Raccourcis | Volet à droite, tableau utilisable à côté, sections repliées, recherche par action ou par touche. La liste s’adapte à ce qui marche à ce moment : selon le rôle, en atelier, pendant un vote, en mode privé ou quand quelqu’un guide la vue. |
+| Clavier : parcourir | Alt+→ et Alt+← annoncent l’objet atteint : type, couleur, texte, position, rang ; pour une zone, son titre et son contenu ; pour une grille, ses lignes et colonnes. Alt+↓ choisit un type, écrit en bas du tableau, et les flèches ne s’arrêtent plus que sur lui ; Échap revient à tous. |
+| Clavier : cas limites | Tableau vide, rien à ouvrir, plusieurs objets choisis : chaque cas se dit. Pendant un vote, le parcours continue depuis le dernier objet atteint et ne laisse rien de sélectionné. Volet Propriétés ouvert, le clavier reste au tableau. |
+| Souris et barres | Un clic de souris sur une barre, la mini-carte, le menu du zoom ou un avatar rend le clavier au tableau, sauf si un menu ou un volet s’ouvre. Un second clic quitte la main, la bulle du crayon annonce D. |
 
-Code : `src/first-steps/` (guide), `src/help/` (documentation et raccourcis), `src/minimap-drawing.ts` et `src/Minimap.tsx` ; branchements dans `src/App.tsx`, `src/Canvas.tsx` et `src/main.tsx`.
+**À dire dans la note de version** : « Aligner sur la grille » marche maintenant grille masquée. Une personne qui avait seulement masqué la grille verra ses objets s’y aligner ; l’option se retire au clic droit dans le vide.
+
+Code : `src/first-steps/` (guide), `src/help/` (documentation et raccourcis), `src/minimap-drawing.ts` et `src/Minimap.tsx`, `src/keyboard/` (annonces, parcours par type, retour du clavier) ; branchements dans `src/App.tsx`, `src/Canvas.tsx` et `src/main.tsx`.
 
 **Mesures.** Mini-carte de 2 000 objets : 4 ms par dessin, 11 ms le premier. Déplacer la vue, carte ouverte : 16,7 ms par image, comme sans elle.
 
@@ -54,6 +55,8 @@ La suite navigateur complète n’a pas été rejouée ici sur la dernière vers
 
 **Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : une par point (guide, mini-carte et raccourcis, documentation, clavier), puis deux sur l’ensemble. La seconde, sur `86c6019e`, donne 13 constats sans rien de bloquant : corrigés, sauf un écart noté plus bas. Une dernière, sur ce seul correctif : rien de bloquant, un constat important corrigé (décision 14), trois mineurs notés plus bas.
 
+**Relecture du clavier** (`enterprise-reviewer`, 23 décembre 2026) : rien de bloquant, quatre constats importants et cinq mineurs, tous corrigés. Les importants : une carte synchronisée lisait à voix haute, et montrait dans la recherche et les propriétés, le contenu d’une carte placée sous une étape masquée ; entrer dans une zone avant un vote laissait un objet sélectionné ; Échap retirait le type avant d’annuler un déplacement ; un objet choisi hors du canevas borné se disait « non sélectionné ».
+
 **Pas essayé** : vrai téléphone, vrai lecteur d’écran, clavier Mac.
 
 ## Décisions prises en autonomie
@@ -75,35 +78,12 @@ La suite navigateur complète n’a pas été rejouée ici sur la dernière vers
 13. **Ni vidéo ni assistance par messagerie** : au propriétaire d’en décider.
 14. **Style pendant une activité.** En mode privé, dans un groupe ou pendant une présentation commune, le style passe entre formes et entre textes, mais il est refusé pour les post-it et les traits. La liste écrit alors « Copier le style d’une forme ou d’un texte », et l’aide le dit. Écarté : retirer la ligne, qui marche pour une forme ; lever le refus, qui protège aussi côté serveur. Revenir en arrière : `anyStyle`, dans `src/help/shortcuts.ts`.
 15. **Le bandeau de l’aide est fixe, et non collant.** Firefox et WebKit faisaient remonter la page dès qu’on écrivait dans la recherche. Écarté : remettre la hauteur par du code. Revenir en arrière : `.help-header`, dans `src/help/help-page.css`.
+16. **« Post-it » et « Tableau » dans les annonces**, là où la liste des objets écrit « Note » et « Grille ». Une couleur personnelle prend le nom de la plus proche dans la palette ; une forme sans fond dit son contour.
+17. **Choisir un type ne déplace pas la sélection**, et « Tous les objets » fait partie du tour. Écarté : aller tout de suite au premier objet du type.
+18. **Le clavier ne revient au tableau qu’après un clic de souris.** Écarté : le rendre aussi après Entrée, ce qui ferait perdre sa place à une personne au clavier. Revenir en arrière : `src/keyboard/use-focus-return.ts`.
+19. **La couleur d’origine d’un texte ne se dit pas**, car elle suit le fond du tableau ; seule une couleur choisie se dit.
 
 ## Reste à faire
-
-**Point 5, le clavier**, attend le lot 29, qui touche aux mêmes gestes. `docs/plans/pause/lot-28-clavier.patch` le contient en entier, tests et textes compris ; il s’applique sur `b07081dc`. Sur cette base : compilation et 19 essais produit. Ses 20 fichiers de parcours sous Chromium (141 réussis, aucun échec) datent de `86c6019e`, Firefox et WebKit de versions plus anciennes. **À ne pas appliquer avant le lot 29.** Ensuite :
-
-1. `git apply --3way docs/plans/pause/lot-28-clavier.patch`, puis résoudre ce que le lot 29 aura déplacé dans `src/Canvas.tsx` et `src/App.tsx`. `tests/browser/shortcuts-panel.spec.mjs` entre en conflit : garder les deux côtés ;
-2. corriger les constats ci-dessous ;
-3. rejouer sur les trois moteurs `board-keyboard`, `board-appearance`, `canvas-view-controls`, `canvas-announcements`, `canvas-container-navigation`, `canvas-context-menu`, `breakout-navigation-lock`, `drawing`, `eraser`, `board-selection-tour`, `board-shell-tour`, `workshop-tools`, `reduced-motion`, `phone-bottom-bar`, `shortcuts-panel`, `participant-tools`, `help-page`, `help-paths` et `outline-covers` ;
-4. supprimer le correctif dans le même commit.
-
-Ce que la personne y gagne :
-
-- Alt+→ annonce l’objet atteint : type, couleur, texte, position, rang ; pour une zone, son titre et son contenu.
-- Alt+↓ choisit un type, affiché en bas, et Alt+→ ne parcourt plus que lui. Échap revient à tous.
-- Un clic de souris sur une barre rend le clavier au tableau, sauf si le bouton ouvre un menu ou un volet.
-- Un second clic quitte la main, la bulle du crayon annonce D, et « Aligner sur la grille » marche grille masquée.
-
-Choix faits dans ce code, à revoir avec lui :
-
-- « Post-it » et « Tableau » dans les annonces, là où la liste des objets écrit « Note » et « Grille ». Une couleur personnelle prend le nom de la plus proche dans la palette.
-- Choisir un type ne déplace pas la sélection, et « Tous les objets » fait partie du tour. Écarté : aller tout de suite au premier objet du type.
-- Le clavier ne revient au tableau qu’après un clic de souris. Écarté : le rendre aussi après Entrée, ce qui ferait perdre sa place à une personne au clavier.
-
-Constats de sa relecture, à corriger :
-
-- **Parcours.** Pendant un vote, Alt+→ repart toujours du premier objet, et la sélection cachée reste après le vote. Là où le parcours est inactif, Alt+← quitte la page. Avec les Propriétés ouvertes, le clavier part dans le volet.
-- **Annonces.** « Sans texte » pour un tableau ou un graphique sans titre ; « noir » pour une forme transparente ; couleur absente pour les cartes, les nœuds, les textes, les zones et les couleurs par défaut. Rien n’est dit sur un tableau vide, avec plusieurs objets (Alt+D) ou sans niveau à ouvrir (Alt+H).
-- **Barres.** Mini-carte, menu du zoom et avatars gardent le clavier après un clic de souris. Un bandeau cache le type choisi, qu’Échap ne retire pas toujours. « Commentaires » n’annonce pas s’il est ouvert.
-- **Grille.** L’alignement devient actif pour une personne qui avait seulement masqué la grille : à dire dans la note de version.
 
 **Écarts des points 1 à 4**
 

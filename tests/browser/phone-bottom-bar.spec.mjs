@@ -102,12 +102,12 @@ for (const width of [320, 390, 430]) {
     const bar = await toolbar(page).boundingBox();
     expect(bar.x).toBeGreaterThanOrEqual(0);
     expect(bar.x + bar.width).toBeLessThanOrEqual(width);
-    for (const name of ['Post-it (N)', 'Dessiner (P)', 'Photo', 'Plus d’outils']) {
+    for (const name of ['Post-it (N)', 'Dessiner (D)', 'Photo', 'Plus d’outils']) {
       const box = await button(toolbar(page), name).boundingBox();
       expect([name, box.width, box.height]).toEqual([name, 44, 44]);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
-    await button(toolbar(page), 'Dessiner (P)').tap();
+    await button(toolbar(page), 'Dessiner (D)').tap();
     await expect(page.getByRole('toolbar', { name: 'Outils de dessin', exact: true })).toBeVisible();
     await page.mouse.move(80, 200);
     await page.mouse.down();
