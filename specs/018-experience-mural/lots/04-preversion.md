@@ -17,10 +17,16 @@
 
 `area-in-place:104` et `board-dock-add` passent sur trois moteurs, déjà accordés par le lot 49. Restent les deux arrêts de Firefox, suivis ailleurs, et la fausse alerte de secret.
 
+**Lecture de la passe `51339017534` (`4a2350e7`), WebKit pas fini.** Rouges nouveaux, rejoués :
+
+- *Défaut du produit, corrigé.* `canvas-sticky-toolbar-placement:114` : la ligne « Surligner » poussait « Plus de couleurs » hors de vue au téléphone. Le bouton suit maintenant les encres, à 360 et à 390 px.
+- *Essais en retard.* `board-synced-copies:95` ne reprenait pas l’en-tête du surlignage. `card-drop-position:111` ignorait le geste vu en direct : il le vérifie, puis vérifie que le serveur n’a rien reçu. `touch-tools:41` choisissait le tableau dynamique, ajouté avant « Tableau » dans le panneau. `canvas-comment-pins:165` mesurait le dessin avant la fin du mouvement. `actions-demand:205` ne validait pas l’explication du mode privé, comme `b3d83e26`.
+- *Pas expliqué.* `canvas-text-highlight:71`, rouge une fois sur Chromium : après « Rétablir », deux passages dont on retire le surlignage l’ont gardé. Jamais revu en huit essais, dont un avec 250 ms de retard. À surveiller.
+
 **Séance d’usage à deux personnes**, 23 décembre 2026, Chromium, code `ac1b78ed`.
 
 - *Corrigé.* La phrase de « Tableau dynamique » décrivait un autre tableau. Le plan et le journal le nommaient par ses en-têtes : ils disent son nom, s’il en a un à lui. La relecture a trouvé que la vignette d’une étape placée dans une zone masquée en montrait le contenu : elle montre le rideau.
-- *Au lot 53.* Un post-it glissé sur la vue Colonnes passe derrière et disparaît, puis arrive dans « Sans choix » quelle que soit la colonne visée. Au téléphone, la barre du tableau dynamique sort à droite. `Entrée` dans une cellule ajoute une ligne de texte au lieu de valider. L’en-tête est plus haut que ses icônes.
+- *Au lot 53.* Un post-it glissé sur la vue Colonnes passe derrière et disparaît, puis arrive dans « Sans choix » quelle que soit la colonne visée. Au téléphone, un tableau dynamique neuf, large de 720, ne tient pas dans l’écran, et sa barre sort à droite. `Entrée` dans une cellule ajoute une ligne de texte au lieu de valider. L’en-tête est plus haut que ses icônes.
 - *Au lot 51.* Un « Paragraphe » neuf paraît aussi gras qu’un « Titre » quand la police manque (graisse 550, `src/canvas-object-style.ts`).
 - *Au lot 50.* Le menu des espaces dit « Personnel » alors que « Tous les espaces » est coché, et « Créer une organisation ».
 - *Mineurs.* Le journal dit « Grille » pour un tableau. L’historique ne montre ni nom ni types d’un tableau dynamique. La couleur d’un visiteur change entre l’accueil, le tableau et un changement de droit.

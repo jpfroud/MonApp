@@ -47,7 +47,8 @@ test.describe('au téléphone', () => {
     await page.keyboard.press('Escape');
     await button(page, 'Plus d’outils').tap();
     await button(page, 'Tableaux et zones').tap();
-    await page.getByRole('button', { name: /^Tableau/u }).first().tap();
+    // Le tableau dynamique garde ses colonnes de 240 : au téléphone, on le parcourt.
+    await page.locator('.tables-panel [data-kind=table]').tap();
     await expect.poll(async () => (await objects()).length).toBe(2);
     for (const { x, y, w, h } of await objects()) {
       expect(w).toBeLessThanOrEqual(box.width);

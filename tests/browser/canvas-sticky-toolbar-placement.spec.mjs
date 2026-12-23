@@ -136,6 +136,7 @@ test.describe('format du texte en portrait tactile', () => {
       await expect(font).toBeFocused();
       await expect(font).toHaveAttribute('aria-pressed', 'true');
       for (const name of ['Italique', 'Barrer', 'Liste à puces', 'Appliquer la couleur Bleu', 'Plus de couleurs']) await expect(button(panel, name)).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: test.info().outputPath('format.png') });
       await expectUnobstructed(page, toolbar);
       await expectUnobstructed(page, panel);
       await expectAnchored(toolbar, panel, collapsed, 'dessus');

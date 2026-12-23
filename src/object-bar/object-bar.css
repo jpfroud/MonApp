@@ -146,10 +146,14 @@
   .text-format__fonts { grid-template-columns: repeat(3, auto); }
   .text-format__font { min-width: 0; }
   /* Style et listes sur une ligne : les encres restent visibles au-dessus de la note. */
-  .text-format { display: flex; width: 300px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; padding-block: 6px; }
+  .text-format { display: flex; width: 320px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; padding-block: 6px; }
   .text-format > :not(.text-format__marks) { flex: 1 0 100%; }
   .text-format > .text-format__marks { flex: 0 0 auto; }
-  .text-format > * + * { margin-block-start: 4px; padding-block-start: 4px; }
+  /* « Plus de couleurs » suit les encres ; ouvert, il prend toute la largeur pour sa palette. */
+  .text-format > .text-format__inks { flex: 0 0 auto; align-items: center; }
+  .text-format > .text-format__more:not(:has([aria-expanded='true'])) { flex: 1 1 0; min-width: 120px; }
+  .text-format__more > .text-format__font { width: 100%; padding-inline: 6px; }
+  .text-format > * + * { margin-block-start: 2px; padding-block-start: 4px; }
   /* La palette tient dans le panneau, qui ne défile que de haut en bas. */
   .text-format__more { min-width: 0; }
   .text-format__more :is(.color-panel, .color-editor) { width: 100%; }
