@@ -1,10 +1,13 @@
 import { useId, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
+import { maximumTextSize, minimumTextSize } from '../../server/text-size.mjs';
 import { BarAction, ChoiceList, PanelSurface, useObjectBar, useWhenReady, type BarChoice } from './ObjectBar';
 
-export const fontSizes = [8, 16, 24, 36, 48, 60, 72, 96, 128];
-export const minimumFontSize = 8;
-export const maximumFontSize = 128;
+export const fontSizes = [8, 16, 24, 36, 48, 60, 72, 96, 128, 160, 192, 256];
+export const minimumFontSize = minimumTextSize;
+export const maximumFontSize: number = maximumTextSize;
+/** Limite d’un serveur plus ancien, qui n’annonce pas `largeText`. */
+export const formerMaximumFontSize = 128;
 
 /**
  * Palier suivant de la liste, quelle que soit la taille exacte de départ ; rien quand la limite est atteinte ou déjà passée,

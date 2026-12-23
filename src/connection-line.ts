@@ -1,3 +1,4 @@
+import { maximumTextSize } from '../server/text-size.mjs';
 import type { BoardObject, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
@@ -360,7 +361,7 @@ export function connectionStrokeHit(point: Point, geometry: ConnectionGeometry, 
 
 export function connectionLabelStyle(object: BoardObject) {
   return {
-    size: Math.min(128, object.fontSize ?? connectionLabelFontSize),
+    size: Math.min(maximumTextSize, object.fontSize ?? connectionLabelFontSize),
     weight: object.fontWeight === 'bold' ? 700 : 550,
     italic: object.fontStyle === 'italic' ? 'italic' : 'normal',
     color: object.textColor ?? '#29263d',

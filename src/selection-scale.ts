@@ -1,4 +1,5 @@
 import { textStyle } from './canvas-object-style.ts';
+import { maximumTextSize, minimumTextSize } from '../server/text-size.mjs';
 import type { BoardObject, Point } from './model';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -8,8 +9,6 @@ export type ScaledPlace = Box & Pick<BoardObject, 'fontSize' | 'points'>;
 
 const smallestSide = 16;
 const largestSide = 1e6;
-const smallestFont = 8;
-const largestFont = 128;
 const coordinateLimit = 1e8;
 
 export function selectionBounds(objects: readonly Box[]): Box {
@@ -57,7 +56,7 @@ function scaleRange(object: BoardObject) {
   if (isStroke(object)) return { smallest: 0, largest };
   if (type !== 'text') return { smallest: smallestSide / Math.min(w, h), largest };
   const { fontSize } = textStyle(object);
-  return { smallest: smallestFont / fontSize, largest: Math.min(largest, largestFont / fontSize) };
+  return { smallest: minimumTextSize / fontSize, largest: Math.min(largest, maximumTextSize / fontSize) };
 }
 
 function scaledPlace(object: BoardObject, anchor: Point, scale: number): ScaledPlace {

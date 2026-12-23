@@ -49,26 +49,27 @@ function objectText(object: BoardObject): string {
   }
 }
 
-export function boardTextCsv(objects: readonly BoardObject[]): string {
-  const rows: TableRows = [['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes']];
+/** `editors` ajoute la colonne du dernier éditeur, vide pour un objet sans nom connu. */
+export function boardTextCsv(objects: readonly BoardObject[], editors?: ReadonlyMap<string, string>): string {
+  const rows: TableRows = [['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes', ...(editors ? ['Dernier éditeur'] : [])]];
   for (const object of objects) {
     const text = objectText(object);
     const description = object.type === 'card' ? object.cardDescription ?? '' : '';
     const link = normalizeObjectLink(object.linkUrl) ?? '';
     const tags = object.tags?.filter(hasText).join(', ') ?? '';
     if (hasText(text) || hasText(description) || link || tags) {
-      rows.push([object.id, typeLabels[object.type], text, description, link, tags]);
+      rows.push([object.id, typeLabels[object.type], text, description, link, tags, ...(editors ? [editors.get(object.id) ?? ''] : [])]);
     }
   }
   return tableToCsv(rows);
 }
 
-export function stickyNotesCsv(objects: readonly BoardObject[]): string {
-  const rows: TableRows = [['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes']];
+export function stickyNotesCsv(objects: readonly BoardObject[], editors?: ReadonlyMap<string, string>): string {
+  const rows: TableRows = [['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes', ...(editors ? ['Dernier éditeur'] : [])]];
   for (const note of objects) {
     if (note.type !== 'sticky') continue;
     rows.push([note.id, note.text ?? '', objectBodyFill(note), String(note.w), String(note.h),
-      normalizeObjectLink(note.linkUrl) ?? '', note.tags?.filter(hasText).join(', ') ?? '']);
+      normalizeObjectLink(note.linkUrl) ?? '', note.tags?.filter(hasText).join(', ') ?? '', ...(editors ? [editors.get(note.id) ?? ''] : [])]);
   }
   return tableToCsv(rows);
 }

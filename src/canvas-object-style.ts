@@ -40,14 +40,20 @@ export function colorInput(value: string | undefined, fallback: string) {
 
 const frameTitleInk = '#676581';
 
+/** Teinte qui porte un texte : sous 60 % d’opacité, c’est surtout le tableau que l’on voit derrière lui. */
+function carryingFill(object: BoardObject) {
+  const fill = objectBodyFill(object);
+  return fill !== plainAreaFill && /^#[\da-f]{8}$/iu.test(fill) && Number.parseInt(fill.slice(7), 16) >= 153 ? fill.slice(0, 7) : fill;
+}
+
 /** Le titre se lit sur le fond de sa zone, et non sur celui du tableau. */
 export function titleOnFill(object: BoardObject) {
-  return frameTitleInside(object) && luminance(objectBodyFill(object)) !== undefined;
+  return frameTitleInside(object) && luminance(carryingFill(object)) !== undefined;
 }
 
 export function frameTitleColor(object: BoardObject) {
   if (!titleOnFill(object)) return frameTitleInk;
-  const fill = objectBodyFill(object);
+  const fill = carryingFill(object);
   return (colorContrast(frameTitleInk, fill) ?? 0) >= 4.5 ? frameTitleInk : textBackgroundInk(fill);
 }
 
@@ -75,8 +81,11 @@ export function textBackgroundInk(background: string) {
   return (colorContrast('#ffffff', background) ?? 0) >= 4.5 ? '#ffffff' : '#000000';
 }
 
+/** Fond d’une zone sans couleur choisie : sa transparence n’est pas un réglage à reporter sur la couleur suivante. */
+export const plainAreaFill = '#ffffffc9';
+
 export function objectBodyFill(object: BoardObject) {
-  return object.fill ?? (object.type === 'sticky' ? object.color ?? '#fff1a5' : object.type === 'frame' ? '#ffffffc9' : '#fff');
+  return object.fill ?? (object.type === 'sticky' ? object.color ?? '#fff1a5' : object.type === 'frame' ? plainAreaFill : '#fff');
 }
 
 export function labelInkAppearance(object: BoardObject, appearance: typeof boardBackgrounds[keyof typeof boardBackgrounds], textBackground?: string) {

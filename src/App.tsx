@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2 } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -12,7 +12,8 @@ import BranchLabel from './object-bar/BranchLabel';
 import { LabelPlaceControl } from './object-bar/LineControls';
 import { invertMindMapLink, isMindMapLink, labelMindMapBranch } from './mind-map-tools/link-operations';
 import ConnectorControls, { type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
-import FontSizeControl, { steppedFontSize } from './object-bar/FontSizeControl';
+import { keptOpacity } from './object-bar/ColorPanel';
+import FontSizeControl, { formerMaximumFontSize, maximumFontSize, minimumFontSize, steppedFontSize } from './object-bar/FontSizeControl';
 import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
 import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
@@ -2597,6 +2598,8 @@ interface SyncState {
   objectShapeConversionTargets: boolean;
   objectShapeParagraphs: boolean;
   noteConversionReleases: boolean;
+  /** Textes jusqu’à 256 : un serveur plus ancien refuse au-delà de 128 sur un nœud et sur un texte à taille d’origine. */
+  largeText: boolean;
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
   shapeLinkChoices: boolean;
@@ -4661,7 +4664,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false, noteConversionReleases: false,
+    objectShapeParagraphs: false, noteConversionReleases: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false,
@@ -6543,6 +6546,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.noteConversionReleases = data.noteConversionReleases === true;
+            state.largeText = data.largeText === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
             if (!state.tableLookEdits) {
@@ -13971,12 +13975,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     void downloadTextCsv(content, selectionOnly ? 'selection' : undefined);
   }
 
+  /** Dernier éditeur de chaque objet ; la colonne reste vide s’il n’est pas lisible, comme pendant une manche privée. */
+  async function readEditorNames() {
+    if (!noteEditorSurface || breakoutSession || sharedCanvas) return new Map<string, string>();
+    try {
+      const { editors } = await loadSearchEditors(AbortSignal.timeout(8_000));
+      return new Map(editors.filter(editor => editor.kind !== 'unknown').map(editor => [editor.objectId, noteEditorName(editor)]));
+    } catch {
+      setNotice('Le CSV est enregistré sans le nom des derniers éditeurs : ils n’ont pas pu être lus.');
+      return new Map<string, string>();
+    }
+  }
+
   async function downloadTextCsv(content: readonly BoardObject[], suffix?: 'selection' | 'post-it') {
     try {
       const epoch = requireExportAccess();
       const { boardTextCsv, stickyNotesCsv } = await import('./board-text-csv');
       const serialize = suffix === 'post-it' ? stickyNotesCsv : boardTextCsv;
-      const csv = new Blob([serialize(content)], { type: 'text/csv;charset=utf-8' });
+      const csv = new Blob([serialize(content, await readEditorNames())], { type: 'text/csv;charset=utf-8' });
       downloadBoardContent(epoch, csv, `${board.name}${suffix ? `-${suffix}` : ''}.csv`);
       if (content.some(object => scene.richTextFormats?.has(object.id))) {
         setNotice('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.');
@@ -16384,8 +16400,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return common === null ? 'mixed' as const : common !== 'normal';
   }
 
+  const textSizeLimit = sync.largeText ? maximumFontSize : formerMaximumFontSize;
   const mindMapSizesAvailable = canFormatMindMapSelection && mindMapSelection.every(node => node.fontSize === undefined
-    || node.fontSize >= 8 && node.fontSize <= 128);
+    || node.fontSize >= minimumFontSize && node.fontSize <= textSizeLimit);
   function applyMindMapStyle<K extends MindMapStyleField>(field: K, value: NonNullable<BoardObject[K]> | ((node: MindMapNode) => NonNullable<BoardObject[K]>)) {
     if (!canFormatMindMapSelection || mindMapFormatPending || selectionContext.current.selectedIds !== selectedIds
       || mindMapSelection.some(node => sync.objects.get(node.id) !== node || sync.pendingByObject.has(node.id))
@@ -17776,7 +17793,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!selectionFills || !hasCurrentStickySelection() || selectionFills.size === 1 && selectionFills.has(value)) return;
     const observedRevision = sync.revision;
     const operations = lockSelection.map(note => newOperation({
-      kind: 'update', objectId: note.id, patch: { fill: value }, expectedFrameLayout: {
+      kind: 'update', objectId: note.id, patch: { fill: selectionFills.size > 1 ? keptOpacity(value, objectBodyFill(note)) : value }, expectedFrameLayout: {
         ...frameLayoutGuard(note), stickyFill: { observedRevision, fill: note.fill ?? null, color: note.color ?? null },
       },
     }));
@@ -18019,17 +18036,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const types = [...(appearance ? stickyFormatChoices([note], gridManaged, ([patch]) => changeStickyAppearance(note, patch)) : []), ...conversionChoices(note)];
     return <>
       <TextControls objectId={note.id} whole={wholeLabel(note)}
-        size={<FontSizeControl label="Taille du texte de la note" value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>}
+        size={<><FontSizeControl label="Taille du texte de la note" value={note.fontSize} shown={stickyFontSize(note)} auto change={fontSize => updateObject({ fontSize })}/>
+          {note.fontSize !== undefined && canvasModule.stickyLabelOverflows(note, scene.richTextFormats?.get(note.id))
+            && <BarAction label="Taille automatique" text="Taille automatique" icon={<Shrink size={17} aria-hidden="true"/>} hint="Le texte dépasse de la note" run={() => updateObject({ fontSize: null })}/>}</>}
         align={<AlignControl value={note.textAlign ?? 'center'} change={textAlign => updateObject({ textAlign })}/>}/>
       <BarGroup>
         {appearance && <BarAction label="Bordure du post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} pressed={border} toggles busy={pending}
           run={() => changeStickyAppearance(note, { strokeWidth: border ? 0 : 2 })}/>}
-        <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
+        <ColorControl id="fill" label="Couleur du post-it" kind="fill" opacity value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
       </BarGroup>
       <BarGroup>
         {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={!sync.objects.has(note.id) || awaitsBatch(sync, note.id)}
           error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} change={writeQuickNoteTags} changeEverywhere={changeBoardTag}/>}
         {reactionControl()}
+        <BarAction label="Zoomer sur le post-it" icon={<Expand size={17} aria-hidden="true"/>} shortcut="Alt+2" run={() => command('selection', [note.id])}/>
+        {canEdit && !linkedCopyIds.has(note.id)
+          && <BarAction disabled={!noteEditorSurface || Boolean(noteEditorBadges && !noteEditorSnapshot) || !sync.objects.has(note.id)} label={noteEditorLabels?.has(note.id) ? 'Masquer le dernier éditeur' : 'Afficher le dernier éditeur'} icon={<UserRoundPen size={17} aria-hidden="true"/>}
+            pressed={noteEditorLabels?.has(note.id) ?? false} run={() => showNoteEditors([note.id], !noteEditorLabels?.has(note.id))}/>}
       </BarGroup>
       <BarGroup>
         {types.length > 0 && <TypeControl choices={types} busy={pending}/>}
@@ -18046,7 +18069,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function labelControls(object: BoardObject, size: string) {
     const label = wholeLabel(object);
     return <TextControls objectId={object.id} whole={label}
-      size={<FontSizeControl label={size} value={textStyle(object).fontSize} busy={labelSizePending} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
+      size={<FontSizeControl label={size} maximum={textSizeLimit} value={textStyle(object).fontSize} busy={labelSizePending} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
       ink={canonicalFillColor(object.type === 'text' && selectedParagraphInk || label.ink?.foreground || canvasInk)}
       align={<AlignControl value={textStyle(object, isBpmnShape(object.shape)).textAlign} change={textAlign => updateObject({ textAlign })}/>}/>;
   }
@@ -18087,8 +18110,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return <>
       {labelControls(object, isMindMapNode(object) ? 'Taille du texte du nœud' : 'Taille du texte')}
       <BarGroup>
-        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent value={canonicalFillColor(objectBodyFill(object))} choose={fill => updateObject({ fill })}/>
-        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent value={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
+        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" transparent opacity value={canonicalFillColor(objectBodyFill(object))} choose={fill => updateObject({ fill })}/>
+        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={canonicalFillColor(object.stroke ?? object.color ?? '#8065e9')}
           choose={stroke => updateObject({ stroke })}/>
         <WidthControl label="Épaisseur du contour" none value={object.strokeWidth ?? 1.8} change={strokeWidth => updateObject({ strokeWidth })}/>
       </BarGroup>
@@ -18231,7 +18254,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <BarGroup>
         {appearanceSelection && <BarAction label="Bordure des post-it" icon={<Square size={17} strokeWidth={3} aria-hidden="true"/>} toggles busy={selectionFormatPending}
           pressed={borders.size > 1 ? 'mixed' : borders.has(true)} run={() => applyStickySelectionAppearance(notes.map(() => ({ strokeWidth: borders.has(false) ? 2 : 0 })))}/>}
-        {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
+        {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" opacity busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
         {selectedTagNotes && <TagControl notes={selectedTagNotes} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={selectionTagsPending}
           error={quickNoteTags?.error} open={openSelectionTags} change={changeSelectionTags} changeEverywhere={changeBoardTag}/>}
@@ -18263,16 +18286,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (ink) applyMindMapStyle('textColor', ink);
           if (family) applyMindMapFamily(family);
         } })} description={restricted ? 'Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.' : undefined}
-        size={mindMapSizesAvailable && <FontSizeControl label="Taille du texte des nœuds sélectionnés" value={typeof size === 'number' ? size : undefined} mixed={size === null}
+        size={mindMapSizesAvailable && <FontSizeControl label="Taille du texte des nœuds sélectionnés" maximum={textSizeLimit} value={typeof size === 'number' ? size : undefined} mixed={size === null}
           busy={mindMapFormatPending} change={fontSize => { if (fontSize !== null) applyMindMapStyle('fontSize', fontSize); }}
-          step={direction => applyMindMapStyle('fontSize', node => steppedFontSize(textStyle(node).fontSize, direction) ?? textStyle(node).fontSize)}/>}
+          step={direction => applyMindMapStyle('fontSize', node => steppedFontSize(textStyle(node).fontSize, direction, textSizeLimit) ?? textStyle(node).fontSize)}/>}
         align={<AlignControl value={commonMindMapStyle('textAlign') as 'left' | 'center' | 'right' | null} busy={mindMapFormatPending}
           change={textAlign => applyMindMapStyle('textAlign', textAlign)}/>}/>
       <BarGroup>
-        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" busy={mindMapFormatPending} value={commonMindMapStyle('fill') as string | null}
-          choose={fill => applyMindMapStyle('fill', fill)}/>
-        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" busy={mindMapFormatPending} value={commonMindMapStyle('stroke') as string | null}
-          choose={stroke => applyMindMapStyle('stroke', stroke)}/>
+        <ColorControl id="fill" label="Couleur de remplissage" kind="fill" opacity busy={mindMapFormatPending} value={commonMindMapStyle('fill') as string | null}
+          choose={fill => applyMindMapStyle('fill', commonMindMapStyle('fill') === null ? node => keptOpacity(fill, objectBodyFill(node)) : fill)}/>
+        <ColorControl id="stroke" label="Couleur du contour" kind="stroke" opacity busy={mindMapFormatPending} value={commonMindMapStyle('stroke') as string | null}
+          choose={stroke => applyMindMapStyle('stroke', commonMindMapStyle('stroke') === null ? node => keptOpacity(stroke, node.stroke ?? node.color ?? '') : stroke)}/>
       </BarGroup>
     </>;
   }
@@ -18309,10 +18332,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         align={<AlignControl value={common(object => textStyle(object, isBpmnShape(object.shape)).textAlign)} busy={groupBusy}
           change={textAlign => formatObjects(() => ({ textAlign }))}/>}/>}
       <BarGroup>
-        {filled && <ColorControl id="fill" label="Couleur de remplissage" kind="fill" busy={groupBusy} value={common(object => canonicalFillColor(objectBodyFill(object)))}
-          choose={fill => formatObjects(() => ({ fill }))}/>}
-        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent busy={groupBusy}
-          value={common(object => canonicalFillColor(object.stroke ?? object.color ?? '#8065e9'))} choose={stroke => formatObjects(() => ({ stroke }))}/>}
+        {filled && <ColorControl id="fill" label="Couleur de remplissage" kind="fill" opacity busy={groupBusy} value={common(object => canonicalFillColor(objectBodyFill(object)))}
+          choose={fill => formatObjects(object => ({ fill: common(item => canonicalFillColor(objectBodyFill(item))) === null ? keptOpacity(fill, objectBodyFill(object)) : fill }))}/>}
+        {outlined && <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity busy={groupBusy}
+          value={common(object => canonicalFillColor(object.stroke ?? object.color ?? '#8065e9'))} choose={stroke => formatObjects(object => ({
+            stroke: common(item => canonicalFillColor(item.stroke ?? item.color ?? '#8065e9')) === null ? keptOpacity(stroke, object.stroke ?? object.color ?? '') : stroke }))}/>}
         {outlined && <WidthControl label="Épaisseur du contour" none busy={groupBusy} value={common(object => object.strokeWidth ?? 1.8)}
           change={strokeWidth => formatObjects(() => ({ strokeWidth }))}/>}
         {drawn && <ColorControl id="stroke" label="Couleur du trait" kind="stroke" busy={groupBusy}
@@ -19491,7 +19515,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              <OutlineRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties textSizeLimit={textSizeLimit} object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -20558,7 +20582,7 @@ function FrameParentControl({ object, objects, frames, limit, editable, update }
   </fieldset>;
 }
 
-function ObjectProperties({ object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
+function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColorAction, gridManagedNote, stickyFontSize, hasRichTextFormat, onRichTextEdit, members, selectionCount, canEdit, canReplicateContent, syncedCopy, openSyncedSource, syncedTableView, linkedCopyActions, update, remove, duplicate, arrangement, styleActions, mindMapFold, connectedShapeActions, lockControl, stickyTags, imageAlternative, frameParent, prototypeTarget, cardActions, onPresenterNote, onStageFrame, frameDiagramAction, frameExportActions, onEditCard, onOpenFormat, onOpenVideo, onChartGrid, onMindMapBranch, onReplaceImage, onLink, confirmedTable, columnFields, richCells, rowFormulas, rowRelations, tableScope, tableResizeAnchor, tableViewContext, gridExpansion, saveTable }: { textSizeLimit: number; object: BoardObject | undefined; paragraphInk?: string; connectionColorAction?: { key: string; choose: (value: string) => void }; gridManagedNote?: boolean; stickyFontSize: (note: BoardObject) => number; hasRichTextFormat?: boolean; onRichTextEdit?: () => void; members: Member[]; selectionCount: number; canEdit: boolean; canReplicateContent: boolean; syncedCopy?: BoardObject['type'] | 'unavailable'; openSyncedSource?: () => void; syncedTableView?: ReactNode; linkedCopyActions?: ReactNode; update: (patch: Extract<BoardOperation, { kind: 'update' }>['patch']) => boolean; remove: () => void; duplicate: () => void; arrangement: ReactNode; styleActions?: ReactNode; mindMapFold?: ReactNode; connectedShapeActions?: ReactNode; lockControl?: ReactNode; stickyTags: ReactNode; imageAlternative?: ReactNode; frameParent: ReactNode; prototypeTarget: ReactNode; cardActions?: { canEditContent: boolean; addMirror?: () => void; openSource?: () => void }; onPresenterNote: (frame: BoardObject, trigger: HTMLButtonElement) => void; onStageFrame?: (frame: BoardObject, trigger: HTMLButtonElement) => void; frameDiagramAction?: ReactNode; frameExportActions?: ReactNode; onEditCard: (card: BoardObject) => void; onOpenFormat: (object: BoardObject, trigger: HTMLButtonElement) => void; onOpenVideo: (object: BoardObject, trigger: HTMLButtonElement) => void; onChartGrid?: (object: BoardObject, trigger: HTMLButtonElement) => void; onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean; onReplaceImage?: (object: BoardObject) => void; onLink: (object: BoardObject) => void; confirmedTable?: BoardObject; columnFields?: TableFieldState; richCells?: TableEditorRichCells; rowFormulas: boolean; rowRelations: boolean; tableScope: string | null; tableResizeAnchor: (table: BoardObject, fields: TableFieldState) => TableTimelineResizeAnchor | undefined; tableViewContext: TableViewContext; gridExpansion?: TableEditorExpansion; saveTable: (id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) => boolean }) {
   const isSticky = object?.type === 'sticky';
   const paragraph = object?.type === 'text' && !syncedCopy && selectionCount === 1;
   const fillObject = object && selectionCount === 1 && (isSticky || isShape(object)) ? object : undefined;
@@ -20704,11 +20728,11 @@ function ObjectProperties({ object, paragraphInk, connectionColorAction, gridMan
       </div></fieldset>}
       {labelIsEditable && object.type !== 'video' && <fieldset disabled={!canChange}><legend>Format du texte</legend><div className="style-fields">
         {object.type === 'sticky' && <label>Mode de taille du texte<select value={object.fontSize === undefined ? 'auto' : 'manual'}
-          onChange={event => update({ fontSize: event.currentTarget.value === 'auto' ? null : Math.max(8, Math.min(128, stickyFontSize(object))) })}>
+          onChange={event => update({ fontSize: event.currentTarget.value === 'auto' ? null : Math.max(minimumFontSize, Math.min(textSizeLimit, stickyFontSize(object))) })}>
           <option value="auto">Automatique</option><option value="manual">Manuelle</option>
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
-          && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={8} max={128} update={fontSize => update({ fontSize })}/>}
+          && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
         {!paragraph && <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>

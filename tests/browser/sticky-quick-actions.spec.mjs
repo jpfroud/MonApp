@@ -237,7 +237,7 @@ for (const width of [390, 1280]) {
     const fontSize = quick.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
     await expect(fontSize).toHaveValue('26');
     const unchanged = (await scene(page, boardId)).revision;
-    await fontSize.fill('129');
+    await fontSize.fill('257');
     await fontSize.press('Enter');
     expect((await scene(page, boardId)).revision).toBe(unchanged);
     await fontSize.fill('46');
