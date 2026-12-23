@@ -20562,7 +20562,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
           more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
-          {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
+          {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} placeIcon={offered('icons') && !privateRoundActive ? placeIcon : undefined} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
           {toolPanel === 'icons' && <IconsPanel place={placeIcon} surface={canvasArea.current} close={leaveToolPanel}/>}
           {photoMenu && compactBoard && <PhotoMenu anchor={photoMenu} pick={camera => chooseLocalImage(null, camera)} close={restoreFocus => {

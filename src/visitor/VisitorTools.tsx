@@ -169,7 +169,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
         setPhotoMenu(undefined);
         if (restoreFocus) photoMenu.focus({ preventScroll: true });
       }}/>}
-      {panel === 'shapes' && <ShapesPanel figures={editing.looks} place={placeShape} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
+      {panel === 'shapes' && <ShapesPanel figures={editing.looks} place={placeShape} placeIcon={placeIcon} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
       {panel === 'icons' && <IconsPanel place={placeIcon} surface={surface} close={close}/>}
       {panel === 'images' && <ImagesPanel objects={objects} choose={() => { dismiss(); pickImage(); }} take={() => { dismiss(); pickImage(true); }} drop={files => { dismiss(); dropImages(files); }}
         place={placeImage} surface={surface} close={close}/>}

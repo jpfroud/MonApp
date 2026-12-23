@@ -155,7 +155,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'En ajouter', lines: [
           'Ouvrez « Formes et connecteurs » : un clic pose la forme au centre, un glisser choisit l’endroit.',
-          '« Rechercher une forme » la trouve par son nom. Les familles « Organigramme » et « Processus BPMN » se déplient.',
+          '« Rechercher une forme » la trouve par son nom. Les familles « Organigramme », « Bulles, flèches et bannières », « Processus BPMN » et « Infrastructure » se déplient.',
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
