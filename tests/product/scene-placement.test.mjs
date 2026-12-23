@@ -5,6 +5,7 @@ import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { growText } from '../../src/text-resize.ts';
 import { copiedContent, fullContent, picture } from './portable-content.mjs';
@@ -117,7 +118,8 @@ async function placed(f, objects, { boardId = f.board, actor = f.owner, ...scene
     return live.next(message => message.op?.id === op.id || message.opId === op.id);
   };
   return { id, live, draftScope, change, revision: response.data.receipt.revision,
-    undo: (previousId = id, undoId = randomUUID(), restored) => placing(f, boardId, { action: 'undo', id: undoId, draftScope, previousId, restored }, actor) };
+    undo: (previousId = id, undoId = randomUUID(), restored) => placing(f, boardId, { action: 'undo', id: undoId, draftScope, previousId, restored }, actor),
+    again: () => placing(f, boardId, { action: 'place', id: randomUUID(), draftScope, scene: { objects, ...scene } }, actor) };
 }
 
 test('un envoi répété ne pose et ne retire qu’une fois', async t => {
@@ -656,6 +658,36 @@ test('une carte synchronisée revient après le contenu de sa carte, jamais sur 
     placement = data.receipt.id;
   }
   assert.equal((await own.change({ kind: 'create', object: twin })).code, 'card_mirror_source');
+});
+
+test('une carte synchronisée ne revient pas sur la carte d’un contenu qui a repris l’identifiant de la sienne', async t => {
+  const f = await launch(t);
+  const card = { id: randomUUID(), type: 'card', x: 300, y: 0, w: 228, h: 125, text: 'Carte', cardStatus: 'todo' };
+  const twin = { id: randomUUID(), type: 'card', cardMirrorOf: card.id, x: 600, y: 0, w: 228, h: 125 };
+  const own = await placed(f, [note(), card]);
+  assert.equal((await own.undo()).status, 201);
+  const other = await placed(f, [{ ...card, text: 'Autre carte' }]);
+  assert.equal((await other.change({ kind: 'create', object: twin })).type, 'op');
+  for (const objectId of [twin.id, card.id]) assert.equal((await other.change({ kind: 'delete', objectId })).type, 'op');
+  assert.equal((await own.again()).status, 201);
+  assert.equal((await other.change({ kind: 'create', object: twin })).code, 'card_mirror_source');
+});
+
+test('un contenu qui revient ne prend pas la place d’un tableau supprimé, gardé avec ses cellules', async t => {
+  const f = await launch(t);
+  const objectId = randomUUID();
+  const own = await placed(f, [note(), note('Sous l’identifiant du tableau', { id: objectId })]);
+  assert.equal((await own.undo()).status, 201);
+  const table = { id: objectId, type: 'table', x: 0, y: 0, w: 360, h: 160, text: serializeTableText([['Tâche', 'Fin'], ['Livrer', '2026-12-04']]) };
+  const fields = ['text', 'date'].map(kind => ({ id: randomUUID(), kind }));
+  const rowLayout = { ids: [randomUUID()], edges: [] };
+  const format = { version: 1, cells: [{ rowId: rowLayout.ids[0], columnId: fields[0].id, format: { basis: 'Livrer', runs: [{ start: 0, end: 6, bold: true }] } }] };
+  const other = await placed(f, [table], { ...portableTableFields([{ objectId, fields, rowLayout }]), tableTextFormats: [{ objectId, format }] });
+  const id = randomUUID();
+  other.live.send({ type: 'op-batch-delete-rich-text', id, draftScope: other.draftScope, operations: [{ id, kind: 'delete', objectId }],
+    expectedScene: { observedRevision: other.revision, objects: [table], textFormats: [], tables: [{ objectId, fields, rowLayout, format }] } });
+  assert.equal((await other.live.next(message => message.op?.id === id || message.id === id)).type, 'op');
+  denied(await own.again(), 409, 'object_replaced');
 });
 
 test('un contenu déposé dans une zone y entre ; sans elle, il reste où il est tombé', async t => {
