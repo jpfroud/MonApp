@@ -101,11 +101,12 @@ import { recognizeSmartStroke } from './smart-stroke';
 import { serializeTableText } from './table';
 import type { TableContentChange } from './table-structure';
 import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCellBox } from './table-style';
-import { previewTable, settleTable, squeezedTable } from './table-size';
+import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
+import { tableContents } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
@@ -5882,8 +5883,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function currentAreas() {
-    const { layoutObjects, linkedCopyIds, areaGrids, gridOthers, areaLockedContent } = current.current;
-    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)), areaGrids, gridOthers, areaLockedContent);
+    const { layoutObjects, linkedCopyIds, areaGrids, gridOthers, areaLockedContent, tableContents } = current.current;
+    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)), areaGrids, gridOthers, areaLockedContent, tableContents);
   }
 
   /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */
@@ -5896,6 +5897,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   const movesByArea = ({ parents, places, wide }: AreaDrop) => Boolean(parents.size || places || wide);
+
+  /** Hors des gestes de zone, comme en mode privé, un tableau emporte quand même ce qui est posé dessus et peut bouger. */
+  function withTableContents(ids: string[]) {
+    if (current.current.notePermissions || areaGesturesActive() || !ids.some(id => objectsById.current.get(id)?.type === 'table')) return ids;
+    const contents = tableContents(currentAreas());
+    return [...new Set([...ids, ...ids.flatMap(id => (contents.get(id) ?? []).flatMap(unit => unit.locked ? [] : unit.objects.map(object => object.id)))])];
+  }
 
   /** Objets que ce déplacement de zones touche s’il part maintenant : ce qu’elles emportent, et ce qu’elles couvrent à l’arrivée. */
   function touchedByAreas(ids: readonly string[], dx: number, dy: number, keepParent: boolean, known: ReadonlySet<string>) {
@@ -6232,7 +6240,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
     }
     const area = prepared ? undefined : observeAreaDrag(ids, known);
-    if (area?.ok && (area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
+    if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
       return dropArea({ ids, drag: area.drag }, dx, dy, keepParent);
     }
     const layout = notePermissions ? undefined : prepared ?? prepareFrameMove(ids);
@@ -7409,7 +7417,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Un coin tiré ne coupe aucun texte : chaque ligne et chaque colonne s’arrête à ce que demande son contenu. */
   function squeezedByCorner({ object, handle }: Extract<Interaction, { kind: 'resize' }>, { w = object.w, h = object.h }: Partial<FrameBounds>) {
-    return canWriteCells(object) ? squeezedTable(object, { w, h }, { right: handle.includes('w'), bottom: handle.includes('n') }) : undefined;
+    return resizedTable(object, { w, h }, { right: handle.includes('w'), bottom: handle.includes('n') });
+  }
+
+  /** Un tableau garni change toujours de taille par ses rangs : ses objets suivent leur cellule. */
+  function resizedTable(object: BoardObject, size: Pick<FrameBounds, 'w' | 'h'>, hold?: TableContentChange['hold']) {
+    if (!canWriteCells(object)) return;
+    return squeezedTable(object, size, hold)
+      ?? (current.current.tableContents && areaGesturesActive() && tableContents(currentAreas()).has(object.id) ? scaledTable(object, size, hold) : undefined);
   }
 
   /** Enregistre un tableau arrêté par son contenu, recalculé si quelqu’un l’a changé ; l’aperçu reste jusque-là. */
@@ -7902,7 +7917,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     options: Pick<Extract<Interaction, { kind: 'move' }>, 'lockMoveAxis' | 'clickSelection' | 'dragSelection' | 'toolbar' | 'background'>) {
     const { notePermissions, alignObjects } = current.current;
     const alone = ids.length === 1 && Boolean(current.current.onMindMapAttach);
-    ids = withMindMapBranches(ids);
+    ids = withTableContents(withMindMapBranches(ids));
     const branch = alone ? branchDrag(objectsById.current.get(target.id), ids) : undefined;
     const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
     let area = observeAreaDrag(ids);
@@ -7912,6 +7927,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const frameLayout = notePermissions || area ? undefined : prepareFrameMove(ids, nestingFrame);
     // Un lien attaché aux deux bouts suit ses objets : le glisser seul ne le déplace pas.
     const held = ids.length === 1 && lineObject(target) && target.fromId && target.toId;
+    const filled = Boolean(area?.ok && area.drag.carried.size);
     let movingIds = held ? [] : area ? area.ok ? area.drag.objects.map(object => object.id) : [] : frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
     let observations;
     if (notePermissions) {
@@ -7926,8 +7942,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     interaction.current = { kind: 'move', start, end: start, ids: movingIds, nestingFrame,
       frameLayout: area && !area.ok ? area : frameLayout, area: !held && area?.ok ? { ids, drag: area.drag } : undefined, observations, ...options, branch,
-      frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
-      frameSelection: observeFrameSelection(ids), gridDrag: observeGridDrag(target, ids),
+      frameObject: ids.length === 1 && !filled ? observeFrameObject(target) : undefined,
+      frameSelection: filled ? undefined : observeFrameSelection(ids), gridDrag: observeGridDrag(target, ids),
       snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
       alignment: alignObjects && movingIds.length ? alignmentForSelection(movingIds) : undefined };
   }
@@ -9356,7 +9372,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const y = center.y - h / 2;
     if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;
     if (object.type === 'frame' && !isGridArea(object) && areaGesturesActive()) return commitAreaResize(object, { x, y, w, h }, { keyboardShapeResize: object });
-    const squeezed = canWriteCells(object) ? squeezedTable(object, { w, h }) : undefined;
+    const squeezed = resizedTable(object, { w, h });
     if (squeezed) return commitSqueezedTable(object, squeezed);
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } },
       object.type === 'sticky' ? 'sticky-resize' : { keyboardShapeResize: object });
@@ -9735,11 +9751,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return object?.type === 'frame' || object?.groupId;
     })) return true;
     const area = observeAreaDrag(ids);
-    return Boolean(area?.ok && resolveAreaDrag(area.drag, dx, dy, false).parents.size);
+    return Boolean(area?.ok && (area.drag.carried.size || resolveAreaDrag(area.drag, dx, dy, false).parents.size));
   }
 
   function moveWithKeyboard(ids: string[], dx: number, dy: number, repeated: boolean) {
-    ids = withMindMapBranches(ids);
+    ids = withTableContents(withMindMapBranches(ids));
     const nudge: NonNullable<typeof lastNudge.current> = { key: ids.join(), dx, dy };
     const known = new Set(carriedIds(ids));
     const run = () => {

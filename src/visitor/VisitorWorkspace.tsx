@@ -687,7 +687,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       pasteImage={gestures.pasteAsImage} close={gestures.closeExternalPaste}/>}
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
     {viewedImage && <ImageViewer key={viewedImage.id} image={viewedImage} close={() => setViewedImageId(undefined)} restoreFocus={focusCanvas}/>}
-    {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
+    {gestures.areaRemoval && <AreaRemovalDialog removal={gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
       onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}
     {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
       connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
