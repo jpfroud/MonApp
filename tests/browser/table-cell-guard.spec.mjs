@@ -49,7 +49,7 @@ test('local filter and sort preserve the source row and a rejected guarded save 
     const [, editorEmail, readerEmail] = await Promise.all([
       registerByApi(first, 'Lina Grille'), registerByApi(second, 'Ari Grille'), registerByApi(reader, 'Sam Lecture'),
     ]);
-    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 300, text: originalText };
+    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 420, text: originalText };
     const imported = await first.request.post('/api/boards/import', { data: { name: 'Grille de suivi', objects: [object] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();

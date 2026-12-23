@@ -21,7 +21,7 @@ type AuditEvent = {
   role: AuditRole | null;
   createdAt: string;
   classification?: ClassificationAudit;
-  placement?: { previousSpaceId: string; spaceId: string };
+  placement?: { previousSpaceId: string; spaceId: string | null };
 };
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
@@ -165,7 +165,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
                 : <div><dt>Membre</dt><dd>{person(item.subjectId)}</dd></div>)}
               {item.placement ? <>
                 <div><dt>Salon précédent</dt><dd>{room(item.placement.previousSpaceId)}</dd></div>
-                <div><dt>Salon de destination</dt><dd>{room(item.placement.spaceId)}</dd></div>
+                <div><dt>Salon de destination</dt><dd>{item.placement.spaceId ? room(item.placement.spaceId) : 'Aucun'}</dd></div>
               </> : item.spaceId && <div><dt>Salon</dt><dd>{room(item.spaceId)}</dd></div>}
               {item.boardId && <div><dt>Tableau</dt><dd>{item.boardId}</dd></div>}
               {(item.previousRole || item.role) && <div><dt>Rôle</dt><dd>{item.previousRole ? roleLabels[item.previousRole] : 'Aucun'} → {item.role ? roleLabels[item.role] : 'Aucun'}</dd></div>}

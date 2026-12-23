@@ -1,0 +1,113 @@
+.table-tools {
+  --px: calc(1px / var(--table-zoom, 1));
+  --reach: 8;
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  z-index: 2;
+}
+
+/* Un trait se tire sur toute sa longueur ; le coin reste aux poignées de taille du tableau. */
+.table-tools__line {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.table-tools__line[data-axis="column"] {
+  left: calc(var(--at) * 1px - var(--reach) / 2 * var(--px));
+  top: calc(var(--from) * 1px);
+  width: calc(var(--reach) * var(--px));
+  height: calc(var(--size) * 1px);
+  cursor: col-resize;
+}
+
+.table-tools__line[data-axis="row"] {
+  top: calc(var(--at) * 1px - var(--reach) / 2 * var(--px));
+  left: calc(var(--from) * 1px);
+  height: calc(var(--reach) * var(--px));
+  width: calc(var(--size) * 1px);
+  cursor: row-resize;
+}
+
+.table-tools__line[data-edge][data-axis="column"] { top: calc(12 * var(--px)); height: calc(var(--size) * 1px - 24 * var(--px)); }
+.table-tools__line[data-edge][data-axis="row"] { left: calc(12 * var(--px)); width: calc(var(--size) * 1px - 24 * var(--px)); }
+
+.table-tools__line::after {
+  content: "";
+  position: absolute;
+  background: var(--selection, #2f66e8);
+  opacity: 0;
+}
+
+.table-tools__line[data-axis="column"]::after { inset: 0 calc((var(--reach) - 2) / 2 * var(--px)); }
+.table-tools__line[data-axis="row"]::after { inset: calc((var(--reach) - 2) / 2 * var(--px)) 0; }
+.table-tools__line:hover::after,
+.table-tools__line[data-active]::after { opacity: 1; }
+.table-tools[data-dragging="move"] .table-tools__line::after { opacity: 0; }
+
+.table-tools__add,
+.table-tools__grip {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #c9cde0;
+  border-radius: 50%;
+  background: #fff;
+  color: #4a4f68;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  scale: calc(1 / var(--table-zoom, 1));
+}
+
+.table-tools__add svg { width: 12px; height: 12px; }
+.table-tools__grip svg { width: 14px; height: 14px; }
+.table-tools__grip { border-radius: 5px; cursor: grab; }
+.table-tools__add:hover,
+.table-tools__grip:hover,
+.table-tools__grip[aria-pressed="true"] { border-color: var(--selection, #2f66e8); background: var(--selection, #2f66e8); color: #fff; }
+
+.table-tools__add[data-axis="column"],
+.table-tools__grip[data-axis="column"] { left: calc(var(--at) * 1px - 9px); top: calc(-9px - 13 * var(--px)); }
+.table-tools__add[data-axis="row"],
+.table-tools__grip[data-axis="row"] { top: calc(var(--at) * 1px - 9px); left: calc(-9px - 13 * var(--px)); }
+.table-tools__grip[data-axis="column"] { width: 22px; left: calc(var(--at) * 1px - 11px); }
+.table-tools__grip[data-axis="row"] { height: 22px; top: calc(var(--at) * 1px - 11px); }
+
+.table-tools__add[data-end] { width: 22px; height: 22px; }
+.table-tools__add[data-end][data-axis="column"] { left: calc(var(--w) * 1px - 11px + 18 * var(--px)); top: calc(var(--h) * .5px - 11px + 28 * var(--px)); }
+.table-tools__add[data-end][data-axis="row"] { top: calc(var(--h) * 1px - 11px + 18 * var(--px)); left: calc(var(--w) * .5px - 11px + 28 * var(--px)); }
+
+/* Le pointeur passe du tableau à son bouton sans le perdre. */
+.table-tools__add::before,
+.table-tools__grip::before { content: ""; position: absolute; inset: -5px; }
+
+.table-tools__drop { position: absolute; background: var(--selection, #2f66e8); }
+.table-tools__drop[data-axis="column"] { left: calc(var(--at) * 1px - 1.5 * var(--px)); width: calc(3 * var(--px)); top: 0; bottom: 0; }
+.table-tools__drop[data-axis="row"] { top: calc(var(--at) * 1px - 1.5 * var(--px)); height: calc(3 * var(--px)); left: 0; right: 0; }
+
+.table-tools__value {
+  position: absolute;
+  left: calc(var(--x) * 1px);
+  top: calc(var(--y) * 1px);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #22283a;
+  color: #fff;
+  font: 600 12px/20px system-ui, sans-serif;
+  white-space: nowrap;
+  transform-origin: 0 0;
+  transform: scale(calc(1 / var(--table-zoom, 1))) translate(-50%, -26px);
+}
+
+@media (pointer: coarse) {
+  .table-tools { --reach: 20; }
+  .table-tools__add::before,
+  .table-tools__grip::before { inset: -11px; }
+}

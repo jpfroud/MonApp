@@ -20,6 +20,8 @@ export const auditLabels: Record<string, string> = {
   'board.synced_copy.created': 'Copie liée ajoutée',
   'board.content_saved': 'Contenu gardé dans une bibliothèque personnelle',
   'space.created': 'Salon privé créé',
+  'space.renamed': 'Salon renommé',
+  'space.deleted': 'Salon supprimé',
   'space.classification.default_changed': 'Défaut de classification du salon modifié',
   'space.member.role_changed': 'Accès au salon modifié',
   'space.group.role_changed': 'Accès du groupe au salon modifié',

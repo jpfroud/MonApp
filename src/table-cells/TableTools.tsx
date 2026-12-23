@@ -1,0 +1,231 @@
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
+import { GripHorizontal, GripVertical, Plus } from 'lucide-react';
+import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
+import type { BoardObject } from '../model';
+import { previewTable, settleTable } from '../table-size';
+import { insertTableLine, moveTableLine, tableAxisFull, type TableAxis, type TableContentChange } from '../table-structure';
+import { layoutTable, writeTableStyle, type TableCell } from '../table-style';
+import type { TableCellsControl } from './table-cells-model';
+import './table-tools.css';
+
+export interface HoveredCell extends TableCell { id: string }
+export interface TableToolsHandle { hover: (cell: HoveredCell | null) => void }
+
+const letter = (column: number) => String.fromCharCode(65 + column);
+const place = (style: Record<string, string | number>) => style as CSSProperties;
+/** Trait tiré : `line` le trait intérieur qui suit ce rang, ou un bord du tableau entier. */
+type Pull = { axis: TableAxis; line: number } | { axis: TableAxis; edge: 'start' | 'end' };
+type Drag = ({ kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; index: number; to?: number }) & {
+  pointer: number; x: number; y: number; moved: boolean; table: BoardObject; change?: TableContentChange;
+};
+
+/** Traits à tirer, « + » et poignées d’un tableau, posés sur le tableau peint au survol ou quand il est choisi. */
+export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, placed }: {
+  handle: Ref<TableToolsHandle>;
+  layer: Ref<HTMLDivElement>;
+  objects: readonly BoardObject[];
+  selectedIds: readonly string[];
+  control: TableCellsControl;
+  zoom: () => number;
+  writable: (table: BoardObject) => boolean;
+  preview: (table: BoardObject | null, held?: BoardObject | null) => void;
+  select: (id: string) => void;
+  /** Le calque vient de changer de tableau ou de taille : le canevas le replace. */
+  placed: () => void;
+}) {
+  const [hovered, setHovered] = useState<HoveredCell | null>(null);
+  const [drag, showDrag] = useState<Drag | null>(null);
+  // Deux mouvements peuvent arriver avant le rendu suivant : le geste se lit ici, l’état ne sert qu’à peindre.
+  const live = useRef<Drag | null>(null);
+  const setDrag = (next: Drag | null) => { live.current = next; showDrag(next); };
+  const painted = useRef<BoardObject | null>(null);
+  useImperativeHandle(handle, () => ({
+    hover: next => setHovered(before => before?.id === next?.id && before?.row === next?.row && before?.column === next?.column ? before : next),
+  }), []);
+  const selection = control.selection;
+  const id = drag?.table.id ?? hovered?.id ?? selection?.id ?? (selectedIds.length === 1 ? selectedIds[0] : undefined);
+  const source = id === undefined ? undefined : objects.find(object => object.id === id);
+  const table = source && writable(source) ? source : undefined;
+
+  const release = () => {
+    const held = painted.current;
+    painted.current = null;
+    if (held) preview(null, held);
+  };
+  const latest = useRef(release);
+  latest.current = release;
+  useEffect(() => {
+    if (!drag) return;
+    const stop = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      latest.current();
+      setDrag(null);
+    };
+    window.addEventListener('keydown', stop, true);
+    return () => window.removeEventListener('keydown', stop, true);
+  }, [Boolean(drag)]);
+  // Le tableau a changé de main ou disparu pendant le geste : rien ne reste affiché à sa place.
+  useEffect(() => { if (drag && !table) { latest.current(); setDrag(null); } }, [!table]);
+  useEffect(() => () => latest.current(), []);
+  useLayoutEffect(() => { if (table) placed(); }, [table]);
+  if (!table) return null;
+
+  const shown = drag?.kind === 'size' && drag.change ? previewTable(table, settleTable(table, drag.change), writeTableStyle) : table;
+  const { rows, style, columns, xs, ys } = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
+  const scale = zoom();
+  const cell = hovered?.id === table.id ? hovered : selection?.id === table.id ? selection.anchor : undefined;
+  const large = Math.min(shown.w / columns, shown.h / rows.length) * scale;
+
+  function start(event: PointerEvent<HTMLElement>, next: { kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; index: number }) {
+    event.stopPropagation();
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ ...next, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, table: table! });
+  }
+
+  function resized(pull: Pull, dx: number, dy: number, before: BoardObject): TableContentChange {
+    const { widths, heights } = layoutTable(before, { x: 0, y: 0, width: before.w, height: before.h });
+    const row = pull.axis === 'row';
+    const list = row ? heights : widths, by = row ? dy : dx;
+    const total = list.reduce((sum, size) => sum + size, 0);
+    const least = row ? 20 : 24;
+    const next = 'line' in pull ? list.map((size, index) => index === pull.line ? Math.max(least, size + by) : size)
+      : list.map(size => Math.max(least, size * Math.max(0, total + (pull.edge === 'end' ? by : -by)) / total));
+    return { sizes: row ? { columns: widths, rows: next } : { columns: next, rows: heights },
+      ...('edge' in pull && pull.edge === 'start' && { hold: row ? { bottom: true } : { right: true } }) };
+  }
+
+  function move(event: PointerEvent<HTMLElement>) {
+    event.stopPropagation();
+    const drag = live.current;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    const screenX = event.clientX - drag.x, screenY = event.clientY - drag.y;
+    if (!drag.moved && Math.hypot(screenX, screenY) <= 3) return;
+    const angle = -shapeRotationDegrees(table!) * Math.PI / 180;
+    const scale = zoom();
+    const dx = (screenX * Math.cos(angle) - screenY * Math.sin(angle)) / scale, dy = (screenX * Math.sin(angle) + screenY * Math.cos(angle)) / scale;
+    if (drag.kind === 'size') {
+      const change = resized(drag.pull, dx, dy, drag.table);
+      // Quelqu’un d’autre peut écrire pendant le geste : on part toujours de son tableau, avec les tailles tirées.
+      const next = previewTable(table!, settleTable(table!, change), writeTableStyle);
+      painted.current = next;
+      preview(next);
+      setDrag({ ...drag, moved: true, change });
+      return;
+    }
+    const lines = drag.axis === 'row' ? ys : xs;
+    const at = (lines[drag.index] + lines[drag.index + 1]) / 2 + (drag.axis === 'row' ? dy : dx);
+    const to = lines.reduce((near, line, index) => Math.abs(line - at) < Math.abs(lines[near] - at) ? index : near, 0);
+    setDrag({ ...drag, moved: true, to });
+  }
+
+  function finish(event: PointerEvent<HTMLElement>) {
+    if (event.type === 'pointerup') move(event);
+    event.stopPropagation();
+    const drag = live.current;
+    if (!drag || event.pointerId !== drag.pointer) return;
+    setDrag(null);
+    const { id: tableId } = table!;
+    if (event.type !== 'pointerup') return release();
+    if (drag.kind === 'move') {
+      const { axis, index, to } = drag;
+      const line = axis === 'row' ? { anchor: { row: index, column: 0 }, focus: { row: index, column: columns - 1 } }
+        : { anchor: { row: 0, column: index }, focus: { row: rows.length - 1, column: index } };
+      if (!drag.moved) {
+        select(tableId);
+        control.change({ id: tableId, axis, ...line });
+      } else if (to !== undefined && moveTableLine(table!, axis, index, to)) {
+        control.change(null);
+        const count = [rows.length, columns];
+        void control.edit(tableId, (current, now) => now.length === count[0] && now[0].length === count[1] && moveTableLine(current, axis, index, to)
+          || 'Le tableau vient de changer. Réessayez.');
+      }
+      return;
+    }
+    if (!drag.moved || !drag.change) {
+      release();
+      select(tableId);
+      control.change(null);
+      return;
+    }
+    const { change } = drag;
+    const held = painted.current;
+    painted.current = null;
+    void Promise.resolve(control.edit(tableId, (_, now) => now.length === change.sizes!.rows.length && now[0].length === change.sizes!.columns.length
+      ? change : 'Le tableau vient de changer. Réessayez.')).finally(() => preview(null, held));
+  }
+
+  const gestures = { onPointerMove: move, onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish };
+  function insert(axis: TableAxis, index: number) {
+    select(table!.id);
+    control.change(null);
+    void control.edit(table!.id, current => tableAxisFull(current, axis) ? 'Ce tableau a atteint sa taille maximale.' : insertTableLine(current, axis, index));
+  }
+  /** Parties d’un trait intérieur que n’interrompt aucune fusion. */
+  function runs(axis: TableAxis, line: number) {
+    const count = axis === 'column' ? rows.length : columns;
+    const found: [number, number][] = [];
+    for (let index = 0; index < count; index++) {
+      const inside = style.merges.some(merge => axis === 'column'
+        ? merge.column < line && line < merge.column + merge.columns && merge.row <= index && index < merge.row + merge.rows
+        : merge.row < line && line < merge.row + merge.rows && merge.column <= index && index < merge.column + merge.columns);
+      if (inside) continue;
+      const last = found[found.length - 1];
+      if (last?.[1] === index) last[1]++;
+      else found.push([index, index + 1]);
+    }
+    return found;
+  }
+
+  const lines = (['column', 'row'] as const).flatMap(axis => Array.from({ length: (axis === 'column' ? columns : rows.length) - 1 }, (_, index) =>
+    runs(axis, index + 1).map(([from, to]) => <div key={`${axis}${index}:${from}`} className="table-tools__line" data-axis={axis} data-testid={`table-line-${axis}-${index}`}
+      data-active={drag?.kind === 'size' && 'line' in drag.pull && drag.pull.axis === axis && drag.pull.line === index || undefined}
+      style={place(axis === 'column' ? { '--at': xs[index + 1], '--from': ys[from], '--size': ys[to] - ys[from] } : { '--at': ys[index + 1], '--from': xs[from], '--size': xs[to] - xs[from] })}
+      onPointerDown={event => start(event, { kind: 'size', pull: { axis, line: index } })} {...gestures}/>)));
+  const borders = ([['column', 'start'], ['column', 'end'], ['row', 'start'], ['row', 'end']] as const).map(([axis, edge]) =>
+    <div key={`${axis}-${edge}`} className="table-tools__line" data-axis={axis} data-edge data-testid={`table-edge-${axis}-${edge}`}
+      style={place({ '--at': edge === 'start' ? 0 : axis === 'column' ? shown.w : shown.h, '--from': 0, '--size': axis === 'column' ? shown.h : shown.w })}
+      onPointerDown={event => start(event, { kind: 'size', pull: { axis, edge } })} {...gestures}/>);
+
+  // Le milieu d’un côté appartient au point de départ des connecteurs : un bouton qui y tomberait se décale.
+  const beside = (at: number, axis: TableAxis) => selectedIds.includes(table.id)
+    && Math.abs(at - (axis === 'column' ? shown.w : shown.h) / 2) * scale < 20 ? at + 20 / scale : at;
+  const adders = (['column', 'row'] as const).filter(axis => !tableAxisFull(table, axis)).flatMap(axis => {
+    const count = axis === 'column' ? columns : rows.length, at = axis === 'column' ? xs : ys;
+    const near = cell && (axis === 'column' ? cell.column : cell.row);
+    const name = axis === 'column' ? 'une colonne' : 'une ligne';
+    return [
+      ...(near === undefined || large < 24 ? [] : [near, near + 1].filter(line => line > 0 && line < count).map(line =>
+        <button type="button" key={`${axis}${line}`} className="table-tools__add" data-axis={axis} tabIndex={-1} style={place({ '--at': beside(at[line], axis) })}
+          aria-label={`Insérer ${name} entre ${axis === 'column' ? `${letter(line - 1)} et ${letter(line)}` : `${line} et ${line + 1}`}`} onClick={() => insert(axis, line)}><Plus aria-hidden="true"/></button>)),
+      <button type="button" key={`${axis}-end`} className="table-tools__add" data-axis={axis} data-end tabIndex={-1} style={place({ '--w': shown.w, '--h': shown.h })}
+        aria-label={axis === 'column' ? 'Ajouter une colonne à droite' : 'Ajouter une ligne en bas'} onClick={() => insert(axis, count)}><Plus aria-hidden="true"/></button>,
+    ];
+  });
+  const grips = !cell || large < 24 ? [] : (['column', 'row'] as const).map(axis => {
+    const index = drag?.kind === 'move' && drag.axis === axis ? drag.index : axis === 'column' ? cell.column : cell.row;
+    const at = axis === 'column' ? xs : ys;
+    if (at[index + 1] === undefined) return null;
+    const Icon = axis === 'column' ? GripHorizontal : GripVertical;
+    return <button type="button" key={axis} className="table-tools__grip" data-axis={axis} tabIndex={-1} style={place({ '--at': beside((at[index] + at[index + 1]) / 2, axis) })}
+      aria-pressed={selection?.id === table.id && selection.axis === axis && (axis === 'column' ? selection.anchor.column : selection.anchor.row) === index}
+      aria-label={axis === 'column' ? `Colonne ${letter(index)}` : `Ligne ${index + 1}`} onPointerDown={event => start(event, { kind: 'move', axis, index })} {...gestures}><Icon aria-hidden="true"/></button>;
+  });
+  const pulled = drag?.kind === 'size' && drag.change ? drag.pull : undefined;
+  const value = pulled && Math.round('line' in pulled ? (pulled.axis === 'column' ? xs : ys)[pulled.line + 1] - (pulled.axis === 'column' ? xs : ys)[pulled.line]
+    : pulled.axis === 'column' ? shown.w : shown.h);
+  const drop = drag?.kind === 'move' && drag.to !== undefined ? { axis: drag.axis, at: (drag.axis === 'column' ? xs : ys)[drag.to] } : undefined;
+
+  return <div className="table-tools" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h }}
+    onPointerLeave={event => { if (!drag && event.relatedTarget instanceof Element && !(event.relatedTarget instanceof HTMLCanvasElement)) setHovered(null); }}>
+    {large >= 12 && lines}{borders}
+    {drag?.kind !== 'size' && <>{adders}{grips}</>}
+    {drop && <div className="table-tools__drop" data-axis={drop.axis} style={place({ '--at': drop.at })}/>}
+    {pulled && <output className="table-tools__value" style={place('line' in pulled
+      ? pulled.axis === 'column' ? { '--x': xs[pulled.line + 1], '--y': 0 } : { '--x': 0, '--y': ys[pulled.line + 1] }
+      : { '--x': pulled.edge === 'end' && pulled.axis === 'column' ? shown.w : 0, '--y': pulled.edge === 'end' && pulled.axis === 'row' ? shown.h : 0 })}>{value} px</output>}
+  </div>;
+}

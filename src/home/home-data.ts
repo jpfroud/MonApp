@@ -65,7 +65,8 @@ export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = 
 
 export type Openings = Readonly<Record<string, number>>;
 const openingLimit = 60;
-const openingsKey = (accountId: string) => `monapp:recent-boards:${accountId}`;
+type OpeningKind = 'boards' | 'rooms';
+const openingsKey = (accountId: string, kind: OpeningKind) => `monapp:recent-${kind}:${accountId}`;
 
 export function parseOpenings(raw: string | null): Openings {
   try {
@@ -81,14 +82,20 @@ export function addOpening(openings: Openings, boardId: string, time: number): O
 }
 
 /** Les ouvertures restent dans ce navigateur : le serveur ne les connaît pas. */
-export function readOpenings(accountId: string): Openings {
-  try { return parseOpenings(window.localStorage.getItem(openingsKey(accountId))); } catch { return {}; }
+export function readOpenings(accountId: string, kind: OpeningKind = 'boards'): Openings {
+  try { return parseOpenings(window.localStorage.getItem(openingsKey(accountId, kind))); } catch { return {}; }
 }
 
-export function rememberOpening(accountId: string, boardId: string) {
+export function rememberOpening(accountId: string, id: string, kind: OpeningKind = 'boards') {
   try {
-    window.localStorage.setItem(openingsKey(accountId), JSON.stringify(addOpening(readOpenings(accountId), boardId, Date.now())));
+    window.localStorage.setItem(openingsKey(accountId, kind), JSON.stringify(addOpening(readOpenings(accountId, kind), id, Date.now())));
   } catch { /* Sans stockage, l’accueil montre les dernières modifications. */ }
+}
+
+/** Les trois derniers salons ouverts d’abord ; les autres gardent leur ordre alphabétique. */
+export function recentRoomsFirst<T extends { id: string }>(rooms: readonly T[], openings: Openings): T[] {
+  const recent = rooms.filter(room => openings[room.id] !== undefined).sort((a, b) => openings[b.id] - openings[a.id]).slice(0, 3);
+  return [...recent, ...rooms.filter(room => !recent.includes(room))];
 }
 
 export function openedBoards(boards: readonly BoardSummary[], openings: Openings): BoardSummary[] {

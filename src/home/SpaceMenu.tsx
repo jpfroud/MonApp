@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, LayoutGrid, Plus, Settings, UserPlus } from 'lucide-react';
+import { Building2, Check, ChevronDown, LayoutGrid, LogOut, Plus, Settings, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { spaceInitial, type Organization } from './home-data';
@@ -6,15 +6,18 @@ import { spaceInitial, type Organization } from './home-data';
 const everySpace = 'Tous les espaces';
 
 /** Le nom de l’espace ouvre son menu : y inviter, l’administrer, en changer. */
-export default function SpaceMenu({ organizations, organization, choose, create, invite, manage }: {
+export default function SpaceMenu({ organizations, organization, choose, create, invite, manage, leave }: {
   organizations: readonly Organization[]; organization?: Organization; choose: (id: string) => void; create: (trigger: HTMLButtonElement) => void;
   invite: (organization: Organization, trigger: HTMLButtonElement) => void; manage: (organization: Organization) => void;
+  /** Un espace que l’on ne possède pas se quitte. */ leave: (organization: Organization, trigger: HTMLButtonElement) => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const label = organization?.name ?? (organizations.length ? everySpace : 'Personnel');
   const owned = organizations.filter(item => item.role === 'owner');
   // Sans espace choisi, le seul espace que l’on possède reste administrable d’ici.
   const managed = organization ? owned.find(item => item.id === organization.id) : owned.length === 1 ? owned[0] : undefined;
+  const joined = organization ? [organization] : organizations;
+  const departing = joined.length === 1 && joined[0].role !== 'owner' ? joined[0] : undefined;
   const actions = (anchor: HTMLButtonElement): BoardContextAction[] => [
     ...(managed ? [
       { group: 'Espace', label: `Inviter dans ${managed.name}`, icon: <UserPlus size={16}/>, run: () => invite(managed, anchor) },
@@ -28,6 +31,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
         icon: item.id === organization?.id ? <Check size={16}/> : <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
     }),
     { group: 'Nouvel espace', label: 'Créer une organisation', icon: <Plus size={16}/>, run: () => create(anchor) },
+    ...(departing ? [{ group: 'Départ', label: `Quitter ${departing.name}`, icon: <LogOut size={16}/>, danger: true, run: () => leave(departing, anchor) }] : []),
   ];
   const close = (restoreFocus: boolean) => { setTrigger(null); if (restoreFocus) trigger?.focus({ preventScroll: true }); };
   return <>

@@ -15,9 +15,10 @@ async function start(page, fields = {}) {
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   await openAtStartView(page, board.id);
-  const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(entry => entry.type === 'table');
+  const all = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+  const read = async () => (await all()).find(entry => entry.id === object.id);
   return {
-    id: object.id, read,
+    id: object.id, read, all,
     rows: async () => JSON.parse((await read()).text.split('\n').slice(1).join('\n')),
     at: async (row, column, offset = [20, 0]) => {
       const box = await page.getByTestId('board-canvas').boundingBox();
@@ -28,9 +29,9 @@ async function start(page, fields = {}) {
 
 const field = page => page.getByTestId('table-cell-editor');
 
-test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante', async ({ page }) => {
+test('un double-clic écrit dans la cellule, Tab et les flèches passent à la suivante', async ({ page }) => {
   const table = await start(page);
-  await page.mouse.click(...await table.at(1, 1));
+  await page.mouse.dblclick(...await table.at(1, 1));
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveAccessibleName('Cellule B2');
   await page.keyboard.type(' depuis lundi');
@@ -51,7 +52,7 @@ test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.rows())[2][2]).toBe('Malik');
   // Suppr dans une cellule n’efface jamais le tableau.
-  await page.mouse.click(...await table.at(2, 0));
+  await page.mouse.dblclick(...await table.at(2, 0));
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Delete');
   await page.mouse.click(...await table.at(0, 0, [-10, -400 + 170]));
@@ -85,7 +86,7 @@ test('le bord choisit le tableau, et un glisser depuis une cellule le déplace',
 
 test('Maj étend le choix : fond, fusion, défusion et retour en arrière', async ({ page }) => {
   const table = await start(page);
-  await page.mouse.click(...await table.at(1, 0));
+  await page.mouse.dblclick(...await table.at(1, 0));
   await page.keyboard.down('Shift');
   await page.mouse.click(...await table.at(1, 1));
   await page.keyboard.up('Shift');
@@ -101,7 +102,7 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await redoReady(page);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
-  await page.mouse.click(...await table.at(1, 0));
+  await page.mouse.dblclick(...await table.at(1, 0));
   await page.getByRole('button', { name: 'Couleur de fond' }).click();
   await page.getByRole('radio', { name: 'Ligne' }).click();
   await page.getByRole('button', { name: 'Appliquer la couleur Jaune', exact: true }).click();
@@ -116,7 +117,7 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
 
 test('un texte en cours part avant la commande de la barre', async ({ page }) => {
   const table = await start(page);
-  await page.mouse.click(...await table.at(2, 1));
+  await page.mouse.dblclick(...await table.at(2, 1));
   await page.keyboard.type('Bientôt');
   await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessus' }).click();
@@ -126,12 +127,12 @@ test('un texte en cours part avant la commande de la barre', async ({ page }) =>
 test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', async ({ page }) => {
   // Le fond rouge de A3 doit rester avec « Paiement ».
   const table = await start(page, { points: [{ x: 200 * 256 + 255, y: 0xff0000 }] });
-  await page.mouse.click(...await table.at(1, 0));
+  await page.mouse.dblclick(...await table.at(1, 0));
   await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous' }).click();
   await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', 'Accueil', '', 'Paiement']);
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 300 * 256 + 255, y: 0xff0000 }]);
-  await page.mouse.click(...await table.at(0, 1, [20, -10]));
+  await page.mouse.dblclick(...await table.at(0, 1, [20, -10]));
   await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer la colonne' }).click();
   await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable']);
@@ -161,13 +162,13 @@ test.describe('pendant une réponse lente', () => {
   test('une commande retenue ne passe jamais à la cellule choisie ensuite', async ({ page }) => {
     const receipts = await slowReceipts(page);
     const table = await start(page);
-    await page.mouse.click(...await table.at(1, 0));
+    await page.mouse.dblclick(...await table.at(1, 0));
     await expect(field(page)).toHaveAccessibleName('Cellule A2');
     await busy(page, receipts, table);
     await structure(page, 'Supprimer la ligne');
     await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
     await expect(droppedCommand(page)).toHaveCount(0);
-    await page.mouse.click(...await table.at(2, 0));
+    await page.mouse.dblclick(...await table.at(2, 0));
     await expect(field(page)).toHaveAccessibleName('Cellule A3');
     await expect(droppedCommand(page)).toBeVisible();
     receipts.resume();
@@ -195,7 +196,7 @@ test.describe('pendant une réponse lente', () => {
   test('une ligne insérée referme la cellule : la seconde demande est annoncée, pas oubliée', async ({ page }) => {
     const receipts = await slowReceipts(page);
     const table = await start(page);
-    await page.mouse.click(...await table.at(1, 0));
+    await page.mouse.dblclick(...await table.at(1, 0));
     await expect(field(page)).toHaveAccessibleName('Cellule A2');
     await busy(page, receipts, table);
     await structure(page, 'Insérer une ligne au-dessous');
@@ -210,7 +211,7 @@ test.describe('pendant une réponse lente', () => {
   test('un fond retenu garde la portée choisie avec lui', async ({ page }) => {
     const receipts = await slowReceipts(page);
     const table = await start(page);
-    await page.mouse.click(...await table.at(1, 0));
+    await page.mouse.dblclick(...await table.at(1, 0));
     await expect(field(page)).toHaveAccessibleName('Cellule A2');
     await busy(page, receipts, table);
     await paint(page, 'Couleur de fond', 'Menthe', 'Ligne');
@@ -246,7 +247,7 @@ async function typeDates(page, id) {
 test('une colonne de dates garde sa règle pendant la saisie en place', async ({ page }) => {
   const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '', '']]) });
   await typeDates(page, table.id);
-  await page.mouse.click(...await table.at(2, 1));
+  await page.mouse.dblclick(...await table.at(2, 1));
   await page.keyboard.type('bientôt');
   await page.keyboard.press('Tab');
   // Le texte refusé revient dans sa cellule au lieu de disparaître.
@@ -258,7 +259,7 @@ test('une colonne de dates garde sa règle pendant la saisie en place', async ({
   await page.keyboard.type('à confirmer');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '2027-01-08', 'à confirmer']);
-  await page.mouse.click(...await table.at(1, 1));
+  await page.mouse.dblclick(...await table.at(1, 1));
   await page.keyboard.press('Control+a');
   await page.keyboard.type('demain');
   await page.keyboard.press('Tab');
@@ -275,7 +276,7 @@ test('un texte refusé tardivement revient, sans effacer ce qui s’écrit aille
   let release;
   const open = new Promise(resolve => { release = resolve; });
   await page.route('**/table-fields/**', async route => { await open; await route.continue(); });
-  await page.mouse.click(...await table.at(2, 1));
+  await page.mouse.dblclick(...await table.at(2, 1));
   await page.keyboard.type('bientôt');
   await page.keyboard.press('Tab');
   await expect(field(page)).toHaveAccessibleName('Cellule C3');
@@ -301,11 +302,11 @@ test('un texte refusé suit sa ligne quand une autre personne en insère une au-
   let release;
   const open = new Promise(resolve => { release = resolve; });
   await page.route('**/table-fields/**', async route => { await open; await route.continue(); });
-  await page.mouse.click(...await table.at(2, 1));
+  await page.mouse.dblclick(...await table.at(2, 1));
   await page.keyboard.press('Control+a');
   await page.keyboard.type('bientôt');
   await page.keyboard.press('Tab');
-  await peer.mouse.click(...await table.at(1, 0));
+  await peer.mouse.dblclick(...await table.at(1, 0));
   await peer.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await peer.getByRole('menuitem', { name: 'Insérer une ligne au-dessous' }).click();
   await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', 'Accueil', '', 'Paiement']);
@@ -314,4 +315,52 @@ test('un texte refusé suit sa ligne quand une autre personne en insère une au-
   await expect(field(page)).toHaveValue('bientôt');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await table.rows()).map(row => row[1])).toEqual(['Échéance', '2026-12-24', '', '2026-12-31']);
+});
+
+test('un clic choisit le tableau, le suivant une cellule, un troisième l’ouvre', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(1, 1));
+  await expect(page.getByRole('button', { name: 'Lignes et colonnes' })).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await table.at(1, 1));
+  await expect(field(page)).toHaveAccessibleName('Cellule B2');
+  await expect(field(page)).toHaveAttribute('data-several');
+  // Les flèches changent de cellule ; la première lettre remplace le texte, Suppr l’efface.
+  await page.keyboard.press('ArrowLeft');
+  await expect(field(page)).toHaveAccessibleName('Cellule A2');
+  await page.keyboard.type('Porte');
+  await expect(field(page)).not.toHaveAttribute('data-several');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Porte', 'En cours', '']);
+  await page.mouse.click(...await table.at(1, 1));
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Porte', '', '']);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await table.at(1, 1));
+  await expect(field(page)).not.toHaveAttribute('data-several');
+  await page.keyboard.type('ouvert');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Porte', 'ouvert', '']);
+});
+
+test('Ctrl+clic ajoute des cellules, Suppr les vide toutes', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(0, 0));
+  await page.keyboard.down('Control');
+  await page.mouse.click(...await table.at(0, 0));
+  await page.mouse.click(...await table.at(1, 1));
+  await page.mouse.click(...await table.at(2, 0));
+  await page.keyboard.up('Control');
+  await expect(page.locator('.table-cells__outline')).toHaveCount(3);
+  await page.keyboard.press('Delete');
+  await expect.poll(table.rows).toEqual([['', 'Statut', 'Responsable'], ['Accueil', '', ''], ['', '', '']]);
+});
+
+test('Ctrl+D double le tableau quand une cellule est ouverte, après avoir enregistré son texte', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.dblclick(...await table.at(2, 1));
+  await page.keyboard.type('Bientôt');
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await table.all()).map(({ text: value }) => value.includes('Bientôt'))).toEqual([true, true]);
 });

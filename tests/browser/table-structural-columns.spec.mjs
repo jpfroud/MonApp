@@ -70,7 +70,8 @@ test('moving and deleting table columns are guarded structural edits that keep l
       const { revision, objects } = await response.json();
       return { revision, objects };
     }
-    const scene = (revision, text) => ({ revision, objects: [{ ...object, text }] });
+    // Une colonne retirée emporte sa largeur.
+    const scene = (revision, text) => ({ revision, objects: [{ ...object, text, ...(text === finalText && { w: 390 }) }] });
     const [edit, readOnly] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
     await expect(readOnly.getByText(structureLabel, { exact: true })).toHaveCount(0);
     await expect(save(readOnly)).toHaveCount(0);
