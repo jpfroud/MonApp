@@ -31,7 +31,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [51 Contenu des panneaux](lots/51-contenu-des-panneaux.md) | T66 | 34, 40 | `medium` | en cours |
 | [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | livré |
 | [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré ; grands tableaux avec le 38 |
-| [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | en cours |
+| [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | livré |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
@@ -137,7 +137,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
 - [x] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
 - [x] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
-- [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
+- [x] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [x] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples
 - [x] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
 - [x] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits

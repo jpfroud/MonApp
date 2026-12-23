@@ -551,11 +551,10 @@ function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObje
 
 const noObjects = new Map<string, BoardObject>();
 
-function enclosingBox(objects: readonly BoardObject[]): FrameBounds | undefined {
-  if (!objects.length) return;
-  const x = Math.min(...objects.map(object => object.x));
-  const y = Math.min(...objects.map(object => object.y));
-  return { x, y, w: Math.max(...objects.map(object => object.x + object.w)) - x, h: Math.max(...objects.map(object => object.y + object.h)) - y };
+/** Cadre affiché autour d’une sélection : rotations et vrais tracés des connecteurs compris. */
+function enclosingFrame(selected: readonly BoardObject[], objects: Map<string, BoardObject>, zoom: number): FrameBounds | undefined {
+  const box = enclosingObjectBounds(selected, objects, 0, (object, indexed) => objectBounds(object, indexed, zoom));
+  return box && { x: box.x, y: box.y, w: box.width, h: box.height };
 }
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
@@ -3233,7 +3232,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         context.restore();
       }
     } else if (action?.kind === 'resize') {
-      measuredShape = action.selection ? enclosingBox(selectedIds.flatMap(id => objects.get(id) ?? [])) : objects.get(action.object.id);
+      measuredShape = action.selection ? enclosingFrame(selectedIds.flatMap(id => objects.get(id) ?? []), objects, camera.zoom) : objects.get(action.object.id);
     }
     if (dimensionsLabel) {
       const hint = measuredShape ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;

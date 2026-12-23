@@ -13,6 +13,7 @@ export type BoardObjectConversionInput = {
 };
 export type BoardObjectConversionReceipt = { requestId: string; objectId: string; revision: number; type: ConversionObject['type'] };
 export function isConversionShapeType(type: unknown): type is 'rect' | 'ellipse';
+export function isPlainShape(object: BoardObject): boolean;
 export function isConvertibleBoardObject(object: BoardObject | undefined, looks?: boolean): object is ConversionObject;
 export function isShapeConversionSource(object: BoardObject | undefined): object is BoardObject & { type: 'text' | 'sticky' };
 export function isReshapableBoardObject(object: BoardObject | undefined): object is BoardObject & { type: 'rect' | 'ellipse' };

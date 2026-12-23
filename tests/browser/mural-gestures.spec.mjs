@@ -117,8 +117,57 @@ test('plusieurs post-it prennent un thème, montrent leur dernier éditeur et le
   await page.mouse.down();
   await page.mouse.move(...at(320, 100), { steps: 5 });
   await expect(size).toBeVisible();
-  await expect(size).toHaveText(/^\d+(,\d)? × \d+(,\d)?$/u);
   await page.screenshot({ path: test.info().outputPath('taille.png') });
+  const shown = (await size.textContent()).split(' × ').map(value => Number(value.replace(/\s/gu, '').replace(',', '.')));
   await page.mouse.up();
   await expect(size).toBeHidden();
+  // La taille annoncée est celle du cadre, du premier post-it au dernier.
+  await expect.poll(async () => {
+    const [xs, ws, ys, hs] = await Promise.all(['x', 'w', 'y', 'h'].map(read));
+    const span = (starts, sizes) => Math.max(...starts.map((start, index) => start + sizes[index])) - Math.min(...starts);
+    return Math.max(Math.abs(span(xs, ws) - shown[0]), Math.abs(span(ys, hs) - shown[1]));
+  }).toBeLessThan(1);
+});
+
+test('deux onglets gardent chacun ce que l’autre a lu', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 } });
+  const other = await context.newPage();
+  try {
+    const board = await workshop(page, [{ view: other, name: 'Jo Voisin', role: 'editor' }]);
+    await board.open(page);
+    const [first, second] = [await board.post(other, { text: 'Premier', position: { x: -60, y: 170 } }), await board.post(other, { text: 'Second', position: { x: 60, y: 170 } })];
+    const tab = await page.context().newPage();
+    await board.open(tab);
+    for (const [view, thread] of [[page, first], [tab, second]]) {
+      await expect(pin(view, thread)).toHaveAccessibleName(/non lu/u);
+      await pin(view, thread).click({ button: 'right' });
+      await pinMenu(view).getByRole('menuitem', { name: 'Marquer comme lu' }).click();
+      await expect(pin(view, thread)).not.toHaveAccessibleName(/non lu/u);
+    }
+    await page.reload();
+    for (const thread of [first, second]) await expect(pin(page, thread)).toHaveAccessibleName(/1 message(?!, non lu)/u);
+  } finally { await context.close(); }
+});
+
+test.describe('au téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('« Cadrer le contenu » laisse leur place aux personnes présentes', async ({ page, browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL });
+    try {
+      const other = await context.newPage();
+      const board = await workshop(page, [{ view: other, name: 'Jo Voisin', role: 'editor' }]);
+      await board.open(other);
+      const id = new URL(other.url()).searchParams.get('board');
+      await openAtStartView(page, id, { x: 9000, y: 9000, zoom: 1 });
+      const lost = page.getByRole('button', { name: 'Cadrer le contenu', exact: true });
+      await expect(lost).toBeVisible();
+      await expect(page.locator('.presence-avatar')).toHaveCount(2);
+      await page.screenshot({ path: test.info().outputPath('perdu-390.png') });
+      const [presence, navigation] = await Promise.all(['.board-presence', '.board-navigation-area'].map(name => page.locator(name).boundingBox()));
+      expect(navigation.x + navigation.width).toBeLessThanOrEqual(390);
+      expect(presence.x + presence.width).toBeLessThanOrEqual(navigation.x);
+      await lost.tap();
+      await expect(lost).toHaveCount(0);
+    } finally { await context.close(); }
+  });
 });

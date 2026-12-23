@@ -436,6 +436,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         chooseTool('select');
         setMenu(false);
       } else if (key === '?') act(() => setDialog('shortcuts'));
+      else if (letter === 'f' && shiftKey) { if (!paused && !presenting) act(() => { if (!repeat) toggleFocusMode(); }, false); }
       else if (key === '0') act(() => command('fit'));
       else if (key === '=' || key === '+') act(() => command('in'), false);
       else if (key === '-') act(() => command('out'), false);
@@ -534,6 +535,16 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     flushSync(() => setFocusMode(false));
     say(focusModeEnd);
     focusTrigger.current?.focus({ preventScroll: true });
+  };
+  const toggleFocusMode = () => {
+    if (focused) { leaveFocusMode(); return; }
+    setMenu(false);
+    setBarMenu(undefined);
+    setPanel(null);
+    closeContext(false);
+    setFocusMode(true);
+    say(focusModeStart(touchScreen));
+    focusCanvas();
   };
   const openBarMenu = (id: 'help' | 'visitor' | 'more') => (event: { currentTarget: HTMLButtonElement }) => {
     setMenu(false);
@@ -670,16 +681,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
           setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
-          focusMode={paused ? undefined : { active: focused, ref: focusTrigger, toggle: () => {
-            if (focused) { leaveFocusMode(); return; }
-            setMenu(false);
-            setBarMenu(undefined);
-            setPanel(null);
-            closeContext(false);
-            setFocusMode(true);
-            say(focusModeStart(touchScreen));
-            focusCanvas();
-          } }}/>
+          focusMode={paused ? undefined : { active: focused, ref: focusTrigger, toggle: toggleFocusMode }}/>
       </div>
       {following && <FollowFrame color={following.color}/>}
       <div className="board-banners">
