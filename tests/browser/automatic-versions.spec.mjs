@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { armTool, makeBoard, register } from './support.mjs';
+import { armTool, makeBoard, register, openVersionHistory, openVersionDetails } from './support.mjs';
 
 test('leaving the board after editing saves an automatic version beside named versions', async ({ page }) => {
   await register(page, 'Louise Caron');
@@ -26,17 +26,18 @@ test('leaving the board after editing saves an automatic version beside named ve
   expect(named.status()).toBe(201);
   await page.locator('.board-grid').getByRole('button', { name: /^Versions de l’atelier/ }).click();
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await page.locator('#board-options-panel').getByRole('button', { name: 'Historique', exact: true }).click();
-  const filter = page.getByRole('combobox', { name: 'Afficher', exact: true });
-  const preview = page.getByRole('button', { name: `Aperçu de la version ${automatic.name}`, exact: true });
+  const history = await openVersionHistory(page);
+  const filter = history.getByRole('combobox', { name: 'Afficher', exact: true });
+  const slider = history.getByRole('slider', { name: 'Version affichée' });
+  const flag = history.getByRole('button', { name: 'Afficher la version Point manuel', exact: true });
+  await expect(slider).toHaveAttribute('max', '2');
   await filter.selectOption('manual');
-  await expect(preview).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Aperçu de la version Point manuel' })).toBeVisible();
+  await expect(slider).toHaveAttribute('max', '1');
+  await expect(flag).toBeVisible();
   await filter.selectOption('automatic');
-  await expect(page.getByRole('button', { name: 'Aperçu de la version Point manuel' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Enregistrer une version' })).toBeEnabled();
-  await preview.click();
-  const frozen = page.getByRole('dialog', { name: automatic.name, exact: true });
+  await expect(slider).toHaveAttribute('max', '1');
+  await expect(flag).toHaveCount(0);
+  await expect(history.getByRole('button', { name: 'Enregistrer une version' })).toBeEnabled();
+  const frozen = await openVersionDetails(page, automatic.name);
   await expect(frozen.getByRole('button', { name: 'Repère de l’atelier' })).toBeVisible();
 });

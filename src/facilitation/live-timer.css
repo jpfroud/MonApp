@@ -54,8 +54,6 @@
   .workshop-live-timer[data-finished="true"] > svg:first-child { animation: none; }
 }
 
-.is-presenting .workshop-live-timer { top: max(16px, env(safe-area-inset-top, 0px)); left: 16px; translate: none; }
-
 @media (max-width: 1240px) {
   .board-app:not(.is-presenting) .workshop-live-timer { top: 68px; height: 40px; }
 }

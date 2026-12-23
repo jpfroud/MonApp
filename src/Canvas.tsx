@@ -2251,6 +2251,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cameraMotion = useRef<CameraMotion | null>(null);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
+  const heldFit = useRef<Viewport | null>(null);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
   const dimensions = useRef<CanvasDimensions>({ width: 0, height: 0, ratio: 1 });
   const previousObjects = useRef<BoardObject[]>([]);
@@ -3670,6 +3671,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         cursorSurface.current.width = canvas.width;
         cursorSurface.current.height = canvas.height;
       }
+      if (heldFit.current && width && height && activePointer.current === null && !touchGesture.current.navigating) {
+        const [held, view] = [heldFit.current, cameraTarget('command')];
+        if (Math.abs(view.x - held.x) < .01 && Math.abs(view.y - held.y) < .01 && Math.abs(view.zoom / held.zoom - 1) < 1e-6) {
+          fit();
+          heldFit.current = viewport.current;
+          return;
+        }
+        heldFit.current = null;
+      }
       if (current.current.navigationFrame || activeBoardBounds()) {
         if (!width || !height) return;
         if (previous.width && previous.height) setCamera({
@@ -4067,9 +4077,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     const command = props.cameraCommand;
     if (!command || (command.action === 'center' && command.animate === false)) return;
+    heldFit.current = null;
     if (command.action === 'focus') {
       if (command.bounds) {
-        focusedFrame.current = props.navigationFrame ? null : command.bounds;
+        focusedFrame.current = props.navigationFrame || command.hold === false ? null : command.bounds;
         focusFrame(command.bounds, true);
       }
       return;
@@ -4094,8 +4105,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     const { width, height } = dimensions.current;
-    if (command.action === 'fit') fit(undefined, true);
-    else if (command.action === 'reset') fit(1, true);
+    if (command.action === 'fit') {
+      fit(undefined, true);
+      if (command.hold) heldFit.current = cameraTarget('command');
+    } else if (command.action === 'reset') fit(1, true);
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
     } else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');

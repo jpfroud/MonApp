@@ -70,10 +70,10 @@ test('a reader opens only the selected object activity, paginates and explicitly
     await expect(panel.locator('.history-list li')).toHaveCount(1);
     await expect(panel.getByText('#1', { exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Activité plus ancienne' })).toHaveAttribute('aria-disabled', 'true');
-    await panel.getByRole('button', { name: 'Historique du tableau' }).click();
-    const global = viewer.getByRole('complementary', { name: 'Historique', exact: true });
+    await panel.getByRole('button', { name: 'Journal d’activité' }).click();
+    const global = viewer.getByRole('complementary', { name: 'Journal d’activité', exact: true });
     await expect(global).toBeVisible();
-    await expect(global.getByRole('heading', { name: 'Historique', exact: true })).toBeFocused();
+    await expect(global.getByRole('heading', { name: 'Journal d’activité', exact: true })).toBeFocused();
     await expect(global.getByText(`#${unrelated}`, { exact: true })).toBeVisible();
     const canvas = viewer.getByTestId('board-canvas');
     await canvas.focus();
