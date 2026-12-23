@@ -102,13 +102,16 @@ test('every command of the settings window is also in the actions window', async
   await open(page, await createBoardByApi(page, 'Commandes'));
   await openBoardSettings(page);
   const names = [];
-  const tabs = settings(page).locator('nav button');
-  // Par balise : la recherche par rôle fait planter Firefox sur cette suite de rubriques.
-  for (const label of (await tabs.allTextContents()).filter(label => label !== 'Général')) names.push(...await (await openBoardSettings(page, label)).locator('button').allTextContents());
+  // Listes lues par balise : lues par rôle, elles font planter le Firefox des essais.
+  const tabs = page.locator('.board-settings nav button');
+  for (const label of (await tabs.allTextContents()).filter(label => label !== 'Général')) {
+    await openBoardSettings(page, label);
+    names.push(...await page.locator('.board-settings__panel button').allTextContents());
+  }
   expect(names.length).toBeGreaterThan(20);
   await button(settings(page), 'Fermer').click();
-  const palette = await openCommandPalette(page);
-  const offered = new Set(await palette.locator('.command-list button').evaluateAll(entries => entries.map(entry => entry.getAttribute('aria-label'))));
+  await openCommandPalette(page);
+  const offered = new Set(await page.locator('.command-list button').evaluateAll(entries => entries.map(entry => entry.getAttribute('aria-label'))));
   expect(names.filter(name => !offered.has(name) && name !== 'Partager mon curseur')).toEqual([]);
   expect([...offered]).toEqual(expect.arrayContaining(['Masquer mon curseur', 'Renommer le tableau', 'Dupliquer le tableau', 'Archiver le tableau', 'Réglages du tableau']));
 });

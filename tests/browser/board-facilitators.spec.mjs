@@ -58,7 +58,7 @@ async function commands(view) {
 /** Commandes « Atelier » des réglages du tableau, pour qui n’anime pas. */
 async function entries(view) {
   const section = await showBoardOptionsGroup(view, 'Atelier');
-  const names = await section.locator('button').allInnerTexts();
+  const names = await view.locator('.board-settings__panel button').allInnerTexts();
   await view.keyboard.press('Escape');
   await expect(section).toHaveCount(0);
   return names.map(name => name.split('\n')[0]);

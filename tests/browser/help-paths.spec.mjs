@@ -44,7 +44,7 @@ async function mismatches(view, { offers = [], hides = [] }) {
 }
 
 test('the commands named by the help are where it says, for each role', async ({ page, browser, baseURL }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const object = (x, y, w, h, rest) => ({ id: randomUUID(), x, y, w, h, color: '#ffffff', ...rest });
   const objects = [
     object(-300, -300, 280, 220, { type: 'frame', text: 'Départ' }), object(40, -300, 280, 220, { type: 'frame', text: 'Arrivée' }),

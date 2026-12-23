@@ -41,7 +41,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   const [loadingMore, setLoadingMore] = useState(false);
   const loading = useRef<AbortController | null>(null);
   const automatic = useRef(0);
-  /** Lots dépliés, connus par leur plus ancienne révision : elle ne change pas quand le lot grandit. */
+  /** Lots dépliés, connus par une de leurs révisions : un lot grandit par le haut, et par le bas avec « Afficher la suite ». */
   const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
   const [updateList, setUpdateList] = useState(0);
   const [recovering, setRecovering] = useState(false);
@@ -165,16 +165,16 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   }
 
   function batchLine(rows: ActivityRow[]) {
-    const key = rows.at(-1)!.revision;
-    const open = unfolded.has(key);
+    const open = rows.some(({ revision }) => unfolded.has(revision));
     const [latest] = rows;
     const lost = rows.filter(row => row.restorable && !row.recovered);
     const pictures = rows.flatMap(row => subject(row)?.picture ?? []).slice(0, 3);
-    return <li key={`lot-${key}`} className="activity-batch" data-open={open || undefined}>
+    return <li key={`lot-${rows.at(-1)!.revision}`} className="activity-batch" data-open={open || undefined}>
       <div className="activity-batch__head">
         <button type="button" className="activity-row" aria-expanded={open} onClick={() => setUnfolded(current => {
           const next = new Set(current);
-          if (!next.delete(key)) next.add(key);
+          for (const { revision } of rows) next.delete(revision);
+          if (!open) next.add(latest.revision);
           return next;
         })}>
           {pictures.length ? <span className="activity-pile" aria-hidden="true">{pictures.map((picture, index) => <ObjectThumb key={index} object={picture}/>)}</span>
