@@ -66,6 +66,8 @@ test('un GIF collé bouge et s’arrête d’un bouton ; trop lourd, il devient 
 
   await stop(page).press('Enter');
   await expect(page.getByRole('button', { name: 'Relancer l’animation' })).toBeFocused();
+  // La première image se peint juste après l’arrêt : WebKit peut encore montrer la précédente un instant. Ensuite, plus rien ne bouge.
+  await expect.poll(() => painted(page, ...at)).toBe('rouge');
   for (let look = 0; look < 6; look += 1) { expect(await painted(page, ...at)).toBe('rouge'); await page.waitForTimeout(110); }
   await page.getByRole('button', { name: 'Relancer l’animation' }).click();
   await expect.poll(() => painted(page, ...at), { intervals: [130] }).toBe('bleu');

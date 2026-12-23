@@ -123,7 +123,7 @@ import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dy
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
-import { carriedPlaces, tableContents, tablePoint, tableUnder } from './table-contents';
+import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
@@ -2225,7 +2225,9 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     width: Math.max(bpmn || matchCanvas ? 1 : 80, (title?.width ?? box.width) * viewport.zoom),
     height: Math.max(bpmn || matchCanvas ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
     ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
-    padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    // Le texte d’attente d’un nœud vide se lit au milieu, là où le texte sera peint.
+    padding: matchCanvas && !draft && isMindMapNode(object) ? `${Math.max(0, (box.height - fontSize * 1.35) / 2) * viewport.zoom}px ${inset * viewport.zoom}px 0`
+      : title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
     fontFamily: BOARD_FONT,
     fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
     ...(matchCanvas && { lineHeight: `${Math.max(1, (title?.height ?? fontSize * 1.35) * viewport.zoom)}px` }),
@@ -3142,7 +3144,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     } else {
       let branchesDrawn = !mindMapBranches.current.length;
-      for (const original of orderedObjects.current) {
+      // Un objet glissé sur un tableau se montre devant lui, comme il y sera posé.
+      const landing = action?.kind === 'move' ? tableLandings(action, camera.zoom) : undefined, lifted = landing?.layers;
+      const receiving = new Set(landing?.landings.flatMap(({ table }) => showsLanes(table) ? [table.id] : []));
+      const ordered = lifted?.size ? [...orderedObjects.current.filter(({ id }) => !lifted.has(id)), ...orderedObjects.current.filter(({ id }) => lifted.has(id))] : orderedObjects.current;
+      for (const original of ordered) {
         if (!branchesDrawn && original.type !== 'frame') {
           context.save();
           context.globalAlpha = searchMatchIds ? searchUnmatchedOpacity : 1;
@@ -3163,7 +3169,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (reactionNote) reactionCandidates.push(placed.id);
         const emphasized = !searchMatchIds || searchMatchIds.has(placed.id) || selected.has(placed.id) || editingId === placed.id;
         const alpha = emphasized ? 1 : searchUnmatchedOpacity;
-        paintObject(context, placed, object, camera.zoom, alpha);
+        // Un post-it glissé se voit à travers la vue Colonnes, sur un fond nu : les cases du tableau n’y paraissent pas.
+        if (receiving.has(placed.id)) {
+          context.save();
+          context.fillStyle = '#f6f7fb';
+          rotateContext(context, placed.x + placed.w / 2, placed.y + placed.h / 2, shapeRotationDegrees(placed));
+          context.fillRect(placed.x, placed.y, placed.w, placed.h);
+          context.restore();
+        } else paintObject(context, placed, object, camera.zoom, alpha);
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
@@ -3517,6 +3530,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const written = tableLayer.current && current.current.tableCells?.selection;
     const toolsId = tableToolsLayer.current?.dataset.table;
+    aimLanes(action, camera.zoom);
     const dynamicViews = [...dynamicLayer.current?.children ?? []].map(view => [view as HTMLElement, (view as HTMLElement).dataset.table] as const);
     for (const [layer, id] of [[tableLayer.current, written?.id], [tableToolsLayer.current, toolsId], ...dynamicViews] as const) {
       const table = layer && id ? objects.get(id) : undefined;
@@ -3856,6 +3870,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
     else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+  }
+
+  /** Colonne de la vue « Colonnes » de ce tableau où tombe ce point du canevas, même sous sa dernière carte. */
+  function laneAt(id: string, point: Vector) {
+    const table = objectsById.current.get(id), view = dynamicLayer.current?.querySelector<HTMLElement>(`[data-table="${CSS.escape(id)}"] .table-lanes`);
+    if (!table || !view) return;
+    // Dans le repère du tableau, que sa vue suit même tournée.
+    const x = tablePoint(table, point).x - table.x + view.scrollLeft;
+    return [...view.querySelectorAll<HTMLElement>('[data-lane]')].find(lane => x >= lane.offsetLeft && x <= lane.offsetLeft + lane.offsetWidth);
   }
 
   /** Tableau montré en colonnes sous ce point de l’écran. */
@@ -6464,20 +6487,42 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  const landings = useRef<{ action: Interaction; source: readonly BoardObject[]; dx: number; dy: number; scene: AreaScene; found: ReturnType<typeof landingOnTables> } | undefined>(undefined);
+  function tableLandings(action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
+    const dx = action.end.x - action.start.x, dy = action.end.y - action.start.y;
+    if (!current.current.tableContents || !areaGesturesActive() || Math.hypot(dx, dy) * zoom <= 3) return;
+    // Une image demande trois fois la même réponse : elle ne change qu’avec le geste ou le plan.
+    const source = current.current.layoutObjects ?? previousObjects.current, last = landings.current;
+    if (last?.action === action && last.source === source && last.dx === dx && last.dy === dy) return last.found;
+    const scene = last?.source === source ? last.scene : currentAreas();
+    const found = landingOnTables(scene, new Map(action.ids.flatMap(id => {
+      const object = scene.objects.get(id);
+      return object ? [[id, { x: object.x + dx, y: object.y + dy }] as const] : [];
+    })));
+    landings.current = { action, source, dx, dy, scene, found };
+    return found;
+  }
+
+  /** La vue Colonnes laisse voir l’objet glissé et montre la colonne où il ira. */
+  function aimLanes(action: Interaction | null, zoom: number) {
+    const landings = action?.kind === 'move' ? tableLandings(action, zoom)?.landings.filter(({ table }) => showsLanes(table)) ?? [] : [];
+    const tables = new Set(landings.map(({ table }) => table.id));
+    const lanes = new Set(landings.slice(0, 20).map(({ table, center }) => laneAt(table.id, center)));
+    for (const view of dynamicLayer.current?.children ?? []) {
+      const receives = tables.has((view as HTMLElement).dataset.table!);
+      if (!receives && !view.hasAttribute('data-receiving')) continue;
+      view.toggleAttribute('data-receiving', receives);
+      for (const lane of view.querySelectorAll<HTMLElement>('[data-lane]')) lane.toggleAttribute('data-aimed', lanes.has(lane));
+    }
+  }
+
   /** Cellules qui recevront les objets glissés s’ils sont lâchés ici. */
   function drawCellTargets(context: CanvasRenderingContext2D, action: Extract<Interaction, { kind: 'move' }>, zoom: number) {
-    const dx = action.end.x - action.start.x, dy = action.end.y - action.start.y;
-    if (!current.current.tableContents || Math.hypot(dx, dy) * zoom <= 3) return;
-    const scene = currentAreas();
-    const moving = new Set(action.ids);
-    const units = new Set(action.ids.flatMap(id => scene.unitOf.get(id) ?? []));
-    if (units.size > 20) return;
+    const landings = tableLandings(action, zoom)?.landings;
+    if (!landings || landings.length > 20) return;
     const seen = new Set<string>();
-    for (const unit of units) {
-      if (!unit.box || unit.frames.length || !unit.eligible) continue;
-      const center = { x: unit.box.x + unit.box.w / 2 + dx, y: unit.box.y + unit.box.h / 2 + dy };
-      const table = tableUnder(scene, unit.members, center);
-      if (!table || moving.has(table.id)) continue;
+    for (const { table, center } of landings) {
+      if (showsLanes(table)) continue;
       const local = tablePoint(table, center);
       const cell = layoutTable(table, bounds(table)).cells.find(entry => contains(entry, local));
       if (!cell || seen.has(`${table.id}:${cell.row}:${cell.column}`)) continue;
@@ -10491,7 +10536,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
@@ -10527,6 +10572,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   // Le même champ attend la première touche, puis reçoit la suite : une saisie composée ne change pas d’élément en route.
   const field: Edit | null = edit ?? (typing.armed && typedObject ? { object: typedObject, value: typedObject.text ?? '' } : null);
   const objectBar = Boolean(props.selectionToolbar && props.selectionToolbarEditsText);
+  /** Menu du tableau, ouvert sous un bouton ou sous une cellule plutôt que sous le pointeur. */
+  const tableMenu = props.onContextMenu && ((id: string, element: HTMLElement) => {
+    const { left, bottom } = element.getBoundingClientRect(), table = objectsById.current.get(id);
+    if (table) props.onContextMenu!({ clientX: left, clientY: bottom + 4, point: { x: table.x, y: table.y }, objectId: id });
+  });
   const focusedCell = props.tableCells?.selection;
   useLayoutEffect(uncoverCell, [focusedCell?.id, focusedCell?.focus.row, focusedCell?.focus.column]);
   const cellTable = props.tableCells?.selection && props.canEdit
@@ -10867,14 +10917,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         writable={table => !table.locked && !props.linkedCopyIds?.has(table.id)} zoom={() => viewport.current.zoom} selectedIds={props.selectedIds} laneViews={laneViews}
         showLanes={(id, shown) => { const next = new Set(lanesOf.current); if (shown) next.add(id); else next.delete(id); setLaneViews(next); }}
         select={id => { if (current.current.selectedIds.length !== 1 || current.current.selectedIds[0] !== id) props.onSelection([id]); }}
-        menu={props.onContextMenu && ((id, button) => { const { left, bottom } = button.getBoundingClientRect(), table = objectsById.current.get(id); if (table) props.onContextMenu!({ clientX: left, clientY: bottom + 4, point: { x: table.x, y: table.y }, objectId: id }); })}
+        menu={tableMenu}
         placed={requestDraw} leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
-          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
+          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }} menu={tableMenu}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
-        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys}
+        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
@@ -10887,6 +10937,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
           className="monapp-canvas__editor"
+          placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? 'Sujet' : 'Idée' : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}

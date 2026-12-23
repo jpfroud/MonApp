@@ -780,6 +780,8 @@ export type CanvasPlacementSurface = {
   holdView: () => void;
   /** Tableaux dynamiques que la personne regarde en vue « Colonnes ». */
   shownLanes: () => ReadonlySet<string>;
+  /** Choix de la colonne de la vue « Colonnes » de ce tableau où tombe ce point. */
+  laneAt: (id: string, point: Point) => string | undefined;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
   /** Place où poser un commentaire à l’envoi : un point, là où est sa pastille, si son objet vient de disparaître. */

@@ -127,3 +127,6 @@
   .tool-panel__header .icon-button { width: 44px; height: 44px; }
   .tool-panel__action { min-height: 44px; }
 }
+
+/* Un outil armé : l’objet attend sous le pointeur. */
+.canvas-area:has(> .board-lens[data-armed]) .monapp-canvas canvas { cursor: crosshair !important; }

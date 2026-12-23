@@ -65,6 +65,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   const drawingTool = tool === 'pen' || tool === 'highlight' || tool === 'eraser';
   if (drawingTool && tool !== lastPen) setLastPen(tool);
   const { tools } = editing;
+  const [mindMapArmed, setMindMapArmed] = useState(false);
+  if (mindMapArmed && (tool !== 'select' || panel || compact || !enabled || !tools?.mindMaps)) setMindMapArmed(false);
   const shapeTool = tool === 'rect' || tool === 'ellipse' || tool === 'connector' || tool === 'line' || tool === 'arrow';
   const panelTool = (id: VisitorPanel, label: string, icon: ReactNode, extra?: Partial<BoardTool>): BoardTool => ({ id, label, icon,
     expanded: panel === id, disabled: !enabled, run: (trigger, keyboard) => toggle(id, trigger, keyboard), drag: drags[id], ...extra });
@@ -158,7 +160,12 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     ...(tools.shapes ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !panel || undefined })] : []),
     ...(tools.icons ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
     ...(tools.images ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(tools.mindMaps ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, drag: drags['mind-map'], run: () => { addMindMap(center()); } }] : []),
+    ...(tools.mindMaps ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, drag: drags['mind-map'],
+      active: mindMapArmed || undefined, disarm: mindMapArmed ? () => setMindMapArmed(false) : undefined, run: (_trigger: HTMLButtonElement, keyboard: boolean) => {
+        if (keyboard || compact) { addMindMap(center()); return; }
+        if (!mindMapArmed) chooseTool('select');
+        setMindMapArmed(!mindMapArmed);
+      } }] : []),
     ...(tools.tables ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: tool === 'frame' && !panel || undefined })] : []),
     ...(compact ? [] : drawTools()),
     ...(tools.import && tools.images ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),

@@ -173,6 +173,22 @@ test('une carte tenue reste la même quand quelqu’un trie, et se refuse si que
   await context.close();
 });
 
+test('Entrée valide la cellule et descend ; Maj + Entrée va à la ligne', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', '', '', ''], ['', '', '', '']])]);
+  await cell(page, 1, 0, { rows: 3, columns: 4 });
+  await cell(page, 1, 0, { rows: 3, columns: 4 });
+  await page.keyboard.press('End');
+  await page.keyboard.type(' A3');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('recto');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Salle');
+  await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Affiche A3\nrecto');
+  // Dernière ligne : le texte part, la cellule reste choisie.
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Affiche A3\nrecto', 'Salle']);
+});
+
 test('Échap laisse la date d’avant', async ({ page }) => {
   const table = followUp([['Affiche', '', '', '']]);
   const id = await openBoard(page, [{ ...table, points: [at(9500, 1), at(9512, 3), ...letters('Équipe')] }]);
@@ -238,6 +254,38 @@ test('des post-it lâchés sur le tableau deviennent ses lignes, et une annulati
   expect(await rows(page, id)).toEqual([['Tâche', 'État', 'Qui', 'Vu'], ['Déjà là', '', '', ''], ['', '', '', '']]);
   await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
   await expect.poll(async () => (await objects(page, id)).length).toBe(1);
+});
+
+test('un post-it plus ancien glissé sur la vue Colonnes se voit, et prend le choix de la colonne visée', async ({ page }) => {
+  const note = (text, x) => ({ id: randomUUID(), type: 'sticky', text, x, y: 420, w: 100, h: 100, color: '#ffe066' });
+  const id = await openBoard(page, [note('Devis', 100), note('Relance', 300), followUp([['Affiche', 'À faire', '', ''], ['Salle', 'Fait', '', ''], ['', '', '', '']], true)]);
+  await page.getByRole('tab', { name: 'Colonnes' }).click();
+  await page.keyboard.press('Escape');
+  const origin = await layer(page).boundingBox();
+  const drag = async (from, name) => {
+    const target = await lane(page, name).boundingBox();
+    await page.mouse.move(origin.x + from, origin.y + 470);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2, target.y + 150, { steps: 6 });
+    await expect(page.locator('[data-lane][data-aimed]')).toHaveAttribute('aria-label', name);
+    await expect(page.locator('.dynamic-table[data-receiving]')).toHaveCount(1);
+  };
+  await drag(150, 'Fait');
+  await shot(page, 'colonnes-pendant');
+  await page.mouse.up();
+  await expect(lane(page, 'Fait')).toContainText('Devis');
+  await expect(page.locator('.dynamic-table[data-receiving], [data-aimed]')).toHaveCount(0);
+  expect((await rows(page, id))[3]).toEqual(['Devis', 'Fait', '', '']);
+  // Sans ligne vide, la suivante s’ajoute en bas, avec le même soin.
+  await drag(350, 'À faire');
+  await page.mouse.up();
+  await expect(lane(page, 'À faire')).toContainText('Relance');
+  expect((await rows(page, id))[4]).toEqual(['Relance', 'À faire', '', '']);
+  expect((await objects(page, id)).filter(({ type }) => type === 'sticky')).toEqual([]);
+  await shot(page, 'colonnes-apres');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text, x, y, layer: level }) => [text, x, y, level ?? 0])).toEqual([['Relance', 300, 420, 0]]);
+  expect(await rows(page, id)).toHaveLength(4);
 });
 
 test('un post-it posé depuis la bibliothèque devient une ligne, d’une seule annulation, et y reste rangé', async ({ page }) => {

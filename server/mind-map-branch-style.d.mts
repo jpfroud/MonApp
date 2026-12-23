@@ -10,6 +10,7 @@ export type MindMapBranchStyle = {
 
 export const defaultMindMapBranchStyle: Readonly<MindMapBranchStyle>;
 export const mindMapBranchStyleFields: readonly (keyof MindMapBranchStyle)[];
-export function mindMapBranchStyle(node: Pick<BoardObject, 'mindMapBranchStyle'>): MindMapBranchStyle;
+export const mindMapBranchColors: readonly string[];
+export function mindMapBranchStyles(objects: Iterable<Pick<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'mindMapBranchStyle'>>): Map<string, MindMapBranchStyle>;
 export function sameMindMapBranchStyle(first?: MindMapBranchStyle | null, second?: MindMapBranchStyle | null): boolean;
 export function omitRootMindMapBranchStyle<T extends BoardObject>(node: T): T;

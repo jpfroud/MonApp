@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, item } from './area-board-support.mjs';
-import { withoutGuides } from './support.mjs';
+import { chooseCellCommand, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -28,7 +28,7 @@ const cells = async board => {
 async function command(page, board, place, name) {
   await page.keyboard.press('Escape');
   await page.mouse.click(...await board.point(place), { button: 'right' });
-  await page.getByRole('menuitem', { name, exact: true }).click();
+  await chooseCellCommand(page, name);
 }
 
 test('une liaison tirée vers une cellule la suit quand les lignes changent, et s’annule avec elles', async ({ page }) => {
@@ -74,7 +74,7 @@ test('la ligne s’annule même si une autre personne a supprimé la liaison ent
   const lines = async () => JSON.parse((await board.archive()).objects.find(({ type }) => type === 'table').text.split('\n')[1]).length;
   for (let count = 0; count < 2; count += 1) {
     await page.mouse.click(...await board.point({ x: -400, y: -190 }), { button: 'right' });
-    await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous', exact: true }).click();
+    await chooseCellCommand(page, 'Insérer une ligne au-dessous');
   }
   await expect.poll(lines).toBe(5);
   await expect.poll(() => cells(board)).toEqual(['', 'C4']);

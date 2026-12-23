@@ -1,6 +1,6 @@
 // Banc des retours d'une préversion : la nouvelle image, l'ancienne, puis la nouvelle servent le même volume Docker.
 // Comptes et données inventés. Le code de sortie est 1 si une base n'est pas relue à l'identique ou si une page a planté.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -76,22 +76,33 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
 
   // Une page ouverte retiendrait l'arrêt du serveur.
   const leave = () => Promise.all(people.map(({ page }) => page.goto('/api/health').catch(() => {})));
+  const stop = async () => {
+    if (!serving) return;
+    await leave();
+    docker('stop', '--time', '40', tag);
+    note('code d’arrêt', docker('inspect', '--format', '{{.State.ExitCode}}', tag));
+    docker('rm', tag);
+    serving = false;
+  };
+  // Une commande d'exploitation, serveur arrêté, avec le même compte et le même volume.
+  const maintain = async (image, ...command) => {
+    await stop();
+    return docker('run', '--rm', '--network', 'none', '--read-only', '--cap-drop=ALL', '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777',
+      '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, image, ...command);
+  };
   const serve = async (image, changed = {}) => {
-    if (serving) {
-      await leave();
-      docker('stop', '--time', '40', tag);
-      note('code d’arrêt', docker('inspect', '--format', '{{.State.ExitCode}}', tag));
-      docker('rm', tag);
-    }
+    await stop();
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
       '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
       ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
     serving = true;
     for (let tries = 0; tries < 120; tries += 1) {
       if (await healthy(port, new URL(base).host)) return leave();
+      if (docker('inspect', '--format', '{{.State.Running}}', tag) !== 'true') break;
       await delay(250);
     }
-    throw new Error(`Serveur muet : ${docker('logs', '--tail', '5', tag)}`);
+    const { stdout, stderr } = spawnSync('docker', ['logs', '--tail', '5', tag], { encoding: 'utf8' });
+    throw new Error(`Serveur muet : ${(stdout + stderr).trim()}`);
   };
   const call = async (who, method, path, data) => {
     const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id, Origin: base }, ...(data !== undefined && { data }) });
@@ -122,7 +133,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
     }
 
     // Sur sa propre liaison, comme la page : envoie une opération, ou lit l'état du tableau si « op » manque.
-    const live = (who, op = null) => who.page.evaluate(({ id, op, account, extra }) => new Promise(resolve => {
+    const live = (who, op = null, type = 'op') => who.page.evaluate(({ id, op, type, account, extra }) => new Promise(resolve => {
       const options = new URLSearchParams({ account, workshopTools: 1, workshopShapeTools: 1, participantTools: 1, ...extra });
       const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${id}/live?${options}`);
       const end = value => { clearTimeout(timer); resolve(value); socket.close(); };
@@ -130,15 +141,15 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
       socket.onclose = event => end(`liaison fermée ${event.code} ${event.reason}`);
       socket.onmessage = ({ data }) => {
         const message = JSON.parse(data);
-        if (message.type === 'snapshot') return op ? socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op })) : end(message);
+        if (message.type === 'snapshot') return op ? socket.send(JSON.stringify({ type, draftScope: message.draftScope, op })) : end(message);
         if (message.type === 'error') return end(`refus : ${message.message}`);
         if ([message, ...(message.operations ?? [])].some(item => item.op?.id === op?.id || item.operationId === op?.id)) end('accepté');
       };
-    }), { id, op, account: who.user.id, extra: options });
+    }), { id, op, type, account: who.user.id, extra: options });
     const read = async (who = owner) => (await call(who, 'GET', path)).body;
 
     await scenario({
-      people, path, serve, call, read, live,
+      people, path, serve, maintain, call, read, live,
       find: async text => (await read()).objects.find(object => object.text === text),
       update: (who, object, patch, more = {}) => live(who, { id: randomUUID(), kind: 'update', objectId: object.id, patch, ...more }),
       create: (who, object) => live(who, { id: randomUUID(), kind: 'create', object: { ...sticky('', 200, 300), ...object } }),

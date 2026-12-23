@@ -37,7 +37,7 @@
 **Limites.**
 - 100 lignes, en-tête compris, et 26 colonnes, et non les 200 lignes demandées par « Vérifier ». Un dépôt trop grand est refusé en entier, avec un message.
 - Dans les images et le PDF, les numéros de ligne et l’ordre du tri ne sont pas dessinés. L’aperçu d’un tableau dans l’accueil et le PowerPoint modifiable montrent le tableau ordinaire.
-- Un objet posé devant le tableau passe derrière la vue Colonnes. Un petit tableau y prend au moins 240 unités de haut.
+- Un objet posé devant le tableau passe derrière la vue Colonnes ; pendant un glisser, il se voit au travers. Un petit tableau y prend au moins 240 unités de haut.
 - Un post-it créé vide sur le tableau, puis écrit, reste un post-it.
 - Pendant un mode privé, le tableau ne change pas ; un message le dit.
 - Une page de visiteur ouverte avant la mise à jour et qui change un fond retire nom, types et vues : `keepDynamicTable` ne couvre que les membres.

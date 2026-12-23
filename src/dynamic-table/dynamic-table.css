@@ -43,6 +43,8 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 .table-lanes { position: absolute; inset: 0 0 auto; min-height: max(100%, 240px); display: flex; gap: 12px; padding: 12px; overflow: auto; background: #f6f7fb; border: 1px solid #c9ccd8; border-radius: 10px; box-sizing: border-box; pointer-events: auto; user-select: none; -webkit-user-select: none; }
 /* Une voix se pose sur le canevas : la vue la laisse passer. */
 .dynamic-tables[data-voting] .table-lanes { pointer-events: none; }
+.dynamic-table[data-receiving] .table-lanes { opacity: .55; }
+.table-lanes__lane[data-aimed] { outline: 2px solid var(--selection, #2f66e8); }
 .table-lanes[data-dragging] { overflow: visible; }
 .table-lanes__lane { flex: 1 0 200px; display: flex; flex-direction: column; gap: 8px; min-height: min-content; height: max-content; padding: 10px; background: #e9ebf3; border-radius: 8px; box-sizing: border-box; }
 .table-lanes__lane[data-over] { outline: 2px solid var(--selection, #2f66e8); }
