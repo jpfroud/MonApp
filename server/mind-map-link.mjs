@@ -3,6 +3,7 @@ import { identifier, invalid, isRecord, mindMapBranchLabelInput, requireRecord, 
 const linkFields = ['mindMapParentId', 'mindMapBranchLabel'];
 /** Niveaux remontés pour refuser une boucle : chaque rattachement les relit. */
 export const mindMapDepthLimit = 200;
+export const mindMapTooDeep = () => new RequestError(409, 'mind_map_depth', `Une branche se rattache à ${mindMapDepthLimit} niveaux au plus.`);
 const isNode = object => object?.type === 'rect' && object.mindMapParentId !== undefined;
 const sameLabel = (first, second) => (first?.text ?? null) === (second?.text ?? null) && first?.labelPosition === second?.labelPosition;
 
@@ -58,7 +59,7 @@ export function requireMindMapLink(operation, { object, createdRevision, boardRe
   let depth = 0;
   for (let id = nextId; id !== null; id = parentOf(id)) {
     if (id === object.id) throw new RequestError(409, 'mind_map_cycle', 'Une branche ne peut pas se rattacher à elle-même.');
-    if (++depth > mindMapDepthLimit) throw new RequestError(409, 'mind_map_depth', `Une branche se rattache à ${mindMapDepthLimit} niveaux au plus.`);
+    if (++depth > mindMapDepthLimit) throw mindMapTooDeep();
   }
 }
 

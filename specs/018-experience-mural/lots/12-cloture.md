@@ -11,3 +11,27 @@
 - **Ne pas engager** la qualification longue ni la charge à 120 éditeurs : elles attendent la recette du propriétaire.
 
 **Résultat.** À remplir par la sous-session.
+
+## Seconde relecture de sécurité
+
+Faite le 23 décembre 2026, avant le reste du lot, sur les corrections que personne n’avait relues. Cinq relectures courtes, puis une sur les corrections elles-mêmes. Aucun texte privé lisible avant sa révélation, aucune exécution de code trouvée.
+
+| Défaut prouvé par un essai | Correction |
+|---|---|
+| Texte repris en manche sans auteurs : il gardait la place où tous avaient vu son auteur écrire | Place tirée au hasard, vue centrée dessus, message |
+| Nombre de notes privées d’une personne donné par l’aperçu de son retrait | Phrase fixe, sans nombre |
+| Administrateur retiré qui revient par une invitation préparée | Ses invitations se ferment avec son retrait, inscrites au journal |
+| Accès retiré pendant une désactivation, rendu à la réactivation | Effacé aussi de l’accès gardé |
+| Serveur figé de 5 à 10 s : carte mentale profonde, colonne de planificateur supprimée, planificateurs en nombre | Travail borné, voir TM-071 |
+| Débit d’un planificateur, onglets, commentaires et lectures lourdes sans limite | Limites par connexion ou par compte |
+| Invitation dans une cellule ouverte sans avertissement | Même fenêtre que depuis une carte |
+| Image démesurée, SVG et Draw.io piégés | Refus sur le contenu, lecture en une passe |
+| Trois contournements de ces corrections, trouvés à leur relecture : journal des invitations effacé, nœud supprimé puis recréé ailleurs, commentaires de présentation | Fermés, chacun avec son essai |
+
+**Décisions prises en autonomie.** Limites de TM-071. Une carte déjà plus profonde que 200 niveaux s’ouvre et s’annule, sans nœud neuf au bout. Une image trop grande déjà enregistrée garde sa place, vide. Elle se supprime seule, mais ne se copie ni ne se rétablit. Un retrait ferme aussi les invitations de membre dont le journal ne dit plus l’auteur.
+
+**À décider par le propriétaire.** Membre changé en invité, qui garde les tableaux ouverts par l’accès général. Adresse non vérifiée dans l’import Mural. Contenu masqué que reçoit un visiteur qui modifie (lot 11).
+
+**Transmis.** Image et texte de remplacement posés pendant une manche privée : corrigé par la session des images privées.
+
+**Non relu.** Appels audio et vidéo, sous-groupes, annuaire SCIM, partage à des groupes, analyseurs Mermaid et Visio, exports PDF.

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
@@ -31,6 +32,18 @@ for (const [fontSize, command, expected] of [[23.7, 'Augmenter', 24], [24.4, 'R�
     await expect.poll(async () => (await read(text)).fontSize).toBe(expected);
   });
 }
+
+test('la liste des tailles, ouverte ou fermée, respecte les rôles d’accessibilité', async ({ page }) => {
+  const text = { id: randomUUID(), type: 'text', x: -120, y: -40, w: 240, h: 80, text: 'Texte lisible', fontSize: 24 };
+  const { board } = await seed(page, [text]);
+  await open(page, board, text);
+  const check = async () => (await new AxeBuilder({ page }).include('.object-bar__size').analyze()).violations.map(({ id }) => id);
+  await expect(sizeField(page)).toBeVisible();
+  expect(await check()).toEqual([]);
+  await sizeField(page).click();
+  await expect(page.getByRole('menuitemradio', { name: '36', exact: true })).toBeVisible();
+  expect(await check()).toEqual([]);
+});
 
 for (const [kind, box] of [['une note', { type: 'sticky', x: -80, y: -80, w: 160, h: 160 }], ['une forme', { type: 'rect', x: -120, y: -60, w: 240, h: 120 }],
   ['un texte', { type: 'text', x: -120, y: -40, w: 240, h: 80 }]]) {

@@ -13,7 +13,7 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 **Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
 
-**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Tableaux, cartes, zones, documents et gomme attendent la fin. Une image collée pendant la manche attend aussi : à la fin, un bandeau propose de la poser ou de l’abandonner. Elle se perd si l’on ferme l’onglet avant.
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Une image ou un tableau de cellules ajouté pendant la manche est gardé : à la fin, un bandeau propose de le poser ou de l’abandonner. Il se perd si l’on ferme l’onglet avant.
 
 **Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
 
@@ -30,6 +30,19 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 **Une aide au placement est allumée pour tous.** Des repères paraissent quand on déplace un objet, et il s’y aligne. Tenir `Ctrl` pendant le geste la suspend.
 
 **Si vous venez de `856a63a`** : le menu « Animer » est réservé au propriétaire du tableau et aux animateurs qu’il désigne (**Personnes**, son nom, **Peut animer**), pour ce tableau seulement. Les réactions posées sur les post-it deviennent signées, y compris celles d’avant ; le réglage qui retire ces noms est dans les [consignes d’exploitation](runbook.md).
+
+## Pourquoi mettre à jour
+
+**Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des défauts de sécurité corrigés ici.** Mettre à jour dès que possible, surtout si des visiteurs ou des personnes que vous connaissez peu y ont accès.
+
+| Défaut | `e45dd7c` | `21e63d8` | `856a63a` |
+|---|---|---|---|
+| Une personne connectée peut ralentir le serveur pour tout le monde | Oui | Oui | Oui |
+| Une image piégée peut ralentir la page de ceux qui ouvrent le tableau | Oui | Oui | Oui |
+| Pendant un mode privé, une image envoyée par une page en retard ou modifiée se montre à tous | Oui | Oui | Oui |
+| Pendant un mode privé sans auteurs, un texte commencé avant la manche garde sa place, qui peut désigner son auteur | Oui, lu dans le code | Non vérifié | Non vérifié |
+
+Les trois premières lignes ont été essayées sur le code de chaque version. Un quatrième défaut corrigé, le retour d’un administrateur retiré, ne les touche pas : elles n’ont pas plusieurs administrateurs. Tant que la mise à jour n’est pas faite : **pas de mode privé sensible, et pas de lien visiteur qui permet d’écrire.**
 
 ## Mettre à jour
 
@@ -155,7 +168,7 @@ Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
 
 1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
-2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide.
+2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
 3. **Coller et déposer.** Glisser plusieurs images ensemble, puis un PDF et un fichier Word, depuis votre ordinateur. Double-cliquer sur le PDF pour le lire, puis essayer **Extraire les pages** et `Ctrl+Z`. Copier une liste mise en forme depuis Word ou une page web, puis `Ctrl+V`.
 4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
 5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre.
@@ -187,13 +200,15 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Planificateur** : trois colonnes qui rangent les post-it et tiennent leur étiquette.
 - **Lire de loin** : le texte reste écrit jusque vers 14 %, puis chaque ligne devient un trait. On peut dézoomer jusqu’à 5 %.
 - **Tableaux de cellules** : ils emportent les objets posés dessus quand on les déplace, copie ou supprime. Lignes et colonnes figées ou masquées, adresses web à ouvrir d’un clic.
-- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste.
+- **Encre lisible** : le texte s’écrit en foncé sur un papier clair, en blanc ou en noir sur un papier foncé, y compris sur les objets déjà créés. Une couleur choisie à la main reste ; **Automatique** revient à ce réglage.
+- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste. **Passer au croquis** remplace le texte, **Revenir au texte** remplace le croquis.
 - **Lecture** : texte jusqu’à la taille 256, opacité dans chaque couleur, texte trop long estompé, zoom sur un post-it, dernier éditeur.
 - **Verrous** : cadenas visible, message quand un objet refuse de bouger, **Tout déverrouiller**.
 - **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
 - **Recherche** de formes en français, et recherche plus rapide dans les grandes installations.
 - **Administration** : retirer un membre en choisissant qui reçoit ses tableaux, annuler les invitations en attente, **Voir mes espaces**.
-- **Partager** : une petite fenêtre. **Copier le lien** donne un seul lien : une personne qui a accès entre avec son compte, une autre en visiteur si vous l’avez permis. Liste des personnes et **Réglages avancés** s’ouvrent à part.
+- **Liaisons et formes** : six bouts au choix, tirets espacés, courbe à tirer par son milieu ; cylindre, nuage et bulles. Un croquis peut devenir une étape du plan.
+- **Partager** : une petite fenêtre. Le propriétaire y recopie le lien visiteur à tout moment. **Copier le lien** donne un seul lien : une personne qui a accès entre avec son compte, une autre en visiteur si vous l’avez permis. Liste des personnes et **Réglages avancés** s’ouvrent à part.
 - **Venir de Mural** : un outil à part lit vos tableaux Mural, puis Canevif les importe, pour vous ou pour un espace entier. **Il n’a jamais été essayé contre le vrai Mural.** Les dessins à main levée et les grilles ne sont pas repris. Lire d’abord les conditions de Mural, puis commencer par deux ou trois tableaux sans enjeu. Marche à suivre : [guide](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/migration-mural.md).
 
 **Déjà dans `e45dd7c`, nouveau si vous venez de `21e63d8`**
@@ -235,15 +250,16 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 
 **Une commande surprend**
 
-- **Mode privé lancé pendant qu’une personne écrit dans un objet déjà commun** : la suite de son texte passe dans un objet privé, à côté. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
+- **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
 - **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
 - **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.
 - **Ligne figée** : quand on a fait défiler un tableau de cellules, les poignées du bord disparaissent jusqu’au retour en haut.
 - **Mot de passe oublié** : personne ne peut revenir seul dans son compte. L’exploitation donne un mot de passe provisoire avec une [commande du serveur](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/sso-installation.md).
+- **Image de plus de 20 millions de pixels** : elle est refusée. Si le tableau en contenait déjà une, elle garde sa place mais ne s’affiche plus. *En attendant* : la réduire, puis la poser de nouveau.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-**Corrigé depuis `e45dd7c`** : une image envoyée pendant un mode privé par une page en retard, ou modifiée exprès, qui se montrait à tous (`21e63d8` est touchée aussi), les textes qui disparaissaient en dézoomant, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
+**Corrigé depuis `e45dd7c`** : les textes qui disparaissaient en dézoomant, le texte illisible sur un papier foncé, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
 
 ## Pendant la mise à jour
 
@@ -255,7 +271,7 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 
 Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
 
-1. **Ne plus lancer de mode privé sensible après le retour.** Dans `e45dd7c` et `21e63d8`, une image envoyée pendant la manche par une page en retard, ou modifiée exprès, se montre à tous. C’est corrigé dans cette version seulement. `856a63a` n’a pas été essayée : faire comme si elle était touchée.
+1. **Ne plus lancer de mode privé sensible après le retour.** Les trois versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés dans celle-ci seulement.
 2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
 3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
 4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
@@ -288,11 +304,13 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `e45d
 |---|---|---|
 | Forme, image ou croquis tourné | Affiché droit. Une forme tournée ne se copie pas | L’angle revient |
 | Étiquette d’une branche, libellé glissé le long d’une liaison | Étiquette invisible, libellé au milieu. L’objet ne se copie pas | Tout revient |
+| Cylindre, nuage, bulle ; bout, tirets espacés ou courbe tirée d’une liaison | Montré comme un rectangle, une ellipse, une flèche ou une courbe simple. Ne se copie pas | Tout revient |
 | L’un de ces objets, supprimé | L’ancienne version ne sait pas le récupérer | Récupérable, dans les 30 minutes de la suppression |
 | Document en tuile | Montré comme une vidéo, avec son nom. Le fichier reste lisible | La tuile revient |
 | Planificateur | Colonnes gardées, mais une étiquette ne suit plus son post-it | L’étiquette se corrige au prochain déplacement |
 | Ligne figée ou masquée | Rien n’est figé, tout est montré | Le réglage revient, sauf si l’aspect du tableau a été changé |
 | Texte de taille 256, couleur translucide | Gardés | Gardés |
+| Texte blanc sur un papier foncé, en couleur automatique | Encre foncée, difficile à lire. Rien n’est changé | Le blanc revient |
 | Inscription refermée (réglage SSO) | **Elle se rouvre** | Elle se referme |
 
 Avec `856a63a`, un tableau qui contient un planificateur ne se duplique pas et ses versions ne se rouvrent pas.
@@ -341,7 +359,7 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
 - **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
-- **Mode privé** : pas de tableau pendant la manche ; les images attendent la fin.
+- **Mode privé** : les images et les tableaux de cellules attendent la fin de la manche.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.

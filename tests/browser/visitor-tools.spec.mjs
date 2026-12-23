@@ -202,7 +202,7 @@ test('a guest’s mind-map node grows with its text for everyone, and one undo g
 });
 
 test('mind map, table and area: branches, cells and content stay together', async ({ browser }) => {
-  const inside = { id: newId(), type: 'sticky', text: 'Dedans', x: -80, y: 120, w: 160, h: 160, color: '#fff1a5' };
+  const inside = { id: newId(), type: 'sticky', text: 'Dedans', x: -80, y: 180, w: 160, h: 160, color: '#fff1a5' };
   await visit(browser, { objects: [inside] }, async ({ guest, objects, panel, stage }) => {
     await visitorTool(guest, 'mind-map').click();
     await expect(editor(guest)).toBeFocused();

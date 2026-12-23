@@ -192,6 +192,7 @@ import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
 import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
+import { createVisitorLinkKey } from './visitor-link-key.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
   workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
 
@@ -1877,7 +1878,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       validateMindMapCreation(object, (parentId) => {
         const parent = statement.objectById.get(boardId, parentId);
         return parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
-      });
+      }, { parentOf: id => statement.mindMapParent.get(boardId, id)?.parentId, restored: returnsToParent(boardId, object, previous) });
       const stored = assignment === undefined ? object : stripCardAssignee(object);
       coverGuard?.watch(null, stored);
       if (previous) {
@@ -5418,7 +5419,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });
   const visitorLinks = createVisitorLinks(db, {
-    transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
+    transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -5493,6 +5494,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const groupedPatchFields = new Set(['x', 'y', 'text']);
   const groupedOperationFields = new Set(['kind', 'id', 'objectId', 'patch', 'expectedText']);
+
+  /** Un nœud supprimé qui revient sous le même parent. Son identifiant seul ne dit rien : il pourrait servir à allonger une branche. */
+  function returnsToParent(boardId, object, previous) {
+    if (!previous || !object.mindMapParentId) return false;
+    const deletedRevision = deletedObjects.latestRevision(boardId, object.id);
+    const kept = deletedRevision !== undefined && deletedObjects.find(boardId, deletedRevision);
+    return Boolean(kept) && JSON.parse(kept.payload).mindMapParentId === object.mindMapParentId;
+  }
 
   function canGroupCanvasOperation(boardId, operation) {
     if (operation.kind !== 'update' || Object.keys(operation).some(key => !groupedOperationFields.has(key))) return false;
@@ -5826,7 +5835,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try {
         if (object.prototypeTargetId) validatePrototypeTarget(object, currentObject(object.prototypeTargetId));
         if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, currentObject)) throw unavailable();
-        validateMindMapCreation(object, currentObject);
+        validateMindMapCreation(object, currentObject, { restored: true });
         if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, { deleted: 1, created_revision: generation });
       } catch (error) {
         if (error instanceof RequestError) throw unavailable();
@@ -6427,10 +6436,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
+    const visitorRefusals = board.role === 'owner' && board.organization_id ? visitorLinks.refusals(boardId, userId) : null;
     return {
       board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
+      ...(visitorRefusals && { visitorRefusals: { ...visitorRefusals, ...(organizations.roleOf(board.organization_id, userId) === 'owner' && { manages: true }) } }),
       visitorNoteComments: true,
       ...(!metadataOnly && { boardTags: boardTags.read(boardId) }),
       stickyResizeBatches: true,
@@ -8143,12 +8154,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const member = statement.userByEmail.get(email);
         if (member?.id === userId) throw forbidden();
         if (restrict) generalAccess.restrict(boardId, userId);
+        if (member) organizations.forgetSuspendedAccess(boardId, member.id);
         const notified = member && organizations.canJoinBoard(boardId, member.id)
           && updateMembership(boardId, member.id, null, { auditActorId: userId }).notificationsChanged;
         return { members: members(boardId, userId, 'owner'), notificationRecipients: notified ? [member.id] : [] };
       });
     },
     canGroupCanvasOperation,
+    /** Une modification dont la suite range les colonnes d’un planificateur et ce qu’elles contiennent. */
+    movesPlanner: (boardId, operation) => plannerWrites.concerns(boardId, operation),
     mindMapBranchStyles,
     setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
     commitCanvasOperations(requests) {
