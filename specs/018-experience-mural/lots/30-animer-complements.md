@@ -60,4 +60,25 @@
 
 **Restes.** Pas d’étoile chez les visiteurs. Un onglet visiteur ouvert avant la mise à jour montre une pastille vide pour un émoji nouveau. Changer le son pendant l’envoi d’un « + 1 min » peut être perdu. « Verrouiller la sélection » depuis Animer (relevé, ligne 331) n’est pas fait. Rendu à cinquante personnes : calcul et serveur testés, fluidité à l’écran non mesurée.
 
-**Reprise : point 8.** Étendre l’enveloppe de `server/private-note-style.mjs` au type de l’objet (texte, titre, forme, trait), sans colonne nouvelle ; aujourd’hui `privateNoteLimits.perPerson` vaut vingt et les autres outils restent communs pendant la manche. Reprendre dans l’ordre : serveur et refus, dessin des contours, outils, publication, puis images et tableaux. Relecture de sécurité obligatoire. Lot 42 : vérifier que le refus du serveur couvre le texte envoyé pendant la frappe, visiteurs compris.
+**Résultat du point 8 (23 décembre 2026).** Fait pour les textes, formes, lignes, flèches et dessins. Images et tableaux non faits : ils restent refusés pendant la manche.
+
+- **Créer** : au clavier, depuis la barre d’outils ou le menu du tableau, l’objet naît privé, garde son aspect, se déplace, s’agrandit, change de couleur, se duplique, se supprime et s’annule. À la révélation, il paraît où il a été dessiné.
+- **Les autres** ne reçoivent qu’un cadre, place et taille arrondies à dix unités : ni texte, ni nature, ni tracé, lu sur le réseau.
+- **Limites** : 200 objets par personne au lieu de 20, 1 000 par manche.
+- **Page en retard** : l’objet refusé par le serveur devient privé chez son auteur.
+- **Règle commune avec le lot 42** : `createWritingVisibility` (`server/private-writing.mjs`), exposée par `store.writingVisibility`.
+- **Verrouiller la sélection** depuis Animer : troisième choix de la fenêtre, pour verrouiller comme pour déverrouiller.
+- **Relecture de sécurité des points 2 à 7** : deux fuites du vote corrigées. Coller une modification disait quels objets avaient des voix ; rejouer son vote après une suppression faisait monter « votent encore ».
+- **Relecture de sécurité du point 8** : rien de bloquant. Corrigés : tracé publié sans auteur qui gardait le zoom de sa main ; relecture coûteuse de tous les tracés ; dessin perdu quand l’animation retire l’outil ; redessiner sans l’outil ; identifiant supprimé réemployé ; tailles de post-it exactes ; quota compté en octets ; texte anonyme signé à la première correction. Ces corrections ont leurs essais, mais n’ont pas été relues.
+
+**Décisions prises en autonomie, point 8.**
+- La description de l’objet tient dans la colonne de texte existante, en signes invisibles : aucun changement de schéma. Écarté : une colonne nouvelle.
+- Pas de gomme pendant la manche : un dessin privé se retire en entier, avec Supprimer ou Annuler.
+- Une liaison devient un trait libre et perd ses attaches : l’objet relié est commun, le lien dirait à quoi l’on pense.
+- Sans auteurs, un dessin est refait à pas régulier sur des unités entières : son détail le plus fin se perd un peu.
+
+**Restes du lot.**
+- **À décider par le propriétaire** : supprimer un objet pendant un vote fait baisser le nombre de votants, règle écrite de l’ADR-0003 (§ 4), donc laisse deviner qui a voté pour lui dans un petit groupe.
+- Les réactions en direct des membres passent pendant une manche privée, sans place ni auteur en trop. Supprimer plusieurs votes envoie une demande par vote.
+- Une image plus ancienne (`21e63d8`) ouvre la base et montre un objet privé comme un post-it : terminer les manches avant un retour.
+- Écriture à la main, couleur ou épaisseur habituelles : reconnaissables même sans auteurs. La lecture de la manche n’a pas de limite de débit propre.
