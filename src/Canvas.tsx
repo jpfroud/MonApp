@@ -4010,6 +4010,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (edit?.rich?.format) void preloadRichCanvasFonts(new Map([[edit.object.id, edit.rich.format]]));
   }, [edit?.object.id, edit?.rich?.format]);
 
+  // Avant tout autre effet : une touche de plus dans ce champ serait promise à tous.
+  const privateRoundOpen = Boolean(props.placePrivateNote);
+  useLayoutEffect(() => {
+    const active = editing.current;
+    if (!privateRoundOpen || !active || !props.canEdit || !props.carryPrivateWriting?.(active.object, fieldText(active.object), active.value)) return;
+    clearRichComposition();
+    stopEditing(false);
+  }, [privateRoundOpen]);
+
   useLayoutEffect(() => {
     const active = editing.current?.rich;
     const draft = editing.current;
@@ -5819,6 +5828,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
+    if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
+      current.current.onInteractionError?.('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.');
+      return;
+    }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
     if (object.type === 'table') {
       if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });

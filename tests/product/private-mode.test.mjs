@@ -293,3 +293,56 @@ test('a pause keeps the spaces being typed, and only the notes present count tow
   assert.ok((await f.send(f.viewer, f.path)).data.objects.some(({ text }) => text === 'Bonjour'));
   assert.equal((await add('n21')).status, 200, 'une note révélée libère une place');
 });
+
+test('nothing written during the round reaches the others through an object they already see', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const box = { x: 0, y: 0, w: 160, h: 160 };
+  const table = cell => `monapp-table/1\n${JSON.stringify([['Idée', 'Coût'], ['Accueil', cell]])}`;
+  const shared = [
+    { ...box, id: 'note', type: 'sticky', text: 'Commun', color: '#fff1a5' }, { ...box, id: 'texte', type: 'text', text: 'Titre' },
+    { ...box, id: 'forme', type: 'rect', text: 'Forme' }, { ...box, id: 'zone', type: 'frame', text: 'Zone' },
+    { ...box, id: 'carte', type: 'card', text: 'Carte' }, { ...box, id: 'tableau', type: 'table', text: table('') },
+  ];
+  const other = await f.listen(f.editor);
+  const { live, draftScope, create, write } = await f.listen(f.author);
+  const applied = (kind, id) => live.next(({ type, op }) => type === 'op' && op.kind === kind && (op.object?.id ?? op.objectId) === id);
+  for (const object of [...shared, { ...shared[0], id: 'retire' }]) { create(object); await applied('create', object.id); }
+  for (const objectId of ['texte', 'retire']) { write({ kind: 'delete', objectId }); await applied('delete', objectId); }
+  const { round } = (await f.round(f.owner, start())).data;
+  const { revision } = (await f.send(f.editor, f.path)).data;
+
+  const refused = async type => assert.equal((await live.next(message => message.type === type || message.type === 'op' && message.revision > revision)).code, 'text_private_workshop');
+  for (const id of ['note', 'forme', 'zone', 'carte']) { write({ kind: 'update', objectId: id, patch: { text: secret } }); await refused('error'); }
+  write({ kind: 'update', objectId: 'tableau', expectedText: table(''), patch: { text: table(secret) } });
+  await refused('error');
+  for (const [objectId, patch] of [['note', { linkUrl: `https://exemple.test/${encodeURIComponent(secret)}` }], ['carte', { cardDescription: secret }]]) {
+    write({ kind: 'update', objectId, patch });
+    await refused('error');
+  }
+  // Un texte écrit avec un déplacement, dans un lot, dans un objet neuf, ou sous l’identifiant d’un objet retiré.
+  write({ kind: 'update', objectId: 'note', patch: { x: 40, text: secret } });
+  await refused('error');
+  for (const type of ['text', 'rect', 'frame', 'card']) { create({ ...box, id: `neuf-${type}`, type, text: secret }); await refused('error'); }
+  create({ ...box, id: 'texte', type: 'text', text: secret });
+  await refused('error');
+  // Un croquis se lit aussi : l’objet rétabli n’en gagne pas.
+  create({ ...shared[0], id: 'retire', stickySketch: [[[100, 100], [900, 900]]] });
+  await refused('error');
+  live.send({ type: 'op-batch-create', id: randomUUID(), draftScope, operations: ['lot-1', 'lot-2'].map(id => ({ id: randomUUID(), kind: 'create', object: { ...box, id, type: 'rect', text: secret } })) });
+  await refused('batch-error');
+  assert.equal((await f.send(f.editor, f.path)).data.revision, revision);
+  assert.ok(!JSON.stringify((await f.send(f.editor, `${f.path}/history`)).data).includes(secret));
+
+  // Ranger, colorer, copier et rétablir ne disent rien de neuf : ils passent.
+  write({ kind: 'update', objectId: 'note', patch: { x: 40, color: '#ffb3c1' } });
+  await applied('update', 'note');
+  create({ ...box, id: 'copie', type: 'rect', text: 'Forme' });
+  await applied('create', 'copie');
+  create(shared[1]);
+  await applied('create', 'texte');
+  await other.live.next(({ type, op, revision: at }) => type === 'op' && op.object?.id === 'texte' && at > revision);
+  assert.ok(other.frames.every(frame => !frame.includes(secret) && !frame.includes(encodeURIComponent(secret))));
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  write({ kind: 'update', objectId: 'note', patch: { text: 'De nouveau commun' } });
+  await applied('update', 'note');
+});

@@ -620,6 +620,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Écrire en privé', lines: [
           'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
           'Ceux des autres apparaissent comme des papiers vides.',
+          'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
           '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [

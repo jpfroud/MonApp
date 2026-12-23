@@ -110,7 +110,7 @@ function result(id, status, changed, revision = null, commits = []) {
   return { receipt: { id, status, ...(revision !== null && { revision }) }, changed, commits };
 }
 
-export function createDocumentSuggestions(db, { transaction, requireWriteBoard, readBoardObject, writeDocument, now = Date.now }) {
+export function createDocumentSuggestions(db, { transaction, requireWriteBoard, readBoardObject, writeDocument, requireOpenWriting, now = Date.now }) {
   const find = db.prepare(`SELECT * FROM board_document_suggestions WHERE board_id = ? AND object_id = ? AND id = ?`);
   const pending = db.prepare(`SELECT s.*, u.name AS author_name FROM board_document_suggestions s JOIN users u ON u.id = s.author_id
     WHERE s.board_id = ? AND s.object_id = ? AND s.status = 'pending' ORDER BY s.created_at, s.id LIMIT ${maxDocumentPending}`);
@@ -143,6 +143,7 @@ export function createDocumentSuggestions(db, { transaction, requireWriteBoard, 
       if (previous.status === 'stale') throw changedText();
       return result(id, previous.status, false, previous.revision);
     }
+    requireOpenWriting(boardId);
     unlocked(current.object);
     const createdAt = now();
     if (recent.get(draftScope, createdAt - 3_600_000).count >= maxProposalsPerHour) {
