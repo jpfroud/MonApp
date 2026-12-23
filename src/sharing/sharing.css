@@ -27,6 +27,7 @@
 .share-dialog .share-members li select { max-width: 138px; min-height: 32px; border-color: transparent; font-size: 12px; }
 .share-dialog .share-members li select:is(:hover, :focus-visible) { border-color: var(--border); }
 .share-dialog .share-members li strong > span { color: #637182; font-weight: 500; }
+.share-dialog .share-members ul:has(.share-confirm) { max-height: 400px; }
 .share-confirm { display: grid; flex-basis: 100%; gap: 9px; padding: 10px; border: 1px solid #ecd9c6; border-radius: 9px; background: #fffaf3; color: #6a4c2c; font-size: 13px; }
 .share-confirm .button { min-height: 32px; }
 .share-anyone { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #e6eef3; }
@@ -46,6 +47,15 @@
 .share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .share-done { margin-inline-start: auto; }
 
+.share-dialog .share-general { padding-top: 0; border-top: 0; }
+.share-general-choices { display: flex; flex-wrap: wrap; gap: 7px; }
+.share-general-choices .share-access:first-child { min-width: 0; flex: 1 1 220px; justify-items: stretch; }
+.share-general-choices select { width: 100%; }
+.share-warning { padding: 9px 10px; border: 1px solid #ecd9c6; border-radius: 9px; background: #fffaf3; color: #6a4c2c; font-size: 13px; }
+.share-confirm .button-row { flex-wrap: wrap; }
+.share-arrival { position: fixed; z-index: 10; top: 72px; left: 50%; display: flex; width: max-content; max-width: min(560px, calc(100vw - 32px)); align-items: center; gap: 12px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fff; box-shadow: 0 12px 30px #1a283533; color: #263d51; font-size: 13px; line-height: 1.4; translate: -50%; }
+.share-arrival p { margin: 0; }
+
 @media (max-width: 520px) {
   .share-invite form { grid-template-columns: minmax(0, 1fr) auto; }
   .share-invite form input { grid-column: 1 / -1; }
@@ -54,4 +64,6 @@
   .share-anyone-row { flex-wrap: wrap; }
   .share-anyone-row > div { flex-basis: calc(100% - 42px); }
   .share-anyone-row > :last-child { margin-inline-start: 42px; }
+  .share-general .share-anyone-row { flex-wrap: nowrap; }
+  .share-general .share-anyone-row > div { flex-basis: 0; margin-inline-start: 0; }
 }

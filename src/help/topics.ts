@@ -472,7 +472,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
-          '« Copier le lien » donne une adresse qui n’ouvre qu’aux personnes ayant déjà un accès. Les autres peuvent vous en demander un : la demande apparaît dans « Partager ».',
+          '« Copier le lien » donne l’adresse du tableau. « Accès général », en haut de « Partager », dit qui peut entrer avec elle : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
+          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager ».',
+          'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
           'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
         ] },
         { title: 'Les droits', lines: [

@@ -5,10 +5,12 @@ import BoardOwnership from '../BoardOwnership';
 import { Dialog, Icon } from '../ui';
 import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
+import { GeneralAccessRow } from './GeneralAccess';
 import { InviteForm } from './InviteForm';
 import type { Invitation } from './invitations';
 import { PeopleList } from './PeopleList';
 import { SingleUseInvitation } from './SingleUseInvitation';
+import { linkEffect, useGeneralAccess } from './use-general-access';
 import { useVisitorLink } from './use-visitor-link';
 import { VisitorAccessRow, VisitorLinkSettings } from './VisitorAccess';
 import './sharing.css';
@@ -32,6 +34,8 @@ export interface ShareDialogProps {
   directGrants: boolean;
   /** Le serveur sait changer le droit d’une personne déjà présente. */
   roleChanges: boolean;
+  /** Le serveur connaît l’accès général du tableau. */
+  generalAccess: boolean;
   /** Le propriétaire peut désigner des animateurs sur ce serveur. */
   canDesignate: boolean;
   accessRequestRevision: number;
@@ -67,9 +71,11 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
 
 /** Partager : inviter avec un droit, revoir les accès, ouvrir le tableau à « toute autre personne avec le lien », copier le lien. */
 export default function ShareDialog(props: ShareDialogProps) {
-  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, roleChanges, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
+  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
   const policy = useVisitorPolicy(props);
   const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution });
+  const general = useGeneralAccess({ boardId: board.id, accountId, request, supported: generalAccess });
+  const openEntry = general.state?.general?.active ? general.state.general.audience : undefined;
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
@@ -103,12 +109,13 @@ export default function ShareDialog(props: ShareDialogProps) {
 
   return <Dialog title="Partager le tableau" icon="share" onClose={close}><div className="share-dialog">
     <p className="dialog-subtitle">{board.name}</p>
+    {canShare && generalAccess && <GeneralAccessRow access={general} classification={board.classification}/>}
     {canShare ? <InviteForm boardId={board.id} boardName={board.name} accountId={accountId} request={request} directGrants={directGrants} invitations={invitations} setInvitations={setInvitations} onMembers={onMembers} notify={notify}/>
       : <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
-    <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} onMembers={onMembers} notify={notify}/>
-    {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable}/>}
+    <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={general.refresh} onEntryClosed={general.closed} onMembers={onMembers} notify={notify}/>
+    {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable} openEntry={openEntry}/>}
     {canShare && <details className="share-advanced">
       <summary>Réglages avancés</summary>
       <div className="share-advanced-content">
@@ -127,10 +134,10 @@ export default function ShareDialog(props: ShareDialogProps) {
     </details>}
     {message !== undefined && <p className="field-hint" role="status">{message}</p>}
     {copyError && <p className="form-error" role="alert">{copyError}</p>}
-    <p id="share-board-link-hint" className="field-hint share-link-hint">{visitor.address ? 'Le lien visiteur ouvre le tableau à toute personne qui l’a. Le lien privé est réservé aux personnes ayant accès.' : 'Le lien est réservé aux personnes qui ont déjà accès.'}</p>
+    <p id="share-board-link-hint" className="field-hint share-link-hint">{visitor.address ? `Le lien visiteur ouvre le tableau à toute personne qui l’a. ${openEntry ? `Lien du tableau : ${linkEffect(general)}` : 'Le lien privé est réservé aux personnes ayant accès.'}` : linkEffect(general)}</p>
     <div className="share-actions">
       {visitor.address && copyButton('visitor', 'Copier le lien visiteur', true)}
-      {copyButton('board', visitor.address ? 'Copier le lien privé' : 'Copier le lien', false)}
+      {copyButton('board', visitor.address ? openEntry ? 'Copier le lien du tableau' : 'Copier le lien privé' : 'Copier le lien', false)}
       <button type="button" className={`button ${visitor.address ? 'button-secondary' : 'button-primary'} share-done`} onClick={close}>Terminé</button>
     </div>
   </div></Dialog>;

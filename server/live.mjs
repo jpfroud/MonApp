@@ -1987,7 +1987,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (time - lastRequest >= focusRequestInterval) room.focusRequests.delete(userId);
       }
       for (const [userId, lastReaction] of room.reactionTimes) {
-        if (time - lastReaction >= reactionInterval) room.reactionTimes.delete(userId);
+        if (time - lastReaction >= liveReactionLimits.interval) room.reactionTimes.delete(userId);
       }
       for (const client of room.clients) {
         if (time - client.lastSeen > heartbeatInterval * 3 || client.session.expiresAt <= time) {

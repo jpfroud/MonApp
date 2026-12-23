@@ -319,10 +319,13 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const edits = (current: readonly BoardObject[]) => {
       const table = current.find(object => object.id === id);
       if (table?.type !== 'table' || table.locked) return 'Ce tableau ne peut plus être modifié.';
-      const asked = next(table, parseTableText(table.text));
-      if (typeof asked === 'string') return asked;
-      const change = settleTable(table, asked);
-      const patch = { ...change.look, ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }), ...change.box };
+      let patch;
+      try {
+        const asked = next(table, parseTableText(table.text));
+        if (typeof asked === 'string') return asked;
+        const change = settleTable(table, asked);
+        patch = { ...change.look, ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }), ...change.box };
+      } catch (cause) { return cause instanceof Error ? cause.message : 'Le tableau n’a pas pu être modifié. Réessayez.'; }
       return Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: id, patch }] : [];
     };
     const first = edits(objects);

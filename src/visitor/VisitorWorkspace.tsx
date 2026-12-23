@@ -1,3 +1,4 @@
+import { tableCellActions } from '../table-cells/table-cell-actions';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -627,7 +628,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
           shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
-        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? objectActions() : boardActions(context.point)} close={closeContext}/>}
+        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? [...(context.anchor ? [] : tableCellActions(selected, gestures.tableCells)), ...objectActions()] : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
         draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
         retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
