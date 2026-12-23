@@ -2,7 +2,7 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 attend la bibliothèque de contenu (lot 19). Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 et T34 le sont sur la [passe des trois moteurs](https://github.com/jpfroud/MonApp/actions/runs/51223295954) de `00f76c4e`. Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
@@ -54,7 +54,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T01 Barre du titre : accueil, renommage sur place, menu du tableau, classification, annuler, rétablir, Actions
 - [x] T02 Barre d’actions : Animer, Plan, Présenter, Commentaires, Personnes, Partager, Aide, compte
 - [x] T03 Barre d’outils en deux blocs, « Plus d’outils », repli compact en bas
-- [ ] T04 Panneaux d’outils : notes, texte, formes et connecteurs, icônes, images, carte mentale, tableaux et zones, bibliothèque, importer
+- [x] T04 Panneaux d’outils : notes, texte, formes et connecteurs, icônes, images, carte mentale, tableaux et zones, bibliothèque, importer
 - [x] T05 Présence en bas au centre, navigation en bas à droite, mode concentration
 - [x] T06 Volets flottants, sans onglets ni ouverture automatique
 - [x] T07 Post-it carré jaune, `Échap` conserve le texte, `Tab` enchaîne
@@ -92,7 +92,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 ## Tranche 5 · Écarts relevés avec Mural
 
-- [ ] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
+- [x] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
 - [ ] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent

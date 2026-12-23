@@ -79,38 +79,30 @@ Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server
 - Collage : contrôler le vote après les écritures, comme la pose (`checkPasteChange`, `server/store.mjs`).
 - Supprimer une zone ne consulte pas un classement de quiz en cours.
 
+**Défauts mineurs connus**, trouvés à la dernière relecture par la lecture du code, ni rejoués ni corrigés
+
+- L’animation masque l’outil Formes, une personne duplique une forme d’un contenu, annule deux fois, rétablit deux fois : la copie est refusée et l’étape bloque « Rétablir ». Piste : la retirer de l’historique sur `workshop_shape_copy_changed`.
+- « Vider » un post-it, prolonger une forme en tirant un connecteur et « Tout déverrouiller » ne se rétablissent pas après un autre geste rétabli sur le même objet, comme dans l’historique ordinaire.
+- Icône déplacée puis recolorée : si quelqu’un écrit ailleurs pendant que le contenu revient, ou après « Abandonner », la couleur n’est pas rétablie (rappel `returned`, `src/App.tsx`).
+- Objets d’un contenu verrouillés ensemble : « Rétablir » perd ces verrous après une coupure pendant laquelle quelqu’un a écrit (`afterRevision`, `placement-history.ts`).
+- Essais : aucun n’envoie une couleur dont la preuve est plus récente que le changement d’une autre personne, que le serveur compare pourtant ; l’envoi lent est simulé.
+- `src/App.tsx` vérifie deux fois `underCover` avant une pose, sans effet.
+
 ## Contrôles réellement passés
 
-23 décembre 2026. Chaque ligne dit la version contrôlée : la dernière fusion, avec les lots 11 et 33, n’a eu que les types, la syntaxe et la construction.
+23 décembre 2026, sur `00f76c4e`, tous les lots de la nuit réunis : [passe 51223295954](https://github.com/jpfroud/MonApp/actions/runs/51223295954).
 
-| Contrôle | Version | Résultat |
-|---|---|---|
-| 42 scénarios de la bibliothèque | `e4d14779` | 42 sur 42 sous Chromium et sous Firefox ; sous WebKit, 15 réussis, puis passe coupée par un redémarrage du conteneur |
-| 41 scénarios précédents | `f91b518d` | 41 sur 41 sous les trois moteurs |
-| Essais produit du lot, des étapes masquées et du plan | `bac1403b` | 169 essais : 165 réussis, aucun échec, 4 laissés de côté par leur propre condition |
-| Suite produit complète | avant `f91b518d` | 2 399 essais : 2 337 réussis, 61 laissés de côté, 1 échec (images Visio, venu de la branche, corrigé et rejoué) |
-| 63 parcours voisins sous Chromium | `f91b518d` | 387 réussis, aucun échec, 1 ignoré |
-| Preuves par retrait des dernières corrections | `1d7f79db` | chacune des cinq fait échouer son essai quand on l’enlève |
-| Types, syntaxe et construction | dernière fusion | conformes |
-| Retour à `856a63a`, à la main, sur une base jetable | avant les dernières corrections | l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
-| Écrans à 1440 et 390 px | avant les dernières corrections | regardés : panneau, enregistrement, pose, attentes, vote, contenu tenu au doigt |
-| Relectures indépendantes | jusqu’à `f91b518d` | trois du code, trois de la sécurité, constats corrigés |
+| Contrôle | Résultat |
+|---|---|
+| 42 scénarios de la bibliothèque | 42 sur 42 sous Chromium, Firefox et WebKit |
+| Suite navigateur complète | 1 785, 1 760 et 1 760 réussis ; un seul échec, le même partout, hors de ce lot (`first-steps:489`, corrigé depuis) |
+| Suite produit complète | 2 545 essais : 2 482 réussis, aucun échec, 63 laissés de côté par leur propre condition |
+| Types, sécurité, construction, paquet et conteneur Linux | conformes |
+| Écrans à 1440 et 390 px | panneau avant et après l’arrivée des dessins, contenu tenu, contenu posé ; attentes, vote et enregistrement regardés avant les dernières corrections |
+| Preuves par retrait | chaque correction de la troisième relecture fait échouer son essai quand on l’enlève |
+| Retour à `856a63a`, à la main, sur une base jetable | avant les dernières corrections : l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
+| Relectures indépendantes | quatre du code, quatre de la sécurité ; rien de bloquant ni d’important à la dernière |
 
-Pas rejoué ici : la suite navigateur complète, jouée par la CI ; un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.
+Depuis, `4602a9d0` : le serveur ne reconnaît une carte au retour d’un contenu que si elle vient de cette pose. Deux essais écrits d’abord, en échec sans la correction ; 105 essais produit voisins réussis. La passe complète de ce commit revient à la CI.
 
-## Reprise
-
-Pause du 23 décembre 2026, quota.
-
-**Fait.** Toute la fiche est sur la branche, sans correctif à part. Dernières corrections : un geste commun à un contenu et à un objet resté en place se rétablit, comme une suppression, une icône déplacée ou une carte synchronisée ; un contenu se glisse avant l’arrivée de son dessin.
-
-**Reste : des contrôles, aucun code connu.**
-
-1. WebKit en entier, puis les trois moteurs sur la version fusionnée avec les lots 11 et 33.
-2. Suite produit complète et parcours voisins : `canvas-image-crop`, collage, copie, glisser, historique, icônes, étiquettes, tableaux, grilles, vote, mode privé, étapes masquées.
-3. Relectures ciblées de ce qui a changé depuis `f91b518d`. `enterprise-reviewer` : `src/content-library/placement-history.ts`, `LibraryPanel.tsx`, taille gardée par `server/content-library.mjs`. `enterprise-security-reviewer` : dans `server/scene-placement.mjs`, `returning` transmis à `writeAll` comme `verifiedRecovery`, qui laisse revenir une carte synchronisée.
-4. Mettre à jour le tableau ci-dessus, puis dire à l’intégration que T04 et T34 peuvent être cochées, et lui transmettre les points relevés hors du lot.
-
-**Prochaine action exacte** : partir de la branche à jour, `node_modules/.bin/vite build`, puis `BROWSERS=all scripts/agent/browser-suite.sh content-library outline-covers`.
-
-**Commit de base du correctif** : sans objet, il n’y a pas de correctif.
+Pas essayé : un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.
