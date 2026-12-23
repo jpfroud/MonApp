@@ -24,6 +24,9 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(() => {
     const read = Element.prototype.getAttribute;
     window.attributeReads = 0;
+    window.childReads = 0;
+    const list = Object.getOwnPropertyDescriptor(Element.prototype, 'children');
+    Object.defineProperty(Element.prototype, 'children', { ...list, get() { const found = list.get.call(this); window.childReads += found.length; return found; } });
     Element.prototype.getAttribute = function getAttribute(name) { window.attributeReads += 1; return read.call(this, name); };
   });
 });
@@ -47,6 +50,21 @@ test('a Visio master is read once, however many shapes use it', async ({ page })
   }, heavy);
   expect(result.objects).toBeGreaterThan(190);
   expect(result.reads).toBeLessThan(200_000);
+});
+
+test('hidden shapes and repeated geometry do not multiply the reading of a Visio master', async ({ page }) => {
+  // Les formes écartées échappent à la limite d’une page ; les sections d’une seule forme se lisent sans rendre la main.
+  const shapes = repeat(3000, index => `<Shape ID="${index + 100}" Type="Shape" Master="7"><Cell N="LayerMember" V="0"/></Shape>`)
+    + `<Shape ID="9000" Type="Shape" Master="7">${repeat(3000, index => `<Section N="Geometry" IX="${index + 9000}"/>`)}</Shape>`;
+  const heavy = edited(Uint8Array.from(edited(visioFixture(), 'visio/masters/master1.xml',
+    xml => xml.replace('</Shape>', repeat(6000, index => `<Section N="Geometry" IX="${index + 1}"/>`) + '</Shape>'))),
+  'visio/pages/page2.xml', xml => xml.replace('</Shapes>', shapes + '</Shapes>'));
+  const result = await page.evaluate(async bytes => {
+    await window.Readers.readVisioImport(Uint8Array.from(bytes), new AbortController().signal);
+    return { attributes: window.attributeReads, children: window.childReads };
+  }, heavy);
+  expect(result.attributes).toBeLessThan(300_000);
+  expect(result.children).toBeLessThan(1_000_000);
 });
 
 test('a Visio drawing being read can be cancelled', async ({ page }) => {

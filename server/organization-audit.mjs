@@ -51,7 +51,7 @@ export const eventTypes = new Set([
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Sept réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Huit réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
@@ -70,9 +70,11 @@ const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
-const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|visitor_link|replay|activity_audience)\.|^board\.moved$/u.test(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
+/** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
+const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, administrationEvents, sharingEvents, classificationEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);

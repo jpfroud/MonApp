@@ -1407,3 +1407,19 @@ test('a reader who repeats a command does not keep the others out of the call', 
     f.api.close();
   }
 });
+
+test('a call whose end the relay has not confirmed still counts for the person who held it', async () => {
+  const f = withRelay({ createRoom: () => true, deleteRoom: () => new Promise(() => {}) });
+  const tabs = Array.from({ length: 4 }, () => f.client(f.room(), 'greedy', 'owner'));
+  for (const tab of tabs.slice(0, 3)) {
+    f.sendInput(tab, { type: 'call-start' });
+    await afterRelayCallbacks();
+    f.sendInput(tab, { type: 'call-leave', callId: last(tab, 'call-group-roster').callId });
+  }
+  f.sendInput(tabs[3], { type: 'call-start' });
+  assert.equal(last(tabs[3], 'call-error').code, 'call_host_limit');
+  const other = f.client(f.room(), 'other', 'owner');
+  f.sendInput(other, { type: 'call-start' });
+  await afterRelayCallbacks();
+  assert.ok(last(other, 'call-group-roster'));
+});

@@ -127,9 +127,24 @@ function cellSource(local: Cells, inherited: Cells, name: string) {
     ? inherited : local;
 }
 
-function geometrySections(shape: Element | undefined) {
-  return children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+const knownGeometry = new WeakMap<Element, { sections: Element[]; byIndex: Map<string, Element> }>();
+
+/** Sections de géométrie, dans l’ordre et par numéro ; la première d’un numéro l’emporte. */
+function geometryOf(shape: Element | undefined) {
+  const known = shape && knownGeometry.get(shape);
+  if (known) return known;
+  const sections = children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+  const byIndex = new Map<string, Element>();
+  for (const section of sections) {
+    const index = section.getAttribute('IX') ?? '0';
+    if (!byIndex.has(index)) byIndex.set(index, section);
+  }
+  const geometry = { sections, byIndex };
+  if (shape) knownGeometry.set(shape, geometry);
+  return geometry;
 }
+
+const geometrySections = (shape: Element | undefined) => geometryOf(shape).sections;
 
 function documentStyles(root: Element) {
   const styles = new Map<number, { cells: Cells; parent: number | undefined }>();
@@ -344,7 +359,7 @@ function parseShape(element: Element, id: number, layer: number, page: Page, lay
     const values = sheetCells(section);
     const index = section.getAttribute('IX') ?? '0';
     const inheritedGeometry = localGeometry.length
-      ? sheetCells(masterGeometry.find(candidate => (candidate.getAttribute('IX') ?? '0') === index)) : values;
+      ? sheetCells(geometryOf(master).byIndex.get(index)) : values;
     const where = (name: string) => cellSource(values, inheritedGeometry, name);
     const rows = children(section, 'Row');
     if (flag(section.getAttribute('Del')) || missingCachedValue(where('NoShow'), 'NoShow') || flag(raw(where('NoShow'), 'NoShow'))

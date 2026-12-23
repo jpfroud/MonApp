@@ -286,7 +286,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
           stopDeadline = Math.min(stopDeadline, withdrawal.stopDeadline);
         }
         call.withdrawals?.clear();
-        const cutoff = { boardId: call.key, generation: call.id, room: call.room, relayHandle: null, attempt: null,
+        const cutoff = { boardId: call.key, generation: call.id, room: call.room, hostId: call.host?.accountId, relayHandle: null, attempt: null,
           stopDeadline, forceStop, stopStarted: false };
         generationCutoffs.set(call.key, cutoff);
         trackGenerationCutoff(cutoff, cutoffGeneration(call, cutoff, mediaWithdrawal));
@@ -638,7 +638,9 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     }
     if (!starts) return error(client, 'call_not_active');
     if (calls.size + generationCutoffs.size >= callLimit) return error(client, 'call_capacity');
-    if ([...calls.values()].filter(({ host }) => host?.accountId === client.session.user.id).length >= hostedLimit) return error(client, 'call_host_limit');
+    // Un appel dont l’arrêt n’est pas confirmé par le relais tient encore sa place : il compte pour qui l’animait.
+    const held = [...[...calls.values()].map(({ host }) => host?.accountId), ...[...generationCutoffs.values()].map(({ hostId }) => hostId)];
+    if (held.filter(id => id === client.session.user.id).length >= hostedLimit) return error(client, 'call_host_limit');
     if (!createGroupAdmissions && !useControl(room, time, client.session.user.id)) return error(client, 'call_rate_limited');
     const callId = randomUUID();
     call = { id: callId, key, room, peers: new Map(), screenPeerId: null, nextLease: time + leaseInterval, host: null };

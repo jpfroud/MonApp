@@ -46,3 +46,45 @@ Faite le 23 décembre 2026, avant le reste du lot, sur les corrections que perso
 **Transmis.** Image et texte de remplacement posés pendant une manche privée : corrigé par la session des images privées.
 
 **Non relu.** Appels audio et vidéo, sous-groupes, annuaire SCIM, partage à des groupes, analyseurs Mermaid et Visio, exports PDF.
+
+## Troisième relecture de sécurité
+
+Faite le 23 décembre 2026. Trois relectures en lecture seule (appels, sous-groupes, annuaire et groupes ; imports ; page et navigateur), une lecture des corrections restées sans relecture, puis une relecture des corrections ci-dessous. Aucune exécution de code, aucune fuite entre espaces, aucun texte privé lisible trouvé dans ce qui a été lu.
+
+| Défaut | Correction |
+|---|---|
+| Personne suspendue par l’annuaire ou désactivée dans l’espace : les invitations qu’elle avait créées restaient valables | Fermées dans la même transaction, celles des espaces inscrites au journal |
+| Un seul compte pouvait tenir tous les appels du service | Trois appels au plus par compte, y compris ceux dont le relais n’a pas confirmé l’arrêt |
+| Un participant qui répète une commande arrêtait celles des autres | Part propre du débit pour qui n’anime pas |
+| Collage, Mermaid, Visio, PowerPoint et dates Excel : page figée par un petit fichier | Lecture en une passe ; la lecture Visio s’annule |
+| Consigne d’étape : une adresse qui en imite une autre s’ouvrait sans avertir | Même fenêtre que depuis un objet |
+| Déconnexion dans une autre fenêtre : l’accueil gardait les noms jusqu’au retour | Vidé à la lecture suivante, quelques secondes |
+| Liste des personnes exportée : signes de formule en pleine chasse non neutralisés | Même filtre que les tableaux |
+| Journal muet sur les liens visiteurs | Création, changement de droit et coupure, sans l’adresse du lien ; réserve à part, qui ne chasse pas les autres partages |
+
+Preuves : chaque défaut d’import, l’adresse, la déconnexion et les invitations échouent sur `14b6432a` et passent ici. Sur l’ancien code, le collage et Mermaid prenaient 77 s, contre 0,15 s ; les dates Excel 71 s sous Firefox, contre moins de 5 s. Sous Chromium et WebKit, les dates Excel ne figeaient pas.
+
+`667b3391`, `ecb57a9c`, `30d154d1` et `0e6d61f1` : côté serveur, aucun défaut trouvé. La partie navigateur du tableau dynamique et des panneaux n’a pas été lue en profondeur.
+
+**Décisions prises en autonomie.**
+
+- Trois appels par compte. Écarté : un seul, qui gênerait un changement de tableau. Réglage : `hostedLimit` dans `server/board-calls.mjs`.
+- Une suspension ne ferme que les invitations dont l’auteur est connu. Écarté : fermer aussi les autres, comme au retrait, car l’annuaire agit sans geste d’un administrateur.
+- L’essai « the screen holder can always release the grant » change d’attente : le débit épuisé par une personne ne bloque plus l’animation. Il vérifie toujours que rendre l’écran ne rend pas de débit.
+- Restent dans le navigateur après une déconnexion les identifiants et dates des derniers tableaux et salons ouverts, sans nom.
+
+La relecture des corrections n’a rien trouvé de bloquant. Ses trois constats importants (désactivation, arrêt non confirmé, deux parcours Visio restants) sont corrigés, chacun avec un essai qui échouait.
+
+**Limites du journal.** Un lien coupé par une suspension, un transfert ou un archivage n’a pas sa propre ligne : seul le geste qui le coupe en a une. Changer la durée ou la phrase secrète d’un lien n’est pas inscrit. Les invitations de tableau fermées par l’annuaire non plus. Les invitations d’espace fermées par l’annuaire portent le nom de la personne suspendue, faute d’auteur « annuaire » dans la table. Plusieurs comptes complices peuvent encore épuiser le débit commun d’un appel.
+
+**À décider par le propriétaire.**
+
+- Un partage d’écran que le relais ne confirme pas termine l’appel pour tous, même demandé par un lecteur. Ce choix protège l’appel ; un essai le fixe.
+- Une réactivation par l’annuaire rend aussi l’administration, contrairement à une réactivation dans Canevif.
+- Une visite reste ouverte sept jours sur le même navigateur, sans redemander la phrase secrète (lot 48).
+
+**Firefox et l’analyse axe des écrans `organization-*`.** Cause non trouvée, essais inchangés. Établi : le processus de la page s’arrête sur une erreur mémoire (signal 11) du moteur livré avec Playwright, pendant axe. Dans `organization-guest-files`, la règle `aria-allowed-attr` seule suffit, quatre fois sur quatre ; `html-has-lang` et `color-contrast` passent seules. Sans les blocs `section[aria-labelledby]` de la page de réglage, l’analyse va au bout ; sans les boutons, les cases ou les `fieldset`, elle échoue encore. Suite proposée : réduire l’un de ces blocs à une page isolée, puis essayer un Firefox plus récent.
+
+**Non relu.** Réponse réelle de LiveKit et sa configuration, `tools/mural-export`, extraction de pages PDF, exports du tableau, durée d’un changement de rôle d’un très grand groupe, file commune des imports en masse, page visiteur gardée par le bouton « Précédent ».
+
+**Laissé.** Le total des pixels d’une présentation PowerPoint n’est pas borné, seule chaque image l’est (20 millions) : la limite de Visio, 60 millions, refuserait des présentations de photos ordinaires. À mesurer avant de choisir.
