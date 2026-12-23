@@ -23,6 +23,8 @@ export function knowFiles(files: readonly BoardFile[] | undefined, asked: readon
   if (!files) { known.pictures.clear(); known.tiles.clear(); }
   else for (const id of known.pictures.keys()) if (!known.files?.has(id)) known.pictures.delete(id);
 }
+/** Un fichier que cette page vient d’envoyer : connu sans attendre la prochaine lecture de la liste. */
+export function knowSentFile(file: BoardFile) { known.files = new Map(known.files).set(file.id, file); }
 export const knownFile = (id: string | null | undefined) => id ? known.files?.get(id) : undefined;
 export const knowPicture = (id: string, picture: HTMLImageElement) => { known.pictures.set(id, picture); };
 export const hasPicture = (id: string) => known.pictures.has(id);

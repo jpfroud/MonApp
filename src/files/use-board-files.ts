@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { attachmentFormat, refusedAttachmentName, tidyAttachmentName } from '../../server/attachment-kinds.mjs';
 import { attachmentRequest, AttachmentError } from '../board-attachment-request';
 import type { BoardObject, Point } from '../model';
-import { byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
+import { byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
 
 /** Un fichier en route vers le tableau, montré à la place où sa tuile viendra. */
 export type FileUpload = {
@@ -185,6 +185,7 @@ export function useBoardFiles(options: {
         }
       }
       const format = attachmentFormat(name);
+      if (format) knowSentFile({ id, name, byteLength: file.size, mediaType: format.mediaType, version: 1 });
       if (!host.current.create({ id: crypto.randomUUID(), type: 'video', attachmentId: id, text: name, x, y, w, h })) {
         throw new AttachmentError(0, undefined, 'Le fichier est envoyé, mais le tableau n’est pas modifiable pour l’instant.');
       }
