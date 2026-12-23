@@ -810,7 +810,7 @@ test('adding a heading from the background menu opens native text at the pointer
     await editor.fill('Préparer la revue');
     await editor.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, boardId)).objects)
-      .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+      .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 57, fontWeight: 'bold' }]);
     // La hauteur suit le texte dans une seconde écriture.
     await expect(page.locator('#connection-status')).toHaveText('En direct');
     const [title] = (await snapshot(page, boardId)).objects;
@@ -859,14 +859,17 @@ test('the title shortcut opens native text at the center without interrupting an
   await canvas.press('Control+Alt+KeyH');
   const editor = page.getByTestId('canvas-text-editor');
   await expect(editor).toBeFocused();
-  await editor.fill('Ordre du jour');
+  // Le texte d’attente est choisi : taper le remplace.
+  await expect(editor).toHaveValue('Titre');
+  expect(await editor.evaluate(({ selectionStart, selectionEnd }) => [selectionStart, selectionEnd])).toEqual([0, 5]);
+  await editor.pressSequentially('Ordre du jour');
   await editor.press('Control+Alt+KeyH');
   await expect(editor).toHaveValue('Ordre du jour');
   await editor.press('Control+Enter');
   await expect(boardActions(page)).toHaveCount(0);
   await expect(objectActions(page)).toHaveCount(0);
   await expect.poll(async () => (await snapshot(page, boardId)).objects)
-    .toMatchObject([{ type: 'text', x: -130, y: -22.5, w: 260, h: 45, text: 'Ordre du jour', fontSize: 30, fontWeight: 'bold' }]);
+    .toMatchObject([{ type: 'text', x: -250, y: -40.5, w: 500, h: 81, text: 'Ordre du jour', fontSize: 57, fontWeight: 'bold' }]);
   await expect(editor).toHaveCount(0);
 
   await canvas.press('Control+Alt+KeyT');
@@ -876,7 +879,7 @@ test('the title shortcut opens native text at the center without interrupting an
   await expect.poll(async () => (await snapshot(page, boardId)).objects.map(object => object.text))
     .toEqual(['Ordre du jour', 'Préparer les notes']);
   const paragraph = (await snapshot(page, boardId)).objects.find(object => object.text === 'Préparer les notes');
-  expect(paragraph).toMatchObject({ type: 'text', x: -130, y: -18, w: 260, h: 36 });
+  expect(paragraph).toMatchObject({ type: 'text', x: -250, y: -33.5, w: 500, h: 67, fontSize: 46 });
   expect(paragraph.fontWeight).toBeUndefined();
 });
 

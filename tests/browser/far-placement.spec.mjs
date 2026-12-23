@@ -29,11 +29,15 @@ for (const reducedMotion of ['no-preference', 'reduce']) test(`une zone posée d
   await expect(title(page)).toHaveValue('Priorités');
 });
 
-test('un post-it et un texte posés de loin se rapprochent aussi', async ({ page }) => {
+for (const [name, tool, tile] of [
+  ['un texte', 'Texte (T)', page => page.locator('.text-palette button.tool-tile').first()],
+  ['un post-it', 'Post-it (N)', page => page.getByRole('group', { name: 'Créer un post-it', exact: true }).getByRole('button', { name: /^Post-it/u }).first()],
+]) test(`${name} posé de loin se rapproche aussi`, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page, 'Lise Post-it', 12);
-  await page.getByRole('button', { name: 'Texte (T)', exact: true }).click();
-  await page.locator('.text-palette button.tool-tile').first().click();
+  await expect.poll(() => zoom(page)).toBeLessThan(30);
+  await button(page, tool).click();
+  await tile(page).click();
   await expect.poll(() => zoom(page)).toBe(40);
 });
 
@@ -45,17 +49,4 @@ test('à une échelle déjà lisible, la vue ne bouge pas', async ({ page }) => 
   await button(panel(page), 'Tableau').click();
   await expect(page.getByTestId('table-cell-editor')).toBeFocused();
   expect(await zoom(page)).toBe(before);
-});
-
-test('le panneau montre une tuile par choix, la zone en premier, avec sa phrase', async ({ page }) => {
-  await open(page, 'Lise Tuiles');
-  await button(page, 'Tableaux et zones').click();
-  const tiles = panel(page).locator('.tool-tile');
-  await expect(tiles).toHaveText([/^Zone libre/u, /^Zone en grille/u, /^Tableau/u, /^Planificateur/u]);
-  await expect(button(panel(page), 'Zone libre')).toHaveAccessibleDescription('Regroupez des objets et déplacez-les ensemble.');
-  if (process.env.OUT) for (const [width, height] of [[1440, 768], [390, 844]]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${process.env.OUT}/tuiles-${width}.png` });
-  }
 });

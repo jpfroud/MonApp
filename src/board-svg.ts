@@ -272,7 +272,7 @@ function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: n
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
     const { x, y, width, height } = layout.inner(cell);
-    return label(scene, object, cell.text, { x, y, w: width, h: height },
+    return label(scene, object, cell.shown, { x, y, w: width, h: height },
       { size: cell.font, weight: cell.look.weight, color: paint(cell.look.color, ink), leading: cell.font * 1.35, look: cell.look });
   }).join('');
   const line = `fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"`;

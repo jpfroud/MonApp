@@ -19,6 +19,16 @@ export const inkSwatches = [
   { value: '#7b52d3', label: 'Violet' }, { value: '#d6478f', label: 'Fuchsia' }, { value: '#8a5a3c', label: 'Brun' },
 ];
 
+/** Texte neuf, dans la proportion de Mural : un titre de 60 et un paragraphe de 48 pour un post-it de 168, le nôtre en fait 160. */
+export const newTexts = {
+  heading: { text: 'Titre', fontSize: 57, fontWeight: 'bold' },
+  paragraph: { text: 'Paragraphe', fontSize: 46 },
+} as const;
+const newTextWidth = 500;
+/** Largeur d’un texte neuf. Sur un petit écran, `view` la borne : ce que l’on écrit reste visible. */
+export const roomForText = (view?: { width: number; zoom: number }) =>
+  view?.width ? Math.max(160, Math.min(newTextWidth, Math.floor(view.width * .88 / view.zoom))) : newTextWidth;
+
 function luminance(hex: string) {
   if (!/^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(hex)) return;
   const canonical = hex.length === 4 ? hex.replace(/([\da-f])/giu, '$1$1') : hex;
@@ -117,7 +127,7 @@ export function frameTitleColor(object: BoardObject, surface?: string) {
 /** `surface` : fond du tableau, qui se voit à travers un papier translucide. */
 export function textStyle(object: BoardObject, bpmn = false, surface?: string) {
   const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
-  // Headings start bold at 30, paragraphs at 23. Never grow the original two-unit inset.
+  // Without its own size, a text keeps the 23 it had before `newTexts`. Never grow the original two-unit inset.
   const textInset = Math.min(2, fontSize * 2 / (object.fontWeight === 'bold' ? 30 : 23));
   // Une petite forme garde la place de ses mots.
   const shapeInset = Math.max(4, Math.min(15, Math.min(object.w, object.h) * 0.16));

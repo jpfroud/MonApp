@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { MessageCircle } from 'lucide-react';
 import ToolPanel from './board-shell/ToolPanel';
 import { navigateChoiceGrid } from './board-shell/grid-navigation';
+import { newTexts } from './canvas-object-style';
 import { usePlacementDrag, type PlacementBox, type PlacementPointer, type PlaceChoice } from './use-placement-drag';
 import './text-palette.css';
 
@@ -60,7 +61,7 @@ export default function TextPalette({ controls, place, placeComment, close, susp
     }}><MessageCircle size={18}/></div>}
     {preview && preview.choice !== 'comment' && <div className="placement-preview text-palette-preview" data-variant={preview.choice} aria-hidden="true" style={{
       left: preview.x, top: preview.y, width: preview.width, height: preview.height,
-      fontSize: (preview.choice === 'heading' ? 30 : 23) * preview.width / 260,
-    }}>{preview.choice === 'heading' ? 'Titre' : 'Paragraphe'}</div>}
+      fontSize: preview.height * .7,
+    }}>{newTexts[preview.choice].text}</div>}
   </>;
 }
