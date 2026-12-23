@@ -327,6 +327,7 @@ import { ReactionLossDialog } from './board-shell/ReactionLossDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlaces, areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
+import { coveredByGrid } from './grid-cover';
 import { canOrganizeGridNote, freedGridArea, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
@@ -13975,7 +13976,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (variant === 'frame') {
       const view = phoneView();
-      object = keepInView({ ...object, ...fitToView(object, view) }, view);
+      object = keepInView({ ...object, ...fitToView(object, view, navigationFrame ?? declaredCanvasBounds) }, view);
     }
     const visibleBounds = navigationFrame ?? (showOutsideCanvas && variant !== 'frame' ? undefined : declaredCanvasBounds);
     if (visibleBounds && (variant === 'line' || variant === 'connector' || variant === 'frame' ? !canvasBoundsContainTarget(visibleBounds, object)
@@ -15775,8 +15776,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(underCoverNotice);
       return;
     }
-    if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),
-      placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) return false;
+    const id = crypto.randomUUID();
+    // Posée sur des post-it, une grille neuve les range, comme une zone libre prend ce qu’elle recouvre.
+    const cover = notes.length ? undefined : coveredByGrid(currentAreaScene(), { ...canvasModule.createPanelObject('frame', { x, y }),
+      id, type: 'frame', w: width, h: height - canvasModule.newGridTitleBand, gridArea: { version: 1, noteIds: [] } }, id => !coveredSteps.hidden.has(id));
+    // Rangé, un post-it ne doit pas glisser sous une étape masquée.
+    if (cover && coverPanels.current.length) {
+      const taken = cover.noteIds.flatMap(noteId => sync.objects.get(noteId) ?? []);
+      const places = new Map(layoutGridArea({ x, y, w: width }, taken).placements.map(place => [place.id, { x: place.x, y: place.y }]));
+      if (slipsUnderCover(projectObjects(sync), coverPanels.current, places)) {
+        setNotice(underCoverNotice);
+        return;
+      }
+    }
+    if (cover?.crowded) setNotice(`Cette grille est pleine : elle range déjà ${gridAreaLimit} post-it.`);
+    if (!editGridArea({ kind: 'create', id,
+      placement: { x, y, w: width, text: 'Zone en grille', noteIds: cover?.noteIds ?? notes.map(note => note.id) } })) return false;
     // Son titre s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
     if (notes.length < 2) replaceSelection([]);
     setTool('select');
@@ -17359,7 +17374,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) setToolPanel(null);
         return started;
       } }, position, commit);
-    const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView());
+    const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView(),
+      kind === 'table' ? undefined : navigationFrame ?? declaredCanvasBounds);
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => createFromPanel({ ...canvasModule.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
@@ -17367,8 +17383,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       refusal: 'Déposez toute la zone à l’intérieur du canevas.',
       create: origin => {
         if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
-        if (kind === 'grid' && gridAreaSettling) addGridArea([], origin);
-        const created = kind === 'grid' ? gridAreaSettling || Boolean(createGridArea([], origin)) : insertCanvasObject(origin, 'frame') === true;
+        // Des post-it à peine collés dessous attendent leur confirmation : la grille aussi, pour les ranger.
+        const waits = kind === 'grid' && (gridAreaSettling || sync.pending.size > 0);
+        if (waits) addGridArea([], origin);
+        const created = kind === 'grid' ? waits || Boolean(createGridArea([], origin)) : insertCanvasObject(origin, 'frame') === true;
         if (created) setToolPanel(null);
         return created;
       } }, position, commit);
