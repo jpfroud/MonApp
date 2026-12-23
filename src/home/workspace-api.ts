@@ -135,11 +135,16 @@ export function useWorkspaces(accountId: string) {
     if (latest.current?.some(item => item.id === room.organizationId)) refreshRooms();
   }
 
+  function forgetRoom(roomId: string) {
+    setReading(previous => previous && { ...previous, rooms: new Map([...previous.rooms].map(([id, items]) => [id, items.filter(item => item.id !== roomId)])) });
+    refreshRooms();
+  }
+
   /** Salons d’un espace ; `null` tant que les siens n’ont pas été lus. */
   const roomsOf = (organizationId: string) => reading?.rooms.has(organizationId)
     ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
   // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
-  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom };
+  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;

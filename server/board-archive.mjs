@@ -59,7 +59,7 @@ export function createBoardArchive(db, transaction, now, ssoVisibilityFor, retur
   });
   const unscopedPage = preparePage();
   const ssoPage = ssoVisibilityFor ? preparePage(` AND ${organizationSsoOrganizationVisibility('o.organization_id', '?')}`) : null;
-  const recoverable = db.prepare(`SELECT a.board_id, b.name, o.organization_id ${visible} AND a.board_id = ?`);
+  const recoverable = db.prepare(`SELECT a.board_id, b.name, a.archived_at, o.organization_id ${visible} AND a.board_id = ?`);
   const insert = db.prepare('INSERT INTO board_archive_dates (board_id, owner_id, archived_at) VALUES (?, ?, ?)');
   const remove = db.prepare('DELETE FROM board_archive_dates WHERE board_id = ?');
 

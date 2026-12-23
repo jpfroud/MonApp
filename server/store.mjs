@@ -136,6 +136,7 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
+import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
@@ -999,11 +1000,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE user_id = ? AND board_id IN (SELECT value FROM json_each(?)) AND role <> 'owner'`,
     demoteOwner: "UPDATE board_members SET role = 'editor' WHERE board_id = ? AND user_id = ? AND role = 'owner'",
     updateOwner: 'UPDATE boards SET owner_id = ?, updated_at = ? WHERE id = ?',
+    changeOwner: 'UPDATE boards SET owner_id = ? WHERE id = ?',
+    changeArchiveOwner: 'UPDATE board_archive_dates SET owner_id = ? WHERE board_id = ?',
+    memberRole: 'SELECT role FROM board_members WHERE board_id = ? AND user_id = ?',
     recordOwnershipTransfer: 'INSERT INTO board_ownership_transfers (board_id, actor_id, target_id, created_at) VALUES (?, ?, ?, ?)',
     insertDraftScope: 'INSERT INTO board_draft_scopes (board_id, user_id, draft_scope) VALUES (?, ?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
     deleteDraftScope: 'DELETE FROM board_draft_scopes WHERE board_id = ? AND user_id = ?',
     deleteBoardDraftScopes: 'DELETE FROM board_draft_scopes WHERE board_id = ?',
     insertFavorite: 'INSERT INTO board_favorites (board_id, user_id) VALUES (?, ?) ON CONFLICT (board_id, user_id) DO NOTHING',
+    isFavorite: 'SELECT 1 FROM board_favorites WHERE board_id = ? AND user_id = ?',
     deleteFavorite: 'DELETE FROM board_favorites WHERE board_id = ? AND user_id = ?',
     updateBoardDetails: 'UPDATE boards SET name = ?, updated_at = ? WHERE id = ?',
     archiveBoard: 'UPDATE boards SET archived = 1, updated_at = ? WHERE id = ?',
@@ -3909,6 +3914,32 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
   const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
+  const organizationDepartures = createOrganizationDepartures(db, {
+    transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
+    boardMoved(board, previousSpaceId, actorId, createdAt) {
+      expireBoardInvites.run(board.id);
+      recordBoardEvent(board.id, 'board.moved', actorId, { previousSpaceId, createdAt });
+    },
+    /** Départ d’un propriétaire : le tableau change de mains, sans rien lui laisser, et tout lien vers l’extérieur s’arrête. */
+    transferBoard(boardId, fromId, toId, time) {
+      const { role: previousRole = null } = statement.memberRole.get(boardId, toId) ?? {};
+      statement.demoteOwner.run(boardId, fromId);
+      projectMember(boardId, fromId, null);
+      projectMember(boardId, toId, 'owner');
+      facilitation.transfer(boardId, [fromId, toId], () => {
+        statement.changeOwner.run(toId, boardId);
+        statement.recordOwnershipTransfer.run(boardId, fromId, toId, time);
+      });
+      statement.changeArchiveOwner.run(toId, boardId);
+      expireBoardInvites.run(boardId);
+      revokeBoardReadGrants.run(boardId);
+      visitorLinks.revokeBoard(boardId);
+      activityAudience.revokeBoard(boardId);
+      accessRequests.discardBoard(boardId);
+      recordBoardEvent(boardId, 'board.ownership.transferred', fromId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
+    },
+  });
   const boardSyncedCopies = createBoardSyncedCopies(db);
   const syncedTablePresentation = createSyncedTablePresentations(db);
   const tableSharedViews = createBoardTableSharedViews(db);
@@ -6024,7 +6055,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6186,7 +6217,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations,
+    organizations, organizationDepartures,
     presentationSequences,
     presentationOutline,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
@@ -6701,6 +6732,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     archivedBoards: boardArchive.list,
+    /** Lecture d’un tableau archivé et encore récupérable, par son seul propriétaire. Rien ne s’y écrit. */
+    archivedBoard(boardId, userId, principal) {
+      return transaction(() => {
+        const board = boardArchive.find(boardId, userId, archiveNow());
+        if (!board) throw missingBoard();
+        requireOrganizationSso(board.organization_id, userId, principal);
+        const objects = statement.boardObjects.all(boardId).map(({ payload }) => stripCardAssignee(JSON.parse(payload)));
+        const space = organizations.archivedBoardSpace(boardId, userId);
+        return { id: boardId, name: board.name, archivedAt: new Date(board.archived_at).toISOString(), ...(space && { space }),
+          background: boardAppearance.read(boardId), boardTags: boardTags.read(boardId), objects,
+          textFormats: boardTextFormatsForSnapshot(boardId, objects, { lists: true, links: true, shapeLabels: true }) };
+      }, 'DEFERRED');
+    },
     boardRetention,
     searchLibrary(userId, query, principal) {
       if (!organizationSsoGate) return librarySearch.search(userId, query);
@@ -7510,7 +7554,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
         const { plan, basis } = inspectBoardMove(board, destination, binding, previous?.version ?? 0, time);
         const expires = spaceMoveReceipts.verify(time, previewToken, basis);
-        const changes = organizations.moveBoardSpace(board, destination, plan);
+        const changes = organizations.placeBoard(board, destination, plan);
         expireBoardInvites.run(boardId);
         if (!board.organization_id) {
           revokeBoardReadGrants.run(boardId);

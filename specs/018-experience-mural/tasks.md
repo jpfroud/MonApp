@@ -101,7 +101,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
-- [ ] T43 Accueil et salons : un tableau garde son salon (points 1, 2, 3 et 5 livrés ; restent 4, 6 et 7)
+- [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture
 - [ ] T44 Lien de partage avec niveaux d’accès
 - [ ] T45 Adresse collée affichée en carte
 - [ ] T46 Tableaux : tailles, saisie, copie

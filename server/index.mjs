@@ -68,6 +68,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
+import { spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
@@ -140,6 +141,15 @@ function administrationPrincipal(request, user, sessionHash, options) {
   const pins = request.headersDistinct['x-monapp-account'];
   if (request.method !== 'GET' && pins && (pins.length !== 1 || pins[0] !== user.id)) {
     throw new RequestError(403, 'administration_account_changed', 'Rouvrez l’administration avec le compte actif.');
+  }
+  return principal;
+}
+
+/** Quitter ou supprimer engage le compte affiché : son en-tête est exigé, même pour l’aperçu. */
+function departurePrincipal(request, user, sessionHash) {
+  const principal = organizationMemberPrincipal(request, user, sessionHash, { requireAccountPin: true });
+  if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+    throw new RequestError(403, 'membership_account_changed', 'Le compte actif a changé. Rouvrez cette page pour continuer.');
   }
   return principal;
 }
@@ -1079,7 +1089,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1252,6 +1262,16 @@ export function createMonAppServer({
           return json(response, 200, { ok: true });
         }
       }
+      if (section === 'membership' && !target && !url.search && (method === 'GET' || method === 'DELETE')) {
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, store.organizationDepartures.membership(organizationId, user.id, principal));
+        const { token } = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        const { heirId, ...change } = store.organizationDepartures.leaveOrganization(organizationId, user.id, hash, token, principal);
+        refreshOrganizationAccess(change, user.id);
+        live.publishOrganizationChange(heirId);
+        return json(response, 200, { ok: true });
+      }
       if (section === 'spaces' && !target) {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
@@ -1272,6 +1292,43 @@ export function createMonAppServer({
         return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
       }
       return failNotFound();
+    }
+    const spaceSettings = /^\/api\/spaces\/([^/]+)(?:\/(membership|removal))?$/.exec(path);
+    if (spaceSettings) {
+      const spaceId = segment(spaceSettings[1]);
+      const section = spaceSettings[2];
+      const departures = store.organizationDepartures;
+      const principal = departurePrincipal(request, user, hash);
+      if (section === 'removal' && method === 'GET') {
+        // `destination=` vide : les tableaux restent sans salon.
+        const destination = url.searchParams.get('destination');
+        return json(response, 200, departures.previewSpaceRemoval(spaceId, user.id, destination === null ? undefined : destination ? identifier(destination) : null, principal));
+      }
+      if (url.search) return failNotFound();
+      if (section === 'membership' && method === 'GET') return json(response, 200, departures.spaceMembership(spaceId, user.id, principal));
+      if (section === 'membership' && method === 'DELETE') {
+        const { token } = await readJson(request, false, 1024);
+        requirePrincipalSession(request, principal);
+        refreshOrganizationAccess(departures.leaveSpace(spaceId, user.id, hash, token, principal), user.id);
+        return json(response, 200, { ok: true });
+      }
+      if (section || (method !== 'PATCH' && method !== 'DELETE')) return failNotFound();
+      const input = await readJson(request, false, 1024);
+      requirePrincipalSession(request, principal);
+      if (method === 'PATCH') {
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, requiredText(input?.name, 'Le nom du salon', 120), principal);
+        if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
+        return json(response, 200, { space });
+      }
+      const { organizationId, spaceId: destinationId, moved, people } = departures.removeSpace(spaceId, user.id, hash, spaceRemovalInput(input), principal);
+      for (const { boardId, notifications } of moved) {
+        live.refreshMembers(boardId, { sceneUnchanged: true });
+        if (notifications.length) live.publishNotifications(notifications, boardId);
+        live.broadcast(boardId, { type: 'board-space-changed', spaceId: destinationId, organizationId });
+      }
+      visitorLive?.invalidate();
+      for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
+      return json(response, 200, { ok: true });
     }
     const spaceMatch = /^\/api\/spaces\/([^/]+)\/(members|group-grants|classification-default)(?:\/([^/]+))?$/.exec(path);
     if (spaceMatch) {
@@ -1424,6 +1481,10 @@ export function createMonAppServer({
     if (path === '/api/boards/archived' && method === 'GET') {
       return json(response, 200, store.archivedBoards(user.id, archiveQuery(url.searchParams),
         organizationMemberPrincipal(request, user, hash)));
+    }
+    const archivedMatch = /^\/api\/boards\/archived\/([^/]+)$/.exec(path);
+    if (archivedMatch && method === 'GET' && !url.search) {
+      return json(response, 200, { archive: store.archivedBoard(segment(archivedMatch[1]), user.id, departurePrincipal(request, user, hash)) });
     }
     if (path === '/api/boards/native-archive-batch' && method === 'POST' && !url.search) {
       const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
