@@ -103,10 +103,10 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/retour-contenus.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-recents.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
-   node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image>
-   node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image>
+   node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
-   node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image>
+   node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
