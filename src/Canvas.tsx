@@ -3604,6 +3604,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);
     else if (needsDraw) requestDraw();
     cancelChangedSelectionGesture();
+    // Sous une souris immobile, une poignée peut arriver ou partir avec la nouvelle taille.
+    if (hoverResize.current && surface.current) refreshResizeCursor(surface.current);
   }, [props.objects]);
 
   useLayoutEffect(() => {
