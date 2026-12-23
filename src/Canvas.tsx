@@ -4332,16 +4332,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
   function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
     const { arriving } = current.current;
-    return unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
+    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
+    return place.x === corner.x && place.y === corner.y ? corner : place;
   }
 
   /**
    * Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. Sans place libre dans la vue, un objet posé sans viser
-   * (`unaimed`) se trouve plus loin : la vue y va.
+   * (`elsewhere`) se trouve plus loin : la vue y va.
    */
-  function approachPlaced(target: FrameBounds, unaimed = false) {
+  function approachPlaced(target: FrameBounds, elsewhere = false) {
     if (viewport.current.zoom >= farZoom) {
-      if (unaimed && !current.current.viewLocked && !inside(shownArea(), target)) centerObject(target);
+      if (elsewhere && !current.current.viewLocked && !inside(shownArea(), target)) centerObject(target);
       return;
     }
     const camera = centeredView(target, readableZoom);
@@ -6155,7 +6156,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h }, !position);
+      approachPlaced({ ...corner, w, h }, corner !== aligned);
     } else initialViewEstablished.current = viewed;
   }
 
@@ -6185,7 +6186,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
       if (onPlaceText(corner, choice)) {
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: size.w, h: size.h }, !position);
+        approachPlaced({ ...corner, w: size.w, h: size.h }, corner !== aligned);
       }
       return;
     }
@@ -6245,7 +6246,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: choice.w, h: choice.h }, !position && !area);
+        approachPlaced({ ...corner, w: choice.w, h: choice.h }, corner !== aligned);
       }
       return;
     }
