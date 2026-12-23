@@ -16,4 +16,35 @@
 
 **Vérifier.** Deux personnes en même temps, 200 lignes, annulation, visiteur, mode privé et vote ; export CSV, PNG, PDF ; aller et retour vers `e45dd7c` ; clavier, 1440 et 390 px, trois moteurs ; relecture indépendante.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat**, 23 décembre 2026. Les cinq points sont livrés, avec le drapeau `dynamicTables`. Le schéma SQLite n’a pas changé.
+
+- *Départ.* Tuile « Tableau dynamique », posée au centre. La question « Que voulez-vous suivre ici ? » propose quatre départs et « Passer », qui donne une colonne Nom et cinq lignes. Elle reste posée pour tout le monde jusqu’à la réponse, et une annulation la rend.
+- *Usage.* Au-dessus : nom modifiable, onglets, agrandir, ⋮ avec « Exporter en CSV ». Numéros de ligne ; type et tri dans l’en-tête. Les « + », les poignées et le menu des lignes et des colonnes sont ceux des lots 31 et 39. Une case se coche d’un clic ou par Espace ; choix, personne et date se proposent sous la cellule (Alt+↓ au clavier), et écrire une autre valeur l’ajoute.
+- *Colonnes.* « + » ajoute la vue pour tout le monde, avec une colonne « État » s’il n’y a pas encore de choix. Chacun garde l’onglet qu’il regarde. Une carte se glisse, ou change de colonne par les flèches ; « Ajouter » crée une ligne déjà classée.
+- *Post-it déposés.* Une ligne chacun, dans l’ordre de lecture, les lignes vides d’abord. Une seule annulation rend les post-it à leur place de départ.
+- *Tableau simple.* 1 110 × 660 au lieu de 450 × 240 : sept post-it de large, quatre de haut, comme Mural.
+
+**Comment.** `src/dynamic-table/` : `dynamic-table-style.ts` (réglages dans `points`, adresses 9500 à 9699, décrites en tête), `dynamic-table.ts` (calculs purs), `DynamicTableLayer.tsx` (calque), `TableLanes.tsx` (vue Colonnes). Toute écriture passe par `changeTable`. `takeNotes` (`src/App.tsx`) range les post-it. `keepDynamicTable` (`server/table-view-keep.mjs`) rend les réglages qu’une page plus ancienne effacerait.
+
+**Décisions prises en autonomie.**
+- Types choix, case, date et personne gardés dans `points`. Écarté : étendre les types de la fenêtre de données, que la version précédente refuserait de relire. Conséquence : les types de cette fenêtre (texte, décimal, date) et ceux du canevas ne se répondent pas encore.
+- Trier range les lignes pour tout le monde et s’annule. Écarté : un tri propre à chacun, qui séparerait les numéros de ligne et les objets posés.
+- Un post-it déjà sur le tableau et glissé sur un tableau dynamique devient une ligne et disparaît, comme un post-it neuf. Celui d’une bibliothèque ou d’une copie garde son original. Un lot dont le milieu tombe sur le tableau entre en entier.
+- Un post-it vide, verrouillé, relié, dessiné, mis en forme, avec une étiquette ou un lien reste posé : une cellule perdrait ce qu’il porte. Un message le dit.
+- Une personne est un nom écrit, pas un compte : personne n’est prévenu. Un visiteur ne reçoit pas la liste des membres.
+- La vue Colonnes n’est pas montrée dans la vidéo : elle suit la documentation publique.
+
+**Limites.**
+- 24 lignes, en-tête compris, et 10 colonnes : la borne de tous les tableaux. Les 200 lignes demandées par « Vérifier » attendent le point 6 du lot 38. Un dépôt trop grand est refusé en entier, avec un message.
+- Nom, numéros, types et vue Colonnes ne paraissent pas dans les images ni le PDF : ils montrent le tableau ordinaire.
+- Un objet posé devant le tableau passe derrière la vue Colonnes. Un petit tableau y prend au moins 240 unités de haut.
+- Un post-it créé vide sur le tableau, puis écrit, reste un post-it.
+- Pendant un mode privé, le tableau ne change pas ; un message le dit.
+- Un post-it posé depuis la bibliothèque passe par un autre envoi et ne semble pas devenir une ligne ; à confirmer dans le navigateur.
+- Une page de visiteur ouverte avant la mise à jour et qui change un fond retire nom, types et vues : `keepDynamicTable` ne couvre que les membres.
+- Les fils de discussion d’un post-it rangé n’ont pas été examinés.
+
+**Relecture** indépendante, en lecture seule : deux défauts bloquants et sept importants, corrigés.
+- *Bloquants.* La carte glissée garde le contenu vu à l’appui : elle suit sa ligne si quelqu’un trie, et se refuse si quelqu’un l’a déjà classée. Un post-it n’est retiré que si son texte est celui qui entre dans la ligne : le serveur compare (`expectedText` sur une suppression).
+- *Importants.* Annuler un dépôt pendant un mode privé ne se relance plus sans fin ; lignes et colonne masquées évitées ; étiquettes et liens gardés ; rideau du plan devant le calque ; Échap abandonne la date ; valeur refusée si sa ligne n’est plus reconnue ; lecture et tris faits une fois par changement du tableau.
+- *Mineurs corrigés* : le clavier suit la carte, les flèches changent d’onglet, agrandir un post-it resté posé ne le range pas. Les essais ajoutés ont aussi montré que le texte des cartes se sélectionnait et empêchait le glisser suivant : corrigé.

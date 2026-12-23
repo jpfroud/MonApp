@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { readTableStyle, writeTableStyle, layoutTable } from '../../src/table-style.ts';
 import { parseTableText, serializeTableText } from '../../src/table.ts';
 import { insertTableLine, removeTableLines } from '../../src/table-structure.ts';
-import { addLanes, addTextRows, columnChoices, newDynamicTable, readingOrder, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable } from '../../src/dynamic-table/dynamic-table.ts';
+import { addLanes, addTextRows, chooseValue, columnChoices, newDynamicTable, readingOrder, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable } from '../../src/dynamic-table/dynamic-table.ts';
 import { keepDynamicTable } from '../../server/table-view-keep.mjs';
 
 const blank = () => ({ id: 't', type: 'table', x: 0, y: 0, w: 720, h: 336, ...newDynamicTable() });
@@ -69,10 +70,43 @@ test('des textes déposés prennent les lignes vides puis en ajoutent, ou rien',
   assert.deepEqual(readingOrder([note('d', 0, 130), note('b', 120, 0), note('a', 0, 20), note('e', 130, 110)]).map(({ id }) => id), ['a', 'b', 'd', 'e']);
 });
 
+test('un texte déposé évite les lignes et la première colonne masquées', () => {
+  const table = fill(start('blank'), [['', '', ''], ['', '', '']]);
+  const masked = { ...table, points: writeTableStyle({ ...readTableStyle(table.points), hidden: { rows: [1], columns: [0] } }) };
+  assert.deepEqual(readTableStyle(masked.points).hidden, { rows: [1], columns: [0] });
+  assert.deepEqual(rowsOf(apply(masked, addTextRows(masked, rowsOf(masked), ['A']))).slice(1), [['', '', ''], ['', 'A', '']]);
+});
+
+test('une valeur choisie suit sa ligne, ou se refuse si elle n’est plus reconnue', () => {
+  const seen = [['Tâche', 'État'], ['Affiche', ''], ['Salle', ''], ['Repas', '']], base = serializeTableText(seen);
+  const choose = now => chooseValue(now, base, { row: 1, column: 1 }, 'Fait');
+  assert.deepEqual(choose([seen[0], seen[3], seen[2], seen[1]]).rows[3], ['Affiche', 'Fait']);
+  assert.deepEqual(choose([seen[0], ['Neuve', ''], ...seen.slice(1)]).rows[2], ['Affiche', 'Fait']);
+  assert.equal(typeof choose([seen[0], ['Affiches', ''], seen[2], seen[3], ['Neuve', '']]), 'string');
+  assert.equal(typeof choose([seen[0], ['Affiche', 'En cours'], seen[2], seen[3]]), 'string');
+});
+
 test('une page ancienne qui change un fond ne défait pas le tableau dynamique', () => {
   const table = start('tasks'), fillPoint = { x: 257, y: 1 };
   const keep = patch => ({ ...table, points: keepDynamicTable({ kind: 'update', objectId: 't', patch }, () => table).patch.points });
   assert.deepEqual(dynamicOf(keep({ points: [fillPoint] })), dynamicOf(table));
   const wider = keep({ points: [], text: serializeTableText(rowsOf(table).map(row => ['', ...row])) });
   assert.deepEqual([dynamicOf(wider).name, dynamicOf(wider).columns], ['Suivi des tâches', []]);
+});
+
+test('l’export SVG montre les cases vides et cochées', async () => {
+  // Node lit les sources sans l’extension que Vite ajoute.
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    try { return next(specifier, context); } catch (error) {
+      if (!specifier.startsWith('.')) throw error;
+      return next(`${specifier}.ts`, context);
+    }
+  } });
+  const { renderBoardSvg } = await import('../../src/board-svg.ts');
+  hook.deregister();
+  let table = fill(start('ideas'), [['Fanfare', '', '', '☑'], ['Tombola', '', '', '']]);
+  table = { ...table, id: '6f1c1f0e-0000-4000-8000-000000000001' };
+  const svg = await renderBoardSvg([table]).text();
+  assert.match(svg, /☑/u);
+  assert.match(svg, /☐/u);
 });

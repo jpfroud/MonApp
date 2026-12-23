@@ -3685,7 +3685,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.prototypeBranchVersion !== undefined ? { prototypeBranchVersion: operation.prototypeBranchVersion } : {}),
       ...(operation.expectedMindMapLink !== undefined ? { expectedMindMapLink: operation.expectedMindMapLink } : {}),
       ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
-    case 'delete': return { kind: operation.kind, objectId: operation.objectId };
+    case 'delete': return { kind: operation.kind, objectId: operation.objectId, ...(operation.expectedText !== undefined && { expectedText: operation.expectedText }) };
   }
 }
 
@@ -11819,22 +11819,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const kept = entry && releasesAreas(entry.redo) ? bodies.filter(({ kind }) => kind !== 'update') : bodies;
     return sync.others.since(kept.map(body => operationObjectId(newOperation(body))), revision) ? 'object' : undefined;
   }, [sync]);
-  const again = useRef({ undo: () => {}, redo: () => {} });
-  const performUndo = useCallback(() => {
+  // `from` : étape qui vient d’en entraîner une autre. Refusée, elle est encore là et ne se relance pas.
+  const again = useRef<{ undo: (from: number) => void; redo: (from?: HistoryEntry) => void }>({ undo: () => {}, redo: () => {} });
+  const requestUndo = useCallback((from?: number) => {
     if (cursorChatPrivate.current && undoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const aimed = (step: number) => historySteps.current.undoHistory.find(({ order }) => order === step);
-    commands.request({ kind: 'undo', run: step => { const follows = aimed(step)?.follows; historySteps.current.undoStep(step); if (follows) again.current.undo(); }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
+    commands.request({ kind: 'undo', run: step => { if (step === from) return; const follows = aimed(step)?.follows; historySteps.current.undoStep(step); if (follows) again.current.undo(step); }, lost: step => stepOvertaken(aimed(step), 'undo', revision),
       ready: step => historySteps.current.historyReady(aimed(step), aimed(step)?.undo ?? []) });
   }, [commands, stepOvertaken, undoPrivateNote]);
-  const performRedo = useCallback(() => {
+  const performUndo = useCallback(() => requestUndo(), [requestUndo]);
+  const requestRedo = useCallback((from?: HistoryEntry) => {
     if (cursorChatPrivate.current && redoPrivateNote()) return;
     const revision = historySteps.current.shownRevision();
     const aimed = () => historySteps.current.redoHistory.at(-1);
-    commands.request({ kind: 'redo', run: () => { const next = historySteps.current.redoHistory.at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
+    commands.request({ kind: 'redo', run: () => { const entry = aimed(); if (from && entry === from) return; const next = historySteps.current.redoHistory.at(-2); historySteps.current.redoStep(); if (next?.follows) again.current.redo(entry); }, lost: () => stepOvertaken(aimed(), 'redo', revision),
       ready: () => historySteps.current.historyReady(aimed(), aimed()?.redo ?? []) });
   }, [commands, redoPrivateNote, stepOvertaken]);
-  useLayoutEffect(() => { again.current = { undo: performUndo, redo: performRedo }; });
+  const performRedo = useCallback(() => requestRedo(), [requestRedo]);
+  useLayoutEffect(() => { again.current = { undo: requestUndo, redo: requestRedo }; });
 
   async function recoverHistoryObject(entry: ActivityEntry, operationId: string) {
     const draftScope = sync.draftScope;
@@ -12755,21 +12758,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!table || table.locked || linkedCopyIds.has(id) || !dynamicStyleOf(table) || dynamicStyleOf(table)!.asking) return;
     const written = [...arrived].flatMap(object => getProjectedObject(sync, object) ?? []).filter(object => object.type === 'sticky' && object.text?.trim());
     const tied = new Set(projectObjects(sync).flatMap(object => [object.fromId, object.toId]));
-    // Une mise en forme, un croquis, une liaison ou un verrou se perdrait dans une cellule : ce post-it reste posé.
-    const notes = readingOrder(written.filter(note => !note.locked && !note.stickySketch && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
-    if (notes.length < written.length) setNotice('Un post-it mis en forme, dessiné, relié ou verrouillé reste posé sur le tableau, sans devenir une ligne.');
+    // Une mise en forme, un croquis, une étiquette, un lien, une liaison ou un verrou se perdrait dans une cellule : ce post-it reste posé.
+    const notes = readingOrder(written.filter(note => !note.locked && !note.stickySketch && !note.tags?.length && !note.linkUrl && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
+    if (notes.length < written.length) setNotice('Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette ou un lien reste posé sur le tableau, sans devenir une ligne.');
     if (!notes.length) return;
-    await changeTable(id, (current, rows) => addTextRows(current, rows, notes.map(note => note.text!.trim())), message => {
+    await changeTable(id, (current, rows) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? 'Un post-it vient de changer. Déposez-le de nouveau.'
+      : addTextRows(current, rows, notes.map(note => note.text!.trim())), message => {
       if (attempts > 1) void takeNotes(id, arrived, attempts - 1);
       else setNotice(message);
     }, 1, commands.begin(), { entering: new Set(), taken: new Set(notes.map(note => note.id)) });
   }
 
   /** Ajuste la cellule où des objets viennent d’arriver : leur marge, puis la taille de la ligne et de la colonne. */
-  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>) {
+  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>, resized: ReadonlySet<string>) {
     for (const [id, arrived] of arrivals) {
       const listed = Boolean(dynamicStyleOf(getProjectedObject(sync, id)));
-      if (listed) await takeNotes(id, arrived);
+      // Un post-it resté posé, puis agrandi, ne vient pas d’être déposé.
+      if (listed) await takeNotes(id, new Set([...arrived].filter(object => !resized.has(object))));
       const entering = listed ? new Set([...arrived].filter(object => getProjectedObject(sync, object)?.type !== 'sticky')) : arrived;
       if (!entering.size) continue;
       for (let attempt = 0, waiting = true; waiting && attempt < 5; attempt += 1) {
@@ -12783,13 +12788,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
   cellArrivals.current = operations => {
     if (!sync.tableContents || !areaGestures.current) return;
-    const placed = new Set<string>(), grown = new Set<string>(), still = new Set<string>();
+    const placed = new Set<string>(), grown = new Set<string>(), resized = new Set<string>(), still = new Set<string>();
     for (const operation of operations) {
       if (operation.kind === 'delete') continue;
       const { type, ...fields } = operation.kind === 'create' ? operation.object : { type: getProjectedObject(sync, operation.objectId)?.type, ...operation.patch };
       const id = operationObjectId(operation);
       if (type === 'table') still.add(id);
       if (operation.kind === 'create' || fields.w !== undefined || fields.h !== undefined) grown.add(id);
+      if (operation.kind === 'update' && grown.has(id)) resized.add(id);
       if (grown.has(id) || fields.x !== undefined || fields.y !== undefined) placed.add(id);
     }
     if (!placed.size || !projectObjects(sync).some(object => object.type === 'table')) return;
@@ -12807,7 +12813,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const { x, y } = tablePoint(table, { x: (left + right) / 2, y: (top + bottom) / 2 });
         if (x > table.x && x < table.x + table.w && y > table.y && y < table.y + table.h) for (const note of notes) (entering as Set<string>).add(note.id);
       }
-      if (arrivals.size) void fitCells(arrivals);
+      if (arrivals.size) void fitCells(arrivals, resized);
     };
   };
 
@@ -12867,7 +12873,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setDialog('area-removal');
           return action.done(true);
         }
-        const leaving = [...absorbed ?? []].map(objectId => newOperation({ kind: 'delete', objectId }));
+        const leaving = [...absorbed ?? []].map(objectId => newOperation({ kind: 'delete', objectId, expectedText: getProjectedObject(sync, objectId)?.text ?? null }));
         if (followers.operations.length || leaving.length) {
           const together = [...operation ? [operation] : [], ...followers.operations, ...leaving];
           // L’ajustement d’une cellule s’annule avec l’objet posé, et attend qu’on ait fini d’écrire.
@@ -18367,7 +18373,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     write: writeTableCells, edit: changeTable, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
-  const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, expand: presenting || sharedCanvas ? undefined : id => {
+  const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, covered: table => underCover(coveredSteps.panels, table), expand: presenting || sharedCanvas ? undefined : id => {
     if (dialog !== null) return;
     onSelection([id]);
     expandedGridId.current = id;

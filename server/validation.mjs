@@ -128,7 +128,7 @@ export function operationInput(input, allowStickyBatch = false) {
   const comparesPrototypeRevision = Object.hasOwn(input, 'expectedPrototypeRevision');
   const declaresPrototypeBranchVersion = Object.hasOwn(input, 'prototypeBranchVersion');
   const comparesTableFields = Object.hasOwn(input, 'expectedTableFields');
-  if (comparesText && kind !== 'update') throw invalid('Le texte attendu doit accompagner une modification de texte.');
+  if (comparesText && kind !== 'update' && kind !== 'delete') throw invalid('Le texte attendu doit accompagner une modification de texte.');
   if (comparesImageAlt && kind !== 'update') throw invalid('La description attendue doit accompagner une modification du texte alternatif.');
   if (comparesTags && kind !== 'update') throw invalid('Les étiquettes attendues doivent accompagner une modification d’étiquettes.');
   if (comparesCardDates && kind !== 'update') throw invalid('Les dates attendues doivent accompagner une modification de dates.');
@@ -303,7 +303,8 @@ export function operationInput(input, allowStickyBatch = false) {
       };
     }
     case 'delete':
-      return { id, kind, objectId: identifier(objectId), ...(comparesCreation ? { expectedCreatedRevision } : {}) };
+      return { id, kind, objectId: identifier(objectId), ...(comparesCreation ? { expectedCreatedRevision } : {}),
+        ...(comparesText ? { expectedText: expectedText === null ? null : boundedString(expectedText, 8192) } : {}) };
     default:
       throw invalid('Type d’opération inconnu.');
   }

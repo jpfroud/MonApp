@@ -2064,6 +2064,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
+        // Son texte vient d’entrer ailleurs : celui que quelqu’un corrige au même moment ne disparaît pas avec lui.
+        if (operation.expectedText !== undefined && (object.text ?? null) !== operation.expectedText) throw textChanged();
         const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId) : coverGuard;
         curtain?.watch(object);
         if (object.type === 'table' && !verifiedTableCopyRemoval

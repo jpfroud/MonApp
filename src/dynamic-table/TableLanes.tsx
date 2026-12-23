@@ -1,26 +1,29 @@
 import { Plus } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { TableRows } from '../table';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { parseTableText, type TableRows } from '../table';
 import { hiddenRanks } from '../table-view';
-import type { TableStyle } from '../table-style';
-import { checkedCell, columnChoices } from './dynamic-table';
+import { followCell, type TableStyle } from '../table-style';
+import { checkedCell, columnChoices, leadColumn } from './dynamic-table';
 
-interface Held { row: number; pointer: number; x: number; y: number; moved: boolean; dx: number; dy: number; over?: string }
+/** `seen` : contenu du tableau à l’appui. Il désigne la carte même si quelqu’un trie ou ajoute une ligne pendant le geste. */
+interface Held { row: number; seen: string | undefined; pointer: number; x: number; y: number; moved: boolean; dx: number; dy: number; over?: string }
 
 /** Lignes d’un tableau rangées en colonnes d’après une colonne de choix. Déplacer une carte écrit ce choix dans sa ligne, pour tout le monde. */
-export default function TableLanes({ rows, style, group, editable, scale, tab, move, add }: {
+export default function TableLanes({ text, rows, style, group, editable, scale, tab, move, add }: {
+  text: string | undefined;
   rows: TableRows;
   style: TableStyle;
   group: number;
   editable: boolean;
   scale: () => number;
   tab: number;
-  move: (row: number, value: string) => void;
+  move: (row: number, value: string, seen: string | undefined) => void;
   add: (value: string) => void;
 }) {
   const [held, show] = useState<Held | null>(null);
   const live = useRef<Held | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const following = useRef<{ row: number; value: string } | null>(null);
   const hold = (next: Held | null) => { live.current = next; show(next); };
   const { columns } = style.dynamic!;
   const masked = hiddenRanks(style.hidden?.rows, rows.length), maskedColumns = hiddenRanks(style.hidden?.columns, rows[0].length);
@@ -29,6 +32,20 @@ export default function TableLanes({ rows, style, group, editable, scale, tab, m
     lines: rows.flatMap((row, index) => index && !masked.has(index) && row.some(cell => cell.trim()) && row[group].trim() === value ? [index] : []) }));
   // Sans carte à ranger, « Sans choix » n’a rien à montrer.
   const shown = lanes.filter(({ value, lines }) => value || lines.length || !choices.length);
+
+  const lead = leadColumn(style, rows[0].length);
+  const placeOf = ({ row, seen }: Held) => seen === text ? row : followCell(parseTableText(seen), rows, { row, column: group })?.row;
+  const heldRow = held?.moved ? placeOf(held) : undefined;
+  // La carte change de colonne quand l’écriture part : le clavier la suit alors, sauf s’il est déjà ailleurs.
+  useEffect(() => {
+    const next = following.current, active = document.activeElement;
+    if (!next) return;
+    if (active && active !== document.body && !root.current?.contains(active)) { following.current = null; return; }
+    const card = [...root.current?.querySelectorAll<HTMLElement>('[data-lane]') ?? []].find(({ dataset }) => dataset.lane === next.value)?.querySelector<HTMLElement>(`[data-row="${next.row}"]`);
+    if (!card) return;
+    following.current = null;
+    card.focus({ preventScroll: true });
+  });
 
   function drag(event: PointerEvent<HTMLElement>) {
     const current = live.current;
@@ -48,7 +65,8 @@ export default function TableLanes({ rows, style, group, editable, scale, tab, m
     if (!current || event.pointerId !== current.pointer) return;
     event.stopPropagation();
     hold(null);
-    if (event.type === 'pointerup' && current.moved && current.over !== undefined && current.over !== rows[current.row]?.[group].trim()) move(current.row, current.over);
+    // Le contenu vu à l’appui part avec le geste : une carte modifiée ou retirée entre-temps se refuse, avec un message.
+    if (event.type === 'pointerup' && current.moved && current.over !== undefined && current.over !== parseTableText(current.seen)[current.row]?.[group].trim()) move(current.row, current.over, current.seen);
   }
   function press(event: KeyboardEvent<HTMLElement>, row: number, value: string) {
     if (event.key === 'Escape' && live.current) { event.stopPropagation(); hold(null); return; }
@@ -58,31 +76,31 @@ export default function TableLanes({ rows, style, group, editable, scale, tab, m
     event.stopPropagation();
     const next = shown[shown.findIndex(lane => lane.value === value) + step];
     if (!next || !editable) return;
-    move(row, next.value);
-    // La carte change de colonne : le clavier la suit.
-    window.setTimeout(() => [...root.current?.querySelectorAll<HTMLElement>('[data-lane]') ?? []].find(lane => lane.dataset.lane === next.value)
-      ?.querySelector<HTMLElement>(`[data-row="${row}"]`)?.focus({ preventScroll: true }), 60);
+    following.current = { row, value: next.value };
+    move(row, next.value, text);
   }
 
   return <div className="table-lanes" ref={root} data-testid="table-lanes" data-dragging={held?.moved || undefined}
+    onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onLostPointerCapture={drop}
     onWheel={event => { if (!event.ctrlKey && !event.metaKey && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) event.stopPropagation(); }}>
     {shown.map(({ value, label, lines }) => <section key={value} className="table-lanes__lane" data-lane={value} aria-label={label} data-over={held?.moved && held.over === value || undefined}>
       <h4><span>{label}</span><small>{lines.length}</small></h4>
       <ul>
         {lines.map(row => {
-          const taken = held?.row === row && held.moved ? held : undefined;
-          const details = rows[row].flatMap((cell, column) => column && column !== group && !maskedColumns.has(column) && cell.trim()
+          const taken = held && heldRow === row ? held : undefined;
+          const details = rows[row].flatMap((cell, column) => column !== lead && column !== group && !maskedColumns.has(column) && cell.trim()
             ? [columns[column]?.kind === 'check' ? cell === checkedCell ? rows[0][column] || 'Fait' : '' : cell.trim()] : []).filter(Boolean);
           return <li key={row}><div className="table-lanes__card" role="group" tabIndex={tab} data-row={row} data-held={taken ? '' : undefined}
-            aria-label={`${rows[row][0].trim() || 'Sans titre'}, ${label}${editable ? '. Flèches gauche et droite pour changer de colonne' : ''}`}
+            aria-label={`${rows[row][lead].trim() || 'Sans titre'}, ${label}${editable ? '. Flèches gauche et droite pour changer de colonne' : ''}`}
             style={taken && { transform: `translate(${taken.dx}px, ${taken.dy}px)` }}
             onPointerDown={editable ? event => {
               event.stopPropagation();
               if (event.button || !event.isPrimary) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              hold({ row, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, dx: 0, dy: 0 });
-            } : undefined} onPointerMove={drag} onPointerUp={drop} onPointerCancel={drop} onLostPointerCapture={drop} onKeyDown={event => press(event, row, value)}>
-            <strong>{rows[row][0].trim() || 'Sans titre'}</strong>{details.length > 0 && <span>{details.join(' · ')}</span>}
+              // La carte peut changer de colonne pendant le geste : c’est la vue qui le suit.
+              root.current!.setPointerCapture(event.pointerId);
+              hold({ row, seen: text, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false, dx: 0, dy: 0 });
+            } : undefined} onKeyDown={event => press(event, row, value)}>
+            <strong>{rows[row][lead].trim() || 'Sans titre'}</strong>{details.length > 0 && <span>{details.join(' · ')}</span>}
           </div></li>;
         })}
       </ul>

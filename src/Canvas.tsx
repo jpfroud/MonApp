@@ -114,7 +114,7 @@ import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCel
 import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { checkedCell, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -3403,7 +3403,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         ['--edge-x', stuck?.dx ? stuck.dx + stuck.width : -9999], ['--edge-y', stuck?.dy ? stuck.dy + stuck.height : -9999]] as const) style.setProperty(name, `${value}px`);
       // Les « + » et les poignées attendent la fin du geste : ils resteraient à l’ancien bord.
       if (layer.parentElement === dynamicLayer.current) {
-        style.visibility = action?.kind === 'resize' ? 'hidden' : '';
+        // Ni devant un rideau du plan, ni hors de la partie du tableau qu’on peut parcourir.
+        style.visibility = action?.kind === 'resize' || !canvasObjectNavigable(table, objects) || current.current.dynamicTables?.covered?.(table) ? 'hidden' : '';
         layer.toggleAttribute('data-small', table.w * camera.zoom < 160);
         // Le nom et les onglets restent à l’écran quand le tableau en déborde à gauche.
         style.setProperty('--bar-x', angle ? '0px' : `${clamp((8 - x) / camera.zoom, 0, Math.max(0, table.w - 160 / camera.zoom))}px`);
@@ -6731,7 +6732,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
     if (picked?.kind !== 'check') return false;
     openTableCell(object, cell, 'choose');
-    void current.current.tableCells!.write(object.id, [{ row: cell.row, column: cell.column, before: picked.text, text: picked.text === checkedCell ? '' : checkedCell, base: object.text }]);
+    void current.current.tableCells!.edit(object.id, (_, rows) => chooseValue(rows, object.text, cell, picked.text === checkedCell ? '' : checkedCell));
     return true;
   }
 
