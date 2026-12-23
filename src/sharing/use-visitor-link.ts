@@ -23,13 +23,12 @@ const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const controls = /[\p{Cc}\p{Bidi_Control}]/u;
 const segments = new Intl.Segmenter('fr', { granularity: 'grapheme' });
 
-/** Le serveur ne garde qu’une empreinte de l’adresse. Elle reste donc ici, en mémoire de l’onglet et pour ce compte seulement : jamais dans le stockage du navigateur. */
-const remembered = { accountId: '', addresses: new Map<string, string>() };
-function rememberAddress(accountId: string, linkId: string, address: string) {
-  if (remembered.accountId !== accountId) { remembered.accountId = accountId; remembered.addresses.clear(); }
-  remembered.addresses.set(linkId, address);
+/** L’adresse à diffuser. Elle nomme le tableau, pour qu’une personne qui y a déjà accès entre avec son compte plutôt qu’en visiteur. */
+function visitorAddress(token: string, access: VisitorAccess, boardId: string) {
+  const destination = new URL('/visiteur', window.location.origin);
+  destination.hash = new URLSearchParams({ visiteur: token, ...(access === 'contribute' && { contribution: '1' }), tableau: boardId }).toString();
+  return destination.href;
 }
-const knownAddress = (accountId: string, linkId: string) => (remembered.accountId === accountId && remembered.addresses.get(linkId)) || '';
 
 export function linkAccess(link: VisitorLink | null | undefined): VisitorAccess {
   return link ? link.role === 'contribute' ? 'contribute' : 'read' : 'none';
@@ -85,7 +84,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setAddress('');
     setCommentsAvailable(false);
     setLargeWorkshopAvailable(false);
-    void request<{ link: VisitorLink | null; noteCommentsAvailable?: true; largeWorkshopAvailable?: true }>(path, 'GET', undefined,
+    void request<{ link: VisitorLink | null; token?: string; noteCommentsAvailable?: true; largeWorkshopAvailable?: true }>(path, 'GET', undefined,
       AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
       { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1', 'X-MonApp-Visitor-Link-Capacity': '1' })
       .then(result => {
@@ -93,7 +92,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         setLink(result.link);
         // Un lien retiré laisse ses réglages : le suivant ne perd pas la phrase secrète sans qu’on l’ait décoché.
         if (result.link) setSettings(settingsOf(result.link));
-        setAddress(result.link ? knownAddress(accountId, result.link.id) : '');
+        // Le serveur recalcule l’adresse à chaque ouverture ; elle manque si le lien date d’avant, ou si la clé a changé.
+        setAddress(result.link && result.token ? visitorAddress(result.token, linkAccess(result.link), boardId) : '');
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
       }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.')); })
@@ -103,7 +103,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       lifecycle.current = null;
       if (field.current) field.current.value = '';
     };
-  }, [accountId, enabled, path, refresh, request]);
+  }, [accountId, boardId, enabled, path, refresh, request]);
 
   useEffect(() => {
     if (!link || expiryChecked.current === link.id) return;
@@ -143,7 +143,6 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       if (link) {
         await send(`${path}/${encodeURIComponent(link.id)}`, 'DELETE');
         closed = 'L’ancien lien est retiré ; le nouveau n’a pas pu être créé. ';
-        remembered.addresses.delete(link.id);
         report(() => { setLink(null); setAddress(''); });
       }
       if (next === 'none') {
@@ -158,11 +157,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         report(() => { setLink(result.link); setFailure('Le lien obtenu ne correspond pas aux réglages choisis. Repassez sur « Aucun accès », puis recommencez.'); });
         return;
       }
-      const destination = new URL('/visiteur', window.location.origin);
-      // Le tableau, pour qu’une personne qui y a déjà accès entre avec son compte plutôt qu’en visiteur.
-      destination.hash = new URLSearchParams({ visiteur: result.token, ...(granted === 'contribute' && { contribution: '1' }), tableau: boardId }).toString();
-      rememberAddress(accountId, result.link.id, destination.href);
-      report(() => { setLink(result.link); setAddress(destination.href); setNotice('Lien visiteur créé.'); });
+      report(() => { setLink(result.link); setAddress(visitorAddress(result.token, granted, boardId)); setNotice('Lien visiteur créé.'); });
     } catch (error) {
       report(() => {
         setFailure(closed + errorText(error, 'Le lien visiteur est momentanément indisponible.'));

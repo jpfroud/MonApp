@@ -27,7 +27,11 @@ function ReplacementPrompt({ visitor }: { visitor: VisitorLinkState }) {
 }
 
 /** « Toute autre personne avec le lien » : le choix s’applique aussitôt. `unavailable` dit pourquoi le réglage manque. */
-export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntry, hintId: description }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string; openEntry?: Audience; hintId: string }) {
+export function VisitorAccessRow({ visitor, canContribute, unavailable, noContribution, settings, openEntry, hintId: description }: {
+  visitor: VisitorLinkState; canContribute: boolean; unavailable?: string; noContribution?: string; openEntry?: Audience; hintId: string;
+  /** Le réglage de l’organisation, pour la personne qui peut l’ouvrir elle-même. */
+  settings?: string;
+}) {
   const heading = useId();
   const { access, link } = visitor;
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
@@ -45,9 +49,10 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntr
         value={access} busy={visitor.loading || visitor.busy || link === undefined} onChoose={visitor.choose}>
         <option value="none">{accessNames.none}</option>
         <option value="read">{accessNames.read}</option>
-        {(canContribute || access === 'contribute') && <option value="contribute">{accessNames.contribute}</option>}
+        <option value="contribute" disabled={!canContribute}>{accessNames.contribute}{!canContribute && noContribution ? ` · ${noContribution}` : ''}</option>
       </AccessSelect>}
     </div>
+    {settings && <a className="text-button" href={settings} target="_blank" rel="noreferrer">Ouvrir le réglage de l’organisation</a>}
     {openEntry === 'accounts' && access !== 'none' && <p className="field-hint">Un visiteur connaît l’adresse du tableau : même après la fin de son lien, il peut créer un compte et entrer par l’accès général.</p>}
     {access === 'contribute' && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau : ce lien ne permet plus d’écrire.</p>}
     {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}
@@ -62,10 +67,10 @@ export function LinkAddress({ label, address }: { label: string; address: string
   return <label className="share-anyone-address">{label}<input readOnly value={address} onFocus={event => event.currentTarget.select()}/></label>;
 }
 
-/** Le serveur ne garde qu’une empreinte du lien visiteur : ailleurs que dans l’onglet qui l’a créé, il faut choisir, jamais copier l’autre lien en silence. */
+/** Un lien créé par une version antérieure, ou avec une autre clé, a perdu son adresse : il faut choisir, jamais copier l’autre lien en silence. */
 export function LostLinkPrompt({ visitor, copyBoardLink, cancel }: { visitor: VisitorLinkState; copyBoardLink: () => void; cancel: () => void }) {
   return <div className="share-confirm" role="group" aria-label="Quel lien copier ?">
-    <p>Canevif ne garde pas l’adresse du lien visiteur déjà en service : elle ne peut plus être copiée. Un nouveau lien la remplacera, et l’ancienne cessera de fonctionner.</p>
+    <p>L’adresse du lien visiteur en service n’est plus connue de Canevif et ne peut pas être copiée. Un nouveau lien la remplacera, et l’ancienne cessera de fonctionner.</p>
     {visitor.settings.protect && <PassphraseField visitor={visitor} disabled={visitor.busy}/>}
     <div className="button-row">
       <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>

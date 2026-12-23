@@ -129,6 +129,9 @@ test('opening an organization visitor policy enables contribution on an already-
     const share = member.getByRole('dialog', { name: /^Partager « /u });
     const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const access = links.getByRole('combobox');
+    const closedByPolicy = 'Fermé par l’organisation. La personne propriétaire de l’organisation peut l’ouvrir dans l’administration, rubrique « Partage et visiteurs ».';
+    const openSetting = links.getByRole('link', { name: 'Ouvrir le réglage de l’organisation', exact: true });
+    await expect(openSetting).toHaveCount(0);
     await access.selectOption({ label: 'Peut modifier' });
     const link = visitorAddress(share, 'Lien de contribution');
     await expect(link).toHaveValue(/#visiteur=/u);
@@ -173,8 +176,9 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect(canvas).toHaveCount(0);
     await expect(savedNotice).toBeVisible();
     await expect(share).toBeVisible();
-    await expect(links.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
+    await expect(links.getByText(closedByPolicy, { exact: true })).toBeVisible();
     await expect(access).toHaveCount(0);
+    await expect(openSetting).toHaveAttribute('href', `/#administration=${organization.id}&rubrique=partage`);
     const after = await json(await member.request.get(boardPath, { headers }));
     expect({ objects: after.objects, revision: after.revision }).toEqual({ objects: committed.objects, revision: committed.revision });
 
@@ -200,7 +204,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await ownerSocket.close({ code: 1012 });
     await expect.poll(() => recoveredSnapshot).toBe(true);
     await expect(member.locator('#connection-status')).toContainText('En direct');
-    await expect(links.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
+    await expect(links.getByText(closedByPolicy, { exact: true })).toBeVisible();
     await expect(access).toHaveCount(0);
   } finally {
     try { await Promise.all([memberContext?.close(), guestContext?.close()]); }

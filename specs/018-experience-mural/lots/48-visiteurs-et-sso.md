@@ -24,4 +24,22 @@
 
 **Vérifier.** En HTTPS avec le faux fournisseur d’identité des essais : organisation en SSO obligatoire, membre, invité, visiteur en lecture et en modification, trois moteurs, 390 px. Guide d’exploitation : les deux options à activer et leurs conséquences. Retour vers `e45dd7c` : le lien doit s’y fermer, pas s’y ouvrir plus largement.
 
+## Plan court des points 1 à 5
+
+**Règle actuelle.** `ssoVersion` rend `null` dès que le SSO est obligatoire : plus aucun lien visiteur sur les tableaux de l’organisation, ni création, ni visite.
+
+**Stockage, soumis à la session parente.** Contrat facultatif `organization_visitor_options`, une table, absente par défaut et installée par un script d’exploitation, sur le modèle du lot 18. Par organisation : la version du SSO pour laquelle les visiteurs ont été permis (vide : fermé) et la durée maximale d’un lien. Sans contrat ou sans ligne, rien ne change : fermé sous SSO obligatoire, sept jours au plus.
+
+**Règles.**
+
+- Seul le propriétaire de l’organisation change ces réglages, comme il est déjà seul à ouvrir les liens visiteurs ; un administrateur les lit. La fiche demandait « un administrateur » : le choix fermé est gardé.
+- La permission vaut pour la version du SSO en vigueur au moment du geste. Une organisation passée au SSO obligatoire, ou dont le SSO est réglé de nouveau, redevient fermée.
+- Chaque changement retire les liens déjà émis, coupe les visites et laisse une trace au journal.
+- Classification, niveau restrictif, archivage, invité propriétaire et compte suspendu ferment le lien comme avant : `basis` garde tous ses refus.
+- Les durées longues d’un tableau d’organisation demandent que le propriétaire de l’organisation relève le maximum. Un tableau personnel les offre directement.
+
+**Mural, documentation publique lue le 23 décembre 2026.** Fin d’un lien visiteur : « jamais », une durée en heures ou en jours, ou une date ; l’administrateur de l’entreprise peut fixer une durée maximale, que chacun peut seulement raccourcir. [Fin d’un lien](https://support.mural.co/s/article/visitor-link-expiration), [réglages de l’entreprise](https://support.mural.co/s/article/general-settings-in-the-company-dashboard).
+
+**Preuves prévues.** Un refus par essai : réglage fermé, contrat absent, lien d’un autre tableau, SSO rendu obligatoire pendant une visite, administrateur non propriétaire, durée au-dessus du maximum. Retour réel vers `e45dd7c` sur une base qui porte le réglage. Parcours HTTPS avec le faux fournisseur, sous les trois moteurs.
+
 **Résultat.** À remplir par la sous-session.

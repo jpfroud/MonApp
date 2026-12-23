@@ -17,6 +17,9 @@ export function writtenByUpdate(object, patch) {
 export const picturedByUpdate = (object, patch) => filled(patch.url) && patch.url !== object.url
   || Array.isArray(patch.points) && drawnAgain(object, { ...object, ...patch });
 
+export const tablePrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
+  'Les tableaux se posent après le mode privé. Celui-ci n’a pas été montré aux autres.');
+
 export const drawnPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce dessin ne change pas de tracé avant la fin. Le changement n’a pas été montré aux autres.');
 
