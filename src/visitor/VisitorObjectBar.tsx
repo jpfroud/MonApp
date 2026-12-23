@@ -1,5 +1,5 @@
 import { Captions, CaptionsOff, Eye, GitBranchPlus, ListPlus, Square, Tag, TextCursorInput } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { arrange, arrangementUnitCount, type Arrangement } from '../arrange';
 import { boardBackgrounds, type BoardBackground } from '../board-background';
@@ -89,7 +89,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     }
   };
   const update = (patch: VisitorPatch) => change(() => patch);
-  const ink = (target: BoardObject) => labelInkAppearance(target, paperUnder(target, paintedAreas(objects.values()), boardBackgrounds[background]));
+  const areas = useMemo(() => paintedAreas(objects.values()), [objects]);
+  const ink = (target: BoardObject) => labelInkAppearance(target, paperUnder(target, areas, boardBackgrounds[background]));
 
   function label(target: BoardObject): TextTarget {
     if (target.type !== 'sticky' && target.type !== 'text' && !isShape(target)) return styledTextTarget({ bold: target.fontWeight === 'bold',

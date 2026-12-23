@@ -521,7 +521,8 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   const drawn = [...objects, ...branches];
   const ordered = orderObjects(visible ? drawn.filter(visible) : drawn);
   if (fonts) definitions.push(bounded(fonts));
-  const areas = paintedAreas(referenceScene);
+  // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
+  const areas = paintedAreas(objects);
   const content = ordered.map(object => {
     scene.paper = paperUnder(object, areas, { surface: '#ffffff' });
     const angle = shapeRotationDegrees(object);

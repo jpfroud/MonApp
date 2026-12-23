@@ -2374,7 +2374,8 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
     context.clip();
   }
-  const areas = paintedAreas(referenceScene);
+  // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
+  const areas = paintedAreas(objects);
   for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
@@ -9502,6 +9503,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
       if (!action.ids.some(id => objectsById.current.has(id))) return false;
+      if (selectedIds.some(id => action.ids.includes(id))) tellLockedStayed(selectedIds, new Set(action.ids));
       if (action.branch?.target) {
         current.current.onMindMapAttach?.(action.branch.id, action.branch.target);
         current.current.onMoveFinished?.();
@@ -10113,7 +10115,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return Boolean(area?.ok && (area.drag.carried.size || resolveAreaDrag(area.drag, dx, dy, false).parents.size));
   }
 
+  /** Dit ce qu’un déplacement a laissé en place : les objets verrouillés de la sélection qu’il n’emporte pas. */
+  function tellLockedStayed(ids: readonly string[], moving: ReadonlySet<string>) {
+    const stayed = ids.filter(id => !moving.has(id) && objectsById.current.get(id)?.locked);
+    if (stayed.length) current.current.onLockedStayed?.(stayed);
+  }
+
   function moveWithKeyboard(ids: string[], dx: number, dy: number, repeated: boolean) {
+    const chosen = ids;
     ids = withTableContents(withMindMapBranches(ids));
     const nudge: NonNullable<typeof lastNudge.current> = { key: ids.join(), dx, dy };
     const known = new Set(carriedIds(ids));
@@ -10125,6 +10134,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         placeGrid(selected, { x: selected.x + nudge.dx, y: selected.y + nudge.dy, w: selected.w }, true);
       } else {
         latestCommands.current.moveSelection(ids, nudge.dx, nudge.dy, undefined, undefined, undefined, false, known);
+        tellLockedStayed(chosen, known);
         current.current.onMoveFinished?.();
       }
     };
