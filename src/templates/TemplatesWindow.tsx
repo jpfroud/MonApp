@@ -102,6 +102,13 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   const [menu, setMenu] = useState<{ template: BoardTemplate; anchor: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<{ kind: 'edit' | 'remove'; template: BoardTemplate; anchor: HTMLButtonElement }>();
   const marking = useRef(new Set<string>());
+  /** Où va le clavier une fois la page à jour et la fenêtre du dessus refermée. */
+  const refocus = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (dialog) return;
+    refocus.current?.();
+    refocus.current = undefined;
+  });
 
   useEffect(() => {
     const reading = new AbortController();
@@ -141,7 +148,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
       favorites: [...(kept ? [template.id] : []), ...previous.favorites.filter(id => id !== template.id)] }));
     change(favorite);
     // La vignette change de rayon : le clavier la suit.
-    requestAnimationFrame(() => results.current?.querySelector<HTMLButtonElement>(`[data-star="${CSS.escape(template.id)}"]`)?.focus({ preventScroll: true }));
+    refocus.current = () => results.current?.querySelector<HTMLButtonElement>(`[data-star="${CSS.escape(template.id)}"]`)?.focus({ preventScroll: true });
     try { await markTemplate(accountId, template.id, favorite, new AbortController().signal); }
     catch (reason) {
       if (isGone(reason)) forget(template);
@@ -152,7 +159,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
     const index = cards().findIndex(card => card.dataset.template === template.id);
     setList(previous => previous && ({ ...previous, templates: previous.templates.filter(({ id }) => id !== template.id), favorites: previous.favorites.filter(id => id !== template.id) }));
     setDialog(undefined);
-    requestAnimationFrame(() => (cards()[Math.max(0, index - 1)] ?? search.current)?.focus());
+    refocus.current = () => (cards()[Math.max(0, index - 1)] ?? search.current)?.focus();
   }
 
   const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
@@ -201,7 +208,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
       setList(previous => previous && ({ ...previous, templates: previous.templates.map(entry => entry.id === next.id ? next : entry) }));
       setAnnouncement(`Modèle « ${next.name} » modifié.`);
       setDialog(undefined);
-      requestAnimationFrame(() => cards().find(card => card.dataset.template === next.id)?.focus());
+      refocus.current = () => cards().find(card => card.dataset.template === next.id)?.focus();
     }}/>}
     {dialog?.kind === 'remove' && <RemoveTemplate accountId={accountId} template={dialog.template} close={() => { setDialog(undefined); dialog.anchor.focus(); }}
       removed={() => { setAnnouncement(`Modèle « ${dialog.template.name} » retiré.`); forget(dialog.template); }}/>}
