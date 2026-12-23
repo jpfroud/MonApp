@@ -85,7 +85,7 @@ test('what is not possible at the moment leaves the list', () => {
 
   const without = right => labels(shortcutSections({ ...everything, [right]: false }, viewTools));
   for (const [right, removed] of [
-    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, hors d’une liste']],
+    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it dans une cellule de tableau', 'Post-it suivant, hors d’une liste']],
     ['text', ['Titre', 'Paragraphe']],
     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau', 'Carte mentale : idée voisine']],
     ['rich', ['Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
@@ -119,7 +119,7 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
   assert.deepEqual(find('noter'), []);
   // Ce qu’une ligne affiche la retrouve : le geste comme la touche.
   assert.deepEqual(find('molette'), ['Zoomer, dézoomer']);
-  assert.deepEqual(find('double-clic'), ['Post-it à l’endroit voulu']);
+  assert.deepEqual(find('double-clic'), ['Post-it à l’endroit voulu', 'Post-it dans une cellule de tableau']);
   assert.deepEqual(find('plein écran'), ['Quitter la présentation']);
   assert.deepEqual(find('survoler'), ['Pointer au laser', 'Regarder un objet de près']);
   assert.ok(find('glisser').includes('Tirer une copie') && find('maintenir').includes('Pointer au laser'));

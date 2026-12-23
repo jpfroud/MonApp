@@ -26,4 +26,36 @@
 
 **Vérifier.** Un essai par type d’objet, plus petit puis plus grand que la cellule, dans une cellule fusionnée, à cheval sur deux. Tableau de 24 × 10 garni de 200 post-it : déplacement fluide, un seul envoi. Insérer, déplacer, supprimer une ligne au milieu ; annuler, rétablir, recharger. L’une déplace le tableau, l’autre un objet qu’il contient. Zone qui contient un tableau garni, manche privée, vote en cours, exports, bibliothèque. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Points 1 à 4 livrés, sauf le verrou commun. Point 5 (liaison vers une cellule) et point 6 (limites) non commencés : voir la reprise. T56 reste ouverte.
+
+- *Suivre.* Déplacer un tableau, à la souris, au clavier ou par ses valeurs, emporte ce qui est posé dessus, objets verrouillés compris ; il entre avec eux dans une zone. Dupliquer, copier, couper et ranger dans la bibliothèque prennent le contenu et les liaisons internes. Insérer, déplacer, agrandir ou supprimer une ligne ou une colonne garde chaque objet dans sa cellule. Un envoi et une annulation par geste ; 200 post-it partent en un seul lot.
+- *Ajouter.* Bouton de la barre, clic droit, Alt+double-clic ; tout objet lâché, collé ou créé sur une cellule. La cellule visée s’éclaire pendant le glisser.
+- *Taille.* La ligne et la colonne grandissent autour de l’objet qui arrive, avec 8 unités de marge, et ne se resserrent pas sous lui. Rien ne change quand la taille automatique est arrêtée.
+- *Supprimer.* « Tableau seul » ou « Tableau et son contenu » ; de même pour une ligne ou une colonne, dont les objets gardés se posent sous le tableau ou à sa droite.
+- *Reste du lot 39.* Une page ouverte avant la mise à jour ne défait plus le figeage ni le masquage : elle ne s’annonce pas (`tableViews` dans l’adresse du direct) et le serveur lui rend ces réglages (`server/table-view-keep.mjs`). Si elle ajoute ou retire des lignes, seul le figeage reste.
+
+**Comment.** Aucune table, aucun champ. Le lot de zone (`op-batch-area`) accepte l’écriture d’un tableau avec la place des objets, et leur retrait ; drapeau `tableContents` dans `snapshot`. Un objet verrouillé ne bouge qu’avec un tableau du même lot (`server/table-followers.mjs`). Code : `src/table-contents.ts` (qui appartient à quoi), `src/table-cell-objects.ts` (nouvelles places et tailles), `tableFollowers`, `changeTable` et `fitCells` dans `src/App.tsx`.
+
+**Décisions de réalisation.**
+- L’ajustement d’une cellule est une étape d’historique marquée `follows` : annuler ou rétablir la prend avec le geste qui l’a causée. Écarté : ne pas l’enregistrer, ce qui rendait fausses les annulations plus anciennes.
+- Un trait, une liaison ou une forme qui entoure d’autres cellules n’agrandit rien : c’est une annotation.
+- Masquer une ligne garnie est refusé avec un message. Écarté : rendre ses objets transparents, qui perdrait leur opacité et les laisserait dans les exports.
+- Un tableau supprimé seul revient sous ses objets à l’annulation, par un niveau plus bas. Si un fond le cachait alors, ce sont ses objets qui montent d’un niveau.
+- « Ligne et son contenu » se redemande si un objet y est arrivé depuis la question.
+
+**Limites.**
+- Verrouiller un tableau ne verrouille pas son contenu, comme pour une zone : la commande de verrou est celle du lot 40.
+- Pendant une manche privée ou des sous-groupes, un tableau déplacé emporte ses objets non verrouillés ; changer ses rangs ne les déplace pas, car le lot de zone y est refusé.
+- Les objets d’une ligne ou d’une colonne figée défilent avec le tableau et ne restent pas au bord de la vue.
+- Agrandir une sélection qui contient un tableau garni sans tous ses objets est refusé avec un message.
+- Une ancienne page qui renvoie, après une coupure, l’aspect d’un tableau figé entre-temps par quelqu’un reçoit un refus au lieu d’une confirmation ; son premier envoi est bien enregistré.
+- « Ligne et son contenu » refuse les textes mis en forme et les tableaux imbriqués, dont l’annulation perdrait le détail. Un tableau aux cellules mises en forme, supprimé seul puis rendu, repasse devant ses objets.
+
+**Essais.** `tests/product/table-contents.test.mjs`, `table-cell-objects.test.mjs`, `table-view-keep.test.mjs`, `tests/browser/table-contents.spec.mjs` : trois moteurs, et Chromium avec `SLOW=250`, dont un parcours à deux personnes. Écrans regardés à 1440 et 390 px. Non essayés : vote, exports, fluidité mesurée d’un tableau de 200 post-it, retour à la version précédente.
+
+**Relecture indépendante.** Un bloquant (une annulation refusée retenait les précédentes) et cinq importants, corrigés : ajustement hors de l’historique, objets supprimés sans avoir été vus, alignement qui laissait le contenu, tableau rendu derrière un fond, liaisons orphelines d’une ligne supprimée. Un objet verrouillé ne sort plus de son tableau par une écriture sans effet. Le code corrigé n’a pas été relu une seconde fois.
+
+**Reprise.**
+1. *Liaison vers une cellule.* `fromId` et `toId` désignent le tableau entier, et `points` garde `[départ, arrivée, côté, côté]`. `connectorSides` exige quatre points exactement : deux points de plus portant ligne et colonne feraient oublier les côtés à une ancienne page, sans la bloquer. Le rang doit suivre `order` : joindre ces liaisons au lot dans `tableFollowers` et l’admettre dans `areaBatchOperations`. Prendre le côté d’attache dans `connectionEndpoints` et `sidedConnectorRoute`. À régler avec le lot 34.
+2. *Limites 100 × 26 × 64 000.* `server/table-text.mjs`, les adresses de `points` (colonnes à 9300, lignes à 9400 : 100 lignes y tiennent tout juste) et la borne de 8 192 caractères de `expectedText`.
+3. *Rangs figés.* Décaler et découper les objets avec `stuckOf` et `drawStuckTable`, au dessin puis au clic.

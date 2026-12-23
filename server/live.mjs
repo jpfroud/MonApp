@@ -1,3 +1,4 @@
+import { keepTableView } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBoardCalls } from './board-calls.mjs';
@@ -1302,7 +1303,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations) : undefined)
-      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations));
+      ?? (lifecycleKind ? atomicLifecycleOperations(input.operations, lifecycleKind) : atomicUpdateOperations(input.operations).map(operation => knownView(client, operation)));
     const stickyFillBatch = operations[0].expectedFrameLayout?.stickyFill !== undefined;
     const stickyTextSizeBatch = operations[0].expectedFrameLayout?.stickyTextSize !== undefined;
     const stickyTypographyBatch = operations[0].expectedFrameLayout?.stickyTypography !== undefined;
@@ -1796,7 +1797,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return publishSingleOperation(client, operation,
           store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.pictogramColorPrincipal));
       }
-      const operation = input.op?.expectedMindMapLink === undefined ? operationInput(input.op) : mindMapLinkOperationInput(input.op);
+      const operation = input.op?.expectedMindMapLink === undefined ? knownView(client, operationInput(input.op)) : mindMapLinkOperationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
       if (operation.expectedFrameLayout?.mindMapBranchStyle && (!client.mindMapBranchStyles || client.room.breakoutSession || client.room.sharedPresentation)) {
         throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
@@ -1815,6 +1816,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       sendOperationError(client, error, opId, batchId);
     }
   }
+
+  /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
+  const knownView = (client, operation) => client.tableViews ? operation : keepTableView(operation, id => store.liveObject(client.boardId, id));
 
   function upgrade(request, socket, head, url) {
     socket.on('error', () => socket.destroy());
@@ -1856,6 +1860,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         rooms.set(boardId, room);
       }
       const { user } = session;
+      const tableViews = url.searchParams.getAll('tableViews');
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const canvasCenter = url.searchParams.getAll('canvasCenter');
       const workshopTools = url.searchParams.getAll('workshopTools');
@@ -1980,6 +1985,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         imageSizeBatches: accounts.length === 1 && imageSizeBatches.length === 1 && imageSizeBatches[0] === '1',
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
+        tableViews: tableViews.length === 1 && tableViews[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
         followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',

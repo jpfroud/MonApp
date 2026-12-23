@@ -8349,6 +8349,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
+    liveObject(boardId, id) {
+      const row = statement.objectById.get(boardId, id);
+      return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    },
     applyAreaBatch(boardId, userId, operations, id, scope, sessionHash, principal) {
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());

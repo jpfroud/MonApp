@@ -737,6 +737,8 @@ export type CanvasPlacementSurface = {
   /** Un post-it ou un texte, sans passer par son panneau. */
   placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
   placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Pose un post-it au milieu d’une cellule de tableau et l’ouvre à la saisie. */
+  noteInCell: (tableId: string, cell: { row: number; column: number }) => void;
   /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
