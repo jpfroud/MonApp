@@ -83,7 +83,7 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
     <input ref={field} type="number" className="object-bar__size-field" min={minimumFontSize} max={maximum} step={1} inputMode="numeric"
       aria-label={label} title="Choisir une taille ou en saisir une, puis Entrée"
       aria-description={mixed ? 'Plusieurs tailles sont sélectionnées.' : undefined}
-      aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} value={draft ?? (value === undefined ? '' : Math.round(value * 10) / 10)}
+      aria-controls={expanded ? panelId : undefined} value={draft ?? (value === undefined ? '' : Math.round(value * 10) / 10)}
       placeholder={mixed ? '–' : automatic ? 'Auto' : shown === undefined ? '' : `${Math.round(shown)}`}
       onChange={event => setDraft(event.currentTarget.value)}
       onClick={event => {
