@@ -850,6 +850,10 @@ export interface CanvasProps {
   onDeleteSelection?: () => void;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
+  /** Double-clic sur une image sans lien : elle s’ouvre en grand, en lecture aussi. */
+  onOpenImage?: (object: BoardObject) => void;
+  /** Crayon de la légende, au survol d’une image. */
+  onEditCaption?: (id: string) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;
   onDropLocalPdf?: (file: File, point: Point) => void;
