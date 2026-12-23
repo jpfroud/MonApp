@@ -113,6 +113,24 @@ test('l’export SVG montre les cases vides et cochées', async () => {
   assert.match(svg, /☐/u);
 });
 
+test('le plan et le journal nomment le tableau, et gardent le contenu d’un tableau sans nom', async () => {
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    try { return next(specifier, context); } catch (error) {
+      if (!specifier.startsWith('.')) throw error;
+      return next(`${specifier}.ts`, context);
+    }
+  } });
+  const { readableText } = await import('../../src/object-text.ts');
+  const { stepLabel } = await import('../../src/outline/step-label.ts');
+  hook.deregister();
+  const table = apply(start('decisions'), renameTable(start('decisions'), 'Choix du  comité'));
+  assert.equal(readableText(table), 'Choix du comité');
+  assert.equal(readableText({ ...table, points: undefined }), 'Décision · État · Décidée par · Le');
+  assert.equal(readableText(start('blank')), 'Nom · Détail · Note', 'le nom de départ ne distingue pas un tableau d’un autre');
+  assert.equal(stepLabel({ note: table }, false), 'Choix du comité');
+  assert.equal(stepLabel({ note: table }, true), 'Étape masquée', 'le nom se cache comme le contenu');
+});
+
 test('un export garde le nom lisible sur une zone sombre et réduit une vue Colonnes trop large', async () => {
   const { exportedTable } = await import('../../src/dynamic-table/exported-table.ts');
   const lines = Array.from({ length: 6 }, (_, index) => [`Tâche ${index}`, `Étape ${index}`, 'Un détail assez long pour passer à la ligne dans sa carte', '']);

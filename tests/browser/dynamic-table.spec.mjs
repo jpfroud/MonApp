@@ -193,6 +193,7 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoardAgain(page);
+  const id = new URL(page.url()).searchParams.get('board');
   await button(page, 'Plus d’outils').click();
   await button(page, 'Tableaux et zones').click();
   await button(page, 'Tableau dynamique').click();
@@ -204,6 +205,10 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await shot(page, 'telephone-depart');
   await question.getByRole('button', { name: /Noter des décisions/u }).click();
   await expect(button(page, 'Renommer le tableau Décisions')).toBeVisible();
+  await shot(page, 'telephone-decisions');
+  await expect.poll(() => rows(page, id)).toContainEqual(['Décision', 'État', 'Décidée par', 'Le']);
+  // Quatre colonnes ne tiennent pas dans 390 px : elles se resserrent sans que leur titre passe sous ses commandes.
+  expect((await objects(page, id))[0].w).toBe(640);
   await expect.poll(async () => (await button(page, 'Renommer le tableau Décisions').boundingBox()).x).toBeGreaterThanOrEqual(0);
   await shot(page, 'telephone');
 });

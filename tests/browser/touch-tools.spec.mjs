@@ -47,7 +47,7 @@ test.describe('au téléphone', () => {
     await page.keyboard.press('Escape');
     await button(page, 'Plus d’outils').tap();
     await button(page, 'Tableaux et zones').tap();
-    await page.getByRole('button', { name: /^Tableau/u }).first().tap();
+    await page.locator('.tables-panel [data-kind=table]').tap();
     await expect.poll(async () => (await objects()).length).toBe(2);
     for (const { x, y, w, h } of await objects()) {
       expect(w).toBeLessThanOrEqual(box.width);
@@ -57,6 +57,19 @@ test.describe('au téléphone', () => {
       expect(y).toBeGreaterThanOrEqual(-box.height / 2);
       expect(y + h).toBeLessThanOrEqual(box.height / 2);
     }
+  });
+
+  test('un tableau dynamique neuf tient dans l’écran', async ({ page }) => {
+    const { box, objects } = await open(page);
+    await button(page, 'Plus d’outils').tap();
+    await button(page, 'Tableaux et zones').tap();
+    await page.locator('.tables-panel [data-kind=dynamic]').tap();
+    await expect.poll(async () => (await objects()).length).toBe(1);
+    const [{ x, y, w, h }] = await objects();
+    expect(Math.abs(x)).toBeLessThanOrEqual(box.width / 2);
+    expect(x + w).toBeLessThanOrEqual(box.width / 2);
+    expect(y).toBeGreaterThanOrEqual(-box.height / 2);
+    expect(y + h).toBeLessThanOrEqual(box.height / 2);
   });
 
   test('le doigt tourne une forme par sa poignée', async ({ page }) => {

@@ -10,7 +10,13 @@ export const kindLabels: Record<ColumnKind, string> = { text: 'Texte', choice: '
 export const checkedCell = '☑';
 export const calculatedColumn = 'Cette colonne est calculée : modifiez sa formule dans les propriétés.';
 const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
-const columnWidth = 240, rowHeight = 56, startRows = 5;
+const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;
+
+/** Nom choisi pour ce tableau. Celui qu’il porte en naissant ne distingue rien : il ne compte pas. */
+export function chosenTableName(table: Pick<BoardObject, 'type' | 'points'>) {
+  const name = dynamicStyleOf(table)?.name;
+  return name === templates.skip.name ? undefined : name;
+}
 
 export const dynamicStyleOf = (table: Pick<BoardObject, 'type' | 'points'> | undefined): DynamicStyle | undefined =>
   table?.type === 'table' && table.points?.length ? readTableStyle(table.points).dynamic : undefined;
@@ -25,7 +31,8 @@ const templates: Record<TableStart, Template> = {
   skip: { name: 'Tableau', heads: ['Nom'], columns: [] },
 };
 
-const sized = (columns: number) => ({ columns: Array.from({ length: columns }, () => columnWidth), rows: Array.from({ length: startRows + 1 }, () => rowHeight) });
+/** Posé étroit, au téléphone, le tableau resserre ses colonnes, sans que leur titre passe sous ses deux commandes. */
+const sized = (columns: number, room: number) => ({ columns: Array.from({ length: columns }, () => room < dynamicTableSize.w ? Math.max(narrowColumn, room / columns) : columnWidth), rows: Array.from({ length: startRows + 1 }, () => rowHeight) });
 export const dynamicTableSize = { w: columnWidth * 3, h: rowHeight * (startRows + 1) };
 
 /** Tableau tel qu’il arrive sur le canevas, sa question de départ encore posée. */
@@ -43,7 +50,7 @@ export function startDynamicTable(table: BoardObject, rows: TableRows, start: Ta
   const { dynamic } = style;
   return { rows: [heads, ...Array.from({ length: startRows }, () => heads.map(() => ''))],
     order: { rows: Array.from({ length: startRows + 1 }, (_, row) => row < rows.length ? row : null), columns: heads.map((_, column) => column ? null : 0) },
-    sizes: sized(heads.length),
+    sizes: sized(heads.length, table.w),
     style: { ...emptyTableStyle, dynamic: { name: dynamic.name === templates.skip.name ? name : dynamic.name, columns, ...(group !== undefined && { group }) } } };
 }
 

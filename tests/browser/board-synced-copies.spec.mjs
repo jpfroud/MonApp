@@ -204,10 +204,12 @@ test('a live linked copy shows the source only while the target member can read 
       expect(account).toBeTruthy();
       const frameVersion = await renewal.request().headerValue('x-monapp-frame-projection');
       const textFormats = await renewal.request().headerValue('x-monapp-synced-text-formats');
+      const highlights = await renewal.request().headerValue('x-monapp-text-highlights');
       const wire = await sharedReader.request.get(copiesPath, { headers: {
         'X-MonApp-Account': account, 'X-MonApp-Projection': 'compact', 'If-None-Match': tag,
         ...(frameVersion && { 'X-MonApp-Frame-Projection': frameVersion }),
         ...(textFormats && { 'X-MonApp-Synced-Text-Formats': textFormats }),
+        ...(highlights && { 'X-MonApp-Text-Highlights': highlights }),
       } });
       expect(wire.status()).toBe(304);
       expect(wire.headers().etag).toBe(tag);

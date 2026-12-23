@@ -169,6 +169,31 @@ test('en mode privé, ni pose ni publication', async ({ page }) => {
   await expect(button(await openBoardMenu(page), 'Publier comme modèle')).toHaveCount(0);
 });
 
+test('un modèle plus grand que la vue se montre entier, un petit la laisse en place', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  for (const [name, x] of [['Frise étendue', 3000], ['Duo serré', 120]]) {
+    await open(page, await boardWith(page, name, [note('Début'), note('Fin', { x })]));
+    await button(await publishFromMenu(page), 'Publier').click();
+    await expect(page.getByText(`Modèle « ${name} » publié dans Mes modèles.`, { exact: true })).toBeVisible();
+  }
+  const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
+  const id = await createBoardByApi(page, 'Cible');
+  await open(page, id);
+  const before = await zoom.textContent();
+  await button(toolbar(page), 'Modèles').click();
+  await card(page, 'Duo serré').locator('[data-template]').click();
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(2);
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  expect(await zoom.textContent()).toBe(before);
+  await button(toolbar(page), 'Modèles').click();
+  await card(page, 'Frise étendue').locator('[data-template]').click();
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(4);
+  // 3 160 unités de large dans une fenêtre qui en montre moins de 1 440 : la vue recule assez pour les deux bords.
+  await expect.poll(async () => Number.parseInt(await zoom.textContent(), 10)).toBeLessThan(45);
+  await expect.poll(async () => Number.parseInt(await zoom.textContent(), 10)).toBeGreaterThan(15);
+  await page.screenshot({ path: test.info().outputPath('large.png') });
+});
+
 test('à 390 px, les rayons défilent et le choix reste entier', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Anne Coquille');
