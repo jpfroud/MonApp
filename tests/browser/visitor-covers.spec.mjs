@@ -80,3 +80,26 @@ test('a guest works around a hidden step: nothing under the curtain is chosen, c
     await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
   } finally { await board.close(); }
 });
+
+test('a step hidden while a guest pulls a copy of its area stays out of the copy', async ({ browser }) => {
+  const area = { id: newId(), type: 'frame', text: 'Décision', x: -420, y: -160, w: 420, h: 300 };
+  const inside = { id: newId(), type: 'sticky', text: 'On garde le pilote', x: -380, y: -80, w: 140, h: 140, frameParentId: area.id };
+  const beside = { ...inside, id: newId(), text: 'Budget 2027', x: -200 };
+  const board = await visitorBoard(browser, { objects: [area, inside, beside] });
+  try {
+    const plan = await planBoard(board.owner, board.boardId, [inside]);
+    const guest = await board.open();
+    const { address } = await board.link();
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    const stage = await canvasStage(guest);
+    await guest.keyboard.down('Alt');
+    await stage.grab([-210, 100], [250, 130]);
+    await plan.cover('hide', inside);
+    await expect(curtains(guest)).toHaveCount(1);
+    await guest.mouse.up();
+    await guest.keyboard.up('Alt');
+    await expect.poll(async () => (await board.scene()).objects.map(({ text }) => text).sort())
+      .toEqual(['Budget 2027', 'Budget 2027', 'Décision', 'Décision', 'On garde le pilote']);
+  } finally { await board.close(); }
+});

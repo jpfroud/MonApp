@@ -191,7 +191,7 @@ import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { copyOperationId, copySourceId, type ParticipantToolId } from '../server/participant-tools.mjs';
 import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionObject } from '../server/board-object-conversion.mjs';
-import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
+import { noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
@@ -11665,14 +11665,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { content, partial: content.length < whole.length };
   }, [coveredSteps, sync]);
 
-  const duplicateSelection = useCallback(() => {
-    const selection = getSelection();
+  /** Double ces objets à côté d’eux, ou là où Alt+glisser les lâche : `by` est le trajet, `at` la place du pointeur. */
+  const duplicateObjects = useCallback((selection: BoardObject[], drop?: { by: Point; at: Point }) => {
     if (!canEdit || !selection.length) return;
     const { content, partial } = copiedContent(selection);
     if (content.some(object => object.type === 'table')) {
       const onlyTables = content.length === selection.length && selection.every(object => object.type === 'table');
       // Des tableaux libres passent par le serveur, qui les relit lui-même ; avec d’autres objets ou dans une zone, la page décrit tout.
-      const direct = onlyTables && (!sync.tableLayouts || selection.length <= 16 && tableCopyScope() !== null
+      const direct = !drop && onlyTables && (!sync.tableLayouts || selection.length <= 16 && tableCopyScope() !== null
         && (selection.length === 1 || sync.tableIndependentCopyBatches) && selection.every(object => !object.locked && object.frameParentId == null
           && object.groupId == null && !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)));
       if (direct) {
@@ -11691,7 +11691,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('Confirmez d’abord la commande précédente.');
       return;
     }
-    if (!workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
+    if (drop && !sync.facilitation && content.some(({ type }) => !workshopCreationAllowed(type))) {
+      setNotice(workshopToolUnavailable);
+      return;
+    }
+    if (!drop && !workshopToolAllowed('shapes') && selection.some(({ type }) => isWorkshopShapeTool(type))) {
       const mixed = selection.some(({ type }) => type === 'sticky' || type === 'text');
       const obstacle = mixed && !sync.workshopShapeBatchMixed ? 'La duplication d’une sélection mixte demande une version du serveur compatible.'
         : mixed && selection.some(object => object.type === 'text' && sync.textBackgrounds.has(object.id))
@@ -11714,19 +11718,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
-      const duplicate = copyClipboardScene(portable, undefined, { shapeLabels: supportsShapeLabels(sync) });
-      const ranged = sync.gridNoteEdits && areaGestures.current && !duplicate.gridAreas?.length
-        ? duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync)) : undefined;
+      const center = drop && clipboardSelectionCenter(portable.objects);
+      const duplicate = copyClipboardScene(portable, drop && center && { x: center.x + drop.by.x, y: center.y + drop.by.y },
+        { shapeLabels: supportsShapeLabels(sync) });
+      const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length ? undefined
+        : drop ? pasteIntoGrid(duplicate.objects, projectObjects(sync), [], drop.at, drop.at)
+          : duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync));
       createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
       if (partial) setNotice('Zone dupliquée sans le contenu que le plan masque.');
     }
     catch (error) { setNotice(errorText(error)); }
-  }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
-    selectionReplicationAccess, sync, tableCopyScope, workshopToolAllowed]);
+  }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
+    selectionReplicationAccess, sync, tableCopyScope, workshopCreationAllowed, workshopToolAllowed]);
+  const duplicateSelection = useCallback(() => duplicateObjects(getSelection()), [duplicateObjects, getSelection]);
 
   // Un texte de cellule s’enregistre d’abord : la copie part ensuite, avec la commande à jour.
   const duplicateLatest = useRef(duplicateSelection);
   useLayoutEffect(() => { duplicateLatest.current = duplicateSelection; }, [duplicateSelection]);
+  // Une copie tirée se fait au lâcher, avec ce que le plan masque à ce moment-là et non à l’appui.
+  const dropLatest = useRef(duplicateObjects);
+  useLayoutEffect(() => { dropLatest.current = duplicateObjects; }, [duplicateObjects]);
 
   function duplicateFrameShell(frame: BoardObject, point?: Point) {
     if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
@@ -11762,36 +11773,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }
 
-  function prepareObjectDragCopy(sources: BoardObject[]) {
+  /** Alt+glisser : la copie de Ctrl+D, posée où on la lâche. Une écriture en attente, une manche privée ou un changement de droits l’arrête. */
+  function prepareObjectDragCopy(ids: string[]) {
     const observed = selectionReplicationAccess();
-    const selection = selectionContext.current;
     const connection = socket.current;
     const epoch = privateRoundEpoch.current;
-    const observedRevision = sync.revision;
-    const formats = sources.map(source => sync.richTextFormats.get(source.id));
+    const sources = ids.flatMap(id => sync.objects.get(id) ?? []);
+    const waits = (objects: readonly BoardObject[]) => objects.some(({ id }) => sync.pendingByObject.has(id) || sync.richTextAttempt?.op.objectId === id);
     const current = () => {
       const access = selectionReplicationAccess();
       return Boolean(observed && access?.scope === observed.scope && access.epoch === observed.epoch
-        && socket.current === connection && privateRoundEpoch.current === epoch && selectionContext.current === selection
+        && socket.current === connection && privateRoundEpoch.current === epoch
         && !cursorChatPrivate.current && !diagramPresentation.current.local && !diagramPresentation.current.shared
-        && !diagramPresentation.current.offerId && sync.noteDragCopies
-        && sources.every((source, index) => isDragCopySource(source, sync.objectDragCopies) && (sync.facilitation || workshopCreationAllowed(source.type))
-          && sync.objects.get(source.id) === source
-          && sync.richTextFormats.get(source.id) === formats[index] && !sync.pendingByObject.has(source.id)
-          && sync.richTextAttempt?.op.objectId !== source.id && !getSyncedCopySource(source.id) && !linkedCopyIds.has(source.id)));
+        && !diagramPresentation.current.offerId && !waits(sources) && sources.every(source => sync.objects.get(source.id) === source));
     };
-    if (!sources.length || sources.length > 200 || !current()) return;
-    return { current, place: (translation: Point) => {
-      if (!current()) return;
-      try {
-        const { x, y } = clipboardSelectionCenter(sources);
-        const portable = selectionWithTextFormats(sources, sync);
-        const copy = copyClipboardScene(portable, {
-          x: x + translation.x, y: y + translation.y,
-        }, { shapeLabels: supportsShapeLabels(sync) });
-        createObjects(copy.objects, copy.textFormats, undefined, { observedRevision, sources: sources.map(source => source.id) }, copy.sources);
-      } catch (error) { setNotice(errorText(error)); }
-    } };
+    if (!sources.length || sources.length !== ids.length || !current()) return;
+    const { content } = copiedContent(sources);
+    if (waits(content)) return;
+    try {
+      return { objects: detachExternalLinks(content, id => getProjectedObject(sync, id)), current,
+        place: (by: Point, at: Point) => { if (current()) dropLatest.current(sources, { by, at }); } };
+    } catch { return; }
   }
 
   async function createBreakoutCopies(sourceId: string, count: number) {
@@ -17923,8 +17925,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           gridAreaPreview={pendingGridPreview ?? scene.gridPreview}
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
-          objectDragCopies={sync.objectDragCopies}
-          prepareObjectDragCopy={sync.noteDragCopies && !privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
+          prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
           shapeRotationDrag={selectedIds.length === 1 && canRotateShape(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
@@ -18174,7 +18175,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
             : canEdit && (!privateRoundActive || id === 'sticky') && canvasToolAllowed(hiddenFromMe, id)))}
           can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, live: status === 'live', copy: canReplicateContent, rich: Boolean(richTextScope),
-            dragCopy: canReworkSelection && sync.noteDragCopies, replicate: canReplicateSelection, anyStyle: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
+            dragCopy: canReworkSelection, replicate: canReplicateSelection, anyStyle: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
             lock: lockKeys, animatorLock: lockKeys && ownerLocks, notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
             shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser && !presentationOffer, chat: canChat,
             move: !viewIsHeld, present: !sharedMode && !navigationFrame && !viewIsHeld }}/>

@@ -196,7 +196,15 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await chooseOutlineAction(readerPlan, note.text, 'Lire la consigne', 'keyboard');
     await expect(reading.getByRole('heading')).toBeFocused();
     await expect(reading.locator('.presentation-outline-instruction-text')).toHaveText(text);
-    await expect(reading.locator('a, b, iframe, img')).toHaveCount(0);
+    // Le texte reste du texte : seule l’adresse écrite devient un lien (lot 23), qui ne dit rien de cette page au site.
+    await expect(reading.locator('b, iframe, img')).toHaveCount(0);
+    const address = reading.locator('a');
+    await expect(address).toHaveCount(1);
+    await expect(address).toHaveText('https://example.invalid/preparation');
+    await expect(address).toHaveAttribute('href', 'https://example.invalid/preparation');
+    await expect(address).toHaveAttribute('target', '_blank');
+    await expect(address).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(address).toHaveAttribute('referrerpolicy', 'no-referrer');
     await expect(reading.getByRole('textbox')).toHaveCount(0);
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('consigne-plan-lecteur.png') });
 

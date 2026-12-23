@@ -362,17 +362,15 @@ test('a copy asked before the server has answered waits, a plain Alt click says 
   await expectPlaces(page, board, moved(notes, 30, 20));
 });
 
-test('Alt never moves what it cannot copy, and says so', async ({ page }) => {
-  await registerByApi(page, 'Anne Refus');
+test('Alt copies a drawing with a note, then a group, and never moves the originals', async ({ page }) => {
+  await registerByApi(page, 'Anne Mélange');
   const groupId = randomUUID();
   const drawing = { id: randomUUID(), type: 'pen', x: -300, y: -200, w: 90, h: 60, points: [{ x: 0, y: 0 }, { x: 90, y: 60 }] };
   const free = note('Libre', 60, 60);
   const group = [note('Un', -300, 140, { groupId }), { ...note('Deux', 60, 260, { groupId }), type: 'rect' }];
   const objects = [drawing, free, ...group];
   const { board, canvas } = await boardWith(page, objects);
-  const refusal = page.getByText('Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.', { exact: true });
-  const before = (await scene(page, board)).revision;
-  const refuse = async (from, ...points) => {
+  const copy = async (from, count, ...points) => {
     for (const [index, at] of points.entries()) {
       const point = await screenPoint(canvas, at);
       if (index) await page.keyboard.down('Shift');
@@ -385,16 +383,15 @@ test('Alt never moves what it cannot copy, and says so', async ({ page }) => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 80, start.y + 60, { steps: 4 });
-    await expect(refusal).toBeVisible();
     await page.mouse.up();
     await page.keyboard.up('Alt');
-    const { revision, objects: saved } = await scene(page, board);
-    expect([revision, places(saved)]).toEqual([before, places(objects)]);
+    await expect.poll(async () => (await scene(page, board)).objects.length).toBe(count);
+    await expectPlaces(page, board, objects);
   };
-  await refuse({ x: -40, y: -20 }, { x: -255, y: -170 }, { x: 120, y: 72 });
+  await copy({ x: -40, y: -20 }, 6, { x: -255, y: -170 }, { x: 120, y: 72 });
   await page.reload();
   await expect(page.locator('#connection-status')).toHaveText('En direct');
-  await refuse({ x: -60, y: 252 }, { x: -240, y: 152 });
+  await copy({ x: -60, y: 252 }, 8, { x: -240, y: 152 });
 });
 
 test('a finger moves the selection by its empty space, a tap clears it', async ({ page }) => {

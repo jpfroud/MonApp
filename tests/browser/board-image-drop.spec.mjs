@@ -87,7 +87,11 @@ async function drag(canvas, type, kind, fraction) {
       dataTransfer.items.add(new File([bytes], 'recette-depot-' + suffix + '.png', { type: 'image/png' }));
     }
     const content = payload.kind === 'oversize' ? new Uint8Array(12 * 1024 * 1024 + 1) : pngBytes;
-    addPng(content, 'a');
+    if (payload.kind === 'urls') {
+      dataTransfer.setData('text/uri-list', 'https://example.test/illustration.png');
+      dataTransfer.setData('text/html', '<img src="https://example.test/illustration.png">');
+      dataTransfer.setData('text/plain', 'https://example.test/illustration.png');
+    } else addPng(content, 'a');
     if (payload.kind === 'batch') {
       generatedImage('recette-depot-b.jpg', 64, 30, 'image/jpeg');
       generatedImage('recette-depot-c.png', 24, 40, 'image/png');
@@ -228,7 +232,8 @@ test('drops a batch of images as one centered, non-overlapping and undoable grou
   expect(redone.map(appearance)).toEqual(images.map(appearance));
   const imageIds = images.map(({ id }) => id).sort();
   const redoneIds = redone.map(({ id }) => id).sort();
-  expect(writes).toHaveLength(3);
+  // Le navigateur peut signaler l’envoi après la réponse du serveur.
+  await expect.poll(() => writes.length).toBe(3);
   for (const [index, request] of writes.entries()) {
     expect(request.type).toBe(index === 1 ? 'op-batch-delete' : 'op-batch-create');
     expect(request.operations.map(op => op.object?.id ?? op.objectId).sort()).toEqual(index === 2 ? redoneIds : imageIds);
@@ -283,6 +288,9 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
       expect(result.handled).toBe(true);
       expect(result.decodes).toBe(0);
     }
+    // Une adresse lâchée devient une carte (lot 23), mais ni pour un lecteur, ni hors du tableau.
+    expect((await drag(readerCanvas, 'drop', 'urls', center)).handled).toBe(true);
+    expect((await drag(ownerCanvas, 'drop', 'urls', { x: 0.92, y: 0.47 })).handled).toBe(true);
     const outside = await drag(ownerCanvas, 'drop', 'image', { x: 0.92, y: 0.47 });
     expect(worldPoint(cameras[0](), outside).x).toBeGreaterThan(width / 2);
     expect(outside.handled).toBe(true);
@@ -328,6 +336,14 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     await expect.poll(() => editor.evaluate(() => window.__testPendingDrops.size)).toBe(0);
     await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
     expect(await fixture.scene()).toEqual(before);
+
+    // Au milieu, le propriétaire pose une seule carte : l’image du site n’est ni lue, ni copiée.
+    const address = await drag(ownerCanvas, 'drop', 'urls', center);
+    expect(address).toMatchObject({ handled: true, decodes: 0 });
+    await expect.poll(async () => (await fixture.scene()).objects).toEqual([
+      ...before.objects,
+      expect.objectContaining({ type: 'rect', text: 'Illustration.png\nexample.test', linkUrl: 'https://example.test/illustration.png' }),
+    ]);
   } finally { await Promise.all([editorContext.close(), readerContext.close()]); }
 });
 
