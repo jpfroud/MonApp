@@ -2,7 +2,7 @@ import { gridAreaLimit, layoutGridArea } from './grid-area-layout.mjs';
 import { coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
 // Déplacer une grille additionne des pas qui ne tombent pas juste : l’arrondi ne la dérange pas.
-const rounding = 1e-6;
+const near = (left, right) => Math.abs(left - right) <= 1e-6;
 
 export function normalizeNativeGridAreas(input, objects) {
   if (!Array.isArray(input) || input.length > objects.length) throw invalid('Les zones en grille de l’archive sont invalides.');
@@ -35,8 +35,8 @@ export function normalizeNativeGridAreas(input, objects) {
       return note;
     });
     const layout = layoutGridArea(frame, notes);
-    if (layout.w !== frame.w || layout.h !== frame.h || layout.placements.some((point, index) =>
-      Math.abs(notes[index].x - point.x) > rounding || Math.abs(notes[index].y - point.y) > rounding)) {
+    if (layout.w !== frame.w || !near(layout.h, frame.h)
+      || layout.placements.some((point, index) => !near(notes[index].x, point.x) || !near(notes[index].y, point.y))) {
       throw invalid('Les positions de l’archive ne correspondent pas à l’ordre de la zone en grille.');
     }
     coordinate(frame.x + frame.w);
@@ -61,8 +61,11 @@ export function nativeGridAreasFromObjects(objects) {
   });
   try { return normalizeNativeGridAreas(entries, objects); }
   catch {
+    // Chaque grille se relit avec ses seuls membres : le tableau entier coûterait son carré.
+    const byId = new Map(objects.map(object => [object.id, object]));
+    const members = Map.groupBy(objects.filter(object => object.frameParentId != null), object => object.frameParentId);
     return entries.flatMap(entry => {
-      try { return normalizeNativeGridAreas([entry], objects); } catch { return []; }
+      try { return normalizeNativeGridAreas([entry], [byId.get(entry.objectId), ...(members.get(entry.objectId) ?? [])]); } catch { return []; }
     });
   }
 }

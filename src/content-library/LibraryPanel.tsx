@@ -5,8 +5,9 @@ import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import PanelSearch, { matchesSearch } from '../board-shell/PanelSearch';
 import PlacementPreview from '../board-shell/PlacementPreview';
 import ToolPanel from '../board-shell/ToolPanel';
+import { useIconDrag } from '../icon-library/use-icon-drag';
 import { Dialog } from '../ui';
-import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
+import type { PlaceChoice } from '../use-placement-drag';
 import { drawLibraryItem, forgetLibraryItem, isGone, knownDrawing, libraryMessage, listLibrary, removeLibraryItem, renameLibraryItem,
   type LibraryDrawing, type LibraryItem } from './library-data';
 import { librarySceneLimits } from './library-scene';
@@ -122,7 +123,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   }, [accountId, attempt]);
 
   const found = useMemo(() => items?.filter(({ name }) => matchesSearch(name, query)) ?? [], [items, query]);
-  const { preview, handlers, cancel } = usePlacementDrag(place, { suspended: Boolean(menu || dialog) });
+  const { preview, held, handlers, cancel } = useIconDrag(grid, place, { suspended: Boolean(menu || dialog) });
   const pointer = (item: LibraryItem) => {
     const drawing = drawings.get(item.id) ?? knownDrawing(accountId, item.id);
     return drawing ? handlers({ ...item, ...drawing }) : { onClick: () => void placeOnceRead(item) };
@@ -190,7 +191,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
 
   const margin = preview ? preview.choice.margin * preview.width / preview.choice.w : 0;
   return <><ToolPanel id="library-panel" title="Bibliothèque de contenu" className="library-panel" close={close}
-    hint={items?.length ? 'Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.' : undefined}>
+    hint={items?.length ? <><span className="library-panel__mouse">Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.</span>
+      <span className="library-panel__touch">Touchez un contenu pour le poser. Maintenez-le pour le glisser.</span></> : undefined}>
     {Boolean(items?.length) && <PanelSearch ref={search} label="Rechercher dans la bibliothèque" placeholder="Nom du contenu" value={query} change={value => { setQuery(value); setAnnouncement(''); }} onKeyDown={event => {
       if (event.key !== 'ArrowDown' || !found.length) return;
       event.preventDefault();
@@ -214,7 +216,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       <ul ref={grid} className="library-panel__grid" aria-label="Contenus enregistrés" hidden={!found.length}
         onKeyDown={event => navigateChoiceGrid(event, '[data-library-item]')}>
         {found.map(item => <li key={item.id} className="library-tile">
-          <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name} aria-busy={reading === item.id || undefined}
+          <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name}
+            aria-busy={reading === item.id || undefined} data-held={held?.id === item.id || undefined}
             aria-label={`${item.name}, ${item.objects === 1 ? '1 objet' : `${item.objects} objets`}`} {...pointer(item)}>
             <Drawing accountId={accountId} item={item} loaded={drawing => setDrawings(current => new Map(current).set(item.id, drawing))}/>
             <span className="library-tile__name">{item.name}</span>

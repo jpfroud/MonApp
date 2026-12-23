@@ -1,12 +1,15 @@
 .library-panel__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px 10px; margin: 0; padding: 0; list-style: none; }
 .library-panel__grid[hidden] { display: none; }
 .library-tile { position: relative; min-width: 0; }
-/* Un geste vertical fait défiler la liste ; un geste vers le tableau emporte le contenu. */
-.library-tile__choice { display: grid; width: 100%; gap: 6px; padding: 0; border: 0; border-radius: 11px; background: transparent; color: var(--ink); text-align: start; cursor: grab; touch-action: pan-y; }
+.library-panel__touch { display: none; }
+/* « pan-y » : au doigt, la liste défile même quand le geste commence sur une vignette. */
+.library-tile__choice { display: grid; width: 100%; gap: 6px; padding: 0; border: 0; border-radius: 11px; background: transparent; color: var(--ink); text-align: start; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .library-tile__choice:active { cursor: grabbing; }
 .library-tile__choice:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .library-tile__art { display: grid; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; padding: 6px; border: 1px solid #dbe4eb; border-radius: 11px; background: #fff; color: #8397a7; }
-.library-tile__choice:is(:hover, :focus-visible) .library-tile__art { border-color: var(--selection); }
+.library-tile__choice:is(:hover, :focus-visible, [data-held]) .library-tile__art { border-color: var(--selection); }
+/* Tenue, la vignette se resserre : plus grande, la liste lui couperait le bord. */
+.library-tile__choice[data-held] .library-tile__art { scale: .94; box-shadow: 0 0 0 1px var(--selection); }
 .library-tile__art[data-loading] { background: #f3f6f9; }
 .library-tile__choice[aria-busy='true'] { cursor: progress; }
 .library-tile__choice[aria-busy='true'] .library-tile__art { border-color: var(--selection); animation: library-reading 1.1s ease-in-out infinite alternate; }
@@ -27,6 +30,14 @@
   .library-tile__choice[aria-busy='true'] .library-tile__art { background: #dfe8f1; animation: none; }
 }
 @media (pointer: coarse) {
+  .library-panel__mouse { display: none; }
+  .library-panel__touch { display: inline; }
   .library-tile__more { right: -6px; bottom: -11px; width: 44px; height: 44px; }
   .library-tile__name { min-height: 2.7em; padding-inline-end: 38px; }
+}
+
+/* Une attente dure plus qu’un message : elle laisse libre la barre du vote, où se trouve de quoi revenir au tableau, et les barres du bas. */
+.board-app:has(.voting-bar) .placement-wait { top: auto; bottom: 76px; }
+@media (max-width: 839px) {
+  .board-app:has(.voting-bar) .placement-wait { bottom: calc(126px + env(safe-area-inset-bottom, 0px)); }
 }

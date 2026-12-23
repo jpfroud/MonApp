@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Dialog } from '../ui';
 import { ApiError } from '../home/workspace-api';
-import { libraryMessage, renameLibraryItem, saveLibraryItem, type LibraryItem } from './library-data';
+import { libraryMessage, removeLibraryItem, renameLibraryItem, saveLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits, type LibraryScene } from './library-scene';
 
 /** Donne un nom au contenu choisi et l’enregistre dans la bibliothèque de la personne connectée. */
@@ -50,16 +50,24 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
     }
   }
 
-  return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} dismissible={!busy} onClose={close}>
+  /** Renoncer vaut à tout moment : un envoi resté sans réponse, peut-être déjà enregistré, quitte aussi la bibliothèque. */
+  function cancel() {
+    const sent = attempt.current;
+    lifetime.current!.abort();
+    close();
+    if (sent) removeLibraryItem(accountId, sent.id, new AbortController().signal).catch(() => undefined);
+  }
+
+  return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} onClose={cancel}>
     <form className="stack-form" onSubmit={save}>
       <label>Nom du contenu<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder="Fiche persona"
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      <p className="field-hint">Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes et réactions n’en font pas partie.</p>
+      <p className="field-hint">Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes, réactions et personnes chargées d’une carte n’en font pas partie.</p>
       <p className="field-hint">{librarySceneLimits.objects} objets et {librarySceneLimits.bytes / 1024 / 1024} Mo au plus par contenu, 100 contenus et 100 Mo en tout.</p>
       {omitted > 0 && <p className="field-hint" role="note">{omitted === 1 ? 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.'
         : `${omitted} vidéos ou copies liées de la sélection restent sur ce tableau.`}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
         <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
     </form>
   </Dialog>;
