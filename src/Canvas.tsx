@@ -6297,10 +6297,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
     if (guarded && !hasEditableTextTarget(object)) { onDraftKept?.(value); return; }
     const patch = { text: value };
-    const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-      // Une page qui sait garder un brouillon refuse aussi d’écraser un texte écrit entre-temps par quelqu’un d’autre.
-      ...(guarded || onDraftKept ? { expectedText: object.text ?? null } : {}),
-    };
+    // Le texte d’une autre personne, enregistré pendant la saisie, n’est jamais écrasé : le serveur refuse, et la page réunit ou rend le texte.
+    const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch, expectedText: object.text ?? null };
     const returnText = (reason: DropReason) => current.current.ownWrites?.returnText(value, reason);
     const [before, since] = [receivedText(object.id), current.current.ownWrites?.revision()];
     let waited = false;
