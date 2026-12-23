@@ -19,6 +19,9 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
 
   useEffect(() => {
     let pressed = false;
+    let space = false;
+    // Espace déplace la vue ; laissé sur le bouton de l’outil, le clavier le presserait au relâchement.
+    surface.querySelector<HTMLElement>('[data-testid="board-canvas"]')?.focus({ preventScroll: true });
     let frame = 0;
     let pointer: { clientX: number; clientY: number } | undefined;
     const onBoard = ({ target }: Event) => target instanceof Element && surface.contains(target) && !target.closest(ownClicks);
@@ -32,6 +35,7 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
     const wheel = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { frame = requestAnimationFrame(show); }); };
     const down = (event: PointerEvent) => {
       if (event.button !== 0 || !event.isPrimary) return;
+      if (space && onBoard(event)) return;
       pressed = onBoard(event);
       if (pressed) event.stopPropagation();
       // Le bouton de l’outil le désarme lui-même ; tout autre clic abandonne la pose et garde son effet.
@@ -51,14 +55,16 @@ export default function ArmedPlacement({ toolId, label, drag, surface, cancel }:
       latest.current.drag.place(event, true);
       latest.current.cancel();
     };
+    const release = (event: Event) => { if (!(event instanceof KeyboardEvent) || event.key === ' ') space = false; };
     const key = (event: KeyboardEvent) => {
+      if (event.key === ' ') space = true;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
       } else if (navigationKeys.has(event.key) || event.ctrlKey || event.metaKey) return;
       latest.current.cancel();
     };
-    const listeners = [['pointermove', move], ['pointerdown', down], ['mousedown', hold], ['pointerup', hold], ['mouseup', hold], ['click', click], ['keydown', key]] as const;
+    const listeners = [['pointermove', move], ['pointerdown', down], ['mousedown', hold], ['pointerup', hold], ['mouseup', hold], ['click', click], ['keydown', key], ['keyup', release], ['blur', release]] as const;
     for (const [type, listener] of listeners) window.addEventListener(type, listener as EventListener, true);
     window.addEventListener('wheel', wheel, { capture: true, passive: true });
     return () => {

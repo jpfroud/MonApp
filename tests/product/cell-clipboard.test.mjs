@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { copiedCells, pastedRows, pasteInCell } from '../../src/table-cells/cell-clipboard.ts';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { hideTableLines } from '../../src/table-view.ts';
-import { writeTableStyle } from '../../src/table-style.ts';
+import { mergeCells, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
 
 const table = rows => ({ id: 'table', type: 'table', x: 0, y: 0, w: 600, h: 300, text: serializeTableText(rows) });
 const cell = (row, column) => ({ row, column });
@@ -30,4 +30,14 @@ test('hidden columns do not leave with a copied range', () => {
   const source = table([['a', 'secret', 'c'], ['d', 'caché', 'f']]);
   const { style } = hideTableLines(source, 'column', 1, 1);
   assert.equal(copiedCells({ ...source, points: writeTableStyle(style) }, { anchor: cell(0, 0), focus: cell(1, 2) }), 'a\tc\nd\tf');
+  // Une seule colonne visible : son texte part, jamais celui de la colonne masquée.
+  const first = hideTableLines(source, 'column', 0, 2).style;
+  assert.equal(copiedCells({ ...source, points: writeTableStyle(first) }, { anchor: cell(1, 0), focus: cell(1, 2) }), 'f');
+});
+
+test('a merged cell takes a plain text, and still refuses a range', () => {
+  const plain = table([['a', 'b', 'c'], ['d', '', 'f']]);
+  const merged = { ...plain, points: writeTableStyle(mergeCells(readTableStyle(plain.points), { row: 1, column: 0, rows: 1, columns: 2 })) };
+  assert.deepEqual(pasteInCell(merged, cell(1, 0), 'mot', '').rows, [['a', 'b', 'c'], ['mot', '', 'f']]);
+  assert.equal(typeof pasteInCell(merged, cell(1, 0), 'x\ty', ''), 'string');
 });

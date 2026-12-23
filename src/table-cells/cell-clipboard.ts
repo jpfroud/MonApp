@@ -28,7 +28,13 @@ export function pasteInCell(table: BoardObject, cell: TableCell, text: string, h
   if (found) return 'refused' in found ? found.refused : pasteRows(table, cell, found.rows, fields);
   const plain = text.replace(/\r\n?/gu, '\n');
   if (plain.length > tableCellLimit) return `Une cellule contient ${tableCellLimit} caractères au plus.`;
-  return pasteRows(table, cell, [[plain]], fields);
+  const { row, column } = cell;
+  if (row && fields?.[column]?.formula) return 'Cette cellule est dans une colonne calculée. Collez dans une colonne à saisir.';
+  // Une cellule fusionnée reçoit un texte simple comme une autre.
+  const { rows, style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  return style.merges.some(merge => merge.row === row && merge.column === column)
+    ? { rows: rows.map((cells, index) => index === row ? cells.map((value, rank) => rank === column ? plain : value) : cells) }
+    : pasteRows(table, cell, [[plain]], fields);
 }
 
 const quoted = (text: string) => /[\t\n\r"]/u.test(text) ? `"${text.replace(/"/gu, '""')}"` : text;
@@ -39,6 +45,6 @@ export function copiedCells(table: BoardObject, selection: Pick<TableCellSelecti
   const [{ row, column, rows: height, columns: width }] = selectedRanges(style, selection);
   const picked = rows.slice(row, row + height).filter((_, index) => !hidden.rows.has(row + index))
     .map(cells => cells.slice(column, column + width).filter((_, index) => !hidden.columns.has(column + index)));
-  const single = style.merges.some(merge => merge.row === row && merge.column === column && merge.rows === height && merge.columns === width) || picked.length === 1 && picked[0].length === 1;
-  return single ? rows[row][column] : picked.map(cells => cells.map(quoted).join('\t')).join('\n');
+  if (style.merges.some(merge => merge.row === row && merge.column === column && merge.rows === height && merge.columns === width)) return rows[row][column];
+  return picked.length === 1 && picked[0].length === 1 ? picked[0][0] : picked.map(cells => cells.map(quoted).join('\t')).join('\n');
 }

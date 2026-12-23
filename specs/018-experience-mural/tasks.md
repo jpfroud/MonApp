@@ -145,7 +145,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
 - [x] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 - [ ] T71 Lot 56 : saisie d’un visiteur vue en direct, saisie gardée au rechargement
-- [ ] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
+- [x] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
 
 ## Clôture
 

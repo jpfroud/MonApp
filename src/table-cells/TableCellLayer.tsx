@@ -8,7 +8,8 @@ import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRang
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
 import { pastedRows, pasteRows } from './cell-clipboard';
-import { toggleCellMark } from './table-text-format';
+import CellTextBar, { type CellMark } from './CellTextBar';
+import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
@@ -57,6 +58,11 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Une ligne entière se choisit même quand sa première colonne est masquée.
     ?? (selection.axis && chosen ? table.cells.find(entry => rangesMeet(entry, chosen)) : undefined));
   const field = useRef<HTMLTextAreaElement>(null);
+  const textBar = useRef<HTMLDivElement>(null);
+  const caret = useRef(0);
+  /** Accent ou caractère en cours de composition ; la commande de la barre attend sa fin. */
+  const composing = useRef(false);
+  const afterComposition = useRef<() => void>(undefined);
   const painted = useRef<BoardObject | null>(null);
   const [, repaint] = useState(0);
   const ranges = selection ? selectedRanges(table.style, selection) : [];
@@ -142,7 +148,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   useLayoutEffect(() => () => { void save(); }, []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
-    const press = (event: PointerEvent) => { if (event.target !== field.current) void save(); };
+    const press = (event: PointerEvent) => { if (event.target !== field.current && !textBar.current?.contains(event.target as Node)) void save(); };
     document.addEventListener('pointerdown', press, true);
     return () => document.removeEventListener('pointerdown', press, true);
   }, []);
@@ -213,11 +219,38 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     change(pasted);
   }
 
+  /** Ce qui est tapé s’enregistre d’abord, puis la mise en forme : un seul endroit pour la barre et les raccourcis. */
+  function format(mark: CellMark | 'underline') {
+    if (!selection) return;
+    if (composing.current) { afterComposition.current = () => format(mark); return; }
+    if (mark === 'code') withCellFont({ family: 'mono' }, () => editSame(current => toggleCellCode(current, selection), save()));
+    else editSame(current => toggleCellMark(current, selection, mark), save());
+  }
+
+  /** Une adresse écrite dans une cellule est un lien : elle s’ajoute au curseur, détachée des mots voisins. */
+  function addLink(href: string) {
+    if (!cell) return;
+    const { row, column } = cell, at = caret.current;
+    editSame((_, rows, fields) => {
+      if (row && fields?.[column]?.formula) return 'Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.';
+      const text = rows[row][column], before = text.slice(0, at), after = text.slice(at);
+      const next = `${before}${before && !/\s$/u.test(before) ? ' ' : ''}${href}${after && !/^\s/u.test(after) ? ' ' : ''}${after}`;
+      return next.length > tableCellLimit ? 'Cette cellule est trop longue pour y ajouter un lien.'
+        : { rows: rows.map((cells, index) => index === row ? cells.map((value, rank) => rank === column ? next : value) : cells) };
+    }, save());
+    change({ id: object.id, anchor: cell, focus: cell });
+  }
+
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
     if (event.nativeEvent.isComposing || !selection || !chosen || !cell || keys?.(event)) return;
     const { key, shiftKey } = event;
+    if (key === 'F10' && event.altKey && textBar.current) {
+      event.preventDefault();
+      textBar.current.querySelector('button')?.focus({ preventScroll: true });
+      return;
+    }
     // En cours de saisie, le menu du navigateur garde la correction et le collage du texte.
     if (menu && resting && (key === 'ContextMenu' || key === 'F10' && shiftKey)) {
       event.preventDefault();
@@ -244,7 +277,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const mark = (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey ? ({ b: 'bold', i: 'italic', u: 'underline' } as const)[key.toLowerCase()] : undefined;
     if (mark) {
       event.preventDefault();
-      if (!event.repeat) editSame(current => toggleCellMark(current, selection, mark), save());
+      if (!event.repeat) format(mark);
       return;
     }
     if (selection.chosen && !several && (key === 'Enter' || key === 'F2') && !event.ctrlKey && !event.metaKey) {
@@ -338,6 +371,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => {
+        composing.current = false;
+        const run = afterComposition.current;
+        afterComposition.current = undefined;
+        if (run) setTimeout(run);
+      }}
+      onSelect={event => { caret.current = event.currentTarget.selectionEnd; }}
       onContextMenu={event => { if (menu && resting) event.preventDefault(); }}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
@@ -351,5 +392,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
+    {table.style.dynamic && !resting && !selection.axis && <CellTextBar key={`${object.id}:${opened}`} ref={textBar} table={object} selection={selection} below={cell.row === 0} stuck={frozenPlace(cell, table.frozen)}
+      left={table.xs[cell.column]} top={table.ys[cell.row === 0 ? cell.row + cell.rows : cell.row]} mark={format} link={addLink} back={() => field.current?.focus({ preventScroll: true })}/>}
   </div>;
 }
