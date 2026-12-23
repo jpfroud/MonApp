@@ -1,4 +1,4 @@
-import { rotateShapePoint } from '../server/shape-rotation.mjs';
+import { rotatedShapeBounds, rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { AreaScene, AreaUnit } from './frame-layout';
 import type { BoardObject, Point } from './model';
 
@@ -68,12 +68,36 @@ export function withTableContents(scene: AreaScene, selection: readonly BoardObj
   return [...scene.objects.values()].filter(object => ids.has(object.id));
 }
 
-/** Niveau où remettre un tableau supprimé sans ses objets : recréé après eux, il passerait devant. */
-export function layersUnderContents(scene: AreaScene, removed: ReadonlySet<string>): ReadonlyMap<string, number> {
-  const layers = new Map<string, number>();
+/**
+ * Tableaux supprimés sans leurs objets : recréés après eux, ils passeraient devant. Chacun revient un niveau plus bas ou, si un objet du
+ * dessous le cacherait alors, à son niveau : ce sont ses objets qui remontent.
+ */
+export function layersUnderContents(scene: AreaScene, removed: ReadonlySet<string>) {
+  const layers = new Map<string, number>(), raised: string[] = [];
   for (const [id, units] of tableContents(scene)) {
     const kept = removed.has(id) ? units.flatMap(unit => unit.members.filter(member => !removed.has(member.id))) : [];
-    if (kept.length) layers.set(id, Math.min(scene.objects.get(id)!.layer ?? 0, Math.min(...kept.map(member => member.layer ?? 0)) - 1));
+    if (!kept.length) continue;
+    const table = scene.objects.get(id)!, { place } = tablesOf(scene), box = rotatedShapeBounds(table);
+    const under = Math.min(table.layer ?? 0, Math.min(...kept.map(member => member.layer ?? 0)) - 1);
+    const buried = [...scene.objects.values()].some(object => object !== table && (object.layer ?? 0) > under && above(place, object, table) < 0
+      && object.x < box.x + box.w && object.x + object.w > box.x && object.y < box.y + box.h && object.y + object.h > box.y);
+    if (buried) raised.push(...kept.filter(member => !member.locked).map(member => member.id));
+    else layers.set(id, under);
   }
-  return layers;
+  return { layers, raised };
+}
+
+/** Ces places, et celle de ce qui est posé sur chaque tableau qu’elles déplacent. Un objet qui a déjà sa place la garde. */
+export function carriedPlaces(scene: AreaScene, places: ReadonlyMap<string, Partial<Box>>): ReadonlyMap<string, Partial<Box>> {
+  const contents = tableContents(scene);
+  const carried = new Map(places);
+  for (const [id, place] of places) {
+    const table = scene.objects.get(id);
+    const dx = (place.x ?? table?.x ?? 0) - (table?.x ?? 0), dy = (place.y ?? table?.y ?? 0) - (table?.y ?? 0);
+    if (!dx && !dy) continue;
+    for (const unit of contents.get(id) ?? []) for (const object of unit.objects) {
+      if (!carried.has(object.id)) carried.set(object.id, { x: object.x + dx, y: object.y + dy });
+    }
+  }
+  return carried.size === places.size ? places : carried;
 }

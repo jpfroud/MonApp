@@ -108,7 +108,7 @@ import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-ce
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
-import { tableContents, tablePoint, tableUnder } from './table-contents';
+import { carriedPlaces, tableContents, tablePoint, tableUnder } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
 import { restingField } from './typing/typed-keys';
@@ -7418,8 +7418,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function sendPlaces(places: NonNullable<Parameters<typeof areaUpdates>[2]>, send: () => void) {
     const { onOperation, onOperations, onInteractionError } = current.current;
     const areas = areaGesturesActive() ? currentAreas() : undefined;
+    const asked = places;
+    if (areas && current.current.tableContents) places = carriedPlaces(areas, places);
     const drop = areas && placedBoardMembers(areas, places);
-    if (areas && drop?.parents.size) {
+    if (areas && drop && (drop.parents.size || places !== asked)) {
       const updates = areaUpdates(areas.objects, drop.parents, places);
       if (!updates.ok) return onInteractionError?.(updates.error.message);
       const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
@@ -7446,7 +7448,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!areaGesturesActive()) return false;
     return withReceived(() => {
       const places = spacedPlaces(axis, gap, ids);
-      return Boolean(places && placedBoardMembers(currentAreas(), places).parents.size);
+      return Boolean(places && (placedBoardMembers(currentAreas(), places).parents.size || current.current.tableContents && carriedPlaces(currentAreas(), places) !== places));
     });
   }
 
@@ -9388,6 +9390,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Nouvelle taille de plusieurs objets, en une seule annulation. */
   function scaleSelection({ objects, stickyRevision: observedRevision }: SelectionScale, places: ReturnType<typeof scaledSelection>) {
+    if (current.current.tableContents && areaGesturesActive() && objects.some(({ id }) =>
+      tableContents(currentAreas()).get(id)?.some(unit => unit.objects.some(object => !places.has(object.id))))) {
+      current.current.onInteractionError?.('Un tableau qui porte des objets change de taille seul, ou avec tous ses objets sélectionnés.');
+      current.current.onMoveFinished?.();
+      return;
+    }
     if (objects.every(({ id, w, h }) => places.get(id)!.w === w && places.get(id)!.h === h)) return;
     if (observedRevision === undefined) return scaleSeparately(places);
     sendPlaces(places, () => { current.current.onOperations?.(objects.map((object): BoardOperation => {

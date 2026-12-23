@@ -190,23 +190,27 @@ const sizeOf = async board => { const { objects } = await board.archive(); const
 const boxOf = async (board, name) => { const { objects } = await board.archive(); const { x, y, w, h } = objects.find(({ text }) => text === name); return { x, y, w, h }; };
 
 test('un objet lâché dans une cellule l’éclaire et l’agrandit ; une seule annulation le rend', async ({ page }) => {
-  const board = await areaBoard(page, { objects: [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Voisin', -80, -240, 80, 80), item('sticky', 'Idée', 300, -250, 160, 160)] }, view);
+  const board = await areaBoard(page, { objects: [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Voisin', -80, -240, 80, 80), item('sticky', 'Dessous', -80, 0, 80, 80), item('sticky', 'Idée', 300, -250, 160, 160)] }, view);
   await page.keyboard.press('Escape');
   await page.mouse.move(...await board.point({ x: 380, y: -100 }));
   await page.mouse.down();
   await page.mouse.move(...await board.point({ x: 100, y: -120 }), { steps: 5 });
   await page.mouse.move(...await board.point({ x: -200, y: -60 }), { steps: 5 });
   await shot(page, 'cellule-eclairee');
+  const start = await places(board);
   await page.mouse.up();
   // La ligne du milieu grandit autour du post-it, à 8 unités de ses bords.
   await expect.poll(() => sizeOf(board)).toEqual([600, 120 + 176 + 120]);
   await expect.poll(() => boxOf(board, 'Idée').then(({ y }) => y)).toBe(-250 + 120 + 8);
   await shot(page, 'cellule-agrandie');
+  const seated = await places(board);
+  expect(seated.Dessous).toEqual([-80, 56]);
   await board.undo();
-  await expect.poll(async () => (await places(board)).Idée).toEqual([300, -250]);
-  expect((await places(board)).Voisin).toEqual([-80, -240]);
+  await expect.poll(() => places(board)).toEqual(start);
+  expect(await sizeOf(board)).toEqual([600, 360]);
   await board.redo();
-  await expect.poll(async () => (await places(board)).Idée[0]).toBeLessThan(0);
+  await expect.poll(() => places(board)).toEqual(seated);
+  expect(await sizeOf(board)).toEqual([600, 416]);
 });
 
 test('un post-it s’ajoute dans la cellule choisie, par la barre, le clic droit ou Alt+double-clic', async ({ page }) => {
@@ -238,4 +242,90 @@ test('un post-it s’ajoute dans la cellule choisie, par la barre, le clic droit
   await expect.poll(async () => (await notes()).map(({ text }) => text).sort()).toEqual(['Alt', 'Barre', 'Menu']);
   expect((await boxOf(board, 'Barre')).x).toBeGreaterThan(-100);
   await shot(page, 'cellules-garnies');
+});
+
+test('aligner un tableau emporte son contenu', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [tableOf(-400, -200, grid(2, 2)), item('sticky', 'Idée', -380, -190, 80, 80), item('rect', 'Repère', -500, 150, 100, 60)] }, view);
+  const start = await places(board);
+  await page.mouse.click(...await board.point({ x: -100, y: -20 }));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...await board.point({ x: -450, y: 180 }));
+  await page.keyboard.up('Shift');
+  await page.getByRole('button', { name: 'Aligner la sélection', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aligner à gauche', exact: true }).or(page.getByRole('button', { name: 'Aligner à gauche', exact: true })).click();
+  await expect.poll(() => places(board)).toEqual({ ...start, Tableau: [-500, -200], Idée: [-480, -190] });
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+});
+
+test('à deux : un objet arrivé entre-temps se redemande, et une annulation refusée ne bloque pas les précédentes', async ({ page, request, baseURL }) => {
+  const objects = filled().filter(({ text: name }) => name !== 'Fixe');
+  const board = await areaBoard(page, { objects }, view);
+  const guest = await board.guest(request, baseURL);
+  await page.keyboard.press('Escape');
+  await cellCommand(page, board, { x: -330, y: -180 }, 'Supprimer la ligne');
+  const dialog = page.getByRole('dialog', { name: 'Supprimer cette ligne ?' });
+  await expect(dialog).toBeVisible();
+  await guest.change({ kind: 'create', object: item('sticky', 'Arrivé', -80, -240, 80, 80) });
+  await expect.poll(async () => (await places(board)).Arrivé).toEqual([-80, -240]);
+  await dialog.getByRole('button', { name: 'Ligne et son contenu' }).click();
+  await expect(dialog).toBeVisible();
+  expect((await places(board)).Haut).toEqual([-480, -240]);
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+
+  const start = await places(board);
+  await drag(page, board, { x: -250, y: -60 }, { x: -230, y: -60 });
+  await expect.poll(async () => (await places(board)).Milieu).toEqual([-260, -110]);
+  await page.keyboard.press('Escape');
+  await cellCommand(page, board, { x: -30, y: -30 }, 'Insérer une ligne au-dessous');
+  await expect.poll(async () => (await places(board)).Bas[1]).toBeGreaterThan(10);
+  const table = (await board.archive()).objects.find(({ type }) => type === 'table');
+  await guest.change({ kind: 'update', objectId: table.id, patch: { text: table.text.replace('""', '"Relu"') }, expectedText: table.text });
+  await expect.poll(async () => (await board.archive()).objects.find(({ type }) => type === 'table').text).toContain('Relu');
+  await board.undo();
+  await expect(page.getByRole('status').or(page.getByRole('alert')).filter({ hasText: /./ }).first()).toBeVisible();
+  await board.undo();
+  await expect.poll(async () => (await places(board)).Milieu).toEqual(start.Milieu);
+  expect((await board.archive()).objects.find(({ type }) => type === 'table').text).toContain('Relu');
+  guest.close();
+});
+
+test('un tableau posé sur un fond, supprimé seul puis rendu, reste entre le fond et ses objets', async ({ page }) => {
+  const board = await areaBoard(page, { objects: [item('rect', 'Fond', -600, -300, 700, 500), tableOf(-500, -200, grid(2, 2)), item('sticky', 'Idée', -480, -190, 80, 80)] }, view);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await board.point({ x: -200, y: -10 }));
+  await page.keyboard.press('Delete');
+  await page.getByRole('dialog').getByRole('button', { name: 'Tableau seul' }).click();
+  await expect.poll(async () => Object.keys(await places(board)).sort()).toEqual(['Fond', 'Idée']);
+  await board.undo();
+  const order = async () => (await board.archive()).objects.map((object, index) => [object.type, object.layer ?? 0, index]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([type]) => type);
+  await expect.poll(order).toEqual(['rect', 'table', 'sticky']);
+  await shot(page, 'fond');
+});
+
+test.describe('sur téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('la commande de cellule et la fenêtre de suppression tiennent dans l’écran', async ({ page }) => {
+    const board = await areaBoard(page, { objects: [tableOf(-150, -200, grid(2, 1)), item('sticky', 'Idée', -90, -190, 100, 100)] }, view);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...await board.point({ x: -50, y: -20 }));
+    await page.mouse.click(...await board.point({ x: -50, y: -20 }));
+    const add = page.getByRole('button', { name: 'Ajouter un post-it dans la cellule', exact: true });
+    await add.scrollIntoViewIfNeeded();
+    await shot(page, 'telephone-barre');
+    await add.click();
+    await page.keyboard.type('Second');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await board.contents()).map(([name]) => name).sort()).toEqual(['Idée', 'Second', 'Tableau']);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...await board.point({ x: 40, y: -190 }));
+    await page.keyboard.press('Delete');
+    const dialog = page.getByRole('dialog', { name: 'Supprimer ce tableau ?' });
+    await expect(dialog).toBeVisible();
+    const box = await dialog.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await shot(page, 'telephone-fenetre');
+  });
 });
