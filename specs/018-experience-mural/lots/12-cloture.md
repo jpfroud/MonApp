@@ -27,6 +27,7 @@ Faite le 23 décembre 2026, avant le reste du lot, sur les corrections que perso
 | Invitation dans une cellule ouverte sans avertissement | Même fenêtre que depuis une carte |
 | Image démesurée, SVG et Draw.io piégés | Refus sur le contenu, lecture en une passe |
 | Trois contournements de ces corrections, trouvés à leur relecture : journal des invitations effacé, nœud supprimé puis recréé ailleurs, commentaires de présentation | Fermés, chacun avec son essai |
+| Pendant une manche privée, un texte écrit dans une grille liée, dans des sous-titres ou par la révélation d’une zone préparée paraissait aux autres | Refusés au serveur jusqu’à la fin de la manche |
 
 **Décisions prises en autonomie.** Limites de TM-071. Une carte déjà plus profonde que 200 niveaux s’ouvre et s’annule, sans nœud neuf au bout. Une image trop grande déjà enregistrée garde sa place, vide. Elle se supprime seule, mais ne se copie ni ne se rétablit. Un retrait ferme aussi les invitations de membre dont le journal ne dit plus l’auteur.
 

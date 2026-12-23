@@ -87,3 +87,5 @@ TM-071. Exécuté localement le 2026-12-23, serveur et base jetables. [Charge d�
 Seconde relecture de sécurité (TM-048, TM-065). Exécuté localement le 2026-12-23. [Texte repris en manche sans auteurs](../../tests/browser/private-workshop.spec.mjs), [retraits](../../tests/product/removal-leaves-nothing.test.mjs), [aperçu d’un retrait](../../tests/product/member-handover.test.mjs) et [invitation dans une cellule](../../tests/browser/table-rich-cell.spec.mjs) : chaque essai échouait avant sa correction.
 
 TM-059 et TM-071, lot 34, relus dans le code le 2026-12-23. [Plan](../../tests/product/presentation-outline.test.mjs) : masquer un croquis est refusé, réponse 409, le plan ne change pas. [Rotation d’un bloc](../../tests/product/turn-batch.test.mjs) : 512 Kio au plus pour une rotation, 128 Kio pour un autre déplacement ; un trait verrouillé arrête tout le lot.
+
+TM-048, chemins de côté. Exécuté localement le 2026-12-23. [Grille liée, sous-titres et zone préparée](../../tests/product/private-side-doors.test.mjs) : refusés pendant une manche, rien n’est perdu, tout repasse après. Les trois passaient avant la correction.
