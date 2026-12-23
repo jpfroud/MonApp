@@ -3876,7 +3876,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!table || !view) return;
     // Dans le repère du tableau, que sa vue suit même tournée.
     const x = tablePoint(table, point).x - table.x + view.scrollLeft;
-    return [...view.querySelectorAll<HTMLElement>('[data-lane]')].find(lane => x >= lane.offsetLeft && x <= lane.offsetLeft + lane.offsetWidth);
+    // Entre deux colonnes, la plus proche.
+    const away = (lane: HTMLElement) => Math.max(lane.offsetLeft - x, x - lane.offsetLeft - lane.offsetWidth, 0);
+    return [...view.querySelectorAll<HTMLElement>('[data-lane]')].sort((first, second) => away(first) - away(second))[0];
   }
 
   /** Tableau montré en colonnes sous ce point de l’écran. */

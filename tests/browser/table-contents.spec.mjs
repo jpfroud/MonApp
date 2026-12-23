@@ -250,6 +250,29 @@ test('un post-it plus ancien que le tableau passe devant lui, seul ou à plusieu
   await board.undo();
   await expect.poll(() => places(board)).toEqual(start);
   await expect.poll(layers).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+  // Un autre geste glissé avant la réponse : chaque annulation ne défait que le sien, puis tout se rétablit.
+  await drag(page, board, { x: 340, y: -60 }, { x: -240, y: -60 });
+  await drag(page, board, { x: 340, y: -210 }, { x: 340, y: 190 });
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 1, Trois: 1 });
+  await expect.poll(async () => (await places(board)).Un).not.toEqual(start.Un);
+  const both = await places(board);
+  await board.undo();
+  await expect.poll(async () => (await places(board)).Un).toEqual(start.Un);
+  expect((await places(board)).Deux).toEqual(both.Deux);
+  expect(await layers()).toEqual({ Un: 0, Deux: 1, Trois: 1 });
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 0, Trois: 0 });
+  await board.redo();
+  await expect.poll(async () => (await places(board)).Deux).toEqual(both.Deux);
+  await expect.poll(layers).toEqual({ Un: 0, Deux: 1, Trois: 1 });
+  await board.undo();
+  await expect.poll(() => places(board)).toEqual(start);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await board.point({ x: 340, y: -60 }));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...await board.point({ x: 440, y: -60 }));
+  await page.keyboard.up('Shift');
   // Annulé aussitôt lâché, avant toute réponse : rien ne remonte après coup.
   await drag(page, board, { x: 340, y: -60 }, { x: -240, y: -60 });
   await page.keyboard.press('ControlOrMeta+z');
