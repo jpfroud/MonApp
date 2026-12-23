@@ -43,7 +43,7 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
   return <div className="board-bar draw-bar" role="toolbar" aria-label="Outils de dessin">
     <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} disabled={!history.canUndo} awaited={history.awaited} onClick={history.undo}/>
     <BarButton label="Rétablir (Ctrl+Maj+Z)" icon={<Redo2 size={19} aria-hidden="true"/>} disabled={!history.canRedo} awaited={history.awaited} onClick={history.redo}/>
-    <span className="board-bar__divider"/>
+    <span className="board-bar__divider draw-bar__break"/>
     {drawingTools.filter(({ id }) => pens || id === 'eraser').map(({ id, label, icon }) =>
       <BarButton key={id} label={label} icon={icon} active={tool === id} onClick={() => choose(id)}/>)}
     {tool !== 'eraser' && <>
@@ -53,8 +53,8 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
       {settings('color', 'Couleur du tracé', <span className="draw-bar__color" style={{ backgroundColor: color, opacity }} aria-hidden="true"/>)}
       {assisted && tool === 'pen' && settings('options', 'Réglages du dessin', <Settings size={19} aria-hidden="true"/>)}
     </>}
-    <span className="board-bar__divider"/>
-    <button type="button" className="button button-primary" onClick={done}>Terminer le dessin</button>
+    <span className="board-bar__divider draw-bar__end"/>
+    <button type="button" className="button button-primary draw-bar__done" aria-label="Terminer le dessin" onClick={done}><span>Terminer<span className="draw-bar__long"> le dessin</span></span></button>
 
     {open?.settings === 'width' && <Popover anchor={open.anchor} label="Épaisseur du tracé" className="draw-popover" close={close}>
       <div className="draw-popover__heading"><label htmlFor={widthId}>Épaisseur</label><output htmlFor={widthId}>{widthText}</output></div>

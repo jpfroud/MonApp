@@ -96,7 +96,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, kind = '', locked = false, request, focusCanvas, queue, settled, untouched, children }: {
+export default function ObjectBar({ label, description, owner, kind = '', locked = false, request, focusCanvas, queue, settled, untouched, pinned, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
@@ -112,6 +112,8 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   queue?: CommandQueue;
   settled?: Bar['settled'];
   untouched?: Bar['untouched'];
+  /** Commandes qui restent visibles à droite quand les autres défilent. */
+  pinned?: ReactNode;
   children: ReactNode;
 }) {
   const editing = useContext(TextEditingContext);
@@ -218,13 +220,21 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
     // Les infobulles débordent de la barre : elle ne défile que si la place manque réellement.
     const measure = () => {
       const available = bar.current?.parentElement?.clientWidth ?? 0;
+      const hidden = element.scrollWidth - element.clientWidth;
       setScrolls(element.scrollWidth > Math.ceil(element.clientWidth) + 1 && available > 0);
+      // Le bord s’estompe du côté où il reste des commandes à découvrir.
+      element.toggleAttribute('data-more-before', element.scrollLeft > 2);
+      element.toggleAttribute('data-more-after', element.scrollLeft < hidden - 2);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    element.addEventListener('scroll', measure, { passive: true });
     measure();
-    return () => observer.disconnect();
-  }, [children]);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', measure);
+    };
+  }, [children, pinned]);
 
   return <BarContext value={context}>
     <div ref={bar} className="object-bar" role="group" aria-label={label} aria-description={description} aria-busy={commands.waiting || undefined}
@@ -250,7 +260,10 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
           leave();
         }
       }}>
-      <div ref={row} className="object-bar__row" data-scrolls={scrolls || undefined}>{children}</div>
+      <div className="object-bar__line">
+        <div ref={row} className="object-bar__row" data-scrolls={scrolls || undefined}>{children}</div>
+        {pinned && <div className="object-bar__pinned">{pinned}</div>}
+      </div>
       <div ref={setHost} className="object-bar__panels"/>
     </div>
   </BarContext>;

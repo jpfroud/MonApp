@@ -248,8 +248,8 @@ export async function canvasStage(page) {
 }
 
 /** Trait au doigt : Playwright n’a pas de glisser tactile, donc les mêmes événements partent vers le canevas, quel que soit le moteur. */
-export async function fingerStroke(page, from, to) {
-  await page.getByTestId('board-canvas').evaluate((surface, { from, to }) => {
+export async function fingerStroke(page, from, to, pointerType = 'touch') {
+  await page.getByTestId('board-canvas').evaluate((surface, { from, to, pointerType }) => {
     const { left, top, width, height } = surface.getBoundingClientRect();
     const captures = new Set();
     const own = ['setPointerCapture', 'hasPointerCapture', 'releasePointerCapture'];
@@ -260,12 +260,12 @@ export async function fingerStroke(page, from, to) {
     for (let step = 0; step <= steps + 1; step++) {
       const progress = Math.min(step, steps) / steps;
       const type = step === 0 ? 'pointerdown' : step > steps ? 'pointerup' : 'pointermove';
-      surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 71, pointerType: 'touch', isPrimary: true,
+      surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: pointerType === 'pen' ? 72 : 71, pointerType, isPrimary: true,
         button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, pressure: type === 'pointerup' ? 0 : 0.5,
         clientX: left + width / 2 + from[0] + (to[0] - from[0]) * progress, clientY: top + height / 2 + from[1] + (to[1] - from[1]) * progress }));
     }
     for (const name of own) delete surface[name];
-  }, { from, to });
+  }, { from, to, pointerType });
 }
 
 /** Commande de la barre d’outils, la même que celle des membres. */

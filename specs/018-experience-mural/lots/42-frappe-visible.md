@@ -26,4 +26,36 @@
 
 **Vérifier.** Deux puis trois navigateurs, éditeur, lecteur, connexion lente ou coupée. Point 1 : post-it, texte, forme, texte en gras, cellule, note supprimée ou verrouillée pendant la saisie, droit retiré, saisie finie hors ligne puis reconnexion ; aucun mot perdu sans message. Point 5 : frappe au moment exact du lancement, contrôlée sur le réseau et pas seulement à l’écran, avec une connexion très lente. Curseur masqué. Un navigateur resté sur la version précédente. Accents et saisie composée. Un lecteur d’écran n’annonce pas l’aperçu. Relecture par `enterprise-reviewer` et `enterprise-security-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat, point 1 (23 décembre 2026).** Les points 2 à 6 ne sont pas commencés.
+
+- Deux personnes qui écrivent dans le même post-it, bloc de texte ou forme gardent chacune leurs mots : « Idées nouvelles » enregistré pendant que l’autre tape « Idées anciennes » donne « Idées nouvelles anciennes », avec un message. Dans une note vide, chaque texte prend sa ligne.
+- Deux changements du même mot, ou un texte effacé par l’un et complété par l’autre : le premier enregistré reste, le second revient à son auteur dans la fenêtre « Texte non ajouté ».
+- Un texte fini hors ligne se réunit au retour du réseau, même après un rechargement de la page.
+- « Annuler » ne retire que ses propres mots. Si l’autre a complété le texte depuis, rien ne change et un message le dit.
+
+- Droit d’écriture ou accès au tableau retiré : un texte encore ouvert, déjà fini hors ligne ou en cours d’envoi revient à son auteur, même en gras. La fenêtre s’affiche aussi sur l’écran « Vous n’avez plus accès à ce tableau. ».
+
+**Dans le code.** Le navigateur envoie toujours le texte de départ (`expectedText`, `stopEditing`). Sur un refus `text_changed`, `reviseText` (`src/App.tsx`) reprend aussi ce que la personne a tapé ensuite sur le même objet, réunit avec `src/text-edit-merge.ts` et renvoie sous un nouvel identifiant, trois fois au plus.
+
+**Décisions prises en autonomie, point 1.**
+- Un texte refusé revient dans la fenêtre du lot 24. Écarté : garder le champ ouvert avec « Copier mon texte ». Un refus peut arriver longtemps après, le champ fermé ou un autre ouvert ; une seule fenêtre couvre tous les cas.
+- Deux moitiés d’un même mot ne se réunissent jamais. Écarté : réunir lettre par lettre, qui fabrique des mots que personne n’a écrits.
+- Un texte mis en forme garde son fonctionnement : champ ouvert, brouillon à copier. Écarté : réunir aussi le gras et les couleurs.
+- Le message de `text_changed` sur le serveur reste : seul « Rechercher et remplacer » l’affiche désormais.
+
+**Contrôles, point 1.** Sur le code fusionné avec le lot 30 : types et construction réussis ; suite produit, 2 715 réussis, 0 échec, 63 sans objet ici ; `typing-together` (15 scénarios à deux navigateurs) et `private-workshop` (13), réussis sous les trois moteurs. Avant cette fusion, sous Chromium : 12 fichiers voisins réussis, et `typing-together` à `SLOW=250` pour les scénarios d’alors ; les deux derniers, sur l’accès supprimé, n’y ont pas été joués. Relecture par `enterprise-security-reviewer` : un constat bloquant, trois importants et deux mineurs, tous corrigés ; les corrections n’ont pas été relues.
+
+**Écarts du point 1.**
+- Carte modifiée hors ligne après le déplacement de son groupe : la correction est faite, sans essai dédié.
+- Texte fini hors ligne, page fermée, puis droit retiré avant la réouverture : le brouillon reste sur l’appareil et rien ne le dit. Lu dans le code, pas essayé.
+- Droit retiré juste après un envoi : un texte enregistré dont la réponse n’est pas arrivée peut être annoncé « non enregistré ».
+
+**Reprise, points 2 à 6.** Rien n’est écrit. Prochaine action : le fichier serveur des aperçus et ses essais de refus, avant toute interface.
+
+- **Message à part**, à côté du chat de curseur dans `server/live.mjs` : `receiveCursorChat`, `flushPresence` (toutes les 100 ms), `detach`, `publishPrivateWorkshop`, `refreshMembers`, `sendCursorChatPolicy` pour l’`epoch`. Jamais une opération de scène : le refus `text_private_workshop` du lot 30 ne le couvre donc pas.
+- **Manche privée** : refuser à la réception et contrôler encore à l’envoi, effacer au lancement. Essai exigé par la session parente, lu sur le réseau des autres : animateur, visiteur, reconnexion, manche lancée au milieu d’une frappe.
+- **Objet masqué** : une étape masquée est un rideau, son contenu part quand même vers les membres ; l’aperçu, lui, ne doit pas partir. `hides(boardId, objectId)` de `server/outline-covers.mjs` répond déjà. À relire à l’envoi, car le rideau peut tomber pendant la frappe. Cette lecture parcourt les étapes masquées : la mesurer avec 30 personnes qui écrivent.
+- **Curseurs masqués** : `followControl.cursorHidden(client)`.
+- **Charge** : `send(client, message, true)` saute déjà un destinataire lent au-delà de 256 Ko en attente, mais un effacement sauté doit être renvoyé. Une connexion est coupée au-delà de 120 messages par seconde, présence comprise. `scripts/load.mjs` n’a pas de frappe : mesurer avant, puis après, 120 personnes dont 30 qui écrivent.
+- **Côté page** : envoi depuis `updateEdit` (`src/Canvas.tsx`). « Avant » reste le texte enregistré pour `carryPrivateWriting` et `expectedText` : l’aperçu ne modifie jamais l’objet.
+- Relecture finale par `enterprise-security-reviewer`, sur les points 2 à 6 et les corrections du point 1.

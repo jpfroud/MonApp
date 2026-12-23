@@ -30,10 +30,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | livré ; restes en cours |
-| [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | points 1 à 4 livrés ; point 5 en cours |
-| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, sauf le canevas borné, en cours |
+| [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | livré, écarts dans la fiche |
+| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, écarts dans la fiche |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
-| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | en cours |
+| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | point 1 livré ; points 2 à 6 en cours |
 | [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | point 1 livré ; points 2 à 8 en cours |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
@@ -41,13 +41,13 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | livré, écarts dans la fiche |
 | [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | livré, écarts dans la fiche |
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
-| [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | en cours |
+| [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | livré, écarts dans la fiche |
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | en cours |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | à faire |
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | à faire |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
-| [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | à faire |
+| [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | en cours |
 | [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | à faire |
 | [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | à faire |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | à faire, puis arrêt pour la recette du propriétaire |
@@ -110,7 +110,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T46 Tableaux : tailles, saisie, mise en forme par cellule et place de la copie (voir la fiche)
 - [x] T47 Déplacer, dupliquer, aligner avec repères
 - [ ] T48 Fenêtre Actions
-- [ ] T49 Téléphone et tablette
+- [x] T49 Téléphone et tablette
 - [x] T50 Coller et déposer images et textes
 - [ ] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin

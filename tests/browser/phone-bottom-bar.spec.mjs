@@ -119,6 +119,7 @@ for (const width of [320, 390, 430]) {
 
     const chooser = page.waitForEvent('filechooser');
     await button(toolbar(page), 'Photo').tap();
+    await page.getByRole('menuitem', { name: 'Choisir des photos', exact: true }).tap();
     await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pixel });
     await expect.poll(async () => (await objects()).map(({ type }) => type)).toEqual(['pen', 'image']);
   });
