@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { wheelGesture } from '../../src/wheel-device.ts';
+import { isPinch, wheelGesture, wheelNotches } from '../../src/wheel-device.ts';
 
 const step = (deltaY, fields = {}) => ({ deltaMode: 0, deltaX: 0, deltaY, timeStamp: 1000, ...fields });
 const device = (...args) => wheelGesture(...args).device;
@@ -27,4 +27,22 @@ test('one gesture keeps its device while a new gesture is judged again', () => {
   const flick = wheelGesture(step(140, { wheelDeltaY: -420, timeStamp: 1100 }), start);
   assert.deepEqual(flick, { device: 'trackpad', at: 1100 });
   assert.equal(device(step(140, { wheelDeltaY: -120, timeStamp: 2000 }), flick), 'mouse');
+});
+
+test('a notch counts once whatever the page zoom, and a fine wheel counts its share', () => {
+  assert.equal(wheelNotches(step(100, { wheelDeltaY: -120 })), 1);
+  assert.equal(wheelNotches(step(66.666, { wheelDeltaY: -120 })), 1, 'page à 150 %');
+  assert.equal(wheelNotches(step(-40, { wheelDeltaY: 120 })), -1, 'page à 250 %');
+  assert.equal(wheelNotches(step(3, { deltaMode: 1 })), 1, 'Firefox');
+  assert.equal(wheelNotches(step(-1, { deltaMode: 2 })), -2, 'une page entière');
+  assert.equal(wheelNotches(step(12.5, { wheelDeltaY: -15 })), 0.125, 'molette à haute résolution');
+});
+
+test('a pinch is told from a notch turned with Control', () => {
+  assert.equal(isPinch(step(4.2, { wheelDeltaY: -120 })), true, 'pincement annoncé comme un cran par Chromium');
+  assert.equal(isPinch(step(60)), true, 'défilement rapide avec une touche');
+  assert.equal(isPinch(step(100, { wheelDeltaY: -120 })), false);
+  assert.equal(isPinch(step(66.666, { wheelDeltaY: -120 }), 1.5), false, 'page à 150 %');
+  assert.equal(isPinch(step(40, { wheelDeltaY: -120 }), 2.5), false, 'page à 250 %');
+  assert.equal(isPinch(step(3, { deltaMode: 1 })), false, 'Firefox');
 });

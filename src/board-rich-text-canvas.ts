@@ -8,6 +8,7 @@ import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontF
 import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
+import { drawLineMark, remember, writesText } from './distant-text.ts';
 import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
 import { fitStickyTextSize, stickyTextBox, stickyTextFont, stickyTextLayout, stickyTextLeading,
   wrapsBetweenCharacters } from './sticky-text-layout.ts';
@@ -232,11 +233,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   const layout = { source, lines: placed, overflows: sticky && wrapping?.complete === false, size, leading, ascent, descent, align: base.textAlign, fallback, listWidths, markerStyle,
     offset: (sticky ? wrapping?.complete : centersShapeLabel(object)) ? Math.max(0, (box.height - placed.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2 };
-  if (!last && layouts.size >= 256) {
-    const oldest = layouts.keys().next().value;
-    if (oldest !== undefined) layouts.delete(oldest);
-  }
-  layouts.set(object.id, { format, key, layout });
+  remember(layouts, object.id, { format, key, layout }, 4096);
   return layout;
 }
 
@@ -406,7 +403,8 @@ export function moveRichCanvasCaret(layout: RichCanvasTextLayout, box: Box, offs
   return { offset: offsetInLine(layout, box, index, x), goal: x };
 }
 
-function richCanvasTextVisible(object: BoardObject, layout: Layout, zoom: number) {
+/** Un lien trop petit pour être lu ne s’ouvre pas. */
+function richCanvasLinksReachable(object: BoardObject, layout: Layout, zoom: number) {
   return layout.size * zoom >= (object.type === 'sticky' ? 4 : 7) && layout.lines.length > 0;
 }
 
@@ -419,7 +417,7 @@ export function readRichCanvasTextLinkRegions(object: BoardObject, text: string,
   const links = boardRichTextLinks(text, format);
   if (!links.length) return [];
   const layout = readRichCanvasTextLayout(object, text, format, box, ink);
-  if (!layout || !richCanvasTextVisible(object, layout, zoom)) return [];
+  if (!layout || !richCanvasLinksReachable(object, layout, zoom)) return [];
 
   const regions: RichCanvasTextLinkRegion[] = [];
   let index = 0;
@@ -443,7 +441,18 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
   const layout = readRichCanvasTextLayout(object, text, format, box, ink);
   if (!layout) return false;
   const sticky = object.type === 'sticky';
-  if (!richCanvasTextVisible(object, layout, zoom)) return true;
+  if (!layout.lines.length) return true;
+  if (!writesText(layout.size, zoom)) {
+    for (const [index, line] of layout.lines.entries()) {
+      const { left, top } = lineBox(layout, box, index);
+      for (const { x, width, style } of line.segments) {
+        context.fillStyle = style.color;
+        drawLineMark(context, left + x, top + layout.baseline, Math.min(width, box.x + box.width - left - x), layout.size);
+      }
+    }
+    if (layout.overflows) fadeLongText(context, box, layout.lines.length, layout.leading, objectBodyFill(object));
+    return true;
+  }
   const fallback = sticky ? stickyTextFont : boardFont;
   context.save();
   context.beginPath();
