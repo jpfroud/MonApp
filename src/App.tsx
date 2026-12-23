@@ -136,7 +136,7 @@ import type { ClusterMode, NoteClusterInput, NoteClusterPreview, NoteColorCluste
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination from './ObjectDestination';
 import { LinkCardTitle, LinkWarningDialog, ObjectLinkButtons, useCanevifCards } from './links/ObjectLinks';
-import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText, withoutSecretLinks } from './links/link-card.ts';
+import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, maskedInvitationNotice, readLinkCard, relinkedCardText, withoutSecretLinks } from './links/link-card.ts';
 import { linkOpening, openHere, OpenLinkContext, openWindow, type LinkWarning } from './links/open-link';
 import { pastedWebAddress } from './links/web-address.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
@@ -325,7 +325,6 @@ type BoardContext = CanvasContextRequest & {
   invalidated?: boolean;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
-const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule pour en faire une carte.';
 type ExternalPasteDraft = { masked?: boolean; styled?: boolean; images?: readonly File[]; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
 type CanvasModule = typeof import('./Canvas');
 

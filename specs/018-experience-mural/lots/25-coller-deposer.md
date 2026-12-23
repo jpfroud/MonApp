@@ -31,13 +31,18 @@
 
 **Vérifier.** Copier vers un éditeur de texte, un tableur, un traitement de texte, entre deux onglets et trois navigateurs ; texte qui commence par `=`. Première image lâchée, collée ou choisie, à trois zooms. GIF : 1, 20 et 50 visibles, fluidité mesurée. SVG piégé : script, image extérieure, taille énorme. Recadrer une image tournée ou verrouillée ; retrouver l’image entière. Clavier, 390 px. Relecture par `enterprise-reviewer`, et `enterprise-security-reviewer` pour les points 2, 7 et 9.
 
-**Résultat.** Partiel, 23 décembre 2026 : points 1, 2, 3 et 7, et couleurs des étiquettes. T50 reste ouverte.
+**Résultat.** Les neuf points sont livrés (23 décembre 2026).
 
 - Première image lâchée, collée ou choisie : elle reste où on la pose, la vue ne bouge pas. Même règle pour un visiteur, sans essai navigateur.
 - Jusqu’à six images ensemble, côte à côte, une seule annulation. Deux collages de suite se décalent de 28 px.
 - Ctrl+C, « Copier » et « Couper » donnent du texte lisible aux autres logiciels. Les objets se retrouvent dans un autre tableau, avec la couleur de leurs étiquettes. « Copier le texte » vaut aussi pour un tableau, une zone et une carte.
 - SVG, en fichier ou en code, converti en image de 1 400 px. ICO accepté. HEIC si le navigateur le lit, sinon un message propose le JPEG.
-- Code : `src/clipboard-exchange.ts`, `src/image-formats.ts`. Serveur et schéma inchangés.
+- Recadrage sur l’image même : poignées, partie retirée en transparence, `Maj` pour les proportions, flèches au clavier, `Entrée` ou clic dehors pour valider, `Échap` pour annuler.
+- Double-clic sur une image sans lien : elle s’ouvre en grand. Un crayon paraît au survol d’une légende.
+- GIF : il bouge, chacun l’arrête pour soi d’un bouton. Fixe si le système demande moins d’animations, et dans les exports. Trop lourd, première image seule et un message. Les commentaires cachés du fichier sont retirés.
+- « Coller comme image » au clic droit et dans la fenêtre de collage. Texte accepté jusqu’à 256 Ko, avertissement dès 100 Ko, refus avec le poids du collage.
+- Texte de Word, de Google Docs ou Markdown : titres, citations, gras, italique, listes et liens gardés, dans les post-it, les paragraphes et un texte ouvert. Le tableau reste en texte simple.
+- Code : `src/clipboard-exchange.ts`, `src/image-formats.ts`, `src/styled-paste.ts`, `src/images/`. Aucune dépendance. Serveur et schéma inchangés.
 
 **Contrôles.** Parcours nouveau `paste-and-drop` : trois moteurs, sauf le menu « Coller ici », joué sous Chromium seul. Parcours voisins du presse-papiers verts sous Chromium, en partie sous Firefox et WebKit. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-security-reviewer` : aucun bloquant ; un point important (espace insécable altérée au collage) et deux mineurs sur les SVG corrigés, sans seconde relecture. `enterprise-reviewer` n’a pas été lancé.
 
@@ -51,5 +56,25 @@ Essais existants modifiés :
 - Dans un lot, les images se partagent 512 Ko : six photos sont nettement moins fines qu’une photo seule.
 - Non essayé : collage dans Word, Excel ou Google Docs réels, passage d’un navigateur à un autre, fichier ICO, HEIC lisible, téléphone réel.
 - Les images en lot sont refusées en sous-groupe et en mode privé, avec un message.
+- Le gras se distingue mal du texte ordinaire si la police du poste n’a pas de demi-gras : Canevif écrit tout en graisse 550. Vrai aussi du gras saisi à la main.
+- Après un collage mis en forme, « Changer le collage » n’est pas proposé : le serveur ne sait changer que du texte simple. Une annulation, puis un nouveau collage, y remédie.
+- Un objet posé sur un GIF y découpe un rectangle : autour d’un post-it rond, les coins montrent le fond du tableau.
+- 50 images de 300 Ko (15 Mo) laissent le tableau « Hors ligne », GIF ou non. Défaut antérieur, cause non cherchée.
+- « Recadrer » n’est pas proposé pour un GIF, ni pour une image verrouillée ou groupée.
+- Word et Google Docs sont joués avec des copies écrites à la main, pas avec les logiciels.
 
-**Reprise.** Restent les points 4 (recadrer sur place), 5 (crayon de légende, double-clic pour agrandir), 6 (GIF animé), 8 (coller comme image, 256 Ko) et 9 (texte mis en forme). Commencer par 5 puis 8, courts. Le point 9 se branche dans `pasteBoardContent` (`src/App.tsx`), après `readClipboardScene`. Dans un essai, retirer `navigator.clipboard.write` pour lire le code par `writeText`.
+**Fluidité des GIF.** Images par seconde à 1280 × 720, au repos puis en déplacement, sans carte graphique. WebKit sans aucun GIF tient déjà 26 en déplacement.
+
+| GIF visibles | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 1 | 60 / 60 | 60 / 60 | 58 / 26 |
+| 20 | 61 / 60 | 61 / 60 | 53 / 19 |
+| 50 | 61 / 60 | 60 / 58 | 18 / 14 |
+
+**Décisions prises en autonomie.**
+- Le GIF joue dans une image du navigateur, au-dessus du canevas. Écarté : redessiner le tableau à chaque image, plus lourd ; une bibliothèque, dépendance de plus. Retour : retirer `src/images/moving-images.ts` et son appel dans `src/Canvas.tsx`.
+- « Coller comme image » est toujours proposé, avec un message s’il n’y a pas d’image : la page ne peut pas regarder le presse-papiers sans demander l’accord. Retour : retirer la commande.
+- Un texte copié avec son image d’aperçu (Word) se colle en texte. Écarté : l’image, comme avant. Retour : la condition `htmlHoldsText`.
+- `Entrée` sur une image la remplace toujours ; « Voir en grand » et « Remplacer l’image » sont au clic droit. Retour : `onOpenImage`.
+- Les champs en pixels du recadrage disparaissent au profit des poignées et des flèches. Retour : l’ancienne fenêtre, dans l’historique.
+- Dans des paragraphes séparés, une liste numérotée garde ses numéros écrits ; en post-it, puces et numéros tombent.

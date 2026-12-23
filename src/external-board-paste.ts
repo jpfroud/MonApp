@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import { linkCardRows, withoutSecretLinks } from './links/link-card.ts';
 import { pastedWebAddress } from './links/web-address.ts';
+import { kilobytes, pasteSize, pasteWarning } from './paste-size.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
@@ -31,17 +32,6 @@ const lineBreak = /\r\n|[\r\n\u2028\u2029]/u;
 const maxCaption = 120;
 
 export const spreadsheetHtmlLimit = 1024 * 1024;
-const pasteLimit = 256 * 1024;
-const pasteWarning = 100 * 1024;
-
-const kilobytes = (bytes: number) => Math.ceil(bytes / 1024).toLocaleString('fr-FR');
-function pasteSize(text: string) {
-  const size = text.length > pasteLimit ? text.length : new TextEncoder().encode(text).byteLength;
-  if (size > pasteLimit) {
-    throw new Error(`Ce collage pèse ${kilobytes(size)} Ko. Canevif en accepte 256 à la fois : collez-le en plusieurs parties.`);
-  }
-  return size;
-}
 
 function hasSpreadsheetMarker(tag: string, attrs: Map<string, string>) {
   switch (tag) {
@@ -148,7 +138,7 @@ function addressLines(raw: string) {
 /** `styled` porte le même texte avec sa mise en forme : chaque forme proposée garde ce que le tableau sait en tenir. */
 export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'range' }, origin = pageOrigin(),
   styled?: StyledText, support?: StyledSupport): ExternalBoardPaste | undefined {
-  const size = pasteSize(raw);
+  const size = Math.max(pasteSize(raw), styled ? pasteSize(styled.text) : 0);
   if ((!spreadsheet && !styled && !/[\t\r\n\u2028\u2029]/u.test(raw)) || !raw.trim()) return;
   const links = spreadsheet ? undefined : addressLines(raw);
   // Hors d’une carte, une invitation montrerait son jeton à tout lecteur du tableau.

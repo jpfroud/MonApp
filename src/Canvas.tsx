@@ -78,6 +78,7 @@ import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
+import { maskedInvitationNotice, withoutSecretLinks } from './links/link-card';
 import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
@@ -2192,7 +2193,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
   const movingLayer = useRef<HTMLDivElement>(null);
+  const movingControls = useRef<HTMLDivElement>(null);
   const movingImages = useRef<MovingImages>(undefined);
+  /** Ce qui recouvre chaque GIF, en unités du tableau, tant que la scène ne change pas. */
+  const movingCovers = useRef<{ scene: readonly BoardObject[]; boxes: Map<string, Box[]> }>(undefined);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
@@ -3156,27 +3160,37 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const gifs = ordered.flatMap((object, index) => object.type === 'image' && isGifUrl(presentedObject(object, syncedCopies).url)
       && (object.opacity ?? 1) === 1 && (!searchMatchIds || searchMatchIds.has(object.id)) ? [index] : []);
     if (!gifs.length && !movingImages.current) return;
-    if (!movingLayer.current) return;
-    movingImages.current ??= createMovingImages(movingLayer.current, () => requestDraw());
+    if (!movingLayer.current || !movingControls.current) return;
+    movingImages.current ??= createMovingImages(movingLayer.current, movingControls.current, () => requestDraw());
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
     const objects = mappedObjects(interaction.current);
+    // Pendant un geste, les objets bougent sans que la scène change.
+    if (interaction.current || movingCovers.current?.scene !== ordered) movingCovers.current = interaction.current ? undefined : { scene: ordered, boxes: new Map() };
+    const covered = movingCovers.current?.boxes ?? new Map<string, Box[]>();
     const screenBox = ({ x, y, width: w, height: h }: Box) => ({ ...toScreen({ x, y }, camera), w: w * camera.zoom, h: h * camera.zoom });
     movingImages.current.place(gifs.flatMap(index => {
       const image = presentedObject(objects.get(ordered[index].id) ?? ordered[index], syncedCopies);
       if (!canvasObjectNavigable(image, objects) || !objectIsVisible(image, view, objects, camera.zoom)) return [];
       const area = objectBounds(image, objects, camera.zoom);
-      const above = ordered.slice(index + 1).flatMap(other => {
-        const placed = objects.get(other.id) ?? other;
-        if (placed.opacity === 0) return [];
-        const box = paintedObjectBounds(placed, objects);
-        return intersects(box, area) ? [screenBox(box)] : [];
-      });
-      const context = surface.current?.getContext('2d');
-      context?.save();
-      const band = context && imageCaptionAt(context, image, camera.zoom)?.band;
-      context?.restore();
-      if (band) above.push(screenBox(bounds(rotatedShapeBounds(image, band))));
+      const above = () => {
+        let covers = covered.get(image.id);
+        if (!covers) {
+          covers = [];
+          for (let at = index + 1; at < ordered.length; at += 1) {
+            const placed = objects.get(ordered[at].id) ?? ordered[at];
+            if (placed.opacity === 0) continue;
+            const box = paintedObjectBounds(placed, objects);
+            if (intersects(box, area)) covers.push(box);
+          }
+          covered.set(image.id, covers);
+        }
+        const context = surface.current?.getContext('2d');
+        context?.save();
+        const band = context && imageCaptionAt(context, image, camera.zoom)?.band;
+        context?.restore();
+        return [...covers, ...(band ? [bounds(rotatedShapeBounds(image, band))] : [])].map(screenBox);
+      };
       return [{ id: image.id, url: image.url!, name: image.imageAlt || image.text || '', box: screenBox(area), size: { w: image.w * camera.zoom, h: image.h * camera.zoom },
         angle: shapeRotationDegrees(image), radius: 10 * camera.zoom, above }];
     }));
@@ -6044,8 +6058,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     const markdownLinks = Boolean(richTextLinks && !notePermissions && active.object.type === 'text');
-    if ((!richTextLists && !markdownLinks) || richComposition.current || event.currentTarget.readOnly) return;
-    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, event.clipboardData.getData('text/plain'),
+    if (richComposition.current || event.currentTarget.readOnly) return;
+    const plain = event.clipboardData.getData('text/plain');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    if (safe !== plain) {
+      event.preventDefault();
+      // Comme une frappe : l’éditeur en suit la saisie, et sa limite de longueur vaut toujours.
+      document.execCommand('insertText', false, safe);
+      onInteractionError?.(maskedInvitationNotice);
+      return;
+    }
+    if (!richTextLists && !markdownLinks) return;
+    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, plain,
       { lists: Boolean(richTextLists), links: markdownLinks });
     if (result) {
       event.preventDefault();
@@ -8819,7 +8843,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <span className="sr-only" role="status">{suggestion && 'Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.'}</span>
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} stickies={props.workshopCreation?.allows('sticky') !== false} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
-      <div className="moving-images" ref={movingLayer}/>
+      <div className="moving-images" ref={movingControls}/>
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&

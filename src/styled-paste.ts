@@ -2,9 +2,10 @@ import { boardRichTextLimits, normalizeEditableLabelFormat, type BoardLabelTextF
   type BoardRichTextRun } from '../server/board-rich-text.mjs';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { repairBoardRichTextList } from './board-rich-text-draft.ts';
+import { pasteSize } from './paste-size.ts';
 import { parseBoardRichTextMarkdownLine } from './board-rich-text-markdown.ts';
-import { canevifLink, withoutSecretLinks } from './links/link-card.ts';
-import { splitWebAddresses } from './links/web-address.ts';
+import { sharedLink, withoutSecretLinks } from './links/link-card.ts';
+import { addressEnd, splitWebAddresses } from './links/web-address.ts';
 
 /**
  * Texte mis en forme venu d’un traitement de texte, d’une page web ou écrit en Markdown.
@@ -62,13 +63,20 @@ function finishLine(line: StyledLine, origin: string): StyledLine {
   const indented = line.indented ? raw.trimEnd() : raw.trim();
   const text = withoutSecretLinks(indented, origin);
   let runs: readonly BoardRichTextRun[] = text === indented ? shifted(line.runs, line.indented ? 0 : raw.trimStart().length - raw.length, text.length) : [];
-  let offset = 0;
-  for (const { text: part, href } of splitWebAddresses(text)) {
-    const end = offset + part.length;
-    if (href && !runs.some(run => run.link && run.start < end && run.end > offset)) runs = overlay(runs, offset, end, { link: href });
-    offset = end;
+  // Au-delà, aucun texte ne garde de mise en forme.
+  if (text.length <= boardRichTextLimits.text && runs.length <= boardRichTextLimits.runs) {
+    let offset = 0;
+    let added = 0;
+    for (const { text: part, href } of splitWebAddresses(text)) {
+      const start = offset;
+      offset += part.length;
+      const link = href && linkOf(href, origin);
+      if (!link || runs.some(run => run.link && run.start < offset && run.end > start)) continue;
+      if ((added += 1) > boardRichTextLimits.links) break;
+      runs = overlay(runs, start, offset, { link });
+    }
   }
-  if (line.heading && text) runs = overlay(runs, 0, text.length, { bold: true });
+  if (line.heading && text && runs.length <= boardRichTextLimits.runs) runs = overlay(runs, 0, text.length, { bold: true });
   return { ...line, text, runs: [...runs] };
 }
 
@@ -84,12 +92,21 @@ function finish(lines: StyledLine[], origin: string): StyledText | undefined {
 
 function linkOf(href: string | null, origin: string) {
   const link = href ? normalizeObjectLink(href.trim()) : undefined;
-  return link && (!origin || origin === 'null' || canevifLink(link, origin)?.kind !== 'other') ? link : undefined;
+  return link && sharedLink(link, origin);
 }
 
 /** Word écrit ses listes en paragraphes : le niveau est dans le style, la puce dans un passage à ignorer. */
-const wordLevel = (style: string) => /mso-list:[^;]*\blevel(\d)/iu.exec(style)?.[1];
-const wordMarker = (style: string) => /mso-list:\s*ignore/iu.test(style);
+const wordList = (style: string) => style.split(';').find(part => /^\s*mso-list\s*:/iu.test(part)) ?? '';
+const wordLevel = (style: string) => /\blevel(\d)/iu.exec(wordList(style))?.[1];
+const wordMarker = (style: string) => /:\s*ignore\b/iu.test(wordList(style));
+/** La puce ouvre le paragraphe : elle se cherche dans ses premiers éléments seulement. */
+function markerText(paragraph: Element) {
+  const inside = paragraph.getElementsByTagName('*');
+  for (let index = 0; index < Math.min(8, inside.length); index += 1) {
+    if (wordMarker(styleOf(inside[index]))) return (inside[index].textContent ?? '').trim();
+  }
+  return '';
+}
 
 /** Un style se lit comme du texte, jamais appliqué ; au-delà de cette longueur, il ne vient plus d’un traitement de texte. */
 const styleOf = (element: Element) => (element.getAttribute('style') ?? '').slice(0, 4096);
@@ -125,6 +142,8 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
   type Block = Pick<StyledLine, 'heading' | 'list'>;
   let block: Block = {};
   let itemStarted = false;
+  let spaced = true;
+  let tooDeep = false;
   const open = () => {
     if (!line) {
       line = { text: '', runs: [], ...block, ...(itemStarted && block.list && { list: { ...block.list, continuation: true } }) };
@@ -137,12 +156,13 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
     for (const [index, piece] of (preserved ? value.split('\n') : [value]).entries()) {
       if (index) { open(); line = undefined; }
       let text = preserved ? piece.replace(/\t/gu, '    ') : piece.replace(/[ \t\r\n\f]+/gu, ' ');
-      if (!preserved && (!line || !line.text || line.text.endsWith(' '))) text = text.replace(/^ /u, '');
+      if (!preserved && (!line || spaced)) text = text.replace(/^ /u, '');
       if (!text) continue;
       const target = open();
       if (preserved) target.indented = true;
       addRun(target.runs, target.text.length, target.text.length + text.length, style);
       target.text += text;
+      spaced = text.endsWith(' ');
     }
   };
 
@@ -151,7 +171,8 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
       if (context.preserved || node.nodeValue?.trim() || line) write(node.nodeValue ?? '', context.quote ? { italic: true, ...style } : style, context.preserved);
       return;
     }
-    if (!(node instanceof Element) || context.level > depthLimit) return;
+    if (!(node instanceof Element)) return;
+    if (context.level > depthLimit) { tooDeep = true; return; }
     const name = node.localName;
     const css = styleOf(node);
     if (ignored.has(name) || wordMarker(css) || /(?:^|;)\s*display\s*:\s*none/iu.test(css)) return;
@@ -179,7 +200,7 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
       block = { list: { kind: list.kind, depth: Math.min(boardRichTextLimits.listDepth, Math.max(1, next.lists.length)), number: list.count } };
       itemStarted = false;
     } else if (level) {
-      const marker = [...node.querySelectorAll('[style]')].find(element => wordMarker(styleOf(element)))?.textContent?.trim() ?? '';
+      const marker = markerText(node);
       block = { list: { kind: /^\(?[\da-z]{1,5}[.)]/iu.test(marker) ? 'ordered' : 'bullet', depth: Math.min(boardRichTextLimits.listDepth, Number(level)), number: Number.parseInt(marker, 10) || 1 } };
       itemStarted = false;
     }
@@ -191,10 +212,21 @@ export function readStyledHtml(html: string, origin: string): StyledText | undef
     if (heading || name === 'li' || level) { block = before; itemStarted = name === 'li' ? started || Boolean(before.list) : started; }
   }
   visit(body, {}, { preserved: false, quote: false, lists: [], level: 0 });
-  return finish(lines, origin);
+  // Une partie du texte n’a pas été lue : mieux vaut le texte simple, entier.
+  return tooDeep ? undefined : finish(lines, origin);
 }
 
 const listLine = /^([ \t]*)(?:([-*+•])|(\d{1,4})[.)])[ \t]+(.*)$/u;
+
+function headingOf(line: string) {
+  const level = /^ {0,3}(#{1,6})[ \t]/u.exec(line);
+  if (!level) return;
+  let text = line.slice(level[0].length).trim();
+  // « ## Titre ## » : les dièses de la fin ne font pas partie du titre.
+  const end = addressEnd(text, new Set('#'));
+  if (end < text.length && /\s/u.test(text[end - 1] ?? '')) text = text.slice(0, end).trimEnd();
+  return text ? { level: level[1].length, text } : undefined;
+}
 
 export function readStyledMarkdown(raw: string, origin: string): StyledText | undefined {
   if (raw.includes('\t') && !/^\t+(?:[-*+]|\d+[.)]) /mu.test(raw)) return;
@@ -202,24 +234,25 @@ export function readStyledMarkdown(raw: string, origin: string): StyledText | un
   // Un tiret isolé ouvre souvent une réplique ou un nombre : il faut deux lignes pour une liste.
   const lists = source.filter(line => listLine.test(line)).length > 1;
   const lines: StyledLine[] = [];
+  const fences = source.filter(line => /^\s*(?:```|~~~)/u.test(line)).length;
   let fenced = false;
   for (const written of source) {
-    if (/^\s*(?:```|~~~)/u.test(written) && (fenced || source.filter(line => /^\s*(?:```|~~~)/u.test(line)).length > 1)) { fenced = !fenced; continue; }
+    if (/^\s*(?:```|~~~)/u.test(written) && (fenced || fences > 1)) { fenced = !fenced; continue; }
     if (fenced) {
       lines.push({ text: written, indented: true, runs: written ? [{ start: 0, end: written.length, family: 'mono' }] : [] });
       continue;
     }
-    const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/u.exec(written);
+    const heading = headingOf(written);
     const quote = heading ? null : /^ {0,3}>[ \t]?(.*)$/u.exec(written);
     const item = lists && !heading && !quote ? listLine.exec(written) : null;
-    const content = (heading?.[2] ?? quote?.[1] ?? item?.[4] ?? written).replace(/^\[([ xX])\][ \t]+/u, (found, mark: string) => item ? mark === ' ' ? '☐ ' : '☑ ' : found);
+    const content = (heading?.text ?? quote?.[1] ?? item?.[4] ?? written).replace(/^\[([ xX])\][ \t]+/u, (found, mark: string) => item ? mark === ' ' ? '☐ ' : '☑ ' : found);
     const { value, runs } = parseBoardRichTextMarkdownLine(content, { links: true });
     const kept = runs.flatMap(({ link, ...run }) => {
       const safe = link && linkOf(link, origin);
       return safe ? [{ ...run, link: safe }] : Object.keys(run).length > 2 ? [run] : [];
     });
     lines.push({ text: value, runs: quote ? overlay(kept, 0, value.length, { italic: true }) : kept,
-      ...(heading && { heading: Math.min(3, heading[1].length) as StyledLine['heading'] }),
+      ...(heading && { heading: Math.min(3, heading.level) as StyledLine['heading'] }),
       ...(item && { list: { kind: item[2] ? 'bullet' : 'ordered', depth: Math.min(boardRichTextLimits.listDepth, 1 + Math.floor(item[1].replace(/\t/gu, '  ').length / 2)), number: Number(item[3] ?? 1) } }) });
   }
   return finish(lines, origin);
@@ -227,12 +260,15 @@ export function readStyledMarkdown(raw: string, origin: string): StyledText | un
 
 /** Ce que le presse-papiers porte de mis en forme : le HTML d’abord, sinon le Markdown. */
 export function readStyledPaste(text: string, html: string, origin: string) {
-  return text.trim() ? readStyledHtml(html, origin) ?? readStyledMarkdown(text, origin) : undefined;
+  if (!text.trim()) return;
+  pasteSize(text);
+  return readStyledHtml(html, origin) ?? readStyledMarkdown(text, origin);
 }
 
 /** Dans un texte ouvert, l’éditeur lit déjà le gras, les liens et les listes du Markdown : restent les titres et les citations. */
 export function readStyledEditorPaste(text: string, html: string, origin: string) {
-  return text.trim() ? readStyledHtml(html, origin) ?? (/^ {0,3}(?:#{1,6}|>)[ \t]/mu.test(text) ? readStyledMarkdown(text, origin) : undefined) : undefined;
+  // Un texte n’en accepte pas plus : au-delà, le navigateur colle et coupe comme d’habitude.
+  return text.trim() && text.length <= 2 * boardRichTextLimits.text ? readStyledHtml(html, origin) ?? (/^ {0,3}(?:#{1,6}|>)[ \t]/mu.test(text) ? readStyledMarkdown(text, origin) : undefined) : undefined;
 }
 
 /** Vrai si ce HTML contient du texte, et pas seulement une image : ce texte passe alors avant l’aperçu qui l’accompagne. */

@@ -6,6 +6,7 @@ import { vectorFromText } from '../image-formats';
 import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice, stilledGifNotice, placeImageDropBatch } from '../board-files';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
+import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from '../styled-paste';
@@ -260,6 +261,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     }
     const plain = data.getData('text/plain');
     const html = data.getData('text/html');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    const reportMasked = () => { if (safe !== plain) say(maskedInvitationNotice); };
     try {
       const spreadsheet = readSpreadsheetPaste(plain, html);
       const drawing = vectorFromText(plain);
@@ -274,7 +277,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
       }
       if (!plain.trim()) return false;
       if (spreadsheet?.kind === 'cell') {
-        create(placeExternalBoardPaste({ kind: 'row-notes', texts: [spreadsheet.text] }, point, defaultStickyColor).objects);
+        create(placeExternalBoardPaste({ kind: 'row-notes', texts: [withoutSecretLinks(spreadsheet.text, window.location.origin)] }, point, defaultStickyColor).objects);
+        reportMasked();
         return true;
       }
       const support = { lists: true, links: true };
@@ -291,7 +295,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
         create(laid.objects, undefined, laid.formats);
         return true;
       }
-      create(placeExternalBoardPaste({ kind: 'block', text: plain }, point, defaultStickyColor).objects);
+      create(placeExternalBoardPaste({ kind: 'block', text: safe }, point, defaultStickyColor).objects);
+      reportMasked();
     } catch (error) { say(text(error)); }
     return true;
   }

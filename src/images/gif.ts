@@ -19,7 +19,10 @@ function readGif(bytes: Uint8Array, frames = Infinity) {
     return next < bytes.length ? next + 1 : undefined;
   };
   let count = 0;
+  let blocks = 0;
   while (at < bytes.length && count < frames) {
+    // Un fichier fait de blocs vides épuiserait la mémoire.
+    if ((blocks += 1) > 50_000) return;
     const kind = bytes[at];
     if (kind === 0x3b) break;
     let next: number | undefined;
@@ -70,8 +73,15 @@ export function stillImage(url: string) {
   return first ? encode(first.bytes) : url;
 }
 
+const moving = new Map<string, boolean>();
 export function movingGif(url: string | undefined) {
   if (!isGifUrl(url)) return false;
+  const known = moving.get(url);
+  if (known !== undefined) return known;
   const bytes = decode(url);
-  return Boolean(bytes && (readGif(bytes, 2)?.frames ?? 0) > 1);
+  const moves = Boolean(bytes && (readGif(bytes, 2)?.frames ?? 0) > 1);
+  // Les adresses pèsent lourd : seules les dernières sont retenues.
+  if (moving.size >= 60) moving.clear();
+  moving.set(url, moves);
+  return moves;
 }

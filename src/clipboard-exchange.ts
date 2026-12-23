@@ -29,7 +29,7 @@ function attribute(html: string, name: string) {
 function readableHtml(objects: readonly BoardObject[]) {
   return selectionRows(objects).map(({ rows, table }) => table
     ? `<table>${rows.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</table>`
-    : `<p>${escapeHtml(rows[0][0])}</p>`).join('');
+    : rows.map(([line]) => `<p>${escapeHtml(line)}</p>`).join('')).join('');
 }
 
 /** Remplace le code des objets, déjà écrit par `writeClipboardScene`, par un texte lisible, et le range là où il ne se voit pas. */
