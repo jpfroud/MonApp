@@ -37,7 +37,7 @@ const dropDefaults = new Map([
   ['rect', { type: 'rect', shape: 'rectangle', w: 180, h: 106, stroke: '#7051a7', fill: '#f0eafa' }],
   ['ellipse', { type: 'ellipse', shape: 'ellipse', w: 155, h: 108, stroke: '#7051a7', fill: '#f0eafa' }],
 ]);
-const appearance = ['type', 'shape', 'w', 'h', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity',
+const appearance = ['type', 'shape', 'figure', 'w', 'h', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity',
   'fontSize', 'textColor', 'fontWeight', 'fontStyle', 'textAlign'];
 
 function lineInput(value) {
@@ -82,7 +82,7 @@ export function connectedShapePair(source, placement, shapeId, connectorId) {
   const dx = horizontal * (w + spacing);
   const dy = vertical * (h + spacing);
   const shape = boardObjectInput({
-    id: shapeId, type: source.type, ...(source.shape && { shape: source.shape }),
+    id: shapeId, type: source.type, ...(source.shape && { shape: source.shape }), ...(source.figure && { figure: source.figure }),
     x: source.x + dx, y: source.y + dy, w, h, fill: '#f0eafa', stroke: '#7051a7',
   });
   return [shape, buildConnector(source, shape, connectorId, false)];

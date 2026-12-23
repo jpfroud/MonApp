@@ -1,4 +1,5 @@
 import { normalizeEditableLabelFormat } from './board-rich-text.mjs';
+import { shownFigure } from './drawing-looks.mjs';
 import { boardObjectInput, identifier, invalid, requireRecord } from './validation.mjs';
 
 export function isConversionShapeType(type) {
@@ -10,6 +11,7 @@ export function isConvertibleBoardObject(object) {
     || object.prototypeTargetId || object.prototypeBranch || object.prototypeControl) return false;
   if (object.type === 'text' || object.type === 'sticky') return true;
   if (!isConversionShapeType(object.type) || object.rotation || object.rotationActive || Object.hasOwn(object, 'mindMapParentId')) return false;
+  if (shownFigure(object)) return false;
   return object.shape == null || (object.type === 'ellipse' ? object.shape === 'ellipse'
     : object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
 }
@@ -47,7 +49,7 @@ export function shapeParagraphStyle(object) {
     ...(object.fill !== undefined && { fill: null }),
     ...(object.stroke !== undefined && { stroke: null }),
     ...(object.strokeWidth !== undefined && { strokeWidth: null }),
-    ...(object.shape !== undefined && { shape: null }),
+    ...(object.shape !== undefined && { shape: null }), ...(object.figure !== undefined && { figure: null }),
     ...(object.textColor === undefined && { textColor: '#29263d' }),
     ...(object.fontSize === undefined && { fontSize: 17 }),
   };

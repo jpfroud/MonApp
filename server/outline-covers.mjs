@@ -1,5 +1,6 @@
 import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
+import { sketchStaysVisible } from './outline-sketches.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
 const actions = new Set(['hide', 'reveal']);
@@ -230,6 +231,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
         const hidden = action === 'hide';
         const changed = Boolean(target.hidden) !== hidden;
         if (changed) {
+          if (hidden && target.sketch) throw sketchStaysVisible();
           if (hidden) requireRoom(boardId, 'Révélez-en une avant de masquer celle-ci.');
           saveOutline(boardId, steps.map(step => step === target ? { ...step, hidden } : step));
           recordEvent(boardId, hidden ? 'board.outline_step.hidden' : 'board.outline_step.revealed', userId, { subjectId: objectId });

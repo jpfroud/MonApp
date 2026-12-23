@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, DrawnShape, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool, BoardView } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -31,6 +31,7 @@ import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type Alignme
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
+import { bendGrip, draggedBend } from './line-bend';
 import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
@@ -98,6 +99,7 @@ import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
+import { figureDetails, isFigure, shownShape } from './figure-shapes';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -548,8 +550,8 @@ function hasAnchors(object: BoardObject) {
   return lineObject(object) && Boolean(object.fromId || object.toId);
 }
 
-function effectiveShape(object: BoardObject): ShapeKind {
-  return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+function effectiveShape(object: BoardObject): DrawnShape {
+  return shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
 function shapePath(context: CanvasRenderingContext2D, object: BoardObject, box: Box) {
@@ -571,6 +573,17 @@ function shapePath(context: CanvasRenderingContext2D, object: BoardObject, box: 
       else context.lineTo(px, py);
     });
     context.closePath();
+  }
+}
+
+/** Bord du cylindre, points d’une bulle de pensée. */
+function drawFigureDetails(context: CanvasRenderingContext2D, object: BoardObject, box: Box, strokeWidth: number) {
+  const shape = effectiveShape(object);
+  for (const { points, closed } of (isFigure(shape) && figureDetails[shape]) || []) {
+    context.beginPath();
+    tracePolyline(context, points.map(([x, y]) => ({ x: box.x + x * box.width, y: box.y + y * box.height })));
+    if (closed) { context.closePath(); context.fill(); }
+    if (strokeWidth) context.stroke();
   }
 }
 
@@ -625,7 +638,7 @@ function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, 
 function distantFill(object: BoardObject, zoom: number) {
   if (zoom >= flatZoom || object.type !== 'sticky' && object.type !== 'card' && object.type !== 'rect' && object.type !== 'ellipse') return null;
   if (shapeRotationDegrees(object) || object.tags?.length || object.stickySketch?.length || bpmnObjectGeometry(object)) return null;
-  const rectangular = object.type !== 'ellipse' && !roundedSticky(object) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+  const rectangular = object.type !== 'ellipse' && !roundedSticky(object) && !isFigure(shownShape(object)) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
   if (!rectangular && Math.max(object.w, object.h) * zoom >= 5) return null;
   // Sans fond, ce rectangle ne montrerait rien : une icône, un simple contour ou une forme importée gardent leur dessin.
   if (object.fill === 'transparent' || object.fill?.length === 9 && object.fill.endsWith('00')) return null;
@@ -811,7 +824,7 @@ function tracePolyline(context: CanvasRenderingContext2D, points: readonly Vecto
   for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
 }
 
-function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash }: ReturnType<typeof connectionGeometry>) {
+function strokeConnection(context: CanvasRenderingContext2D, { drawn: path, heads, tips, dash }: ReturnType<typeof connectionGeometry>) {
   context.beginPath();
   if (path.kind === 'curve') {
     const [start, first, second, end] = path.points;
@@ -825,6 +838,17 @@ function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash
     context.setLineDash([]);
     context.beginPath();
     for (const head of heads) tracePolyline(context, head);
+    context.stroke();
+  }
+  if (tips.length) {
+    context.setLineDash([]);
+    context.fillStyle = context.strokeStyle;
+  }
+  for (const { points, filled } of tips) {
+    context.beginPath();
+    tracePolyline(context, points);
+    context.closePath();
+    if (filled) context.fill();
     context.stroke();
   }
 }
@@ -1338,6 +1362,7 @@ function drawObject(
           if (isFrame) context.setLineDash([]);
         }
       }
+      if (isShape) drawFigureDetails(context, object, box, strokeWidth);
       if (object.type === 'table') drawTable(context, object, box, zoom, tableCellFormats, paper?.surface);
       if (picture && pictureReady) {
         const scale = Math.min(box.width / picture.naturalWidth, box.height / picture.naturalHeight);
@@ -1819,6 +1844,7 @@ type Interaction =
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
       targetId?: string; targetSide?: ConnectionSide }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
+  | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[]; dragSelection?: string[];
@@ -2690,7 +2716,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return remaining;
     }
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && action?.kind !== 'turn'
-      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'line-bend' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2743,6 +2769,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (action?.kind === 'line-label') {
       const line = positions.get(action.id);
       if (line) positions.set(line.id, heldLabel(line, action));
+    } else if (action?.kind === 'line-bend') {
+      const line = positions.get(action.id);
+      if (line) positions.set(line.id, applyBoardObjectPatch(line, { bend: heldBend(line, action) }));
     }
     return positions;
   }
@@ -2756,6 +2785,25 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (distance(start, end) * viewport.current.zoom <= contextDragThreshold) return line;
     const position = draggedLabelPosition(line, objectsById.current, { x: end.x - offset.x, y: end.y - offset.y }, viewport.current.zoom);
     return { ...line, labelPosition: position ?? undefined };
+  }
+
+  /** Courbure de la ligne là où le pointeur tient sa poignée. */
+  function heldBend(line: BoardObject, { start, end, share }: Extract<Interaction, { kind: 'line-bend' }>): Vector | null {
+    const { zoom } = viewport.current;
+    if (distance(start, end) * zoom <= contextDragThreshold) return line.bend ?? null;
+    return draggedBend(line, objectsById.current, share, { x: end.x - start.x, y: end.y - start.y }, zoom);
+  }
+
+  function canBendLine(id: string) {
+    const { lineBend, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    return lineBend?.id === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current;
+  }
+
+  function lineBendAt(screen: Vector, touch = false) {
+    const id = current.current.lineBend?.id;
+    const line = id && canBendLine(id) ? objectsById.current.get(id) : undefined;
+    const grip = line && bendGrip(line, objectsById.current, viewport.current.zoom);
+    return line && grip && distance(toScreen(grip.point, viewport.current), screen) <= lineEndRadius + (touch ? 14 : 4) ? { id: line.id, share: grip.share } : undefined;
   }
 
   function shownBranches(action: Interaction | null) {
@@ -2859,7 +2907,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
-      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
+      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
     const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : []]);
@@ -3147,7 +3195,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions);
         const angle = shapeRotationDegrees(object);
         if (lineObject(object)) {
-          if (action?.kind !== 'line-end' || action.object.id !== id) drawLineEnds(context, lineScreenEnds(object, objects, camera), !sketch && canStartLineEnd(id));
+          if (action?.kind !== 'line-end' || action.object.id !== id) {
+            const grip = !sketch && canBendLine(id) ? bendGrip(object, objects, camera.zoom) : undefined;
+            drawLineEnds(context, lineScreenEnds(object, objects, camera), !sketch && canStartLineEnd(id), [Boolean(object.fromId), Boolean(object.toId)],
+              grip && toScreen(grip.point, camera));
+          }
         } else if (angle) {
           const { x, y } = toScreen(object, camera);
           const width = object.w * camera.zoom;
@@ -7972,11 +8024,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const canvas = surface.current;
     const action = interaction.current;
     if (canvas && action?.kind === 'line-end' && (!canStartLineEnd(action.object.id) || !objectsById.current.has(action.object.id))) cancelLineEnd(canvas);
-    if (canvas && action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)) {
+    if (canvas && (action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)
+      || action?.kind === 'line-bend' && (!canBendLine(action.id) || objectsById.current.get(action.id)?.lineRoute !== 'curve'))) {
       resetCameraGesture(canvas);
       requestDraw();
     }
-  }, [props.lineEndDrag, props.lineLabelDrag?.id, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
+  }, [props.lineEndDrag, props.lineLabelDrag?.id, props.lineBend?.id, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
 
   useEffect(() => { if (!inkTools.has(props.tool)) stylusInk.current = false; }, [props.tool]);
 
@@ -8423,6 +8476,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
       return;
     }
+    const bend = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ? lineBendAt(screen, touching) : undefined;
+    if (bend) {
+      interaction.current = { kind: 'line-bend', ...bend, start, end: start };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     const label = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? lineLabelAt(screen) : undefined;
     if (label) {
@@ -8841,7 +8903,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     }
     const point = toWorld(screen, viewport.current);
-    if (action?.kind === 'line-label') {
+    if (action?.kind === 'line-label' || action?.kind === 'line-bend') {
       if (activePointer.current !== event.pointerId) return;
       action.end = point;
       requestDraw();
@@ -9106,6 +9168,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (labelPosition !== (line.labelPosition ?? null)) current.current.lineLabelDrag?.place(labelPosition);
       return;
     }
+    if (action?.kind === 'line-bend') {
+      const line = objectsById.current.get(action.id);
+      const point = toWorld(localPoint(event, canvas), viewport.current);
+      if (!save || !line || event.button !== 0 || !canBendLine(line.id) || distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
+      const bend = heldBend(line, { ...action, end: point });
+      if (bend?.x !== line.bend?.x || bend?.y !== line.bend?.y) current.current.lineBend?.place(bend);
+      return;
+    }
     if (action?.kind === 'line-end') {
       const screen = localPoint(event, canvas);
       const { width, height } = dimensions.current;
@@ -9133,7 +9203,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         whenWritable({ ids: selection.objects.map(object => object.id), alone: true }, () => {
           const latest = turnTarget(selection.ids)?.selection;
           if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
-          scaleSeparately(turnedSelection(latest.objects, middle, angle));
+          scaleSeparately(turnedSelection(latest.objects, middle, angle), true);
         }, () => heldGesture(action));
       }
       return;
@@ -9531,17 +9601,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     })); });
   }
 
-  /** Objets de toutes sortes : chacun garde sa propre opération. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
-  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>) {
+  /** Objets de toutes sortes : chacun garde sa propre opération, acceptées ou refusées ensemble si `whole`. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
+  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>, whole = false) {
     const areas = areaGesturesActive() ? currentAreas() : undefined;
     const drop = areas && placedBoardMembers(areas, places);
     const parents = drop?.parents ?? new Map<string, string | null>();
-    sendSeparately([...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
+    const operations = [...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
       const patch = places.get(id) ?? {};
       const parentId = parents.get(id);
       return { id: crypto.randomUUID(), kind: 'update', objectId: id, ...(parentId === undefined ? { patch }
         : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(areas!.objects.get(id)!) }) };
-    }));
+    });
+    if (whole && operations.length > 1) current.current.onOperations?.(operations);
+    else sendSeparately(operations);
     if (drop?.crowded) current.current.onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     current.current.onMoveFinished?.();
   }
@@ -9589,7 +9661,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (event.key === 'Tab' || event.key.toLowerCase() === 'c' && event.repeat) return;
       closeSuggestion();
     }
-    if (interaction.current?.kind === 'line-label') {
+    if (interaction.current?.kind === 'line-label' || interaction.current?.kind === 'line-bend') {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

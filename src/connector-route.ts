@@ -1,5 +1,6 @@
 import type { BoardObject, Point } from './model';
 import { bpmnObjectGeometry, bpmnOutlineAnchor } from './bpmn-shape.ts';
+import { shownShape } from './figure-shapes.ts';
 import { shapeVertices } from './shape-geometry.ts';
 import { rotatedShapeBounds, rotateShapePoint } from '../server/shape-rotation.mjs';
 
@@ -44,8 +45,9 @@ function outlineMiddle(node: BoardObject, side: ConnectionSide): Point {
   const normal = normals[side];
   if (symbol) return bpmnOutlineAnchor(symbol, { x: symbol.center.x + normal.x, y: symbol.center.y + normal.y });
   const middle = sideMiddle(node, side);
-  const vertices = node.type === 'rect' && node.shape
-    ? (shapeVertices as Record<string, readonly (readonly [number, number])[] | undefined>)[node.shape] : undefined;
+  const shape = shownShape(node);
+  const vertices = shape && (node.type === 'rect' || shape !== node.shape)
+    ? (shapeVertices as Record<string, readonly (readonly [number, number])[] | undefined>)[shape] : undefined;
   if (!vertices) return middle;
   const [along, across] = normal.x ? [0, 1] : [1, 0];
   const crossings = vertices.flatMap((start, index) => {

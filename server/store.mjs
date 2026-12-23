@@ -174,9 +174,10 @@ import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
+import { omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -1808,6 +1809,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Un identifiant retiré ne sert pas à montrer une autre forme ou un autre tracé.
     // Une image retirée revient telle qu’elle était ; toute autre serait neuve.
     if ((object.type === 'image' || object.url) && (removed?.type !== object.type || object.url !== removed.url)) throw imagePrivateWorkshop();
+    if (object.type === 'table' && removed?.type !== 'table') throw tablePrivateWorkshop();
     // Sans trace du dessin retiré, rien ne dit que c’est le même.
     if (!removed && object.type === 'pen') throw drawnPrivateWorkshop();
     if (removed && bornPrivate(object) && (object.type !== removed.type || JSON.stringify(object.points) !== JSON.stringify(removed.points))) throw textPrivateWorkshop();
@@ -2057,6 +2059,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const recipients = notifications.discardCardAssignments(boardId, object.id);
           if (recipients.length) notificationRecipients = recipients;
         }
+        if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
           deletedObjects.capture(boardId, operation.objectId, revision, current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
@@ -2201,6 +2204,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           omitDefaultFrameAppearance(next);
           if (next.rotationActive === false || Object.hasOwn(operation.patch, 'turned')) delete next.rotationActive;
           if (next.turned === false) delete next.turned;
+          omitEmptyLooks(next);
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
@@ -6620,7 +6624,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const textFormats = [];
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
-          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden'];
+          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden', 'figure'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
