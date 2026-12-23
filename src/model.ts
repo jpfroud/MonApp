@@ -616,7 +616,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true; objectConversionLooks?: true; largeText?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
@@ -741,6 +741,8 @@ export type CanvasPlacement = {
   h: number;
   /** L’objet entier doit tenir dans les limites du canevas, pas seulement son origine. */
   contained?: boolean;
+  /** Les post-it qu’il recouvre y entrent : il ne les évite pas. */
+  gathers?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };
@@ -761,6 +763,8 @@ export type CanvasPlacementSurface = {
   takeText: (id: string) => string | undefined;
   /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
   moving: () => ReadonlySet<string>;
+  /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
+  shownArea: () => NonNullable<CameraCommand['bounds']>;
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
@@ -845,6 +849,8 @@ export interface CanvasProps {
   world?: ReactNode;
   /** Les calques de `world` en objets simples, pour la mini-carte. */
   worldObjects?: BoardObject[];
+  /** Objets en cours d’enregistrement, pas encore montrés : un ajout sans viser les évite aussi. */
+  arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */

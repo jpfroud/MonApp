@@ -269,6 +269,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
       ...(client.noteConversionReleases && { noteConversionReleases: true }),
+      ...(client.objectConversionLooks && { objectConversionLooks: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
@@ -1995,6 +1996,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const objectShapeParagraphs = url.searchParams.getAll('objectShapeParagraphs');
       const noteConversionReleases = url.searchParams.getAll('noteConversionReleases');
+      const objectConversionLooks = url.searchParams.getAll('objectConversionLooks');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const outlineCovers = url.searchParams.getAll('outlineCovers');
@@ -2105,6 +2107,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
           && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
         noteConversionReleases: noteConversionReleases.length === 1 && noteConversionReleases[0] === '1',
+        objectConversionLooks: canConvertShapes && canConvertToShapes && lists && links && objectConversionLooks.length === 1 && objectConversionLooks[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
@@ -2292,6 +2295,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionTagReset'));
       }
       commitOperation(room, commit);
+    },
+    /** Des objets convertis ensemble : une page qui sait les montrer reçoit tout d’un bloc, les autres relisent le tableau. */
+    publishObjectConversions(boardId, results) {
+      if (results.length) broadcastOperationBatch(rooms.get(boardId), results.map(({ commit }) => commit),
+        (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionLooks'));
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);

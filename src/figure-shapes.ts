@@ -75,6 +75,9 @@ export function shapeFields(shape: DrawnShape, previous: Pick<BoardObject, 'figu
   return { shape, ...(previous.figure !== undefined && { figure: null }) };
 }
 
+/** Les mêmes, pour un objet qui devient une forme. */
+export const shapeLook = (shape: DrawnShape): { shape: ShapeKind; figure?: Figure } => isFigure(shape) ? { shape: figureShapes[shape], figure: shape } : { shape };
+
 /** Les mêmes, pour un nouvel objet ; des crochets laissent voir le tableau. */
 export const shapeCreation = (shape: DrawnShape): { shape: ShapeKind; figure?: Figure; fill?: string } => isFigure(shape)
   ? { shape: figureShapes[shape], figure: shape, ...(bareFigure(shape) && { fill: '#ffffff00' }) } : { shape };

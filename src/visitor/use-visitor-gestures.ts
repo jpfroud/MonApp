@@ -1,3 +1,4 @@
+import type { Landing } from '../use-unaimed-landing';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter, detachExternalLinks } from '../clipboard';
@@ -59,7 +60,8 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView, view, sketch, connectorStyle }: {
+export function useVisitorGestures({ landing, editing, objects, covered, selection, module, say, select, type, show, holdView, view, sketch, connectorStyle }: {
+  landing: Landing;
   sketch: RefObject<Sketch | undefined>;
   connectorStyle: CanvasProps['connectorStyle'];
   editing: VisitorEditing;
@@ -128,7 +130,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     if (kind === 'connector') Object.assign(object, connectorStyle);
     if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind, 0, textWidth);
     if (kind === 'frame') object = keepInView({ ...object, ...fitToView(object, view(), canvasSize(editing.canvasBounds)) }, view());
-    return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
+    const { made, show } = landing.land(point, at => ({ ...object, x: object.x + at.x - point.x, y: object.y + at.y - point.y }), moved => centered && kind !== 'line' ? [moved] : []);
+    if (!create([made], object.type === 'text' || object.type === 'frame' ? 'type' : undefined)) return false;
+    show();
+    return true;
   }
 
   function rememberSize({ w, h }: Pick<BoardObject, 'w' | 'h'>) {
@@ -217,9 +222,12 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   function place(source: BoardObject[], formats: VisitorEditing['formats'], point?: Point) {
-    const gesture = copyGesture(objects, source, formats, point);
+    const { made: gesture, show } = point ? landing.land(point, at => copyGesture(objects, source, formats, at),
+      made => 'refusal' in made ? [] : made.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []))
+      : { made: copyGesture(objects, source, formats), show: () => undefined };
     if (!send(gesture)) return false;
     if (gesture.ids?.length) select(gesture.ids);
+    show();
     return true;
   }
 
@@ -294,20 +302,31 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
       const images: BoardObject[] = [];
       for (const file of files) images.push(await imageFromFile(file, point, undefined, true));
       if (images.some(isStilledGif)) say(stilledGifNotice);
-      if (valid()) placed.current(placeImageDropBatch(images, point));
+      if (valid()) {
+        const { made, show } = landing.land(point, at => placeImageDropBatch(images, at), laid => laid);
+        if (placed.current(made)) show();
+      }
     } catch (error) { say(text(error)); }
     finally { setReading(false); }
   }
 
   /** Chaque image part seule : ensemble, elles dépasseraient la taille d’une demande. */
-  const placed = useRef<(images: BoardObject[]) => void>(() => undefined);
+  const placed = useRef<(images: BoardObject[]) => boolean>(() => false);
   useLayoutEffect(() => {
     placed.current = images => {
       holdView();
       const sent = images.filter(image => send(creationGesture(objects, [image])));
       if (sent.length) select(sent.map(({ id }) => id));
+      return sent.length > 0;
     };
   });
+
+  const layPaste = (mode: ExternalPasteMode, point: Point) => landing.land(point,
+    at => placeExternalBoardPaste(mode, at, defaultStickyColor, undefined, module.fittedTextHeight), laid => laid.objects);
+  function pastePlaced(mode: ExternalPasteMode, point: Point) {
+    const { made, show } = layPaste(mode, point);
+    if (create(made.objects, undefined, made.formats)) show();
+  }
 
   function paste(data: DataTransfer, point: Point, asImage = false) {
     setExternalPaste(undefined);
@@ -341,7 +360,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
       }
       if (!plain.trim()) return false;
       if (spreadsheet?.kind === 'cell') {
-        create(placeExternalBoardPaste({ kind: 'row-notes', texts: [withoutSecretLinks(spreadsheet.text, window.location.origin)] }, point, defaultStickyColor).objects);
+        pastePlaced({ kind: 'row-notes', texts: [withoutSecretLinks(spreadsheet.text, window.location.origin)] }, point);
         reportMasked();
         return true;
       }
@@ -355,11 +374,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
       if (plain.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
       if (styled) {
         const piece = styledParagraph(styled.lines[0], support);
-        const laid = placeExternalBoardPaste({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point, defaultStickyColor, undefined, module.fittedTextHeight);
-        create(laid.objects, undefined, laid.formats);
+        pastePlaced({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point);
         return true;
       }
-      create(placeExternalBoardPaste({ kind: 'block', text: safe }, point, defaultStickyColor).objects);
+      pastePlaced({ kind: 'block', text: safe }, point);
       reportMasked();
     } catch (error) { say(text(error)); }
     return true;
@@ -384,7 +402,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   function applyExternalPaste(mode: ExternalPasteMode) {
     if (!externalPaste) return;
     try {
-      const placed = placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor, undefined, module.fittedTextHeight);
+      const { made: placed } = layPaste(mode, externalPaste.point);
       const { objects: laid, bounds } = placed;
       const gesture = creationGesture(objects, laid);
       if ('refusal' in gesture) throw new Error(gesture.refusal);

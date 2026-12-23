@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi } from './support.mjs';
+import { contextCommand, openAtStartView, registerByApi } from './support.mjs';
 import { finger, holdFor } from './touch-support.mjs';
 import { fingerStroke } from './visitor-board.mjs';
 
@@ -41,7 +41,7 @@ test.describe('au téléphone', () => {
   test('une zone et un tableau neufs tiennent dans l’écran', async ({ page }) => {
     const { at, box, objects } = await open(page);
     await holdFor(page, at(120, -100), boardMenu(page));
-    await item(page, 'Ajouter une zone').tap();
+    await (await contextCommand(boardMenu(page), 'Ajouter une zone')).tap();
     await expect.poll(async () => (await objects()).length).toBe(1);
     await page.screenshot({ path: test.info().outputPath('zone.png') });
     await page.keyboard.press('Escape');
