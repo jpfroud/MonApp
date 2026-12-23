@@ -112,7 +112,7 @@ test('une fenêtre ou le mode privé ferment la carte sans perdre la modificatio
     const elsewhere = await other.request.patch(`${path}/comments/${thread.id}`, { data: { text: 'Trois idées', expectedVersion: thread.version } });
     expect(elsewhere.ok()).toBe(true);
     await button(page, 'Tout révéler').click();
-    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     await expect(pins(other)).toHaveCount(1);
 
     await pin(other, thread).click();

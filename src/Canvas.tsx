@@ -8,6 +8,7 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import type { PrivateDrawing } from './facilitation/PrivatePicture';
 import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
@@ -1522,6 +1523,13 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'table') return { ...object, text: blankTable, stroke: '#6b7084', strokeWidth: 2 };
   return object;
 }
+
+/** Dessin et champ de saisie d’un objet posé hors de la scène commune : ce qu’une personne écrit pendant le mode privé. */
+export const privateDrawing: PrivateDrawing = {
+  paint: (context, object, { zoom, ink, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, ink),
+  editorStyle: (object, text) => ({ ...editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text), backgroundColor: 'transparent' }),
+  textHeight: object => fittedTextHeight(object),
+};
 
 export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
 
@@ -8868,6 +8876,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
       if (accepted === false && current.current.notePermissions) return;
+      // Privé, l’objet n’est pas dans la scène : il se choisit et s’écrit dans son propre calque.
+      if (current.current.placePrivateNote) {
+        if (accepted !== false && current.current.tool === released.tool && object.type !== 'pen' && !recognized) onToolChange('select');
+        return;
+      }
       // Retenue, la création ne reprend ni la sélection, ni l’outil, ni la saisie choisis entre-temps.
       const followed = selectedIds.join() === released.selection;
       if (followed) onSelection([object.id]);

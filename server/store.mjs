@@ -164,7 +164,8 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
-import { addedSketch, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { bornPrivate } from './private-object-style.mjs';
+import { addedSketch, createWritingVisibility, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -1106,6 +1107,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     liveFrames: `SELECT id, payload, created_revision FROM board_objects
       WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`,
+    keepAnonymous: 'INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id) VALUES (?, ?)',
     sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
@@ -1772,6 +1774,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const removal = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
     const saved = removal === undefined ? undefined : deletedObjects.find(boardId, removal);
     const removed = saved && JSON.parse(saved.payload);
+    // Un identifiant retiré ne sert pas à montrer une autre forme ou un autre tracé.
+    if (removed && bornPrivate(object) && (object.type !== removed.type || JSON.stringify(object.points) !== JSON.stringify(removed.points))) throw textPrivateWorkshop();
     if (writtenByCreation(object, removed).some(([field, value]) => !statement.sharedText.get(boardId, `$.${field}`, value))
       || addedSketch(object, removed)) throw textPrivateWorkshop();
   }
@@ -1801,7 +1805,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
-      if (!revealed && !verifiedRecovery && privateWorkshop.isActive(boardId)) requireSharedText(boardId, object, previous);
+      if (!previous && !revealed && bornPrivate(object) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      if (!revealed && !verifiedRecovery && !writingVisibility.open(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActive(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -1891,7 +1896,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
-      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
+      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
       const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
       if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
         throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
@@ -2747,7 +2752,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else boardRichText.withPermit(session.id, objectId, () => {
       write();
       if (textFormat !== undefined) {
-        if (privateWorkshop.isActive(session.id)) throw textPrivateWorkshop();
+        if (!writingVisibility.open(session.id)) throw textPrivateWorkshop();
         boardRichText.write(session.id, objectId, createdRevision, textFormat);
       }
     });
@@ -3108,7 +3113,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const commits = publishNotes(board, notes, anonymous, time);
     // L’animation a choisi de montrer les auteurs : « Dernière modification par » les nomme aussi.
-    if (!anonymous) for (const { op: { object }, revision } of commits) noteLastEditor.remember(board.id, object.id, revision, revision, true);
+    for (const { op: { object }, revision } of commits) {
+      const writable = ['text', 'rect', 'ellipse'].includes(object.type);
+      if (object.type === 'sticky' && !anonymous) noteLastEditor.remember(board.id, object.id, revision, revision, true);
+      if (writable && !anonymous) noteLastEditor.rememberNative(board.id, object.id, revision, revision, true);
+      // Comme un post-it, un texte révélé sans auteur le reste quand la même personne le corrige.
+      if (writable && anonymous) statement.keepAnonymous.run(board.id, object.id);
+    }
     return commits;
   }
 
@@ -3119,7 +3130,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   };
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate,
-    canWriteNotes: (boardId, userId) => !workshopTools.isHidden(boardId, userId, 'sticky') });
+    canUseTool: (boardId, userId, tool) => !workshopTools.isHidden(boardId, userId, tool) });
+  const writingVisibility = createWritingVisibility({ privateRound: privateWorkshop.isActive,
+    hides: (boardId, objectId) => presentationOutline.hides(boardId, objectId) });
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
@@ -5184,7 +5197,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const documentSuggestions = createDocumentSuggestions(db, {
     // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
-    requireOpenWriting(boardId) { if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop(); },
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw textPrivateWorkshop(); },
     transaction, requireWriteBoard: requireWriteBoardWithSso, readBoardObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
     writeDocument(board, userId, operation) {
       const revision = board.revision + 1;
@@ -5497,7 +5510,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let settled;
       try {
         // La mise en forme porte aussi des adresses écrites à la main.
-        if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
+        if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision || convertedSinceObservation) throw objectReplaced();
@@ -5943,7 +5956,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (clusterObjectsReferenced(boardId, removed) || outlinedObject.get(boardId, JSON.stringify(removed))
       || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify(removed), protectReactions: 1 })
-      || voting.concerns(boardId, removed)) throw pasteFormChanged();
+      || voting.covers(boardId, removed)) throw pasteFormChanged();
   }
 
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
@@ -6674,6 +6687,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     attachmentTranscripts,
     documentSuggestions,
     privateWorkshop,
+    writingVisibility,
     versionEmbeds,
     liveBoardEmbeds,
     versionReplays,

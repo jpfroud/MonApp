@@ -24,7 +24,7 @@ export default function PrivateIntro({ anonymous, done }: { anonymous: boolean; 
     <VenetianMask size={28} aria-hidden="true"/>
     <h2 id="private-intro-title">Mode privé</h2>
     <div id="private-intro-text">
-      <p>Posez vos post-it sur le tableau : personne d’autre ne les lit avant la fin.</p>
+      <p>Posez vos post-it, textes, formes et traits : personne d’autre ne les voit avant la fin.</p>
       <p className="field-hint">Ce qui était déjà là reste commun. {anonymous ? 'Les auteurs ne seront pas affichés.' : 'Le nom de chaque auteur sera affiché.'}</p>
     </div>
     <div className="voting-invitation__actions"><button type="button" className="button button-primary" onClick={done}>J’ai compris</button></div>
