@@ -8,6 +8,9 @@ type Drawing = { data: string; tracing?: Tracing; asked?: Promise<void>; refused
 /** Longueur au-delà de laquelle une image n’est pas une icône posée. */
 const maxLength = 6_000;
 const keptUrls = 5_000;
+/** Un tableau de plus d’icônes différentes ne vide pas la réserve à chaque dessin : il se redessinerait sans fin. */
+const emptyingPause = 60_000;
+let emptied = -Infinity;
 const batchSize = 48;
 /** Attente avant de redemander un tracé qui n’est pas venu : hors ligne, ou serveur d’une version précédente. */
 const patience = [15_000, 60_000, 300_000];
@@ -29,6 +32,8 @@ function iconOf(url: string) {
   if (icon !== undefined) return icon;
   const color = pictogramColor(url);
   if (icons.size >= keptUrls) {
+    if (performance.now() - emptied < emptyingPause) return null;
+    emptied = performance.now();
     icons.clear();
     drawings.clear();
   }
@@ -60,7 +65,10 @@ async function trace(asked: readonly Drawing[]) {
     const batch = asked.slice(from, from + batchSize);
     try {
       const { recognizeIcon, sameDrawing } = await import('./recognize-icon.ts');
-      const named = batch.map(drawing => ({ drawing, id: recognizeIcon(drawing.data) }));
+      const named = batch.map(drawing => {
+        // Une image illisible ne prive pas les autres de leur tracé.
+        try { return { drawing, id: recognizeIcon(drawing.data) }; } catch { return { drawing, id: undefined }; }
+      });
       const missing = new Set(named.flatMap(({ id }) => id && !tracings.has(id) ? [id] : []));
       if (missing.size) {
         const response = await fetch('/api/icons?ids=' + [...missing].sort().join(','), { redirect: 'error', signal: AbortSignal.timeout(20_000) });

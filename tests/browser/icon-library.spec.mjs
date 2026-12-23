@@ -478,7 +478,7 @@ test('une icône s’exporte en PNG, en PDF et en archive, comme une des 81 prem
     const [file] = await Promise.all([page.waitForEvent('download'), action.click()]);
     return readFile(await file.path());
   };
-  /** Points de la couleur de chaque icône. Le JPEG d’un PDF s’en écarte un peu. */
+  /** Points de la couleur de chaque icône. */
   const inks = (bytes, type) => page.evaluate(async source => {
     const picture = new Image();
     picture.src = source;
@@ -498,7 +498,11 @@ test('une icône s’exporte en PNG, en PDF et en archive, comme une des 81 prem
   expect(Math.min(...await inks(await download('Exporter en PNG'), 'image/png'))).toBeGreaterThan(500);
   const pdf = await download('Exporter en PDF');
   const jpeg = pdf.subarray(pdf.indexOf(Buffer.from('ffd8ff', 'hex')), pdf.lastIndexOf(Buffer.from('ffd9', 'hex')) + 2);
-  expect(Math.min(...await inks(jpeg, 'image/jpeg'))).toBeGreaterThan(500);
+  // Le PDF trace les icônes par-dessus l’image de la page : chacune de sa couleur, avec ses courbes, une seule fois.
+  expect(await inks(jpeg, 'image/jpeg')).toEqual([0, 0]);
+  const strokes = [...pdf.toString('latin1').matchAll(/^([\d.]+) ([\d.]+) ([\d.]+) RG\n((?:[-\d. ]+ [mlc]\n|h\n)+)S$/gmu)];
+  expect(strokes.map(([, ...color]) => color.slice(0, 3).map(part => Math.round(part * 25.5)))).toEqual([[208, 58, 84], [119, 66, 200]].map(ink => ink.map(part => Math.round(part / 10))));
+  for (const [, , , , path] of strokes) expect(path.match(/ c$/gmu).length).toBeGreaterThan(4);
   const archive = JSON.parse(await download('Exporter le tableau (JSON)'));
   expect(archive.objects.map(object => object.url).sort()).toEqual(objects.map(object => object.url).sort());
 });

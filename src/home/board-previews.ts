@@ -1,5 +1,6 @@
 import { textStyle } from '../canvas-object-style.ts';
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
+import { loadPlacedIcons } from '../icon-library/placed-icons.ts';
 import { readTagColors, type TagColors } from '../board-tags.ts';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
@@ -132,7 +133,7 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
     const { objects, tagColors } = content;
     let state: PreviewState = {};
     if (objects.length) {
-      const { renderBoardSvg } = await import('../board-svg');
+      const [{ renderBoardSvg }] = await Promise.all([import('../board-svg'), loadPlacedIcons(objects, 2_000)]);
       const svg = renderBoardSvg(objects.flatMap(({ lines, ...object }) => lines ? [object, ...scribbles(object, lines)] : [object]), { tagColors });
       const picture = svg.size <= limits.svgBytes ? await paint(svg) : null;
       if (picture) state = { url: URL.createObjectURL(picture) };
