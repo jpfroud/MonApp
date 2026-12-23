@@ -1,4 +1,4 @@
-import { ImageUp } from 'lucide-react';
+import { Camera, ImageUp } from 'lucide-react';
 import { useMemo, useState, type DragEvent } from 'react';
 import { pictogramColor } from '../../server/icons/color.mjs';
 import type { BoardObject } from '../model';
@@ -27,9 +27,11 @@ function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
   return [...images.values()];
 }
 
-export default function ImagesPanel({ objects, choose, drop, place, surface, close }: {
+export default function ImagesPanel({ objects, choose, take, drop, place, surface, close }: {
   objects: readonly BoardObject[];
   choose: () => void;
+  /** Ouvre l’appareil photo ; proposé seulement au doigt. */
+  take: () => void;
   drop: (files: readonly File[]) => void;
   place: PlaceChoice<ImagePanelChoice>;
   surface: HTMLElement | null;
@@ -67,8 +69,10 @@ export default function ImagesPanel({ objects, choose, drop, place, surface, clo
             drop([...event.dataTransfer.files]);
           }}>
           <ImageUp size={26} aria-hidden="true"/><strong>Importer une image</strong>
-          <small>six au plus à la fois ; vous pouvez aussi les glisser ou les coller sur le tableau</small>
+          <small><span className="images-panel__mouse">six au plus à la fois ; vous pouvez aussi les glisser ou les coller sur le tableau</span>
+            <span className="images-panel__touch">six photos au plus à la fois</span></small>
         </button>
+        <button type="button" className="images-panel__camera" onClick={take}><Camera size={20} aria-hidden="true"/>Prendre une photo</button>
         {images.length > 0 && <section className="tool-panel__group" aria-label="Déjà sur ce tableau"><h3>Déjà sur ce tableau</h3>
           <div className="images-panel__grid" onKeyDown={navigateChoiceGrid}>
             {images.map(image => image.kind === 'image' && <button key={image.url} type="button" aria-label={image.label} title={image.label} {...handlers(image)}>

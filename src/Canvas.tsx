@@ -1312,6 +1312,12 @@ function shapeRotationGrip(object: BoardObject, camera: Viewport) {
   return toScreen(rotateShapePoint(object, { x: object.x - offset, y: object.y + object.h + offset }), camera);
 }
 
+/** Au doigt, la poignée se prend sur 44 px, sans empiéter sur le coin qui redimensionne. */
+function touchesRotationGrip(object: BoardObject, camera: Viewport, screen: Vector) {
+  const gap = distance(shapeRotationGrip(object, camera), screen);
+  return gap <= 22 && gap < distance(toScreen(rotateShapePoint(object, { x: object.x, y: object.y + object.h }), camera), screen);
+}
+
 function drawShapeRotationGrip(context: CanvasRenderingContext2D, { x, y }: Vector) {
   context.save();
   context.beginPath();
@@ -1595,6 +1601,7 @@ type Interaction =
 type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
 type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
 const laserHoldDelay = 250;
+const inkTools: ReadonlySet<Tool> = new Set(['pen', 'highlight', 'eraser']);
 
 function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'create' }>,
   geometry: StickyGeometry, click: boolean): BoardObject {
@@ -2317,6 +2324,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const touchGesture = useRef<TouchGesture>({
     points: new Map(), navigating: false, anchor: null, selection: null, zoomDirty: false, suppressDoubleClick: false,
   });
+  /** Un stylet a tracé : le doigt déplace alors la vue, jusqu’à la fin du dessin. */
+  const stylusInk = useRef(false);
   const eraserCursor = useRef<HTMLSpanElement>(null);
   const pendingFrame = useRef(0);
   const sceneDirty = useRef<'full' | Box | null>('full');
@@ -6399,6 +6408,20 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return localPoint({ clientX: (first.x + second.x) / 2, clientY: (first.y + second.y) / 2 }, canvas);
   }
 
+  /** La paume posée avant le stylet ne retient pas le trait : son geste s’arrête là. */
+  function dropTouches(canvas: HTMLCanvasElement) {
+    const touch = touchGesture.current;
+    if (activePointer.current !== null) resetCameraGesture(canvas);
+    for (const id of touch.points.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    touch.points.clear();
+    touch.navigating = false;
+    touch.anchor = null;
+    touch.selection = null;
+    activePointer.current = null;
+    interaction.current = null;
+    requestDraw();
+  }
+
   function rebaseTouchGesture(canvas: HTMLCanvasElement) {
     const touch = touchGesture.current;
     const points = touch.points.entries();
@@ -6893,14 +6916,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (canvas && action?.kind === 'line-end' && (!canStartLineEnd(action.object.id) || !objectsById.current.has(action.object.id))) cancelLineEnd(canvas);
   }, [props.lineEndDrag, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
 
-  function rotationGripAt(screen: Vector) {
+  useEffect(() => { if (!inkTools.has(props.tool)) stylusInk.current = false; }, [props.tool]);
+
+  function rotationGripAt(screen: Vector, touching = false) {
     const id = current.current.shapeRotationDrag?.objectId;
     const object = id && canStartShapeRotation(id) ? objectsById.current.get(id) : undefined;
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     if (object && intersects(objectBounds(object, objectsById.current, camera.zoom), sceneView(camera, width, height))
-      && (distance(shapeRotationGrip(object, camera), screen) <= shapeRotationGripRadius + 3
-        || rotationCornerAt(object, camera, screen) !== undefined)) return object;
+      && (touching ? touchesRotationGrip(object, camera, screen)
+        : distance(shapeRotationGrip(object, camera), screen) <= shapeRotationGripRadius + 3
+          || rotationCornerAt(object, camera, screen) !== undefined)) return object;
   }
 
   function cancelShapeRotation(canvas: HTMLCanvasElement) {
@@ -7146,6 +7172,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const touching = event.pointerType === 'touch';
     touched.current = touching;
     const touch = touchGesture.current;
+    const inking = current.current.canEdit && inkTools.has(current.current.tool);
+    if (event.pointerType === 'pen' && event.button === 0 && inking) {
+      stylusInk.current = true;
+      if (touch.points.size) dropTouches(event.currentTarget);
+    }
     const active = activePointer.current;
     if (active !== null && !(touching && touch.points.has(active))) return;
     if (touching ? touch.points.has(event.pointerId) : touch.points.size > 0) return;
@@ -7215,7 +7246,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
-    if (current.current.voting || tool === 'hand' || tool === 'comment' || space.current || event.button === 1) {
+    const palm = touching && inking && stylusInk.current;
+    if (current.current.voting || tool === 'hand' || tool === 'comment' || space.current || event.button === 1 || palm) {
       const comment = tool === 'comment' && event.button === 0 && !space.current;
       const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current, comment };
       if (current.current.voting && event.button === 0 && !space.current) {
@@ -7332,8 +7364,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    const rotationObject = !current.current.selectedMindMapBranchId && !touching && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
-      ? rotationGripAt(screen) : undefined;
+    const rotationObject = !current.current.selectedMindMapBranchId && !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+      ? rotationGripAt(screen, touching) : undefined;
     if (rotationObject) {
       const prepared = current.current.shapeRotationDrag?.prepare(rotationObject);
       if (!prepared) {
