@@ -84,6 +84,33 @@ test('a grid tidied since still leaves, but not with a note its author never saw
   assert.equal((await f.read()).objects.length, 0);
 });
 
+test('styles its author never saw come back too, with one note or with the whole grid', { timeout: 20_000 }, async t => {
+  // Quelqu’un met deux post-it en gras juste avant une suppression faite sans le savoir.
+  const f = await formattedGrid(t, 4, ['n2', 'n3']);
+  const viewer = await f.open(f.editor, features);
+  const before = await f.read();
+  const styled = await f.formats();
+  const received = async revision => {
+    await viewer.next(message => message.revision === revision || message.operations?.some(entry => entry.revision === revision));
+    return new Map(viewer.applied.flatMap(({ op, textFormat }) => textFormat ? [[op.object.id, textFormat]] : []));
+  };
+
+  assert.equal((await f.author.operate({ kind: 'delete', objectId: 'n2' })).code, undefined);
+  assert.deepEqual((await f.formats()).map(([id]) => id), ['n3']);
+  assert.equal((await f.author.operate({ ...bringBack(before.byId.get('n2')), gridPlace: place('n1', 1) })).code, undefined);
+  await f.expectOrder(ids(4));
+  assert.deepEqual(await f.formats(), styled);
+  assert.deepEqual([...await received((await f.read()).revision)], [['n2', bold('Idée n2')]]);
+
+  assert.equal((await f.author.batch([...ids(4), 'grille'].map(objectId => ({ kind: 'delete', objectId })))).code, undefined);
+  assert.equal((await f.read()).objects.length, 0);
+  const restored = await f.author.batch(['grille', ...ids(4)].map(id => bringBack(before.byId.get(id))));
+  assert.equal(restored.code, undefined, restored.message);
+  assert.deepEqual((await f.read()).byId, before.byId);
+  assert.deepEqual(await f.formats(), styled);
+  assert.deepEqual([...await received((await f.read()).revision)].map(([id]) => id), ['n2', 'n3']);
+});
+
 test('an order is accepted only for a grid that comes back', { timeout: 20_000 }, async t => {
   const f = await formattedGrid(t, 2, ['n1']);
   const { byId, revision } = await f.read();

@@ -381,6 +381,53 @@ test('restoring an enriched deletion after restart binds the preserved format to
   assert.deepEqual(snapshot.textFormats, [{ objectId: sticky.id, format }]);
 });
 
+test('an object created again under its own id takes back its format while the server keeps it, then comes back as plain text', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const [note, title] = [object('sticky', 'Retour attendu'), object('text', 'Titre', 300)];
+  const board = await f.importObjects([note, title]);
+  await f.share(board, f.editor, 'editor');
+  const author = await f.open(board, f.owner);
+  const peer = await f.open(board, f.editor);
+  const legacy = await f.open(board, f.owner, false);
+  const formats = [note, title].map(({ text }) => labelFormat(text, { runs: [{ start: 0, end: 3, underline: true }] }));
+  for (const [index, target] of [note, title].entries()) {
+    const style = richEdit(target, index, null, formats[index]);
+    send(peer, style);
+    assert.equal((await applied(author, style)).revision, index + 1);
+  }
+  async function change(body) {
+    const op = operation(body);
+    send(author, op, 'op');
+    const events = await Promise.all([author, peer, legacy].map(client => client.live.next(event => event.op?.id === op.id || event.opId === op.id)));
+    assert.deepEqual(events.map(({ type }) => type), ['op', 'op', 'op'], JSON.stringify(events[0]));
+    assert.equal(Object.hasOwn(events[2], 'textFormat'), false);
+    assert.deepEqual(events[1].textFormat, events[0].textFormat);
+    return events[0].textFormat;
+  }
+  const remove = target => change({ kind: 'delete', objectId: target.id });
+  const recreate = target => change({ kind: 'create', object: target });
+  const saved = async () => normalizedFormats((await f.open(board, f.owner)).snapshot);
+
+  await remove(note);
+  assert.deepEqual(await recreate(note), formats[0]);
+  assert.equal((await saved()).length, 2);
+  // Un autre texte revient sans l’ancien style, qui ne lui correspond plus.
+  await remove(note);
+  assert.equal(await recreate({ ...note, text: 'Autre texte' }), undefined);
+  assert.deepEqual(await saved(), [{ objectId: title.id, format: formats[1] }]);
+
+  // Le délai de récupération passé, le texte revient seul.
+  await remove(title);
+  const db = new DatabaseSync(f.database.path);
+  try { db.prepare('DELETE FROM board_object_preimages WHERE board_id = ?').run(board.id); }
+  finally { db.close(); }
+  assert.equal(await recreate(title), undefined);
+  assert.deepEqual(await saved(), []);
+  const again = richEdit(title, (await f.snapshot(board)).revision, null, formats[1]);
+  send(author, again);
+  assert.deepEqual((await applied(peer, again)).textFormat, formats[1]);
+});
+
 test('a stale format refusal survives correction and restart, and a downgraded socket cannot edit', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
   const sticky = object('sticky', 'Demande de recette');

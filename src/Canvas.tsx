@@ -1087,7 +1087,7 @@ function drawObject(
       context.restore();
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
-    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
+    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
     const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
@@ -1253,7 +1253,8 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
 }
 
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
-  if (!object.text || object.frameTitleHidden) return false;
+  const text = object.frameTitleHidden ? '' : frameTitleText(object.text);
+  if (!text) return false;
   const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
   if (fontSize * zoom < 7) return false;
   const title = frameTitleBox(object, fontSize);
@@ -1261,7 +1262,7 @@ function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, p
   context.save();
   context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
   let line = '';
-  for (const word of object.text.split('\n', 1)[0].split(/\s+/)) {
+  for (const word of text.split(/\s+/)) {
     const candidate = line ? `${line} ${word}` : word;
     if (line && context.measureText(candidate).width > title.width) break;
     line = candidate;
@@ -1874,7 +1875,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
 
 function sameObjectOrder(before: BoardObject, after: BoardObject) {
   return before.id === after.id && before.type === after.type && before.layer === after.layer
-    && (before.type !== 'frame' || before.frameParentId === after.frameParentId);
+    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea));
 }
 
 function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {

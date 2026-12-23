@@ -2082,6 +2082,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h' || field === 'fontSize');
   }
 
+  // Recréé sous le même identifiant avec le même texte, un objet reprend son style tant que le serveur le garde ; sinon, `null`.
+  function returningTextFormat(boardId, { kind, object }) {
+    if (kind !== 'create' || !boardRichText.awaitsReturn(boardId, object.id)) return undefined;
+    const cutoff = deletedObjects.now();
+    const deletion = deletedObjects.latestRevision(boardId, object.id, cutoff);
+    const saved = deletion === undefined ? undefined : deletedObjects.find(boardId, deletion, cutoff);
+    if (!saved) return null;
+    const { type, text } = JSON.parse(saved.payload);
+    return type === object.type && text === object.text ? boardRichText.readDeleted(boardId, deletion, cutoff) : null;
+  }
+
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
     const beyondLimits = workshopTools.requireOperation(boardId, userId, operation, options);
     try {
@@ -2102,7 +2113,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           permit = true;
         }
       }
-      const changes = permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
+      const textFormat = returningTextFormat(boardId, operation);
+      const changes = textFormat !== undefined ? boardRichText.withPermit(boardId, operation.object.id, () => {
+        const written = write();
+        boardRichText.write(boardId, operation.object.id, revision, textFormat);
+        return textFormat ? { ...written, textFormat } : written;
+      }) : permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
       const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
       if (beyondLimits) workshopTools.withoutGuard(boardId, record);
       else record();
@@ -5093,7 +5109,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     statement.updateRevision.run(changes?.settled?.at(-1)?.revision ?? revision, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
   function applyCurrentSessionOperation(boardId, userId, operation, scope, sessionHash, principal) {
@@ -5801,7 +5817,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const validatedStickyStyle = stickyStyleFormat && checkStickyStyleBatch(board, operations, stickyStyleFormat);
       const time = revisionTime();
       let fieldChanges;
-      const cellFormats = [];
+      const [cellFormats, returnedFormats] = [[], []];
       let notificationRecipients;
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
@@ -5830,6 +5846,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return written;
         }) : tables.has(objectId) ? writeCopiedTable(boardId, operation, tables.get(objectId), revision, Boolean(richCopy.deletions), write) : write();
         if (changes?.tableTextFormat) cellFormats.push({ objectId, format: changes.tableTextFormat });
+        if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
           const cutRevision = cutRecovery?.cutFrames.get(operation.object.id);
@@ -5862,7 +5879,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
         ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
-        ...(cellFormats.length && { tableTextFormats: cellFormats }),
+        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -8181,7 +8198,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
           const { gridArea, w } = parent ? JSON.parse(parent.payload) : {};
-          const remains = parent && !parent.deleted && parent.created_revision < deletionRevision;
+          // Même identifiant : une zone revenue après ce retrait reprend son contenu, en grille ou là où elle l’entoure encore.
+          const remains = parent && !parent.deleted && (parent.created_revision < deletionRevision || gridArea
+            || areaHolds(boardId, object.frameParentId, object));
           let returns = remains && !(gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit));
           if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }

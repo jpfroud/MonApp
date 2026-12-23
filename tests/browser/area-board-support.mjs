@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { portableTableFields } from '../../server/table-field-data.mjs';
-import { openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
+import { connectBoard } from '../product/support.mjs';
+import { grantByApi, openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
 
 export const canvas = page => page.getByTestId('board-canvas');
 export const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -15,6 +16,23 @@ export function gridOf(text, x, y, w, texts, { size = 160, fields = {} } = {}) {
   const { h, placements, ...box } = layoutGridArea(frame, notes);
   return { area: { objectId: frame.id, noteIds: notes.map(({ id }) => id) },
     objects: [{ ...frame, w: box.w, h }, ...notes.map((note, index) => ({ ...note, x: placements[index].x, y: placements[index].y }))] };
+}
+
+/** Une deuxième personne, avec son propre compte et sa propre connexion au tableau. */
+export async function joinBoard(page, boardId, request, baseURL, role = 'editor') {
+  const email = `${randomUUID()}@example.test`;
+  expect((await request.post('/api/auth/register', { data: { name: 'Lou', email, password: `Qa-${randomUUID()}` } })).status()).toBe(201);
+  await grantByApi(page, boardId, email, role);
+  const cookie = (await request.storageState()).cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
+  const live = connectBoard(baseURL, boardId, cookie);
+  await live.open;
+  const { draftScope } = await live.next(message => message.type === 'snapshot');
+  const operate = operation => {
+    const id = randomUUID();
+    live.send({ type: 'op', draftScope, op: { id, ...operation } });
+    return live.next(message => message.op?.id === id || message.opId === id);
+  };
+  return { close: () => live.close(), operate };
 }
 
 /** Un tableau importé avec ses zones, ses grilles, ses textes mis en forme et ses tableaux typés, ouvert à la vue demandée. */
@@ -73,7 +91,13 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(page.locator('#connection-status')).toContainText('En direct');
   };
-  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, expectContents };
+  /** Une deuxième personne ; chaque geste est fait quand le serveur l’a accepté. */
+  const guest = async (request, baseURL) => {
+    const { close, operate } = await joinBoard(page, board.id, request, baseURL);
+    const change = async operation => expect((await operate(operation)).type, 'Le geste de l’autre personne est accepté.').toBe('op');
+    return { close, change };
+  };
+  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, expectContents, guest };
 }
 
 /** Un serveur d’avant : sa première réponse n’annonce pas ces possibilités. */
