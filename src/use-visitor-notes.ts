@@ -274,6 +274,7 @@ function latestPendingConnectorLabel(entries: Pending[]) {
 }
 
 function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
+  if (error.code === 'presentation_outline_step_hidden') return 'Une étape masquée empêche cette modification pour le moment.';
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
   if (error.code === 'workshop_tool_restricted') return workshopToolUnavailable;
   if (objectType === 'text') {
@@ -420,6 +421,16 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   function canWriteObject(objectType: VisitorObjectType) { return canWriteCapability(objectCapability(objectType)); }
 
   function enqueue(pending: Exclude<Pending, PendingHistory>) {
+    if (pending.kind === 'note') {
+      const { snapshot } = runtime.current;
+      const objects = snapshot?.objects ?? [];
+      const { panels } = coveredView(objects, snapshot?.outlineCovers);
+      const { operation } = pending;
+      if (operation.kind === 'create' ? underCover(panels, operation.object) : slipsUnderCover(objects, panels, new Map([[operation.objectId, operation.patch]]))) {
+        setNotice(underCoverNotice);
+        return false;
+      }
+    }
     runtime.current.entries.push(pending);
     setNotice('');
     publish();
@@ -525,13 +536,6 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       : operation.kind === 'update' ? objectPermission(objectId)?.objectType ?? localCreation(objectId)?.objectType : undefined;
     if (objectType && !canWriteObject(objectType)) return false;
     const pending: PendingNote = { kind: 'note', operation, objectId, scope, objectType };
-    const { snapshot } = runtime.current;
-    const objects = snapshot?.objects ?? [];
-    const { panels } = coveredView(objects, snapshot?.outlineCovers);
-    if (operation.kind === 'create' ? underCover(panels, operation.object) : slipsUnderCover(objects, panels, new Map([[objectId, operation.patch]]))) {
-      setNotice(underCoverNotice);
-      return false;
-    }
     if (operation.kind === 'create') {
       const { id, type, x, y, w, h, text, color, stroke, fill, shape, points, strokeWidth } = operation.object;
       const bounds = { id, x, y, w, h };
@@ -849,7 +853,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       const notice = entry.removeNote && error.code === 'visitor_note_removal_unavailable'
         ? 'Ce post-it n’est plus disponible pour la restauration.' : 'L’historique a changé. Relisez le tableau avant de réessayer.';
       setNotice(error.code === 'visitor_private_workshop' || error.code === 'visitor_free_text_style_unavailable'
-        ? noticeFor(error, entry.objectType) : notice);
+        || error.code === 'presentation_outline_step_hidden' ? noticeFor(error, entry.objectType) : notice);
       publish();
       return;
     }

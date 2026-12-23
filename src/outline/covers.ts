@@ -9,7 +9,9 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 }
 
 export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
-export const readableElsewhereNotice = 'L’étape est masquée sur le tableau. Un jeton de lecture ou une version publiée sur un site, ouverts plus tôt, peuvent encore montrer son contenu : le propriétaire du tableau peut les retirer.';
+/** Un retour en arrière ne se refuse pas ; mais ce qui disparaît alors de l’écran s’explique. */
+export const sentUnderCoverNotice = 'Un contenu est revenu sous une étape masquée.';
+export const readableElsewhereNotice = 'Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.';
 
 const span = (start: number, size: number) => ({ from: Math.min(start, start + size), to: Math.max(start, start + size, Math.min(start, start + size) + 1) });
 
@@ -29,7 +31,7 @@ export function underCover(panels: readonly BoardObject[], object: Pick<BoardObj
   });
 }
 
-const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'frameParentId'] as const;
+const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId'] as const;
 type Place = { [Field in typeof placeFields[number]]?: BoardObject[Field] | null };
 
 /**

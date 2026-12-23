@@ -236,7 +236,7 @@ import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
-import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
+import { areaLayoutPlaces, areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
@@ -254,7 +254,7 @@ import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
-import { coveredView, readableElsewhereNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
+import { coveredView, readableElsewhereNotice, sentUnderCoverNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
 import { onCurrentPlan } from './outline/current-plan';
@@ -6933,8 +6933,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(workshopToolUnavailable);
       return false;
     }
-    if (track && coverPanels.current.length && (operations.some(op => op.kind === 'create' && underCover(coverPanels.current, op.object))
-      || slipsUnderCover(projectObjects(sync), coverPanels.current, new Map(operations.flatMap(op => op.kind === 'update' ? [[op.objectId, op.patch]] : []))))) {
+    const covering = coverPanels.current.length > 0 && (operations.some(op => op.kind === 'create' && underCover(coverPanels.current, op.object))
+      || slipsUnderCover(projectObjects(sync), coverPanels.current, new Map(operations.flatMap(op => op.kind === 'update' ? [[op.objectId, op.patch]] : []))));
+    if (covering && track) {
       setNotice(underCoverNotice);
       return false;
     }
@@ -7311,6 +7312,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (kind !== 'create' || operations.length === 1) {
       for (const operation of operations) if (selectionRichFont || reflowsText(operation)) keepTextFitted(operationObjectId(operation));
     }
+    if (covering) setNotice(sentUnderCoverNotice);
     return true;
   }, [addPrivateNotes, selectPrivateNote, background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
@@ -8528,6 +8530,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const plan = areaLayoutPlan(sync.objects, sync.revision, areaId);
       if ([areaId, ...plan.expected.notes.map(note => note.id)].some(id => sync.pendingByObject.has(id))) {
         setNotice('Attendez la confirmation des objets avant de les ranger.');
+        return;
+      }
+      if (coverPanels.current.length && slipsUnderCover(projectObjects(sync), coverPanels.current, areaLayoutPlaces(plan, sync.objects))) {
+        setNotice(underCoverNotice);
         return;
       }
       const order = ++sync.historyOrder;

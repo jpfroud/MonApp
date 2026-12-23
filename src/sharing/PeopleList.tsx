@@ -36,11 +36,9 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
       setRemoving(null);
     } catch (failure) {
       setError(errorText(failure));
-      // Un accès changé ailleurs : hors du tableau, rien n’annonce la nouvelle liste. Elle se relit pour que le choix suivant porte.
-      if (typeof failure === 'object' && failure !== null && 'status' in failure && failure.status === 409) {
-        await request<{ members: Member[] }>(`${board}?metadata=1`, 'GET', undefined, undefined, headers)
-          .then(({ members: current }) => onMembers(current), () => {});
-      }
+      // Un accès changé ailleurs, ou un envoi dont la réponse s’est perdue : hors du tableau, rien n’annonce la liste. Elle se relit.
+      await request<{ members: Member[] }>(`${board}?metadata=1`, 'GET', undefined, undefined, headers)
+        .then(({ members: current }) => onMembers(current), () => {});
     } finally { setBusy(false); }
   }
 
@@ -60,13 +58,12 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
     if (right === 'facilitator') {
       // Le droit de modifier vient avant l’animation, qui ne va pas sans lui.
       if (granted && member.role !== 'editor') {
-        step(await setRole(member, granted, 'editor'), `${member.name} peut maintenant modifier le tableau, mais ne l’anime pas encore.`);
+        step(await setRole(member, granted, 'editor'), `${member.name} peut maintenant modifier le tableau.`);
       }
       return finish(await designate(member, true));
     }
-    // Perdre le droit de modifier retire l’animation du même coup ; tant qu’il reste, elle se retire à part.
-    const keepsEditing = right === 'editor' || member.inheritedRole === 'editor' || member.groupRole === 'editor';
-    if (!granted || member.facilitator && (right === granted || keepsEditing)) {
+    // Donner un moindre droit retire l’animation du même coup ; celui de modifier la laisserait.
+    if (!granted || member.facilitator && (right === granted || right === 'editor')) {
       const answer = await designate(member, false);
       if (!granted || right === granted) return finish(answer);
       step(answer, `${member.name} n’anime plus le tableau.`);

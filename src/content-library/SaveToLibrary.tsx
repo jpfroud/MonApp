@@ -21,6 +21,8 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
   const field = useRef<HTMLInputElement>(null);
   const lifetime = useRef<AbortController>(undefined);
   const attempt = useRef<{ id: string; name: string; scene: LibraryScene }>(undefined);
+  /** Ce que le plan masquait quand le contenu est parti : un nouvel essai renvoie ce même contenu. */
+  const [sentCovered, setSentCovered] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -37,10 +39,17 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
     setError('');
     try {
       // Sans réponse du serveur, le même envoi repart, puis prend son nouveau nom : le contenu n’entre qu’une fois dans la bibliothèque.
-      const sent = attempt.current ??= { id: crypto.randomUUID(), name, scene: await capture(signal) };
+      if (!attempt.current) {
+        attempt.current = { id: crypto.randomUUID(), name, scene: await capture(signal) };
+        setSentCovered(covered);
+      }
+      const sent = attempt.current;
       let item = await saveLibraryItem(accountId, sent.id, { name: sent.name, boardId, scene: sent.scene }, signal).catch(failure => {
         // Seul un refus du contenu lui-même assure qu’il n’est pas déjà enregistré : le prochain envoi le relira.
-        if (failure instanceof ApiError && [400, 409, 413].includes(failure.status)) attempt.current = undefined;
+        if (failure instanceof ApiError && [400, 409, 413].includes(failure.status)) {
+          attempt.current = undefined;
+          setSentCovered(undefined);
+        }
         throw failure;
       });
       if (name !== sent.name) item = await renameLibraryItem(accountId, sent.id, name, signal);
@@ -68,7 +77,7 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
       <p className="field-hint">{librarySceneLimits.objects} objets et {librarySceneLimits.bytes / 1024 / 1024} Mo au plus par contenu, 100 contenus et 100 Mo en tout.</p>
       {omitted > 0 && <p className="field-hint" role="note">{omitted === 1 ? 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.'
         : `${omitted} vidéos ou copies liées de la sélection restent sur ce tableau.`}</p>}
-      {covered && <p className="field-hint" role="note">Le contenu que le plan masque n’est pas enregistré.</p>}
+      {(sentCovered ?? covered) && <p className="field-hint" role="note">Le contenu que le plan masque n’est pas enregistré.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
         <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>

@@ -14,6 +14,7 @@ const hook = registerHooks({
   },
 });
 const { coveredView, slipsUnderCover, underCover, withoutCovered } = await import('../../src/outline/covers.ts');
+const { areaLayoutPlaces, areaLayoutPlan } = await import('../../src/area-layout.ts');
 hook.deregister();
 const { concealCovered } = await import('../../server/outline-covered-view.mjs');
 
@@ -148,6 +149,23 @@ test('un objet visible ne glisse pas sous un cache ; une étape masquée, elle, 
 });
 
 const step = (type, x, y, w, h) => ({ id: 'step', type, x, y, w, h, text: '' });
+
+test('une zone mise en grille ne range pas ses post-it sous un cache', () => {
+  // Alignés, les deux post-it passeraient l’un à côté de l’autre : le second finirait sur l’image masquée.
+  const session = item('séance', 'frame', 0, 0, 400, 300);
+  const [first, second] = [item('un', 'sticky', 20, 20, 100, 100, { frameParentId: 'séance' }), item('deux', 'sticky', 20, 160, 100, 100, { frameParentId: 'séance' })];
+  const image = item('image', 'image', 140, 10, 130, 130);
+  const scene = new Map([session, first, second].map(object => [object.id, object]));
+  const places = areaLayoutPlaces(areaLayoutPlan(scene, 1, 'séance'), scene);
+  assert.deepEqual([places.get('un'), places.get('deux')], [{ x: 20, y: 20 }, { x: 144, y: 20 }]);
+  for (const [x, slips] of [[140, true], [700, false]]) {
+    const step = { ...image, x };
+    assert.equal(slipsUnderCover([...scene.values(), step], [step], places), slips);
+  }
+  // Redevenue libre, la zone garde ses post-it où ils sont.
+  const grid = new Map([...scene, ['séance', { ...session, gridArea: { version: 1, noteIds: ['un', 'deux'] } }]]);
+  assert.equal(areaLayoutPlaces(areaLayoutPlan(grid, 1, 'séance'), grid).size, 0);
+});
 
 test('what would be born invisible is refused, and a larger object around a small curtain is not', () => {
   const note = step('sticky', 0, 0, 140, 140);
