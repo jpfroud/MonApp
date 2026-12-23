@@ -97,7 +97,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent
 - [ ] T38 Guide de démarrage, aide, mini-carte
-- [ ] T39 Zones et grilles
+- [ ] T39 Zones et grilles ; reste à centrer le canevas borné
 - [ ] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer

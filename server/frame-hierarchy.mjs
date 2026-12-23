@@ -104,6 +104,8 @@ export function createFrameHierarchy(db, getObjectRow) {
   const previewFields = ['type', 'x', 'y', 'w', 'h', 'layer'].map(field => `json_extract(payload, '$.${field}') AS ${field}`).join(', ');
   const previewChildren = db.prepare(`SELECT id, created_revision AS generation, ${previewFields}
     ${childRows} LIMIT ${frameHierarchyLimits.members}`);
+  const gridChildren = db.prepare(`SELECT payload ${childRows} LIMIT ${frameHierarchyLimits.members}`);
+  const otherChild = db.prepare(`SELECT 1 ${childRows} AND json_extract(payload, '$.type') <> 'sticky' LIMIT 1`);
   const listGroup = db.prepare(`SELECT id, ${geometry} FROM board_objects INDEXED BY ${groupIndex}
     WHERE board_id = ? AND ${inGroup} AND ${groupId} = ? LIMIT ${frameHierarchyLimits.members + 1}`);
 
@@ -137,10 +139,15 @@ export function createFrameHierarchy(db, getObjectRow) {
     return [...members.values()];
   }
 
+  /** Ce que tient une zone en grille, sur un seul niveau. */
+  const gridContents = (boardId, gridId) => gridChildren.all(boardId, gridId).map(({ payload }) => JSON.parse(payload));
+
+  const gridHoldsOthers = (boardId, gridId) => Boolean(otherChild.get(boardId, gridId));
+
   // `known` retient les membres de chaque zone racine pendant un même lot, pour ne les relire qu’une fois.
-  function assign(boardId, object, nextParentId, known = new Map()) {
+  function assign(boardId, object, nextParentId, known = new Map(), followsArea = false) {
     if (nextParentId == null && object.frameParentId == null) return;
-    requireUnlocked(object);
+    if (!followsArea) requireUnlocked(object);
     const single = object.type !== 'frame';
     if (single) known.forEach(members => members.delete(object.id));
     else known.clear();
@@ -217,7 +224,8 @@ export function createFrameHierarchy(db, getObjectRow) {
     if (object.type === 'frame' && hasChildren.get(boardId, object.id)) reject('frame_has_children');
   }
 
-  function validateTranslation(boardId, object, patch, batchByObject, { membersMayLeave = false } = {}) {
+  /** `followers` reçoit les objets verrouillés que la zone emporte ; sans lui, leur présence fait refuser le déplacement. */
+  function validateTranslation(boardId, object, patch, batchByObject, { membersMayLeave = false, followers } = {}) {
     if (object.type !== 'frame' || !keepsSize(object, patch)) return;
     const dx = (patch.x ?? object.x) - object.x;
     const dy = (patch.y ?? object.y) - object.y;
@@ -249,7 +257,7 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
 
     function checkMovement(member, preserveParent) {
-      requireUnlocked(member);
+      if (!preserveParent || !followers) requireUnlocked(member);
       const operation = batchByObject.get(member.id);
       if (!operation?.expectedFrameLayout) reject('frame_move_incomplete');
       const next = operation.patch;
@@ -259,8 +267,9 @@ export function createFrameHierarchy(db, getObjectRow) {
         || !translates(member.x, next.x ?? member.x, dx, object.x) || !translates(member.y, next.y ?? member.y, dy, object.y)) {
         reject('frame_move_incomplete');
       }
+      if (member.locked) followers.add(member.id);
     }
   }
 
-  return { assign, assertCanDelete, parentAreaDescendants, publishedDescendants, requireWholeGroups, validateLeafDrop, validateTranslation };
+  return { assign, assertCanDelete, gridContents, gridHoldsOthers, parentAreaDescendants, publishedDescendants, requireWholeGroups, validateLeafDrop, validateTranslation };
 }

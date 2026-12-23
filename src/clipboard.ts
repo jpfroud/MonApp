@@ -302,8 +302,9 @@ function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[
   for (const { objectId, noteIds } of gridAreas) {
     const frame = byId.get(objectId)!;
     const notes = noteIds.map(id => byId.get(id)!);
+    const others = objects.filter(object => object.frameParentId === objectId && object.type !== 'sticky');
     // Recompute slots from the translated frame so arithmetic rounding cannot invalidate the grid.
-    const { w, h, placements } = layoutGridArea(frame, notes);
+    const { w, h, placements } = layoutGridArea(frame, notes, others);
     byId.set(objectId, boardObjectInput({ ...frame, w, h }));
     for (const { id, x, y } of placements) byId.set(id, boardObjectInput({ ...byId.get(id)!, x, y }));
   }

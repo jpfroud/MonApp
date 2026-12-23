@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { isBoardCanvasBounds, maxCanvasDimension, minCanvasDimension,
   type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import { objectsOutsideCanvas } from './canvas-bounds';
+import type { BoardObject } from './model';
 
 interface Props {
   state: BoardCanvasBoundsState;
   editable: boolean;
+  /** Objets du tableau, pour dire combien resteraient dehors. */
+  objects: () => readonly BoardObject[];
   save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void>;
 }
 
@@ -13,7 +17,7 @@ function fromState(state: BoardCanvasBoundsState) {
     width: String(state.bounds?.width ?? 1920), height: String(state.bounds?.height ?? 1080) };
 }
 
-export default function CanvasBoundsSettings({ state, editable, save }: Props) {
+export default function CanvasBoundsSettings({ state, editable, objects, save }: Props) {
   const [draft, setDraft] = useState<ReturnType<typeof fromState>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -22,6 +26,7 @@ export default function CanvasBoundsSettings({ state, editable, save }: Props) {
   const dimensions = { width: Number(displayed.width), height: Number(displayed.height) };
   const valid = !displayed.bounded || isBoardCanvasBounds(dimensions);
   const changed = displayed.bounded ? dimensions.width !== state.bounds?.width || dimensions.height !== state.bounds?.height : state.bounds !== null;
+  const outside = displayed.bounded && valid ? objectsOutsideCanvas(objects(), dimensions) : 0;
 
   function edit(patch: Partial<Pick<typeof displayed, 'bounded' | 'width' | 'height'>>) {
     setDraft({ ...displayed, ...patch });
@@ -51,6 +56,8 @@ export default function CanvasBoundsSettings({ state, editable, save }: Props) {
           disabled={busy} onChange={event => edit({ height: event.target.value })}/></label>
       </div>}
       {displayed.bounded && <p className="appearance-feedback">De 320 à 60 000 unités par côté. Les objets gardent leur position.</p>}
+      {outside > 0 && <p className="appearance-feedback" role="status">{outside === 1 ? 'Un objet reste' : `${outside.toLocaleString('fr-FR')} objets restent`} hors
+        de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.</p>}
       {stale && <p className="appearance-feedback" role="status">Le réglage partagé a changé. <button className="text-button" type="button"
         onClick={() => { setDraft(undefined); setError(''); }}>Relire les dimensions</button></p>}
       <button className="button button-secondary" type="button" disabled={busy || stale || !valid || !changed} onClick={() => void submit()}>

@@ -418,7 +418,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -786,6 +786,9 @@ export interface CanvasProps {
   areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
+  /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
+  gridOthers?: boolean;
+  areaLockedContent?: boolean;
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;

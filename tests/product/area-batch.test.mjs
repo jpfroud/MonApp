@@ -265,3 +265,44 @@ test('a grid area resting on a moved area follows it whole, without becoming its
   const undone = await apply(['zone', 'inside', 'grille', 'n1', 'n2'].map(id => change(moved.get(id), { x: before.get(id).x, y: before.get(id).y })));
   assert.deepEqual(undone, before);
 });
+
+test('locked objects follow their area and join the one that grows over them, and nothing else moves them', async t => {
+  const zone = area('zone');
+  const inside = note('inside', { frameParentId: 'zone', locked: true });
+  const sealed = area('sealed', { x: 700, y: 20, w: 200, h: 200, locked: true });
+  const kept = note('kept', { x: 710, y: 30, w: 50, h: 50, frameParentId: 'sealed' });
+  const { apply, refuse, scene } = await workshop(t, [zone, inside, sealed, kept]);
+  const first = await scene();
+  const place = async () => Object.fromEntries([...(await scene()).values()].map(({ id, x, y, frameParentId }) => [id, [x, y, frameParentId ?? null]]));
+  const shift = (objects, dx) => objects.map(object => change(object, { x: object.x + dx, y: object.y }));
+  const resize = (object, w) => change(object, { x: object.x, y: object.y, w, h: object.h });
+
+  await apply(shift([zone, inside], 30));
+  assert.deepEqual((await place()).inside, [130, 100, 'zone']);
+  let now = await scene();
+  await apply(shift([now.get('zone'), now.get('inside')], -30));
+  assert.deepEqual(await scene(), first);
+
+  // Agrandie, la zone prend la zone verrouillée ; réduite dans l’autre sens, elle la rend.
+  await apply([resize(zone, 1000), change(sealed, { frameParentId: 'zone' })]);
+  now = await scene();
+  assert.deepEqual([now.get('sealed').frameParentId, now.get('sealed').locked], ['zone', true]);
+  // La zone verrouillée et son contenu suivent, d’un bloc.
+  await apply(shift(['zone', 'inside', 'sealed', 'kept'].map(id => now.get(id)), 50));
+  assert.deepEqual(await place(), { zone: [50, 0, null], inside: [150, 100, 'zone'], sealed: [750, 20, 'zone'], kept: [760, 30, 'sealed'] });
+  now = await scene();
+  await refuse(shift(['zone', 'inside', 'kept'].map(id => now.get(id)), 10), 'frame_move_incomplete');
+  await refuse([...shift(['zone', 'inside', 'kept'].map(id => now.get(id)), 10), change(now.get('sealed'), { x: 900, y: 20 })], 'frame_move_incomplete');
+
+  const beside = change(now.get('kept'), { x: 765, y: 35 });
+  // Sans la zone, sans changement de taille, ou avec un autre réglage, le verrou tient.
+  await refuse([change(now.get('inside'), { x: 0, y: 0 }), beside], 'object_locked');
+  await refuse([change(now.get('sealed'), { x: 760, y: 20 }), change(now.get('kept'), { x: 770, y: 30 })], 'object_locked');
+  await refuse([change(now.get('inside'), { frameParentId: null }), beside], 'object_locked');
+  await refuse([resize(now.get('zone'), 1000), change(now.get('inside'), { frameParentId: null })], 'object_locked');
+  await refuse([resize(now.get('zone'), 900), change(now.get('inside'), { frameParentId: null, x: 5, y: 100 })], 'object_locked');
+  // Une zone qui s’agrandit ne rend rien.
+  await refuse([resize(now.get('zone'), 1100), change(now.get('inside'), { frameParentId: null })], 'object_locked');
+  await apply([resize(now.get('zone'), 640), change(now.get('sealed'), { frameParentId: null })]);
+  assert.equal((await scene()).get('sealed').frameParentId ?? null, null);
+});
