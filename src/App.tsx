@@ -26,6 +26,8 @@ import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
+import { setTableCapacity } from './table-capacity';
+import { tableTextLimit } from '../server/table-text.mjs';
 import { tablePoint, carriedPlaces, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
@@ -6187,7 +6189,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         canvasBounds: '1', canvasCenter: '1', boardSettings: '1', followControls: '1', reactionBursts: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
-        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1',
+        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1', largeTables: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1', textResize: '1',
@@ -6902,6 +6904,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.planners = data.planners === true;
             state.tableViews = data.tableViews === true;
             state.dynamicTables = data.dynamicTables === true;
+            setTableCapacity(data.largeTables === true);
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.areaLockedPicks = data.areaLockedPicks === true;
@@ -16190,7 +16193,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const previous = object.text ?? '';
       const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
-      if (text.length > 8192) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
+      if (text.length > (object.type === 'table' ? tableTextLimit : 8192)) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
       operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }

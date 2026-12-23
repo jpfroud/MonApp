@@ -7,7 +7,7 @@ import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type Cel
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
 // Fond : x = adresse × 256 + opacité, y = couleur RVB. Fusion : x = adresse, y = −(lignes × 100 + colonnes).
-// L’adresse d’une cellule est ligne × 100 + colonne. Une entrée hors de la grille est ignorée.
+// L’adresse d’une cellule est ligne × 100 + colonne, plus 30000 pour un fond à partir de la ligne 90, dont l’adresse serait sinon celle d’une taille. Une entrée hors de la grille est ignorée.
 // Taille : x = (9000 + colonne) × 256 + 1 ou (9100 + ligne) × 256 + 1, y = largeur ou hauteur. Adresse 9200 : taille automatique arrêtée.
 // Mise en forme du texte d’une cellule : voir table-cell-format.ts. Rangs figés ou masqués : voir table-view.ts.
 // Tableau dynamique : voir dynamic-table/dynamic-table-style.ts.
@@ -29,7 +29,8 @@ export interface TableStyle extends TableViewStyle {
   dynamic?: DynamicStyle;
 }
 
-const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200;
+const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200, lowFillAddress = 30_000;
+const fillAddress = (row: number, column: number) => row * 100 + column + (row >= 90 ? lowFillAddress : 0);
 
 export const emptyTableStyle: TableStyle = { fills: new Map(), merges: [] };
 export const cellKey = (row: number, column: number) => `${row}:${column}`;
@@ -55,7 +56,8 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
       const range = { ...cell, rows, columns };
       if (!merges.some(other => rangesMeet(other, range))) merges.push(range);
     } else if (y <= 0xffffff && !readFormatPoint({ x, y }, formats)) {
-      const cell = cellOf(Math.floor(x / 256));
+      const place = Math.floor(x / 256), low = place >= lowFillAddress;
+      const found = cellOf(low ? place - lowFillAddress : place), cell = found && found.row >= 90 === low ? found : undefined;
       const alpha = x % 256;
       if (alpha === 1) {
         const address = Math.floor(x / 256);
@@ -84,7 +86,7 @@ export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, 
     if (!match) continue;
     const [row, column] = key.split(':').map(Number);
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
-    if (alpha) points.push({ x: (row * 100 + column) * 256 + alpha, y: parseInt(match[1], 16) });
+    if (alpha) points.push({ x: fillAddress(row, column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
   return [...points, ...writeFormatPoints(formats)];
 }

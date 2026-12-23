@@ -264,7 +264,7 @@ export function boardPreviewObjects(content) {
       case 'sticky': return { ...drawn, ...pick(object, [text !== undefined && 'tags', details.has(object) && 'stickySketch']) };
       case 'image': return { ...drawn, url: object.url };
       case 'table': return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 1.8),
-        points: details.has(object) ? object.points?.slice(0, tableStyles) : undefined, text: text ?? serializeTableText(parseTableText(object.text).map(row => row.map(() => ''))) };
+        points: details.has(object) ? object.points?.slice(0, tableStyles) : undefined, text: (text ?? serializeTableText(parseTableText(object.text).map(row => row.map(() => '')))).trimEnd() };
       default: return drawn;
     }
   });

@@ -6,7 +6,7 @@ import { accountColorPaletteSchema, installAccountColorPaletteTable } from './ac
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
-  validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
+  validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
@@ -2173,6 +2173,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
           && boardRichText.read(boardId, object.id, current.created_revision)) throw richTextEditRequired();
         const editsPrototypeControl = object.prototypeControl !== undefined && (textPatch || Object.hasOwn(operation.patch, 'shape'));
+        if (textPatch) validateLargeText(object.type, operation.patch.text);
         const documentTextPatch = object.type === 'document' && textPatch;
         const chartTextPatch = object.type === 'chart' && textPatch;
         const tableTextPatch = object.type === 'table' && textPatch;

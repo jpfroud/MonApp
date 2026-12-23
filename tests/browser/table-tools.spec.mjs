@@ -211,16 +211,16 @@ test('au doigt, à 390 px, le tableau choisi montre ses « + » et son trait se 
 test('un tableau rempli jusqu’à sa limite refuse la lettre de trop sans perdre la page', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const table = await start(page, { text: text([...Array.from({ length: 7 }, () => ['x'.repeat(1024), '']), ['x'.repeat(850), '']]), h: 640, y: -320 });
-  await page.mouse.dblclick(...await table.at(110, 280));
-  await expect(field(page)).toHaveAccessibleName('Cellule B8');
+  const table = await start(page, { text: text([...Array.from({ length: 31 }, () => ['x'.repeat(1024), 'x'.repeat(1024)]), ['x'.repeat(100), '']]), h: 1280, y: -960 });
+  await page.mouse.dblclick(...await table.at(110, 300));
+  await expect(field(page)).toHaveAccessibleName('Cellule B32');
   await page.keyboard.insertText('y'.repeat(400));
   await expect(field(page)).toHaveValue('y'.repeat(400));
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('board-canvas')).toBeVisible();
   await expect(field(page)).toHaveValue('y'.repeat(400));
   expect(errors).toEqual([]);
-  expect((await table.rows())[7][1]).toBe('');
+  expect((await table.rows())[31][1]).toBe('');
 });
 
 test('un collage refusé garde ce qui vient d’être tapé', async ({ page }) => {
@@ -229,7 +229,7 @@ test('un collage refusé garde ce qui vient d’être tapé', async ({ page }) =
   await page.keyboard.type('gardé');
   await field(page).evaluate(input => {
     const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', Array.from({ length: 12 }, () => 'x').join('\t'));
+    clipboardData.setData('text/plain', Array.from({ length: 30 }, () => 'x').join('\t'));
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: clipboardData });
     input.dispatchEvent(event);

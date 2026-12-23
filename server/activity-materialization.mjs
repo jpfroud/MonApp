@@ -1,4 +1,4 @@
-import { serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, tableTextLimit } from './table-text.mjs';
+import { ordinaryTable, serializeTableText, tableCellLimit } from './table-text.mjs';
 import { coordinate, invalid, RequestError } from './validation.mjs';
 
 const entryLimit = 100;
@@ -75,7 +75,7 @@ function resultRows(activity) {
 
 function packTables(summary, header, rows) {
   const columns = header.length;
-  if (columns > tableColumnLimit) throw tooLarge();
+  if (columns > ordinaryTable.columns) throw tooLarge();
   const prefix = [...summary.map(row => [...row, ...Array(columns - row.length).fill('')]), header];
   const prefixLength = serializeTableText(prefix).length;
   const tables = [];
@@ -92,8 +92,8 @@ function packTables(summary, header, rows) {
     if (row.length !== columns || row.some(cell => cell.length > tableCellLimit)) throw tooLarge();
     // The codec joins the JSON rows with one comma inside the same array.
     const rowUnits = JSON.stringify(row).length + 1;
-    if (prefixLength + rowUnits > tableTextLimit) throw tooLarge();
-    if (page.length === tableRowLimit || units + rowUnits > tableTextLimit) finishPage();
+    if (prefixLength + rowUnits > ordinaryTable.text) throw tooLarge();
+    if (page.length === ordinaryTable.rows || units + rowUnits > ordinaryTable.text) finishPage();
     page.push(row);
     units += rowUnits;
   }
