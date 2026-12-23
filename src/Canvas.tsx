@@ -48,6 +48,7 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
 import { encodeCanvas } from './encode-canvas';
@@ -1368,7 +1369,10 @@ function drawObject(
         const scale = Math.min(box.width / picture.naturalWidth, box.height / picture.naturalHeight);
         const width = picture.naturalWidth * scale;
         const height = picture.naturalHeight * scale;
-        context.drawImage(picture, box.x + (box.width - width) / 2, box.y + (box.height - height) / 2, width, height);
+        const left = box.x + (box.width - width) / 2, top = box.y + (box.height - height) / 2;
+        const icon = placedIcon(object.url);
+        if (icon) strokePlacedIcon(context, icon, left, top, width);
+        else context.drawImage(picture, left, top, width, height);
         drawImageCaption(context, object, zoom);
       }
     }
@@ -2339,6 +2343,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
       forgetMeasures();
       if (formats?.size) clearRichCanvasLayouts();
     }),
+    loadPlacedIcons(visible),
   ]);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -2603,6 +2608,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const doubleClickStartedOnTemporaryTool = useRef(false);
   const objectGroups = useRef(new Map<string, CanvasGroup>());
   const [images] = useState(createCanvasImages);
+  useEffect(() => onPlacedIcons(() => requestDraw()), []);
   const remoteCursors = useRef(new Map<string, Vector>());
   const cursorSprites = useRef(new Map<string, CursorSprite>());
   const cursorStamps = useRef(new Map<string, CursorSprite>());
