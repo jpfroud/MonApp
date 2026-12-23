@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -97,8 +97,7 @@ test('a double-click can follow a round grid note only within its own grid', asy
   const id = await createBoardByApi(page, 'Apparence en grille');
   await json(await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
   const create = await open(page, id, 1);
-  await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
-  await page.getByRole('button', { name: 'Zone en grille', exact: true }).click();
+  await choosePaletteCommand(page, 'Zone en grille');
   await showObjectProperties(page, 'Disposition et position');
   await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
   await page.getByTestId('board-canvas').press('Control+Alt+KeyX');

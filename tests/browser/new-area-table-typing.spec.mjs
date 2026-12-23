@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, gridAreaByApi, openAtStartView, registerByApi, showObjectProperties, slowReceipts, undoReady } from './support.mjs';
+import { choosePaletteCommand, openCommandPalette, createBoardByApi, gridAreaByApi, openAtStartView, registerByApi, showObjectProperties, slowReceipts, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const title = page => page.getByTestId('canvas-text-editor');
@@ -18,11 +18,13 @@ async function open(page) {
   };
 }
 
-for (const [name, initial] of [['Zone libre', 'Zone'], ['Zone en grille', 'Zone en grille']]) {
+for (const [name, initial] of [['Zone', 'Zone'], ['Zone en grille', 'Zone en grille']]) {
   test(`${name} : le titre reçoit la frappe dès la pose`, async ({ page }) => {
     const { texts } = await open(page);
-    await button(page, 'Tableaux et zones').click();
-    await button(panel(page), name).click();
+    if (name === 'Zone') {
+      await button(page, 'Tableaux et zones').click();
+      await button(panel(page), name).click();
+    } else await choosePaletteCommand(page, name);
     await expect(title(page)).toBeFocused();
     await expect(title(page)).toHaveValue(initial);
     // « f » et « n » sont aussi des raccourcis d’outil.
@@ -104,9 +106,9 @@ test('une zone en grille posée alors qu’une note est choisie : la frappe ne v
   await page.keyboard.press('Escape');
   await expect.poll(texts).toEqual(['Avant']);
   await undoReady(page);
-  await button(page, 'Tableaux et zones').click();
+  const palette = await openCommandPalette(page);
   network.hold();
-  await button(panel(page), 'Zone en grille').click();
+  await button(palette, 'Zone en grille').click();
   await expect.poll(network.waiting).toBeGreaterThan(0);
   await expect(page.getByTestId('canvas-typing-field')).toHaveCount(0);
   await page.keyboard.type('q');
@@ -186,7 +188,7 @@ test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap 
   await expect.poll(texts).toEqual(['Zone']);
 
   await button(page, 'Tableaux et zones').click();
-  const tile = await button(panel(page), 'Zone libre').boundingBox();
+  const tile = await button(panel(page), 'Zone').boundingBox();
   await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2);
   await page.mouse.down();
   await page.mouse.move(700, 520, { steps: 6 });

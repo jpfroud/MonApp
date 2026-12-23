@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { areaBoard, canvas, gridOf, item } from './area-board-support.mjs';
 import { plannedBoard } from './planned-board.mjs';
-import { openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
+import { choosePaletteCommand, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -120,7 +120,7 @@ test('groupés, verrouillés ou dans une autre zone, des post-it restent où ils
 test('trois post-it collés tiennent dans une zone libre neuve, posée depuis le panneau puis déplacée dessus', async ({ page }, info) => {
   await areaBoard(page, { objects: ['Un', 'Deux', 'Trois'].map((text, index) => note(text, 300, -300 + index * 184)) }, { x: 0, y: 0, zoom: 0.5 });
   await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
-  const choice = await page.getByRole('button', { name: 'Zone libre', exact: true }).boundingBox();
+  const choice = await page.getByRole('button', { name: 'Zone', exact: true }).boundingBox();
   await page.mouse.move(choice.x + choice.width / 2, choice.y + choice.height / 2);
   await page.mouse.down();
   await page.mouse.move(...await at(page, { x: -500, y: 0 }, 0.5), { steps: 8 });
@@ -138,8 +138,7 @@ test('trois post-it collés tiennent dans une zone libre neuve, posée depuis le
 
 test('une grille posée depuis le panneau range les post-it qu’elle recouvre', async ({ page }) => {
   await areaBoard(page, { objects: [note('Un', -180, -100), note('Deux', 10, -100), note('Loin', 500, 200)] }, { x: 0, y: 0, zoom: 1 });
-  await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
-  await page.getByRole('button', { name: 'Zone en grille', exact: true }).click();
+  await choosePaletteCommand(page, 'Zone en grille');
   await expect.poll(() => homes(page)).toEqual({ Un: 'Zone en grille', Deux: 'Zone en grille', Loin: null });
   await undoReady(page);
   await page.keyboard.press('Escape');
@@ -174,12 +173,7 @@ test('un post-it sous une étape masquée y reste quand une grille passe dessus'
   const board = await plannedBoard(page, [curtain, note('Caché', 80, -100), note('Libre', -90, -60)], [curtain]);
   await board.cover('hide', curtain);
   await openAtStartView(page, board.id);
-  await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
-  const choice = await page.getByRole('button', { name: 'Zone en grille', exact: true }).boundingBox();
-  await page.mouse.move(choice.x + choice.width / 2, choice.y + choice.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(...await at(page, { x: 20, y: -20 }, 1), { steps: 8 });
-  await page.mouse.up();
+  await choosePaletteCommand(page, 'Zone en grille');
   await expect.poll(() => homes(page)).toEqual({ Caché: null, Libre: 'Zone en grille' });
   expect(await named(page, 'Caché')).toMatchObject({ x: 80, y: -100 });
 });
@@ -195,8 +189,7 @@ test('des post-it à peine collés entrent dans la grille posée aussitôt dessu
     surface.dispatchEvent(event);
   });
   await page.getByRole('button', { name: 'Coller en post-it', exact: true }).click();
-  await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
-  await page.getByRole('button', { name: 'Zone en grille', exact: true }).click();
+  await choosePaletteCommand(page, 'Zone en grille');
   await expect.poll(() => homes(page)).toEqual({ Un: 'Zone en grille', Deux: 'Zone en grille', Trois: 'Zone en grille' });
 });
 
