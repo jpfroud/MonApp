@@ -156,6 +156,11 @@ test('a member and a guest follow each other in both directions, never in a circ
   member.send({ type: 'follow', userId: bob.id });
   assert.equal((await member.next(({ type }) => type === 'follow-ended', mark)).reason, 'cycle');
 
+  // Le visiteur annonce aussi son écran, dès que le serveur dit l’accepter.
+  assert.equal((await ana.next(({ type }) => type === 'visitor-self')).viewSize, true);
+  ana.send({ type: 'visitor-view', x: 3, y: 2, zoom: 0.5, width: 820, height: 1180 });
+  assert.deepEqual((await bob.next(frame => frame.type === 'visitor-follow-view' && frame.view.x === 3)).view, { x: 3, y: 2, zoom: 0.5, width: 820, height: 1180 });
+
   // Ana reprend sa navigation : Lou peut la suivre, et le départ d’Ana rend sa vue à chacun.
   ana.send({ type: 'visitor-follow', id: null });
   ana.send({ type: 'visitor-view', x: 7, y: 8, zoom: 1 });

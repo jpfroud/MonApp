@@ -286,11 +286,10 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       : object.type === 'frame' ? <AreaControls frame={object} busy={false} change={patch => update(patch as VisitorPatch)}/>
         : object.type === 'table' ? tableControls(object) : object.type === 'image' ? imageControls(object)
           : object.type === 'pen' ? drawingControls(object) : null;
-  return <ObjectBar focusCanvas={focusCanvas} label="Mise en forme de la sélection" kind={single ? object.type : undefined}
+  return <ObjectBar pinned={more} focusCanvas={focusCanvas} label="Mise en forme de la sélection" kind={single ? object.type : undefined}
     owner={JSON.stringify([editing.scope, selection.map(({ id }) => id), gestures.tableCells?.selection])}>
     {move && <BarGroup key="lead"><MoveHandle objectId={move.object.id} run={move.run}
       label={!single ? 'Déplacer la sélection' : object.type === 'sticky' ? 'Déplacer la note' : 'Déplacer l’objet'}/></BarGroup>}
     {content}
-    {more}
   </ObjectBar>;
 }

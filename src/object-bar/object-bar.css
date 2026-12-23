@@ -15,9 +15,16 @@
   animation: object-bar-waiting 120ms 400ms ease-out forwards; content: ''; pointer-events: none;
 }
 @keyframes object-bar-waiting { to { opacity: 1; } }
-.object-bar__row { display: flex; align-items: center; padding: 5px; }
+.object-bar__line { display: flex; align-items: center; }
+.object-bar__row { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; padding: 5px; }
+.object-bar__row:empty { display: none; }
+.object-bar__pinned { display: flex; flex: none; align-items: center; gap: 2px; padding: 5px; }
+.object-bar__row:not(:empty) + .object-bar__pinned { border-inline-start: 1px solid #e1e7ec; }
 .object-bar__row[data-scrolls] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; }
 .object-bar__row[data-scrolls]::-webkit-scrollbar { display: none; }
+.object-bar__row[data-scrolls] { --before: 0px; --after: 0px; mask-image: linear-gradient(90deg, #0000, #000 var(--before), #000 calc(100% - var(--after)), #0000); -webkit-mask-image: linear-gradient(90deg, #0000, #000 var(--before), #000 calc(100% - var(--after)), #0000); }
+.object-bar__row[data-scrolls][data-more-before] { --before: 28px; }
+.object-bar__row[data-scrolls][data-more-after] { --after: 28px; }
 .object-bar__group { display: flex; flex: none; align-items: center; gap: 2px; }
 .object-bar__group:empty { display: none; }
 .object-bar__group:not(:empty) ~ .object-bar__group:not(:empty) { margin-inline-start: 5px; padding-inline-start: 6px; background: linear-gradient(#e1e7ec, #e1e7ec) 0 50% / 1px 22px no-repeat; }

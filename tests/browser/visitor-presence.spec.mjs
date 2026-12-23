@@ -97,6 +97,15 @@ test('a member and a guest see each other: a name, a drawing or initials, and a 
     await expect(face(second, ana)).toBeVisible();
 
     // Un nouveau nom suit partout ; la personne garde la couleur sous laquelle les autres la voient.
+    await guest.evaluate(() => {
+      globalThis.sentViews = [];
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (wire) {
+        const message = JSON.parse(wire);
+        if (message.type === 'visitor-view') globalThis.sentViews.push(message);
+        return send.call(this, wire);
+      };
+    });
     await button(guest, 'Votre visite : Ana').click();
     await guest.getByRole('menuitem', { name: 'Changer de nom' }).click();
     const dialog = guest.getByRole('dialog', { name: 'Votre nom' });
@@ -104,6 +113,9 @@ test('a member and a guest see each other: a name, a drawing or initials, and a 
     await button(dialog, 'Enregistrer').click();
     await expect(face(owner, 'Ana B. (visiteur)')).toBeVisible();
     await expect(face(owner, ana)).toHaveCount(0);
+    // La vue renvoyée garde la taille de l’écran : qui la suit en voit toujours tout le contour.
+    await expect.poll(() => guest.evaluate(() => globalThis.sentViews.length)).toBeGreaterThan(0);
+    for (const view of await guest.evaluate(() => globalThis.sentViews)) expect(view).toMatchObject({ width: expect.any(Number), height: expect.any(Number) });
     const color = page => page.locator('.board-presence .visitor-avatar').first().evaluate(avatar => avatar.style.getPropertyValue('--visitor-color'));
     expect(await color(guest)).toBe(await color(owner));
 

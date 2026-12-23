@@ -50,6 +50,13 @@ test('a reader follows only the selected participant across active tabs and leav
   assert.deepEqual(await follower.next(message => message.type === 'follow-view'), { type: 'follow-view', userId: owner.id, view: first });
   presenter.send({ type: 'follow', userId: reader.id });
   assert.deepEqual(await presenter.next(message => message.type === 'follow-ended'), { type: 'follow-ended', userId: reader.id });
+  // L’écran de la personne suivie, pour montrer le même cadre ; une mesure seule ou démesurée est refusée.
+  const framed = { x: 201, y: 100, zoom: 1.75, width: 390, height: 844 };
+  presenter.send({ type: 'view', view: { ...framed, name: 'ignoré' } });
+  assert.deepEqual((await follower.next(message => message.type === 'follow-view' && message.view.x === framed.x)).view, framed);
+  for (const size of [{ width: 390 }, { width: 0, height: 844 }, { width: 390, height: 20_001 }, { width: '390', height: 844 }]) {
+    assert.equal((await follower.answer({ type: 'view', view: { x: 0, y: 0, zoom: 1, ...size } })).code, 'invalid_request');
+  }
   follower.send({ type: 'view', view: { x: 0, y: 0, zoom: 5 } });
   assert.equal((await follower.next(message => message.type === 'error')).code, 'invalid_request');
 

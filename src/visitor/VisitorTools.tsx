@@ -3,6 +3,8 @@ import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
 import { emojiImage } from '../board-shell/emojis';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
+import PhotoMenu, { photoAnchor } from '../board-shell/PhotoMenu';
+import { fitToView, type PhoneView } from '../view-fit';
 import ImagesPanel, { type ImagePanelChoice } from '../board-shell/ImagesPanel';
 import ActionsPanel, { type PanelAction } from '../board-shell/PanelActions';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from '../board-shell/quick-place';
@@ -20,7 +22,7 @@ export type VisitorPanel = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | '
 
 /** Barre d’outils et panneaux des membres, sans l’animation, les composants réservés aux membres ni les imports qu’ils ouvrent. */
 export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, objects, surface, placement, bar, host, connectionPoints,
-  chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center }: {
+  chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center, view }: {
   module: typeof import('../Canvas');
   editing: VisitorEditing;
   /** Faux pendant une coupure ou un tour privé : les outils restent en place, sans agir. */
@@ -48,11 +50,13 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   stickySize: () => Pick<BoardObject, 'w' | 'h'> | undefined;
   report: (message: string) => void;
   create: (object: BoardObject, then?: 'type') => boolean;
-  pickImage: () => void;
+  pickImage: (camera?: boolean) => void;
   dropImages: (files: readonly File[]) => void;
   center: () => Point;
+  view: () => PhoneView | undefined;
 }) {
   const [hidden, setHidden] = useState<string[]>([]);
+  const [photoMenu, setPhotoMenu] = useState<HTMLButtonElement>();
   const [lastPen, setLastPen] = useState<'pen' | 'highlight' | 'eraser'>('pen');
   const drawingTool = tool === 'pen' || tool === 'highlight' || tool === 'eraser';
   if (drawingTool && tool !== lastPen) setLastPen(tool);
@@ -82,8 +86,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   }) });
   const drawTools = (): BoardTool[] => tools?.drawing ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !enabled, run: () => chooseTool(lastPen) }] : [];
-  /** Le téléphone propose alors lui-même ses photos ou son appareil. */
-  const photoTools = (): BoardTool[] => tools?.images ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !enabled, run: () => { dismiss(); pickImage(); } }] : [];
+  const photoTools = (): BoardTool[] => tools?.images ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !enabled, expanded: Boolean(photoMenu),
+    run: trigger => { dismiss(); setPhotoMenu(photoMenu ? undefined : photoAnchor(trigger, bar.current)); } }] : [];
 
   function finish(object: BoardObject, then?: 'type') {
     if (!create(object, then)) return false;
@@ -118,10 +122,11 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   };
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (commit) remember({ tables: kind });
-    if (kind === 'table') return placement.current?.place({ ...module.panelObjectSize('table'), refusal: 'Déposez le tableau à l’intérieur du canevas.',
-      create: origin => finish(module.createPanelObject('table', origin), 'type') }, position, commit);
-    return placement.current?.place({ ...module.panelObjectSize('frame'), contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
-      create: origin => finish(module.createCanvasObjectAt(origin, 'frame'), 'type') }, position, commit);
+    const size = fitToView(module.panelObjectSize(kind === 'table' ? 'table' : 'frame'), view());
+    if (kind === 'table') return placement.current?.place({ ...size, refusal: 'Déposez le tableau à l’intérieur du canevas.',
+      create: origin => finish({ ...module.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
+    return placement.current?.place({ ...size, contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
+      create: origin => finish({ ...module.createCanvasObjectAt(origin, 'frame'), ...size }, 'type') }, position, commit);
   };
 
   /** Glisser un outil de la barre pose le dernier objet choisi avec lui, ou son premier choix. */
@@ -158,9 +163,13 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     <BoardToolbar ref={bar} surface={surface} horizontal={compact} navigation={navigation} tools={creation}
       more={{ expanded: panel === 'more', toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
     <div className="tool-panel-host" ref={host}>
+      {photoMenu && compact && <PhotoMenu anchor={photoMenu} pick={pickImage} close={restoreFocus => {
+        setPhotoMenu(undefined);
+        if (restoreFocus) photoMenu.focus({ preventScroll: true });
+      }}/>}
       {panel === 'shapes' && <ShapesPanel place={placeShape} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
       {panel === 'icons' && <IconsPanel place={placeIcon} surface={surface} close={close}/>}
-      {panel === 'images' && <ImagesPanel objects={objects} choose={() => { dismiss(); pickImage(); }} drop={files => { dismiss(); dropImages(files); }}
+      {panel === 'images' && <ImagesPanel objects={objects} choose={() => { dismiss(); pickImage(); }} take={() => { dismiss(); pickImage(true); }} drop={files => { dismiss(); dropImages(files); }}
         place={placeImage} surface={surface} close={close}/>}
       {panel === 'tables' && <TablesPanel available={kind => kind !== 'grid'} place={placeTable} surface={surface} close={close}/>}
       {panel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." close={close} groups={[{ actions: [

@@ -1,7 +1,7 @@
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
-  MousePointer2, Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
+  MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
@@ -16,6 +16,10 @@ import BoardReactions from '../BoardReactions';
 import BoardMenu from '../board-shell/BoardMenu';
 import BoardTitle from '../board-shell/BoardTitle';
 import DrawBar from '../board-shell/DrawBar';
+import MultiSelectBar from '../board-shell/MultiSelectBar';
+import { touchHint } from '../board-shell/touch-hint';
+import { pickPhoto } from '../images/pick-photo';
+import { useTapSelection } from '../board-shell/use-tap-selection';
 import NavigationBar from '../board-shell/NavigationBar';
 import PasteOptions from '../board-shell/PasteOptions';
 import PresenceBar, { type PresencePerson } from '../board-shell/PresenceBar';
@@ -35,18 +39,19 @@ import Celebration from '../Celebration';
 import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
-import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
+import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { coveredView, curtainObjects, withoutCovered } from '../outline/covers';
 import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import { Mark } from '../ui';
-import { useCompactBoard } from '../use-compact-board';
+import { useCompactBoard, useTouchScreen } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
 import type { VisitorSnapshot } from '../visitor-board-api';
 import { visitorAbility, VisitorAvatar, visitorName, type VisitorIdentity } from './identity';
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
+import { useScreenChange } from '../board-panels/use-followed-view';
 import { useVisitorPresence } from './use-visitor-presence';
 import { useVisitorStage } from './use-visitor-stage';
 import type { VisitorVisit } from './use-visitor-visit';
@@ -122,6 +127,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [reader, setReader] = useState<{ id: string; trigger: HTMLElement | null }>();
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget>();
   const [touch, setTouch] = useState(false);
+  const touchScreen = useTouchScreen() || touch;
   const [placing, setPlacing] = useState<BoardObject>();
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [showCursors, setShowCursors] = useState(true);
@@ -148,6 +154,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
   const center = useCallback(() => viewCenter.current, []);
+  /** Cadre visible sur un petit écran : zones et tableaux neufs y tiennent en entier. */
+  const phoneView = () => compact && surface && shownView.current
+    ? { ...viewCenter.current, zoom: shownView.current.zoom, width: surface.clientWidth, height: surface.clientHeight } : undefined;
   const moveCamera = useCallback((action: CameraCommand['action'], extra?: Partial<CameraCommand>) =>
     setCameraCommand(previous => ({ action, ...extra, token: (previous?.token ?? 0) + 1 })), [setCameraCommand]);
 
@@ -172,6 +181,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
   const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), showView, say });
+  const shownView = useRef<BoardView>(undefined);
+  const { shareView } = presence;
+  const shareShownView = useCallback(() => {
+    const { clientWidth: width = 0, clientHeight: height = 0 } = canvasArea.current ?? {};
+    if (shownView.current) shareView({ ...shownView.current, ...(width && height && { width, height }) });
+  }, [shareView]);
+  useScreenChange(shareShownView);
   const { following, follow } = presence;
   const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
     : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
@@ -211,7 +227,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
   const placed = canPlace && placing === selected && !context ? placing : undefined;
   const gestures = useVisitorGestures({ editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView() });
+    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
@@ -282,10 +298,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   const viewedImage = objects.find(object => object.id === viewedImageId && canViewImage(object));
   useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
+  const tapSelection = useTapSelection(touch && shownTool === 'select' && !voting.joined && !presenting && !dialog && !linkFrom && !opened);
+  const choosingActions = (): BoardContextAction[] => touch && !tapSelection.active && !voting.joined
+    ? [{ group: 'Choix', label: 'Choisir plusieurs', icon: <SquareMousePointer size={16}/>, run: () => { chooseTool('select'); tapSelection.start(); } }] : [];
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;
     const linkable = selected && writable && tools?.shapes && canBeLinked(selected) ? selected : undefined;
     return [
+      ...choosingActions(),
       ...(isReadable(selected) ? [{ group: 'Contenu', label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
         run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
       ...(canViewImage(selected) ? [{ group: 'Contenu', label: 'Voir en grand', icon: <Expand size={16}/>, run: () => setViewedImageId(selected.id) }] : []),
@@ -304,12 +324,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     ];
   }
   const boardActions = (point: Point): BoardContextAction[] => [
+    ...choosingActions(),
     ...(canEdit ? [
       ...(tools?.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
       ...(tools?.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
       ...(tools?.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
       { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) },
-      ...(tools?.images ? [{ group: 'Copie', label: 'Coller comme image', icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : [])] : []),
+      ...(tools?.images ? [{ group: 'Copie', label: 'Coller comme image', icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : []),
+      ...(touch ? [{ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: !editing.canRedo, run: () => void editing.redo() }] : [])] : []),
     { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
     { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
       run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) },
@@ -375,6 +397,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (key === 'Delete' || key === 'Backspace') {
         act(() => { if (canEdit && !(target instanceof Element && target.closest('.tool-panel'))) gestures.remove(); });
       } else if (key === 'Escape') {
+        tapSelection.stop();
         setSelectedIds([]);
         chooseTool('select');
         setMenu(false);
@@ -414,7 +437,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return () => { for (const kind of kinds) window.removeEventListener(kind, listen); };
   }, []);
 
-  const pickImage = () => imageInput.current?.click();
+  const pickImage = (camera = false) => pickPhoto(imageInput.current, camera);
   const leave = () => {
     setDialog(undefined);
     void visit.leave();
@@ -480,13 +503,16 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setMenu(false);
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
-  const more = touch && selection.length > 0 && <button key="more" type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
+  const more = touch && selection.length > 0 && <>
+    {selection.some(object => !object.locked) && <BarAction label="Supprimer" icon={<Trash2 size={18} aria-hidden="true"/>} run={() => gestures.remove()}/>}
+    <button type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
     aria-label="Autres actions" title="Autres actions" aria-expanded={Boolean(context?.anchor)}
     onClick={event => { const { left, bottom: top } = event.currentTarget.getBoundingClientRect();
-      openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>;
+      openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>
+  </>;
   const armed = canEdit && !panel && !drawing && (shownTool === 'rect' ? shapeOptions[shape] : lens.get(shownTool));
 
-  return <div className={`board-app${drawing ? ' is-drawing' : ''}${focused ? ' is-canvas-only' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-visitor>
+  return <div className={`board-app${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}${focused ? ' is-canvas-only' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-visitor>
     <header className="board-header" ref={header}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={() => window.location.assign('/')}><Mark/></button>
@@ -526,7 +552,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     <main className="work-area" aria-label={`${presenting ? 'Présentation de' : 'Tableau'} ${snapshot.board.name}`}>
       <div className="canvas-area" ref={keepSurface} data-dark={'ink' in boardBackgrounds[background] || undefined} data-projection-veiled={stage.shown?.veiled || undefined}
         onPointerDownCapture={event => {
-          setTouch(event.pointerType === 'touch');
+          setTouch(event.pointerType !== 'mouse');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
         <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
@@ -549,7 +575,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
           prepareObjectDragCopy={canEdit ? gestures.prepareCopy : undefined}
           notePlacement={placed} onNotePlacementDone={source => { setPlacing(undefined); return placed === source; }}
-          selectionToolbar={placed || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}
+          selectionToolbar={placed || tapSelection.active || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}
             noteSize={(note, format) => Math.round(module.stickyLabelFontSize(note, format))} focusCanvas={focusCanvas} select={setSelectedIds}
             editConnectionLabel={object => setLabelRequest({ object })} gestures={gestures} more={more} report={say}
             move={moving && { object: moving, run: () => { if (canPlace) { setPlacing(selected); focusCanvas(); } } }}/>
@@ -559,7 +585,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
           selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={dockBoundary ?? (compact ? toolbar : bottom)} selectionToolbarSideBoundary={compact ? undefined : toolbar}
           selectionToolbarRightBoundary={compact ? undefined : sideColumn}
-          wheelMode="auto" touchPans={compact} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
+          wheelMode="auto" touchPans={compact} tapToggles={tapSelection.active} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
             if (action === 'line') gestures.insert(point, 'line');
             else if (busyTyping()) return;
@@ -570,7 +596,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
-          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; presence.shareView({ ...point, zoom: level }); }}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
@@ -579,10 +605,10 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
         {!presenting && liveTimer()}
         {armed && <div className="board-lens" role="status">{armed}
-          <span>{shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
+          <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
           <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
-            : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
+            : touchScreen ? 'Touchez deux fois où vous voulez pour ajouter un post-it.' : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
       </div>
       <BoardReactions reactions={stage.reactions}/>
       <Celebration reactions={stage.reactions}/>
@@ -593,7 +619,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
         arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
         create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
-        pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center}/>
+        pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center} view={phoneView}/>
+      {tapSelection.active && <MultiSelectBar count={selectedIds.length} done={() => { tapSelection.stop(); focusCanvas(); }}/>}
       {drawing && <DrawBar tool={shownTool} choose={setTool} pens={tools?.drawing ?? false} brush={brushes[brush]}
         change={preset => setBrushes(current => ({ ...current, [brush]: preset }))}
         assisted={tools?.shapes ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
@@ -614,7 +641,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             setPanel(null);
             closeContext(false);
             setFocusMode(true);
-            say('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
+            say(`Mode concentration. ${touchScreen ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`);
             focusCanvas();
           } }}/>
       </div>

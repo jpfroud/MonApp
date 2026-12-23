@@ -168,7 +168,7 @@ test('a remote removal closes the touch menu and restores canvas focus', async (
     const { canvas, writes } = await openBoard(reader, boardId);
     await tapObject(canvas, shape);
     await openSelectionMenu(reader);
-    await expect(action(reader, 'Informations')).toBeFocused();
+    await expect(action(reader, 'Choisir plusieurs')).toBeFocused();
 
     const bounds = await ownerCanvas.boundingBox();
     expect(bounds).toBeTruthy();
