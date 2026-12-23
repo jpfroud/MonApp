@@ -1862,7 +1862,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
-        presentationOutline.requireDeletable(boardId, userId, object.id);
         const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId) : coverGuard;
         curtain?.watch(object);
         if (object.type === 'table' && !verifiedTableCopyRemoval
@@ -1891,7 +1890,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
         objectThreads.leave(boardId, object);
-        if (coverGuard === undefined) curtain?.check();
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
         if (visitorStyleField !== null) {
@@ -2331,6 +2329,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const firstRevision = board.revision + 1;
       const lastRevision = board.revision + operations.length;
       const deleted = new Map();
+      const coverGuard = presentationOutline.coverGuard(boardId, userId);
       const commits = gridAreas.withPermits(boardId, operations.map(op => op.object?.id ?? op.objectId), () =>
         operations.map((op, index) => {
           const revision = firstRevision + index;
@@ -2339,11 +2338,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const compensatesCreation = op.kind === 'delete' && noteChange?.remove && op.objectId === noteChange.id;
           const payload = operationSignature(compensatesCreation ? { ...op, [gridAreaNoteUndoField]: true } : op);
           writeOperation(boardId, userId, op, payload, revision, time, {
-            requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop, previousBoardRevision: board.revision,
+            requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop, previousBoardRevision: board.revision, coverGuard,
           });
           if (op.kind === 'delete') deleted.set(op.objectId, revision);
           return { op, revision, userId };
         }));
+      coverGuard?.check();
       const changedNote = noteChange && {
         id: noteChange.id, kind: noteChange.remove ? 'delete' : 'create',
         createdRevision: noteChange.remove?.createdRevision ?? commits.find(({ op }) => op.object?.id === noteChange.id).revision,
@@ -2457,13 +2457,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       const firstRevision = board.revision + 1;
       const lastRevision = board.revision + operations.length;
+      const coverGuard = presentationOutline.coverGuard(boardId, userId);
       const commits = gridAreas.withPermits(boardId, operations.map(op => op.objectId), () => operations.map((op, index) => {
         const revision = firstRevision + index;
         writeOperation(boardId, userId, op, operationSignature(op), revision, time, {
-          requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop: true, previousBoardRevision: board.revision,
+          requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop: true, previousBoardRevision: board.revision, coverGuard,
         });
         return { op, revision, userId };
       }));
+      coverGuard?.check();
       statement.updateRevision.run(lastRevision, time, boardId);
       const receipt = { id: command.id, firstRevision, lastRevision,
         inverse: { observedRevision: lastRevision, areaId, expected: result, next: expected } };
@@ -4954,9 +4956,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     canFacilitate: facilitation.canFacilitate, transaction });
   const presentationOutline = createPresentationOutline(db, {
     transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
-    canFacilitate: facilitation.canFacilitate, facilitates,
+    canFacilitate: facilitation.canFacilitate,
+    // Quand la classification réserve le plan au propriétaire, une personne désignée n’ouvre pas non plus un rideau par un autre geste.
+    mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
     privateRoundActive: boardId => privateWorkshop.isActive(boardId),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+    readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
+    recordEvent: recordBoardEvent,
   });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,

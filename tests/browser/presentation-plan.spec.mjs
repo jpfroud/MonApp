@@ -113,8 +113,8 @@ test('the bar carries the countdown and a celebration reaches everyone', async (
     await button(bar(page), 'Célébrer').click();
     for (const view of [page, reader]) await expect(view.getByTestId('celebration')).toBeAttached();
 
-    await button(bar(page), 'Minuteur').click();
-    const card = page.getByRole('dialog', { name: 'Minuteur', exact: true });
+    await button(bar(reader), 'Minuteur').click();
+    const card = reader.getByRole('dialog', { name: 'Minuteur', exact: true });
     await setTimerDuration(card, 2);
     await button(card, 'Démarrer le minuteur').click();
     for (const view of [page, reader]) await expect(bar(view).getByRole('timer')).toBeVisible();

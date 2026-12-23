@@ -2439,9 +2439,9 @@ export function createMonAppServer({
         if (itemId === 'covers') {
           const input = outlineCoverInput(await readJson(request, false, 512));
           requirePrincipalSession(request, principal);
-          const { covers, changed } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
-          if (changed) publishOutlineCovers(boardId, covers);
-          return json(response, 200, { covers });
+          const { changed, ...answer } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          if (changed) publishOutlineCovers(boardId, answer.covers);
+          return json(response, 200, answer);
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');

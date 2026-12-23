@@ -28,7 +28,10 @@ export default function OutlineInstruction({ id, generation, label, written, acc
   const editor = useRef<HTMLTextAreaElement>(null);
   const write = useRef<AbortController>(null);
   const replacing = useRef(false);
+  /** Consigne dont la saisie est partie. */
+  const basis = useRef<OutlineInstructionRecord['instruction']>({ text: null, version: null });
   const { read, save } = access;
+  const unsaved = draft !== (basis.current.text ?? '');
   const liveRefresh = save ? 0 : access.refresh;
 
   useLayoutEffect(() => {
@@ -40,20 +43,25 @@ export default function OutlineInstruction({ id, generation, label, written, acc
     const controller = new AbortController();
     void read(id, generation, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      const { text } = result.instruction;
-      // Un texte commencé pendant la lecture reste. Une consigne ajoutée ailleurs entre-temps se signale, sans être remplacée en silence.
-      const kept = Boolean(editor.current?.value) && !existing && !replacing.current;
-      const overtaken = kept && text !== null;
-      setRecord(overtaken ? { ...result, instruction: { text: null, version: null } } : result);
-      if (!kept) setDraft(text ?? '');
-      setFailure(overtaken ? 'Une autre personne vient d’écrire cette consigne.' : '');
+      // Un texte commencé reste, avec la consigne dont il part. Si elle a changé ailleurs entre-temps, cela se signale, sans rien remplacer en silence.
+      const typed = editor.current && editor.current.value !== (basis.current.text ?? '');
+      if (typed && !replacing.current) {
+        setRecord({ ...result, instruction: basis.current });
+        setFailure(basis.current.version === result.instruction.version ? '' : 'Une autre personne vient d’écrire cette consigne.');
+        return;
+      }
+      replacing.current = false;
+      basis.current = result.instruction;
+      setRecord(result);
+      setDraft(result.instruction.text ?? '');
+      setFailure('');
     }, error => {
       if (controller.signal.aborted) return;
       setRecord(undefined);
       setFailure(message(error));
     });
     return () => controller.abort();
-  }, [read, id, generation, reload, liveRefresh, existing]);
+  }, [read, id, generation, reload, liveRefresh]);
 
   async function submit() {
     if (!save || !record || write.current || draft.trim() === (record.instruction.text ?? '')) return;
@@ -65,6 +73,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
     try {
       const result = await save({ id, generation }, record, draft, controller.signal);
       if (controller.signal.aborted) return;
+      basis.current = result.instruction;
       setRecord(result);
       setDraft(result.instruction.text ?? '');
       setConfirmed(result.instruction.text === null ? 'Consigne effacée.' : 'Consigne enregistrée.');
@@ -91,13 +100,14 @@ export default function OutlineInstruction({ id, generation, label, written, acc
     </div>
     {save && <p className="field-hint">Les membres qui peuvent lire le Plan voient cette consigne.</p>}
     {(!save || existing) && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
-    {save ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
+    {!save && unsaved && <p className="field-hint" role="status">Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.</p>}
+    {save || unsaved ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <label>Texte de la consigne<textarea ref={editor} rows={5} maxLength={2000} value={draft} disabled={saving}
-        readOnly={!record && existing} aria-describedby="outline-instruction-title"
+        readOnly={!save || !record && existing} aria-describedby="outline-instruction-title"
         onChange={event => setDraft(event.currentTarget.value)}/></label>
-      <button type="submit" className="button button-primary" disabled={saving || !record || draft.trim() === (record.instruction.text ?? '')}>
+      {save && <button type="submit" className="button button-primary" disabled={saving || !record || draft.trim() === (record.instruction.text ?? '')}>
         {saving ? 'Enregistrement…' : 'Enregistrer la consigne'}
-      </button>
+      </button>}
     </form> : record && <p className="presentation-outline-instruction-text">{record.instruction.text ?? 'Aucune consigne.'}</p>}
     {failure && <>
       <p className="form-error" role="alert">{failure}</p>
