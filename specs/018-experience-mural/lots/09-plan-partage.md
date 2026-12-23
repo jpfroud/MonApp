@@ -60,9 +60,9 @@ Pages : `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentatio
    - Sur un tableau dont la classification réserve le plan au propriétaire, une personne désignée n’ouvre pas non plus un cache par un autre geste.
    - Créer un objet sous un cache, ou en glisser un dessous, est refusé à tout le monde avec un message : il disparaîtrait aussitôt. Annuler ou rétablir peut y renvoyer un objet ; un message le dit alors. C’est la page qui refuse de créer : le serveur accepterait une requête fabriquée. Révéler une zone laisse masquée sa sous-étape masquée. Une étape masquée supprimée revient derrière son cache, et seule une personne qui anime la rétablit.
    - **Deux cents étapes masquées au plus par plan.** Au-delà, masquer est refusé, avec la raison. Le serveur compare chaque objet à chaque cache : sans plafond, un plan de 10 000 caches l’occuperait près d’une seconde à chaque lecture. Mural n’annonce pas de limite. Retour : `hiddenStepLimit`.
-   - **Déplacer une étape masquée fait relire tout le tableau.** Pour qui n’anime pas, le serveur compare au plus 40 000 objets par seconde ; au-delà il refuse un instant et la page recommence. Retour : `comparedPerSecond` dans `server/outline-covers.mjs`.
+   - **Déplacer une étape masquée fait relire tout le tableau.** Pour qui n’anime pas, le serveur compare au plus 40 000 objets par seconde ; au-delà il refuse un instant et la page recommence. Les visiteurs d’un même tableau partagent cette limite : ouvrir une visite de plus n’en donne pas d’autre. Retour : `comparedPerSecond` dans `server/outline-covers.mjs`.
    - Masquer et révéler laissent une trace dans l’audit de l’organisation, avec les premiers caractères de l’étape. Une personne qui anime peut aussi découvrir un contenu en supprimant ou en déplaçant l’étape : l’audit ne le note pas.
-   - Limites acceptées. Un objet simplement posé sur l’étape, supprimé par une personne qui anime, revient à découvert si un éditeur le récupère après que l’étape a bougé ou rétréci. À l’inverse, un éditeur ne récupère pas un objet supprimé à l’endroit d’une étape masquée elle-même supprimée, même s’il y a été posé après elle : une personne qui anime le peut. Un éditeur peut modifier par une requête fabriquée le texte d’un objet caché, et un visiteur qui contribue sortir ses propres objets. Un jeton d’intégration du type « gérer les notes », option fermée par défaut, relit pendant une heure les notes qu’il a créées, même cachées. Qui a reçu un contenu peut toujours le recopier.
+   - Limites acceptées. Un objet simplement posé sur l’étape, supprimé par une personne qui anime, revient à découvert si un éditeur le récupère après que l’étape a bougé ou rétréci, ou, supprimé avec elle, après que cent suppressions plus récentes ont effacé son image. Créer ou rétablir un objet sous un cache y emporte les liaisons qui y mènent. À l’inverse, un éditeur ne récupère pas un objet supprimé à l’endroit d’une étape masquée elle-même supprimée, même s’il y a été posé après elle : une personne qui anime le peut. Un éditeur peut modifier par une requête fabriquée le texte d’un objet caché, et un visiteur qui contribue sortir ses propres objets. Un jeton d’intégration du type « gérer les notes », option fermée par défaut, relit pendant une heure les notes qu’il a créées, même cachées. Qui a reçu un contenu peut toujours le recopier.
    - Copier, dupliquer, distribuer aux sous-groupes, ajouter à la bibliothèque, exporter une sélection ou une zone et capturer l’aperçu laissent de côté ce qui est masqué ; couper est refusé, comme ranger en grille des post-it qui passeraient sous un cache. Seule l’interface fait ce tri, car un membre reçoit déjà le contenu. Dupliquer le tableau ne copie pas le plan, donc pas ses caches.
    - Un lecteur sans compte, une intégration publique et les vignettes de l’accueil reçoivent à la place une zone neutre, sous son propre identifiant, sans texte ni étiquette. Une vignette déjà affichée change à la modification suivante du tableau ou au rechargement de l’accueil.
    - Créer un jeton de lecture, partager ou publier une version avertit quand une étape est masquée. Dans l’autre sens, masquer avertit quand un jeton ou une publication ouverts plus tôt montrent encore l’étape.
@@ -108,12 +108,13 @@ Livré : T19 en entier et la moitié « plan et présentation » de T18. T18 res
 Réellement passés, le 23 décembre 2026 :
 
 - **Sur la fusion `78e54b56`** : types, construction, 143 essais produit sur le plan, le rideau, les grilles, les commentaires et les visiteurs, 140 réussis et 3 ignorés ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi. Fusion suivante, `11e8501a` : types, construction et 89 essais du rideau, de la bibliothèque et des visiteurs, tous réussis. Depuis, types et construction seulement.
-- **Avant la fusion, sur `e81d56fa`**, 20 fichiers de parcours : Chromium 184 réussis et 1 échec corrigé (23 fichiers) ; Firefox 167 réussis, aucun échec ; WebKit 162 réussis et 5 échecs. Rejoués seuls, quatre des cinq passent, dont un essai corrigé ; `visitor-contribution:644` dépasse encore son délai à la fermeture des pages.
-- **Suite produit complète** : 2 340 réussis sur 2 402 au premier envoi, 61 ignorés, 1 échec d’un autre lot corrigé depuis. Sur `bc2bc59a`, elle a été arrêtée par la pause à 1 577 réussis et aucun échec.
-- **Écrans regardés** : Partager à 1440 et 390 px, présentation à 1440, 1200 et 390, plan à 1440 et 390, versions, journal et rideau du visiteur à 1440.
+- **CI de la branche fusionnée `00f76c4e`** (passe 51223295954) : suite produit réussie ; parcours réussis, 1 785 sous Chromium, 1 760 sous Firefox et 1 760 sous WebKit. Un seul échec, le même dans les trois moteurs et hors du lot : `first-steps:489`, l’entrée d’un visiteur dans l’essai du guide.
+- **À la reprise, sur `e30fd31a`** : types, construction, `pnpm check`, 25 essais produit du rideau et des visiteurs, 8 fichiers de parcours du plan et de la bibliothèque sous Chromium, 105 réussis, aucun échec. Les deux parcours ajoutés passent aussi sous Firefox et WebKit, et échouent sans la correction qu’ils gardent.
+- **Écrans regardés** : Partager à 1440 et 390 px, présentation à 1440, 1200 et 390, plan à 1440 et 390, versions, journal et rideau du visiteur à 1440. Au téléphone, la liste du plan remontait de 38 px sous le doigt quand on masquait une étape : corrigé.
+- **Après la dernière relecture** : types, construction et 145 essais produit ciblés, 140 réussis, aucun échec, 5 ignorés. Aucune suite entière ni parcours rejoués depuis sur ces corrections, qui ne touchent que le serveur et le calcul de ce qu’un cache cache.
 - **Preuve de la garde** : la version précédente fait échouer six des nouveaux essais.
 
-**Relectures.** Plan revu avec `plan-eng-review` avant le code. Deux relectures indépendantes, produit et sécurité, après chaque envoi ; leurs constats sont corrigés, ou écrits dans la décision 5. La garde réécrite ensuite n’a pas encore été relue par une autre session.
+**Relectures.** Plan revu avec `plan-eng-review` avant le code. Deux relectures indépendantes, produit et sécurité, après chaque envoi. La garde réécrite a eu la sienne, en sécurité : rien de bloquant. Constat important, corrigé avec son essai : une liaison que son bout gardait cachée pouvait découvrir ou cacher celles qui s’y attachent. Mineurs corrigés : une annulation de visiteur perdue faute de crédit, un post-it caché parce qu’il nommait une étape. Mineur allégé : la lecture des étapes faites de grosses images. Les deux restes sont dans les limites acceptées de la décision 5.
 
 ### Mesures
 
@@ -121,6 +122,7 @@ Conteneur de développement, base locale, tableau de 4 800 objets dont 200 zones
 
 - Un éditeur qui n’anime pas déplace ou supprime un objet en 2 ms environ ; en 7 ms quand 200 étapes sont masquées, le plafond.
 - Avec ces 200 rideaux, il déplace une étape masquée en 60 ms environ, et en 75 ms sur 10 000 objets. Au-delà de 40 000 objets comparés dans la seconde, le refus prend 8 ms au plus.
+- Des étapes masquées faites d’images de 750 Ko ralentissent chaque déplacement d’un éditeur : 6 ms pour dix images, 22 ms pour cinquante. Modifier un texte ne les lit plus.
 - Avant le plafond, 10 000 zones masquées occupaient le serveur 950 ms par lecture du tableau.
 
 ### Écarts connus
@@ -151,20 +153,3 @@ Branchements au minimum :
 - Le contenu d’une étape masquée reste transmis aux membres et aux visiteurs contributeurs.
 - La suppression définitive d’une version nommée.
 - L’ouverture des liens sans compte, toujours fermée par défaut.
-
-## Reprise
-
-Pause du 23 décembre 2026. Tout le code est poussé : aucun correctif à appliquer.
-
-**Fait depuis `b22a670e`.** La garde du serveur juge un geste entre son début et sa fin, la relecture de grands tableaux est limitée, une étape masquée supprimée ne revient plus à découvert. Une consigne ou un titre s’enregistre même si le plan change ailleurs, et un texte non enregistré est rendu. Annuler sous un rideau et ranger une grille sous un rideau sont expliqués. Décisions 5, 12 et 20, TM-059 et contrôles sont à jour.
-
-**Reste, dans l’ordre.**
-
-1. Suite produit complète sur la tête de la branche.
-2. Firefox et WebKit : `outline-covers`, `presentation-bar`, `board-sharing-dialog`, `presentation-outline`, `presentation-plan`, puis `visitor-contribution:644` sous WebKit s’il existe encore.
-3. Relecture par `enterprise-security-reviewer` de la garde réécrite : `server/outline-covers.mjs`, `server/outline-covered-view.mjs` et leurs appels dans `server/store.mjs`, à côté de `objectThreads` du lot 08. Elle a été arrêtée avant tout résultat. À trancher avec elle : le nouvel écran du lot 11 appelle la garde sans identifiant (`behindCurtain` dans `server/visitor-board-edits.mjs`), donc tous les visiteurs partagent le même crédit de lecture (`credits` dans `outline-covers.mjs`) et l’un peut faire patienter les autres. Une clé par visite suffirait.
-4. Un essai à ajouter : dans la bibliothèque, « Le contenu que le plan masque n’est pas enregistré. » reste affiché quand le premier envoi échoue et que l’étape est révélée avant le second (`src/content-library/SaveToLibrary.tsx`).
-5. Écran à regarder à 1440 et 390 px : la ligne d’état du volet Plan, avec « Masquée ici. Un jeton ou une version publiée plus tôt la montre encore. ».
-6. Compléter « Contrôles » et « Relectures » ci-dessus, puis envoyer le compte rendu à la session parente. T18 reste ouverte pour la moitié du lot 08.
-
-**Prochaine action exacte.** Fusionner la branche, puis lancer `scripts/agent/product-suite.sh` et demander la relecture du point 3 pendant qu’elle tourne.
