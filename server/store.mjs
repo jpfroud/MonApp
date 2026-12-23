@@ -155,7 +155,7 @@ import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './org
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { createGeneralAccess, personalInvite } from './general-access.mjs';
-import { requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
+import { createOrganizationSsoOwnerCheck, requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
@@ -831,6 +831,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let gridAreaWrites;
   let ssoRegistry;
   let readGrantSsoPolicies;
+  let closedOrganizations = [];
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
   let objectThreads;
@@ -849,7 +850,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const registry = openOrganizationSsoPolicyRegistry(db, {
         allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
       });
-      if (organizationSsoRuntime) requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
+      if (organizationSsoRuntime) closedOrganizations = requireOrganizationSsoRuntimeRegistry(db, registry, organizationSsoProfile);
       return registry;
     }, 'DEFERRED');
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
@@ -1303,7 +1304,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  // Un espace fermé au démarrage est réexaminé à chaque accès : il rouvre dès que son propriétaire revient, sans relance.
+  const closedAtStartup = new Set(closedOrganizations.map(({ organizationId }) => organizationId));
+  const currentOwnerProblem = closedAtStartup.size ? createOrganizationSsoOwnerCheck(db) : null;
   const organizationSsoGate = ssoRegistry && createOrganizationSsoGate({
+    ownerProblem: organizationId => closedAtStartup.has(organizationId) ? currentOwnerProblem(organizationId) : null,
     readPolicy: ssoRegistry.read, profile: organizationSsoProfile, now: organizationSsoNow,
     readSessionEvidence(userId, sessionHash, time) {
       const proof = statement.sessionOidcProof.get(userId, sessionHash, time);
@@ -1333,8 +1338,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function requireOrganizationSso(organizationId, userId, principal) {
     const decision = organizationSsoDecision(organizationId, userId, principal);
     if (!decision) return null;
-    if (!decision.allowed) throw new RequestError(403, 'organization_sso_required',
-      'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+    if (!decision.allowed) throw new RequestError(403, 'organization_sso_required', decision.reason === 'owner-unavailable'
+      ? 'Cet espace est fermé pour le moment. Prévenez la personne qui gère Canevif.'
+      : 'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
     return decision.validUntil === null ? null : { validUntil: decision.validUntil, policyVersion: decision.policyVersion };
   }
 
@@ -2044,8 +2050,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const cardPatch = hasCardFields(operation.patch);
         if (cardPatch && object.type !== 'card') throw invalid('Ces propriétés sont réservées aux cartes.');
         const tagPatch = Object.hasOwn(operation.patch, 'tags');
-        const restoresEmptyTags = objectTypeConversion && operation.patch.type === 'sticky' && operation.patch.tags?.length === 0;
-        if (tagPatch && object.type !== 'sticky' && !restoresEmptyTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
+        const restoresTags = objectTypeConversion && operation.patch.type === 'sticky';
+        if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
@@ -4201,22 +4207,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
   const conversionChanged = () => new RequestError(409, 'object_conversion_changed', 'L’objet a changé. Relisez la sélection avant de la convertir.');
 
-  function requirePortableNoteForConversion(boardId, userId, object, generation) {
+  function requirePortableNoteForConversion(boardId, userId, object, generation, releases = []) {
     const reject = message => { throw new RequestError(409, 'object_conversion_note_dependencies', message); };
     const { id: objectId } = object;
     if (object.stickySketch !== undefined) reject('Retirez le croquis avant de convertir ce post-it.');
-    if (object.tags?.length) reject('Retirez les étiquettes avant de convertir ce post-it.');
+    if (object.tags?.length && !releases.includes('tags')) reject('Retirez les étiquettes avant de convertir ce post-it.');
     if (visitorComments.has(boardId, objectId, generation)) reject('Ce post-it contient une conversation avec des invités.');
-    if (stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) reject('Ce post-it contient des réactions.');
     if (noteLastEditor.hasObjectBadge(boardId, objectId, generation)) reject('Masquez le badge de dernier éditeur avant de convertir ce post-it.');
     if (activeManagedNote(boardId, objectId, generation)) reject('Ce post-it est géré par un jeton de notes actif.');
     if (visitorConnectorAnchorInUse.get({ boardId, objectId })) reject('Ce post-it sert d’extrémité à un connecteur créé par un invité.');
+    // En dernier : la page ne demande de perdre les réactions que si rien d’autre n’empêche la conversion.
+    if (!releases.includes('reactions') && stickyReactions.read(boardId, objectId, generation, userId, false).reactions.length) {
+      if (!releases.length) reject('Ce post-it contient des réactions.');
+      throw new RequestError(409, 'object_conversion_note_reactions', 'Ce post-it porte des réactions, que le nouveau type ne garde pas.');
+    }
   }
 
   function convertBoardObject(boardId, userId, objectId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId } = input;
+      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = input;
       const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
       if (privateWorkshop.isActive(boardId)) {
         throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
@@ -4244,7 +4254,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = boardRichText.read(boardId, objectId, row.created_revision);
       if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
         || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
-      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision);
+      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
 
       const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
       if (shapeConversion) {
@@ -4288,6 +4298,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
       }
       const approved = boardObjectInput(next);
+      if (voting.leaves(boardId, original, approved)) {
+        throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
+      }
       const op = { id: requestId, kind: 'update', objectId, patch };
       // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
       const digestField = shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
@@ -7302,6 +7315,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     organizationSsoActive: Boolean(organizationSsoGate),
+    closedOrganizations,
     snapshot(boardId, userId, options, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId);

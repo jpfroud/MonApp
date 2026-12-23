@@ -258,6 +258,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
+      ...(client.noteConversionReleases && { noteConversionReleases: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
@@ -1906,6 +1907,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeConversions = url.searchParams.getAll('objectShapeConversions');
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const objectShapeParagraphs = url.searchParams.getAll('objectShapeParagraphs');
+      const noteConversionReleases = url.searchParams.getAll('noteConversionReleases');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const outlineCovers = url.searchParams.getAll('outlineCovers');
@@ -2007,6 +2009,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         objectShapeConversionTargets: canConvertToShapes,
         objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
           && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
+        noteConversionReleases: noteConversionReleases.length === 1 && noteConversionReleases[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'

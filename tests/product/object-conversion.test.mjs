@@ -591,3 +591,57 @@ test('the previous binary reads converted objects and the current binary resumes
   assert.equal(incarnation(f.database, paragraph.id), paragraphGeneration);
   assert.deepEqual((await f.scene()).objects, [object, shape, paragraph, ellipse]);
 });
+
+test('a note gives up its tags and reactions only when the command says so', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const tagged = await f.add(owner, { type: 'sticky', tags: ['Prioritaire', 'À revoir'] });
+  const reacted = await f.add(owner, { type: 'sticky', tags: ['Prioritaire'] });
+  const sketched = await f.add(owner, { type: 'sticky', stickySketch: [[[200, 300], [720, 340]]] });
+  assert.equal((await f.call(f.editor, f.path + '/sticky-reactions/' + reacted.object.id, 'PUT', {
+    kind: 'approve', createdRevision: reacted.generation, present: true,
+  })).status, 200);
+  const at = async id => (await f.scene()).objects.find(object => object.id === id);
+
+  const release = await appliedConversion(f, f.owner, intent(await f.scene(), tagged.object, null, { target: 'text', releases: ['tags'] }));
+  const paragraph = await at(tagged.object.id);
+  assert.equal(paragraph.type, 'text');
+  assert.equal(paragraph.tags, undefined);
+  const undone = await appliedConversion(f, f.owner, intent(await f.scene(), paragraph, null, { target: 'sticky', previousId: release.requestId }));
+  assert.deepEqual(await at(tagged.object.id), tagged.object);
+  await appliedConversion(f, f.owner, intent(await f.scene(), tagged.object, null, { target: 'text', previousId: undone.requestId, releases: ['tags'] }));
+
+  // Les réactions ne reviendraient pas : le serveur le signale à part, sans rien changer.
+  const before = await f.scene();
+  const refused = await f.convert(f.owner, intent(before, reacted.object, null, { target: 'text', releases: ['tags'] }));
+  assert.deepEqual([refused.status, refused.data.code], [409, 'object_conversion_note_reactions']);
+  assert.equal((await f.scene()).revision, before.revision);
+  const lost = await appliedConversion(f, f.owner, intent(before, reacted.object, null, { target: 'text', releases: ['tags', 'reactions'] }));
+  await appliedConversion(f, f.owner, intent(await f.scene(), await at(reacted.object.id), null, { target: 'sticky', previousId: lost.requestId }));
+  assert.deepEqual((await at(reacted.object.id)).tags, ['Prioritaire']);
+  const read = await f.call(f.owner, f.path + '/sticky-reactions/' + reacted.object.id + '?revision=' + (await f.scene()).revision);
+  assert.deepEqual(read.data.reactions, []);
+
+  const croquis = await f.convert(f.owner, intent(await f.scene(), sketched.object, null, { target: 'text', releases: ['tags', 'reactions'] }));
+  assert.equal(croquis.data.code, 'object_conversion_note_dependencies');
+  for (const releases of [[], ['tags', 'tags'], ['sketch'], 'tags']) {
+    assert.equal((await f.convert(f.owner, intent(await f.scene(), sketched.object, null, { target: 'text', releases }))).status, 400);
+  }
+});
+
+test('an object under vote keeps its type until the vote ends', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const note = await f.add(owner, { type: 'sticky' });
+  const id = randomUUID();
+  const vote = body => f.call(f.owner, f.path + '/voting', 'POST', body);
+  const started = await vote({ action: 'start', id, name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null });
+  assert.ok(started.status < 300, JSON.stringify(started.data));
+  const before = await f.scene();
+  const refused = await f.convert(f.owner, intent(before, note.object, null, { target: 'text' }));
+  assert.deepEqual([refused.status, refused.data.code], [409, 'object_conversion_voting_open']);
+  assert.equal((await f.scene()).revision, before.revision);
+  const ended = await vote({ action: 'close', id });
+  assert.ok(ended.status < 300, JSON.stringify(ended.data));
+  await appliedConversion(f, f.owner, intent(await f.scene(), note.object, null, { target: 'text' }));
+});

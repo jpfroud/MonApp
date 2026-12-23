@@ -243,3 +243,14 @@ test('a changing snapshot or invalid foreign key cannot produce a candidate', as
   assert.deepEqual(snapshotHash(f.source), before);
   assertNoWorkspace(f.source);
 });
+
+test('another space whose owner is unavailable does not prevent the preparation of this one', async t => {
+  const f = await fixture(t);
+  readDatabase(f.source, db => {
+    db.exec(organizationSsoPolicySchema);
+    db.prepare("INSERT INTO organizations (id, name) VALUES ('autre-espace', 'Autre')").run();
+    db.prepare(`INSERT INTO organization_sso_policies (organization_id, enforced, issuer, profile_fingerprint, minimum_auth_time, max_auth_age_seconds)
+      VALUES ('autre-espace', 1, ?, ?, 0, 180)`).run(profile.issuer, profile.fingerprint);
+  });
+  assert.equal((await prepareOrganizationSsoSnapshot(f.options, settings)).policyVersion, 1);
+});

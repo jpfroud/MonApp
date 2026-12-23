@@ -139,7 +139,7 @@ test('explicit organization SSO startup uses the exact production profile before
   assert.equal(change(path, db => db.prepare('SELECT count(*) AS total FROM sessions').get().total), 0);
 });
 
-test('explicit organization SSO startup requires an active provisioned registry and an active current linked owner', async t => {
+test('explicit organization SSO startup requires an active provisioned registry, and closes a space whose owner is not active and linked', async t => {
   const { path, close } = await temporaryDatabase();
   t.after(close);
   const start = () => productionStart(path, { [runtimeFlag]: '1' });
@@ -151,7 +151,16 @@ test('explicit organization SSO startup requires an active provisioned registry 
     assert.throws(start, code(expected));
     assert.equal(fileHash(path), original);
   }
-  failUnchanged('runtime_owner_unavailable');
+  // Le serveur sert les autres espaces ; le journal nomme celui qui reste fermé, et pourquoi.
+  async function startsClosed(reason) {
+    const lines = t.mock.method(console, 'error', () => {});
+    await start().close();
+    const logged = lines.mock.calls.map(({ arguments: [line] }) => line);
+    lines.mock.restore();
+    assert.equal(logged.length, reason ? 1 : 0, logged.join('\n'));
+    if (reason) assert.ok(logged[0].includes(`organization_sso_${reason} · espace ${organization.id} fermé`), logged[0]);
+  }
+  await startsClosed('owner_unlinked');
   change(path, db => db.prepare('UPDATE organization_sso_policies SET enforced = 0').run());
   failUnchanged('active_registry_required');
   change(path, db => {
@@ -160,7 +169,7 @@ test('explicit organization SSO startup requires an active provisioned registry 
     db.prepare("DELETE FROM organization_members WHERE organization_id = ? AND role = 'owner'").run(organization.id);
     db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'owner')").run(organization.id, other.id);
   });
-  failUnchanged('runtime_owner_unavailable');
+  await startsClosed('owner_unlinked');
 
   const directoryId = randomUUID();
   change(path, db => {
@@ -172,7 +181,7 @@ test('explicit organization SSO startup requires an active provisioned registry 
       VALUES (?, ?, 0, ?, ?)
     `).run(other.id, directoryId, time, time);
   });
-  failUnchanged('runtime_owner_unavailable');
+  await startsClosed('owner_suspended');
   change(path, db => db.prepare('UPDATE scim_directory_users SET active = 1 WHERE user_id = ?').run(other.id));
-  await start().close();
+  await startsClosed(null);
 });
