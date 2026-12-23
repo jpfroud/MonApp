@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parentAreaRoots, frameMoveSelection, sameAreaMembers } from '../../src/frame-layout.ts';
+import { areaContents, parentAreaRoots, frameMoveSelection, sameAreaMembers } from '../../src/frame-layout.ts';
 
 function member(id, type = 'frame', parent) {
   return { id: String(id), type, x: 0, y: 0, w: 200, h: 150, ...(parent !== undefined && { frameParentId: String(parent) }) };
@@ -38,6 +38,21 @@ test('ne pas proposer de détacher une racine d’un groupe ou de modifier une b
     assert.equal(parentAreaRoots([frame, { ...free, ...field }]), undefined);
   }
   assert.equal(parentAreaRoots([frame, free, free]), undefined);
+});
+
+test('un service qui l’annonce réunit un groupe entier et tout objet posé, sans les liaisons qui les suivent', () => {
+  const group = ['card', 'table'].map((type, index) => ({ ...member(20 + index, type), groupId: 'g' }));
+  const others = ['pen', 'code', 'document', 'chart', 'video'].map((type, index) => member(30 + index, type));
+  assert.equal(parentAreaRoots(group), undefined);
+  for (const other of others) assert.equal(parentAreaRoots([free, other]), undefined);
+  assert.deepEqual(parentAreaRoots(group, true), group);
+  assert.deepEqual(parentAreaRoots([free, ...group, ...others], true), [free, ...group, ...others]);
+  for (const field of [{ locked: true }, { rotationActive: true }, { gridArea: {} }, { opacity: 0 }, { mindMapParentId: null }, { fromId: 'a' },
+    { type: 'connector' }, { type: 'line' }, { h: 0 }]) {
+    assert.equal(parentAreaRoots([frame, { ...group[0], ...field }], true), undefined);
+  }
+  const [tied, loose] = [{ ...member(40, 'connector'), fromId: '20', toId: '21' }, { ...member(41, 'connector'), fromId: '20' }];
+  assert.deepEqual(areaContents([...group, tied, loose]), [...group, loose]);
 });
 
 test('l’aperçu porte sur la même branche même quand le service réordonne les descendants', () => {

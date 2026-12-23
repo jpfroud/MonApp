@@ -324,3 +324,19 @@ test.describe('Inversion des réponses du plan', () => {
     await expect(plan).toBeVisible();
   });
 });
+
+test('presenting walks through the sub-steps, in the order of the plan', async ({ page, board }) => {
+  const plan = await open(page, board);
+  await button(plan, 'Présenter').click();
+  const steps = page.getByRole('combobox', { name: 'Étape présentée', exact: true });
+  await expect(steps.locator('option')).toHaveText(['Atelier', 'Idées', 'Vote', 'Bilan', 'Note intégrée', 'Suite']);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(steps.locator('option:checked')).toHaveText('Vote');
+  // Les notes du présentateur appartiennent aux zones de premier niveau.
+  await expect(button(page, 'Notes du présentateur')).toHaveCount(0);
+  await button(page, 'Plan de présentation').click();
+  await button(plan, 'Présenter Suite').click();
+  await expect(steps.locator('option:checked')).toHaveText('Suite');
+  await expect(button(page, 'Notes du présentateur')).toBeVisible();
+});

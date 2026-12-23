@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, openBoardHistory, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, setCanvasWheelMode, openVersionHistory, openVersionDetails, closeVersionHistory } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('complementary', { name: 'Commentaires', exact: true });
@@ -382,11 +382,11 @@ test('l’aperçu d’une version conserve un canevas sans pastille du tableau c
   await open(page, board);
   await expect(pin(page, first)).toBeVisible();
 
-  await openBoardHistory(page);
-  await button(page, 'Aperçu de la version Avant l’atelier').click();
-  const preview = page.getByRole('dialog', { name: 'Avant l’atelier', exact: true });
+  const preview = await openVersionDetails(page, 'Avant l’atelier');
   await expect(preview.getByTestId('board-canvas')).toBeVisible();
   await expect(pins(preview)).toHaveCount(0);
   await button(preview, 'Fermer').click();
+  await expect(pins(await openVersionHistory(page))).toHaveCount(0);
+  await closeVersionHistory(page);
   await expect(pin(page, first)).toBeVisible();
 });

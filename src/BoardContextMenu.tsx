@@ -303,7 +303,9 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     if (!event.defaultPrevented) navigateMenu(event);
   }
 
-  const container = anchor?.closest('dialog[open]') ?? document.body;
+  const container = anchor?.closest('dialog[open]')
+    // Un tableau en plein écran n’affiche que son contenu : le menu doit y naître.
+    ?? (anchor && document.fullscreenElement?.contains(anchor) ? document.fullscreenElement : document.body);
   return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
     data-block-canvas-shortcuts={anchor && blocksCanvasShortcuts(anchor) ? true : undefined}
     onKeyDown={navigate} onBlur={event => {
