@@ -9,6 +9,7 @@ import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
 import { GeneralAccessRow } from './GeneralAccess';
 import { InviteForm } from './InviteForm';
+import { InviteList } from './InviteList';
 import { useInvitations } from './invitations';
 import { PendingInvitations } from './PendingInvitations';
 import { PeopleList } from './PeopleList';
@@ -96,6 +97,8 @@ export default function ShareDialog(props: ShareDialogProps) {
   const BoardGroupGrants = groupModule?.default;
   const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations });
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set());
+  const onPrepared = (id: string) => setPrepared(current => new Set(current).add(id));
+  const workspace = memberInvitations && Boolean(board.organizationId);
   const [requests, setRequests] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [copied, setCopied] = useState(false);
@@ -172,8 +175,8 @@ export default function ShareDialog(props: ShareDialogProps) {
 
   return <Dialog title={`Partager « ${board.name} »`} onClose={close}><div className="share-dialog">
     <div className="share-view" hidden={view !== 'share'}>
-      {canShare && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={memberInvitations && Boolean(board.organizationId)} members={members} invitations={invitations} onMembers={onMembers}
-        onPrepared={id => setPrepared(current => new Set(current).add(id))} notify={setFeedback}/>}
+      {canShare && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers}
+        onPrepared={onPrepared} notify={setFeedback}/>}
       {view === 'share' && feedbackLine}
       {canShare && <PendingInvitations state={invitations} only={prepared} boardName={board.name} notify={setFeedback}/>}
       <button type="button" className="share-who" onClick={() => show('people')}>
@@ -215,6 +218,7 @@ export default function ShareDialog(props: ShareDialogProps) {
         {policy.links ? <VisitorLinkSettings visitor={visitor}/>
           : <section className="share-link-settings"><h3>Réglages du lien visiteur</h3><p className="field-hint">{policy.unavailable}</p></section>}
         <SingleUseInvitation invitations={invitations}/>
+        <InviteList boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={workspace} members={members} invitations={invitations} onMembers={onMembers} onPrepared={onPrepared}/>
         {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
           <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
           <button type="button" className="button button-secondary" onClick={embed}>Intégrer le tableau</button></section>}

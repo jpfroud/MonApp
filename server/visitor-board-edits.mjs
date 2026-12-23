@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
+import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
+import { highlightBytes } from './board-text-highlights.mjs';
 import { fitsOnCanvas } from './canvas-area.mjs';
 import { shownBend } from './drawing-looks.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
@@ -74,9 +75,10 @@ export function readingWeight(db) {
   const formats = db.prepare(`SELECT coalesce(sum(octet_length(rich.format)), 0) AS bytes FROM board_rich_text rich
     JOIN board_objects object ON object.board_id = rich.board_id AND object.id = rich.object_id AND object.created_revision = rich.created_revision
     WHERE rich.board_id = ? AND object.deleted = 0`);
+  const highlights = db.prepare(`SELECT ${highlightBytes} AS bytes`);
   return boardId => {
     const { objects, bytes } = contents.get(boardId);
-    return { objects, bytes: bytes + formats.get(boardId).bytes + readingCost.object * objects };
+    return { objects, bytes: bytes + formats.get(boardId).bytes + highlights.get({ boardId }).bytes + readingCost.object * objects };
   };
 }
 
@@ -398,7 +400,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
 
   const labelState = (object, canonical) => ({ text: object.text ?? null, format: projectEditableLabelFormat(canonical, textFormats) });
 
-  /** Texte et mise en forme d’un seul tenant. Les liens restent cachés à l’invité et ne peuvent pas être déplacés. */
+  /**
+   * Texte et mise en forme d’un seul tenant. Les liens restent cachés à l’invité et ne peuvent pas être déplacés ;
+   * le surlignage se voit et suit le texte, sans pouvoir être changé.
+   */
   function write(session, revision, id, object, createdRevision, expected, next, conflict = changed) {
     const { id: boardId } = session;
     if (!visitorFormattedTypes.has(object.type)) throw refusedField();
@@ -408,7 +413,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (before.text !== next.text && hasRichTextLinks(canonical)) {
       throw new RequestError(409, 'visitor_rich_text_read_only', 'Ce texte contient un lien : seul son style peut changer pendant la visite.');
     }
-    const format = restoreEditableLabelLinks(canonical, next.format, next.text);
+    const carried = carryHighlights(canonical, restoreEditableLabelLinks(canonical, next.format, next.text), next.text);
+    const format = before.text === next.text ? carried : boardRichText.returning(boardId, object.id, createdRevision, carried, next.text);
     const { h } = next;
     // Une hauteur changée depuis par quelqu’un d’autre reste la sienne ; hors du canevas, le texte passe sans elle.
     const grows = object.type === 'text' && h !== undefined && h !== object.h && (expected.h ?? object.h) === object.h

@@ -41,12 +41,13 @@ const styleRefusal = (reason: string) => reason === 'invalid-selection' ? 'Séle
 
 export type RichPassage = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 
-export function richTextTarget({ text, format, selection, base = {}, typing, disabled, ink, change, setTyping, toggleList, changeLink, report }: RichPassage & {
+export function richTextTarget({ text, format, selection, base = {}, typing, disabled, ink, highlights = false, change, setTyping, toggleList, changeLink, report }: RichPassage & {
   base?: BaseMarks;
   /** Style choisi sans passage sélectionné, appliqué à la prochaine frappe. */
   typing?: BoardRichTextSelectionPatch;
   disabled: boolean;
   ink?: TextInkAppearance;
+  highlights?: boolean;
   change: (format: BoardLabelTextFormat | null) => void;
   setTyping?: (patch: BoardRichTextSelectionPatch) => void;
   toggleList?: (kind: ListKind) => void;
@@ -60,7 +61,7 @@ export function richTextTarget({ text, format, selection, base = {}, typing, dis
   const span = range ? selection : linked && { start: linked.start, end: linked.end };
   return {
     disabled: disabled || !range && !setTyping,
-    supports: () => true,
+    supports: control => control !== 'highlight' || highlights,
     value: control => range ? selectedValue(format, base, selection, control)
       : caretValue(format, base, selection.start, control, typing),
     apply(chosen) {

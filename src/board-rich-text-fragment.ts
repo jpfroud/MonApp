@@ -1,4 +1,4 @@
-import { boardRichTextLimits, normalizeEditableLabelFormat } from '../server/board-rich-text.mjs';
+import { boardRichTextLimits, normalizeEditableLabelFormat, projectEditableLabelFormat } from '../server/board-rich-text.mjs';
 import type { BoardLabelTextFormat, BoardRichTextListLine, BoardRichTextRun } from '../server/board-rich-text.mjs';
 import { repairBoardRichTextList } from './board-rich-text-draft.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
@@ -7,15 +7,15 @@ import type { BoardRichTextSelection } from './board-rich-text-selection.ts';
 export type BoardRichTextFragment = { version: 1; text: string; format: BoardLabelTextFormat };
 export const boardRichTextFragmentByteLimit = 2 * boardRichTextLimits.encodedBytes + 64;
 
-type Capabilities = { lists?: boolean; links?: boolean };
+type Capabilities = { lists?: boolean; links?: boolean; highlights?: boolean };
 type Failure = { ok: false };
 type Capture = { ok: true; text: string; fragment: BoardRichTextFragment | null } | Failure;
 type Paste = { ok: true; value: string; format: BoardLabelTextFormat | null; selection: BoardRichTextSelection } | Failure;
 
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 const failure = { ok: false } as const;
-const fullCapabilities = { lists: true, links: true };
-const runStyles = ['family', 'bold', 'italic', 'underline', 'strikethrough', 'color', 'link'] as const;
+const fullCapabilities = { lists: true, links: true, highlights: true };
+const runStyles = ['family', 'bold', 'italic', 'underline', 'strikethrough', 'color', 'link', 'highlight'] as const;
 
 function validSelection(text: string, { start, end }: BoardRichTextSelection) {
   if ([start, end].some(offset => !Number.isSafeInteger(offset)) || start < 0 || start > end || end > text.length) return false;
@@ -95,7 +95,8 @@ function readFragment(input: unknown, capabilities: Capabilities): BoardRichText
     || !['version', 'text', 'format'].every(key => Object.hasOwn(input, key))) return;
   const { version, text, format: raw } = input as Record<string, unknown>;
   if (version !== 1 || typeof text !== 'string' || !text.length || text.length > boardRichTextLimits.text || text.includes('\r')) return;
-  const format = normalizeEditableLabelFormat(raw, text, capabilities);
+  // Un surlignage que l’arrivée ne sait pas garder s’efface ; le reste du passage se colle.
+  const format = projectEditableLabelFormat(normalizeEditableLabelFormat(raw, text, { ...capabilities, highlights: true }), capabilities);
   if (format && !format.label.list?.some(({ start }) => start === text.length)) return { version, text, format };
 }
 
@@ -130,7 +131,9 @@ export function pasteBoardRichTextFragment(text: string, current: BoardLabelText
   try {
     const fragment = readFragment(input, supported);
     if (!fragment) return failure;
-    const previous = normalizeEditableLabelFormat(current, basis, supported)?.label;
+    // Le texte garde son surlignage même là où l’on ne peut pas en ajouter, chez un visiteur par exemple.
+    const kept = { ...supported, highlights: true };
+    const previous = normalizeEditableLabelFormat(current, basis, kept)?.label;
     const value = basis.slice(0, start) + fragment.text + basis.slice(end);
     const caret = start + fragment.text.length;
     if (value.length > boardRichTextLimits.text || !validSelection(value, { start, end: caret })) return failure;
@@ -152,7 +155,7 @@ export function pasteBoardRichTextFragment(text: string, current: BoardLabelText
     const defaults = replacesWholeLabel && fragment.format.label.defaults
       ? { ...previous?.defaults, ...fragment.format.label.defaults } : previous?.defaults;
     const format = normalizeEditableLabelFormat({ version: 1, label: { basis: value,
-      ...(defaults && { defaults }), ...(runs.length && { runs }), ...(list.length && { list }) } }, value, supported);
+      ...(defaults && { defaults }), ...(runs.length && { runs }), ...(list.length && { list }) } }, value, kept);
     return { ok: true, value, format, selection: { start: caret, end: caret } };
   } catch { return failure; }
 }
