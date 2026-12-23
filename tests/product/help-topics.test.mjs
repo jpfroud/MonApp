@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'vite';
 
 registerHooks({ resolve(specifier, context, next) {
   return next(specifier.startsWith('.') && !/\.[a-z]+$/u.test(specifier) ? `${specifier}.ts` : specifier, context);
@@ -18,17 +19,34 @@ const { deletedObjectRecoveryWindowMs } = await import('../../server/deleted-obj
 const textOf = topic => [topic.summary, ...topic.parts.flatMap(part => part.lines), topic.who ?? ''];
 const found = query => findTopics(helpTopics, query).map(({ topic }) => topic.id);
 
-test('each name quoted by the help is written somewhere in the application', () => {
+/** Textes entiers écrits dans le code de l’application : ni les commentaires, ni un morceau de phrase. */
+function writtenTexts() {
   const source = fileURLToPath(new URL('../../src/', import.meta.url));
-  const written = readdirSync(source, { recursive: true }).map(file => file.replaceAll('\\', '/'))
-    .filter(file => /\.tsx?$/u.test(file) && !file.startsWith('help/')).map(file => readFileSync(source + file, 'utf8')).join('\n');
+  const written = new Set();
+  const keep = text => written.add(text.replace(/\s+/gu, ' ').trim());
+  const read = node => {
+    if (node.type === 'JSXText' || node.type === 'Literal' && typeof node.value === 'string') keep(node.value);
+    else if (node.type === 'TemplateElement') keep(node.value.cooked);
+    for (const child of Object.values(node)) if (child && typeof child === 'object') read(child);
+  };
+  for (const file of readdirSync(source, { recursive: true }).map(file => file.replaceAll('\\', '/'))) {
+    if (!/\.tsx?$/u.test(file) || file.startsWith('help/')) continue;
+    const { program, errors } = parseSync(file, readFileSync(source + file, 'utf8'));
+    assert.deepEqual(errors, [], file);
+    read(program);
+  }
+  return written;
+}
+
+test('each name quoted by the help is the whole text of a control or a title of the application', () => {
+  const written = writtenTexts();
   const quoted = new Map();
   for (const topic of helpTopics) {
     for (const [, name] of textOf(topic).join('\n').matchAll(/«\s*([^»]+?)\s*»/gu)) quoted.set(name, [...quoted.get(name) ?? [], topic.id]);
   }
   assert.ok(quoted.size > 100, `noms cités : ${quoted.size}`);
   // Un bouton renommé se corrige dans src/help/topics.ts, dans la rubrique nommée ici.
-  const lost = [...quoted].filter(([name]) => !written.includes(name)).map(([name, topics]) => `« ${name} » (${topics.join(', ')})`);
+  const lost = [...quoted].filter(([name]) => !written.has(name)).map(([name, topics]) => `« ${name} » (${topics.join(', ')})`);
   assert.deepEqual(lost, []);
 });
 
@@ -73,8 +91,10 @@ test('each topic has its own address, a text, and neighbours that exist', () => 
 });
 
 test('the search answers a question, whatever its accents, plurals and small words', () => {
-  assert.deepEqual(searchWords('Comment faire des Post-its ?'), ['post-it']);
+  assert.deepEqual(searchWords('Comment faire des Post-its ?'), ['post-its']);
   assert.deepEqual(searchWords('comment'), ['comment']);
+  assert.deepEqual(searchWords('Ctrl+Maj+Z'), ['ctrl', 'maj', 'z']);
+  assert.deepEqual(searchWords('l\'accès'), ['acces']);
   assert.deepEqual(searchWords('  '), []);
   for (const [query, first] of Object.entries({
     'post-it': 'post-it', 'relier deux post-it': 'fleches', 'comment voter ?': 'vote', 'commentaire': 'commentaires', 'Étiquettes': 'etiquettes', 'etiquette': 'etiquettes',
@@ -83,7 +103,8 @@ test('the search answers a question, whatever its accents, plurals and small wor
     'comment supprimer un objet ?': 'selection', 'je suis perdu': 'vue', 'postit': 'post-it', 'sauvegarder': 'historique', 'déverrouiller': 'verrou', 'chat': 'commentaires',
     'noeud': 'carte-mentale', 'coeur': 'reactions', 'cœur': 'reactions', 'voix': 'vote', 'choix': 'vote', 'où sont mes tableaux ?': 'tableaux', 'supprimer un tableau': 'tableaux',
     'quitter un tableau': 'tableaux', 'se déconnecter': 'tableaux', 'envoyer un lien': 'partage', 'par e-mail': 'partage', 'changer de propriétaire': 'partage', 'qui peut animer ?': 'atelier',
-    'loupe': 'vue', 'je ne peux rien modifier': 'ecran',
+    'loupe': 'vue', 'je ne peux rien modifier': 'ecran', 'ctrl+z': 'clavier', 'ctrl + maj + z': 'historique', 'ctrl+g': 'selection', '?': 'clavier',
+    'copier-coller': 'selection', 'glisser-déposer': 'images', 'sous-idées': 'carte-mentale', 'post-its': 'post-it', 'images': 'images', 'zones': 'zones', 'accès': 'partage', 'gras': 'texte',
   })) assert.equal(found(query)[0], first, `${query} : ${found(query).slice(0, 4).join(', ')}`);
   // Un format de fichier s’importe et s’exporte : les deux réponses arrivent en tête.
   assert.deepEqual(new Set(found('pdf').slice(0, 3)), new Set(['images', 'importer', 'exporter']));
@@ -91,13 +112,19 @@ test('the search answers a question, whatever its accents, plurals and small wor
   assert.deepEqual(new Set(found('excel').slice(0, 2)), new Set(['importer', 'lignes-colonnes']));
   assert.deepEqual(found('xylophone'), []);
   assert.deepEqual(found(''), []);
-  // « it » ne se cherche pas au milieu d’un mot.
+  // « it » ne se cherche pas au milieu d’un mot, « gras » ne trouve pas « graphique », et une lettre est une touche.
   assert.equal(found('oter').includes('vote'), false);
+  assert.deepEqual(found('gras'), ['texte']);
+  assert.equal(found('ctrl+k').includes('contenus'), false, '« Vue Kanban » commence par un k');
+  assert.match(findTopics(helpTopics, 'copier-coller')[0].excerpt, /^Pour copier et coller : (?:Ctrl|⌘) \+ C/u);
+  assert.deepEqual(findTopics(helpTopics, 'copier-coller')[0].words, ['copier', 'coller']);
 });
 
 test('a result shows the words found, accents and plural included', () => {
   assert.deepEqual(highlighted('Des étiquettes, une étiquette', searchWords('etiquettes')), [
     { text: 'Des ', hit: false }, { text: 'étiquettes', hit: true }, { text: ', une ', hit: false }, { text: 'étiquette', hit: true }]);
+  // Le pluriel tapé ne vaut pas pour le début d’un autre mot.
+  assert.deepEqual(highlighted('Une note à noter', searchWords('notes')), [{ text: 'Une ', hit: false }, { text: 'note', hit: true }, { text: ' à noter', hit: false }]);
   assert.deepEqual(highlighted('Le trait suit', ['it']), [{ text: 'Le trait suit', hit: false }]);
   assert.deepEqual(highlighted('Rien', []), [{ text: 'Rien', hit: false }]);
   // « œ » compte pour deux lettres : la suite du texte ne se décale pas.

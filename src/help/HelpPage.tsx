@@ -3,7 +3,7 @@ import { Accessibility, ArrowLeft, ArrowRight, BoxSelect, ChartColumn, CircleQue
   VenetianMask, Vote, X, type LucideIcon } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Mark } from '../ui';
-import { findTopics, highlighted, searchWords } from './find-topics';
+import { findTopics, highlighted } from './find-topics';
 import { helpAddress } from './help-address';
 import { Keys } from './Keys';
 import ScreenMap from './ScreenMap';
@@ -47,8 +47,9 @@ export default function HelpPage() {
   const [visit, setVisit] = useState<{ left?: Left }>();
   const at = helpTopics.findIndex(topic => topic.id === id);
   const topic = helpTopics[at];
-  const words = searchWords(query);
-  const found = query.trim() ? findTopics(helpTopics, query) : undefined;
+  const answers = findTopics(helpTopics, query);
+  /** Une lettre seule ne dit encore rien : la page attend la suivante au lieu d’annoncer une recherche vaine. */
+  const found = answers.length || query.trim().length > 1 ? answers : undefined;
   const count = !found ? '' : found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Aucune rubrique ne correspond.';
 
   function show(left?: Left) {
@@ -133,7 +134,7 @@ export default function HelpPage() {
       {found ? <section aria-label="Résultats">
         <h1 ref={title} tabIndex={-1}>{found.length ? 'Résultats' : 'Aucune rubrique ne correspond'}</h1>
         {found.length ? <p className="help-summary" aria-hidden="true">{count}</p> : <p className="help-summary">Essayez un autre mot, ou parcourez les rubriques.</p>}
-        <ul className="help-found" role="list" onKeyDown={browse}>{found.map(({ topic: entry, excerpt }) => <li key={entry.id}><a {...link(entry.id)}>
+        <ul className="help-found" role="list" onKeyDown={browse}>{found.map(({ topic: entry, excerpt, words }) => <li key={entry.id}><a {...link(entry.id)}>
           <TopicIcon topic={entry}/><span><strong><Found text={entry.title} words={words}/></strong> <Found text={excerpt} words={words}/></span></a></li>)}</ul>
         {!found.length && <p><button type="button" className="text-button" onClick={() => go('')}>Voir toutes les rubriques</button></p>}
       </section> : topic ? <article>

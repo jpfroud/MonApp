@@ -1,0 +1,940 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index dd43180e..26134192 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -4635,7 +4635,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+   const canRecord = Boolean(initialSnapshot.recordingAvailable) && canEdit && canReplicateContent && status === 'live';
+   useEffect(() => { if (!canRecord) setRecordingOpen(false); }, [canRecord]);
+   const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
+-  const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && facilitating && status === 'live'
++  const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && facilitating && status === 'live' && !privateRoundActive
+     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
+   const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting && !ownCursorHidden;
+   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
+@@ -17702,10 +17702,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
+           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (id === 'comment' ? commentsOnCanvas && canComment
+             : canEdit && (!privateRoundActive || id === 'sticky') && canvasToolAllowed(hiddenFromMe, id)))}
+-          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent, rich: Boolean(richTextScope),
+-            dragCopy: canReworkSelection && sync.noteDragCopies, style: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
++          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, live: status === 'live', copy: canReplicateContent, rich: Boolean(richTextScope),
++            dragCopy: canReworkSelection && sync.noteDragCopies, replicate: canReplicateSelection, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
+             lock: lockKeys, animatorLock: lockKeys && ownerLocks, notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
+-            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat,
++            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser && !presentationOffer, chat: canChat,
+             move: !viewIsHeld, present: !sharedMode && !navigationFrame && !viewIsHeld }}/>
+           : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
+         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
+diff --git a/src/help/HelpPage.tsx b/src/help/HelpPage.tsx
+index 735c0611..a2107b41 100644
+--- a/src/help/HelpPage.tsx
++++ b/src/help/HelpPage.tsx
+@@ -36,6 +36,12 @@ const linesOf = ({ lines }: HelpPart) => lines.map(line => <li key={line}><Words
+ type Left = { query: string; scroll: number; /** Rang du lien suivi dans la page ; -1 si la réponse s’est ouverte depuis le champ. */ link: number };
+ const linksOfPage = () => [...document.querySelectorAll('.help-page a')] as HTMLAnchorElement[];
+ 
++/** Une lettre seule qui n’est pas une touche ne dit encore rien : la page attend la suivante au lieu d’annoncer une recherche vaine. */
++function resultsOf(query: string) {
++  const answers = findTopics(helpTopics, query);
++  return answers.length || query.trim().length > 1 ? answers : undefined;
++}
++
+ /** Documentation : une rubrique par outil, dont l’adresse finit par le nom. Elle s’ouvre à côté du tableau et sans compte. */
+ export default function HelpPage() {
+   const [id, setId] = useState(currentId);
+@@ -47,9 +53,7 @@ export default function HelpPage() {
+   const [visit, setVisit] = useState<{ left?: Left }>();
+   const at = helpTopics.findIndex(topic => topic.id === id);
+   const topic = helpTopics[at];
+-  const answers = findTopics(helpTopics, query);
+-  /** Une lettre seule ne dit encore rien : la page attend la suivante au lieu d’annoncer une recherche vaine. */
+-  const found = answers.length || query.trim().length > 1 ? answers : undefined;
++  const found = resultsOf(query);
+   const count = !found ? '' : found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Aucune rubrique ne correspond.';
+ 
+   function show(left?: Left) {
+@@ -85,10 +89,10 @@ export default function HelpPage() {
+     event.preventDefault();
+     go(next, event.currentTarget);
+   } });
+-  /** Les réponses se lisent depuis le haut, où que l’on soit dans une rubrique. */
++  /** Les réponses se lisent depuis le haut, comme la page qu’elles rendent. Sans réponse à montrer, la lecture en cours ne bouge pas. */
+   function look(next: string) {
+     setQuery(next);
+-    window.scrollTo(0, 0);
++    if (found || resultsOf(next)) window.scrollTo(0, 0);
+   }
+   /** ↓ et ↑ passent du champ aux réponses, et d’une réponse à l’autre. */
+   function browse(event: KeyboardEvent<HTMLElement>) {
+diff --git a/src/help/find-topics.ts b/src/help/find-topics.ts
+index 9c6113f2..2f50199c 100644
+--- a/src/help/find-topics.ts
++++ b/src/help/find-topics.ts
+@@ -1,118 +1,65 @@
+-import { foldSearch } from '../board-panels/fold-search';
+-import { keyName, mac } from './key-names';
++import { keyName, keyWords, mac } from './key-names';
++import { fold, found, places, searchable, searchWords, type Searchable } from './search-words';
+ import type { HelpTopic } from './topics';
+ 
+ export type FoundTopic = {
+   topic: HelpTopic;
+-  /** Phrase qui répond le mieux, avec le nom des touches sur cet ordinateur. */
++  /** Phrase qui répond le mieux, avec ses touches entre accents graves. */
+   excerpt: string;
+-  /** Mots retenus, à surligner. */
++  /** Mots et touches retenus, à surligner. */
+   words: readonly string[];
+ };
+ 
+-/** Mots d’une question qui ne disent rien du sujet. */
+-const fillers = new Set(('a ai au aux avec c ce ces cet cette chose comment d dans de des deux dois du elle en est et etre faire fait faut il it j je l la le les leur ma me mes moi mon n ne nos notre on'
+-  + ' ou par pas peut peux plus pour pourquoi puis qu quand que quel quelle quelqu quelque qui quoi rien s sa se ses si son sont suis sur ta te tes ton tu un une veux vos votre voudrais y').split(' '));
+-
+-/** Sans accents ni majuscules ; « nœud » se tape aussi « noeud ». */
+-const fold = (text: string) => foldSearch(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
+-/** Un x n’est un pluriel qu’après « au », « eu » ou « ou » : « voix » reste « voix ». */
+-const singular = (word: string) => word.length > 3 ? word.replace(/s$|(?<=[aeo]u)x$/u, '') : word;
+-
+-/** Coupe aux espaces, aux apostrophes et aux « + » de « ctrl+z ». Un signe tapé seul, comme « ? », se cherche tel quel. */
+-export function splitQuery(query: string): string[] {
+-  const words = fold(query).split(/[^\p{L}\p{N}-]+|(?<!\p{L})-|-(?!\p{L})/u).filter(Boolean);
+-  return words.length ? words : [query.trim()].filter(Boolean);
+-}
+-export function searchWords(query: string): string[] {
+-  const all = splitQuery(query);
+-  const telling = all.filter(word => !fillers.has(word));
+-  return [...new Set(telling.length ? telling : all)];
+-}
+-/** Un mot composé qui n’est écrit nulle part se cherche par ses parties, comme « copier-coller ». */
+-export const knownWords = (words: readonly string[], texts: readonly string[]) => words.flatMap(word => {
+-  const parts = word.split('-').filter(part => !fillers.has(part));
+-  return parts.length && !texts.some(text => holds(text, word)) ? parts : [word];
+-});
+-
+-const plain = (text: string) => text.replace(/`([^`]+)`/gu, (_, key: string) => keyName(key, mac));
+-const inWord = /[\p{L}\p{N}]/u;
+-/** Débuts de mot où `word` commence dans un texte déjà plié : « it » ne se trouve pas dans « trait ». */
+-function starts(folded: readonly string[], word: string) {
+-  const wanted = [...word];
+-  const at: number[] = [];
+-  for (let index = 0; index + wanted.length <= folded.length; index++) {
+-    if ((index === 0 || !inWord.test(folded[index - 1])) && wanted.every((letter, offset) => folded[index + offset] === letter)) at.push(index);
+-  }
+-  return at;
+-}
+-/** Fin du mot trouvé, pluriel compris ; -1 quand il continue, comme « son » dans « sondage ». */
+-function wholeEnd(folded: readonly string[], at: number, size: number) {
+-  const ends = (index: number) => !inWord.test(folded[index] ?? ' ');
+-  return ends(at + size) ? at + size : /[sx]/u.test(folded[at + size]) && ends(at + size + 1) ? at + size + 1 : -1;
+-}
+-type Place = { from: number; to: number; whole: boolean };
+-/** Où un mot cherché se trouve. « notes » retrouve aussi « note », mais pas « noter » ; une lettre seule est une touche, pas un début de mot. */
+-function places(folded: readonly string[], word: string): Place[] {
+-  const at = (wanted: string) => starts(folded, wanted).map(from => {
+-    const size = [...wanted].length;
+-    const end = wholeEnd(folded, from, size);
+-    return { from, to: end < 0 ? from + size : end, whole: end >= 0 };
++type Read = { topic: HelpTopic; lines: { text: string; read: Searchable }[]; weighed: readonly (readonly [weight: number, read: Searchable])[] };
++/** L’aide ne change pas pendant la visite : lue une fois, elle sert à chaque frappe. */
++const readTopics = new WeakMap<readonly HelpTopic[], readonly Read[]>();
++function read(topics: readonly HelpTopic[]) {
++  const known = readTopics.get(topics) ?? topics.map((topic): Read => {
++    const lines = [topic.summary, ...topic.parts.flatMap(part => part.lines), topic.who ?? ''].filter(Boolean);
++    const weights = [[6, topic.title], [3, `${topic.also ?? ''} ${topic.parts.map(part => part.title).join(' ')}`], [2, topic.summary], [1, lines.join(' ')]] as const;
++    return { topic, lines: lines.map(text => ({ text, read: searchable(text, mac) })), weighed: weights.map(([weight, text]) => [weight, searchable(text, mac)]) };
+   });
+-  const single = singular(word);
+-  return [...at(word).filter(({ whole }) => whole || word.length > 1), ...(single === word ? [] : at(single).filter(({ whole }) => whole))];
++  readTopics.set(topics, known);
++  return known;
+ }
+-/** Les textes de l’aide ne changent pas : une fois pliés, ils servent à chaque frappe. */
+-const foldedTexts = new Map<string, readonly string[]>();
+-/** 0 : absent ; 1 : début d’un mot plus long ; 2 : le mot lui-même. */
+-function found(text: string, word: string) {
+-  const folded = foldedTexts.get(text) ?? [...fold(text)];
+-  foldedTexts.set(text, folded);
+-  const at = places(folded, word);
+-  return at.some(({ whole }) => whole) ? 2 : at.length ? 1 : 0;
+-}
+-export const holds = (text: string, word: string) => found(text, word) > 0;
+ 
+ /**
+  * Rubriques qui contiennent tous les mots ; à défaut, celles qui en contiennent le plus et celles qui ont le plus rare.
+  * Un mot compte selon l’endroit où il se trouve, et d’autant plus que peu de rubriques l’emploient : dans « relier deux post-it », c’est « relier » qui guide.
+  */
+ export function findTopics(topics: readonly HelpTopic[], query: string): FoundTopic[] {
+-  const texts = topics.map(topic => {
+-    const lines = [topic.summary, ...topic.parts.flatMap(part => part.lines), topic.who ?? ''].map(plain).filter(Boolean);
+-    return { topic, lines, weighed: [[6, topic.title], [3, `${topic.also ?? ''} ${topic.parts.map(part => part.title).join(' ')}`], [2, topic.summary], [1, lines.join(' ')]] as const };
+-  });
+-  const words = knownWords(searchWords(query), texts.flatMap(({ weighed }) => weighed.map(([, text]) => text)));
+-  const count = (line: string) => words.filter(word => holds(line, word)).length;
++  const texts = read(topics);
++  const words = searchWords(query, texts.flatMap(({ weighed }) => weighed.map(([, text]) => text)));
+   const ranked = texts.map(({ topic, lines, weighed }) => {
+     const weights = words.map(word => Math.max(...weighed.map(([weight, text]) => weight * found(text, word))));
+-    const excerpt = lines.reduce((best, line) => count(line) > count(best) ? line : best, lines[0]);
+-    return { topic, excerpt, weights, held: weights.filter(Boolean).length };
++    const counts = lines.map(line => words.filter(word => found(line.read, word)).length);
++    /** À égalité, la rubrique dont une même phrase réunit plusieurs des mots passe devant. */
++    const together = Math.max(1, ...counts);
++    return { topic, excerpt: lines[Math.max(0, counts.indexOf(together))].text, together, weights, held: weights.filter(Boolean).length };
+   });
+   const most = Math.max(0, ...ranked.map(({ held }) => held));
+   if (!most) return [];
+   const users = words.map((_, index) => ranked.filter(({ weights }) => weights[index]).length);
+   const rarest = users.indexOf(Math.min(...users.filter(Boolean)));
+   const score = ({ weights }: { weights: number[] }) => weights.reduce((total, weight, index) => total + (weight && weight / users[index]), 0);
+-  /** À égalité, la rubrique dont une même phrase réunit plusieurs des mots. */
+-  const together = ({ excerpt }: { excerpt: string }) => Math.max(1, count(excerpt));
+   return ranked.filter(({ held, weights }) => held === most || most < words.length && weights[rarest])
+-    .sort((first, second) => score(second) - score(first) || together(second) - together(first))
++    .sort((first, second) => score(second) - score(first) || second.together - first.together)
+     .map(({ topic, excerpt }) => ({ topic, excerpt, words }));
+ }
+ 
+-/** Découpe un texte autour des mots cherchés, sans tenir compte des accents. */
+-export function highlighted(text: string, words: readonly string[]): { text: string; hit: boolean }[] {
++type Piece = { text: string; hit: boolean };
++function marked(text: string, words: readonly string[]): Piece[] {
+   const letters = [...text.normalize('NFC')];
+   // « œ » donne deux lettres pliées : `from` retient de quelle lettre du texte vient chacune.
+-  const folded: string[] = [];
++  let folded = '';
+   const from: number[] = [];
+   letters.forEach((letter, index) => {
+-    for (const part of fold(letter) || letter) { folded.push(part); from.push(index); }
++    folded += fold(letter) || letter;
++    while (from.length < folded.length) from.push(index);
+   });
+   const hits = letters.map(() => false);
+   for (const word of words) for (const at of places(folded, word)) hits.fill(true, from[at.from], from[at.to - 1] + 1);
+-  const pieces: { text: string; hit: boolean }[] = [];
++  const pieces: Piece[] = [];
+   letters.forEach((letter, index) => {
+     const last = pieces.at(-1);
+     if (last && last.hit === hits[index]) last.text += letter;
+@@ -120,3 +67,6 @@ export function highlighted(text: string, words: readonly string[]): { text: str
+   });
+   return pieces;
+ }
++/** Découpe un texte autour des mots cherchés, sans tenir compte des accents. Une touche, entre accents graves, prend son nom sur cet ordinateur. */
++export const highlighted = (text: string, words: readonly string[]): Piece[] => text.split('`').flatMap((part, index) => index % 2
++  ? [{ text: keyName(part, mac), hit: keyWords(`\`${part}\``, mac).some(name => words.includes(name)) }] : marked(part, words));
+diff --git a/src/help/key-names.ts b/src/help/key-names.ts
+index e510292e..00735910 100644
+--- a/src/help/key-names.ts
++++ b/src/help/key-names.ts
+@@ -1,6 +1,16 @@
++import { foldSearch } from '../board-panels/fold-search';
++
+ export const mac = typeof navigator !== 'undefined' && /mac|iphone|ipad/iu.test(navigator.platform);
+ 
+ const macKeys: Record<string, string> = { Mod: '⌘', Alt: 'Option' };
+ 
+ /** Nom d’une touche sur cet ordinateur. `Mod` est Ctrl, ou ⌘ sur un Mac. */
+ export const keyName = (key: string, onMac: boolean) => (onMac ? macKeys[key] : key === 'Mod' ? 'Ctrl' : undefined) ?? key;
++
++/** Autres noms qu’on tape pour chercher une touche. */
++const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
++  'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
++
++/** Les touches d’un texte, entre accents graves, sous tous les noms qu’on peut taper. */
++export const keyWords = (text: string, onMac: boolean) => text.split('`').filter((_, index) => index % 2).map(key => keyName(key, onMac))
++  .flatMap(name => foldSearch(`${name} ${spokenKeys[name] ?? ''}`).split(' ')).filter(Boolean);
+diff --git a/src/help/search-words.ts b/src/help/search-words.ts
+new file mode 100644
+index 00000000..84941e00
+--- /dev/null
++++ b/src/help/search-words.ts
+@@ -0,0 +1,64 @@
++import { foldSearch } from '../board-panels/fold-search';
++import { keyName, keyWords } from './key-names';
++
++/** Mots d’une question qui ne disent rien du sujet. */
++const fillers = new Set(('a ai au aux avec c ce ces cet cette chose comment d dans de des deux dois du elle en est et etre faire fait faut il it j je l la le les leur ma me mes moi mon n ne nos notre on'
++  + ' ou par pas peut peux plus pour pourquoi puis qu quand que quel quelle quelqu quelque qui quoi rien s sa se ses si son sont suis sur ta te tes ton tu un une veux vos votre voudrais y').split(' '));
++/** Annoncent une touche sans dire laquelle, comme dans « touche espace ». */
++const announcers = new Set(['touche', 'touches', 'raccourci', 'raccourcis']);
++
++/** Sans accents ni majuscules ; « nœud » se tape aussi « noeud ». */
++export const fold = (text: string) => foldSearch(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
++/** Un x n’est un pluriel qu’après « au », « eu » ou « ou » : « voix » reste « voix ». */
++const singular = (word: string) => word.length > 3 ? word.replace(/s$|(?<=[aeo]u)x$/u, '') : word;
++
++const inWord = /[\p{L}\p{N}]/u;
++const outside = (text: string, index: number) => !inWord.test(text[index] ?? ' ');
++/** Un mot trouvé dans un texte plié. `whole` : le mot lui-même, pluriel compris, et non le début d’un autre, comme « son » dans « sondage ». */
++type Place = { from: number; to: number; whole: boolean };
++/** « it » ne se trouve pas dans « trait » ; « notes » retrouve aussi « note », mais pas « noter ». Une lettre seule est une touche, jamais un mot. */
++export function places(folded: string, word: string): Place[] {
++  if (word.length === 1) return [];
++  const single = singular(word);
++  return (single === word ? [word] : [word, single]).flatMap(wanted => {
++    const at: Place[] = [];
++    for (let from = folded.indexOf(wanted); from >= 0; from = folded.indexOf(wanted, from + 1)) {
++      const end = from + wanted.length;
++      const to = outside(folded, end) ? end : /[sx]/u.test(folded[end]) && outside(folded, end + 1) ? end + 1 : 0;
++      if (outside(folded, from - 1) && (to || wanted === word)) at.push({ from, to: to || end, whole: to > 0 });
++    }
++    return at;
++  });
++}
++
++/** Un texte prêt à être cherché : ses lettres pliées et les touches qu’il nomme. */
++export type Searchable = { folded: string; keys: ReadonlySet<string> };
++export const searchable = (text: string, onMac: boolean): Searchable => ({
++  folded: fold(text.replace(/`([^`]+)`/gu, (_, key: string) => keyName(key, onMac))), keys: new Set(keyWords(text, onMac)),
++});
++/** 0 : absent ; 1 : début d’un mot plus long ; 2 : le mot lui-même, ou une touche. */
++export function found({ folded, keys }: Searchable, word: string) {
++  if (keys.has(word)) return 2;
++  const at = places(folded, word);
++  return at.some(({ whole }) => whole) ? 2 : at.length ? 1 : 0;
++}
++
++/**
++ * Les mots et les touches qu’une recherche demande. Coupée aux espaces, aux apostrophes et aux « + » de « ctrl+z » ; une touche tapée comme elle s’affiche, « ? » ou « 1. », se cherche telle quelle.
++ * Une lettre seule, ou à côté d’autres touches comme dans « ctrl d », désigne une touche ; dans « revenir à 100 », elle ne compte pas.
++ * Un mot composé qui n’est écrit nulle part se cherche par ses parties, comme « copier-coller ».
++ */
++export function searchWords(query: string, texts: readonly Searchable[]): string[] {
++  const typed = fold(query).trim();
++  const split = texts.some(({ keys }) => keys.has(typed)) ? [] : typed.split(/[^\p{L}\p{N}-]+|(?<!\p{L})-|-(?!\p{L})/u).filter(Boolean);
++  const all = split.length ? split : [typed].filter(Boolean);
++  const told = all.filter(word => !announcers.has(word));
++  const asked = told.length ? told : all;
++  const words = asked.filter(word => word.length > 1);
++  if (words.every(word => texts.some(({ keys }) => keys.has(word)))) return [...new Set(asked)];
++  const telling = words.filter(word => !fillers.has(word));
++  return [...new Set(telling.length ? telling : words)].flatMap(word => {
++    const parts = word.split('-').filter(part => part.length > 1 && !fillers.has(part));
++    return parts.length && !texts.some(text => found(text, word)) ? parts : [word];
++  });
++}
+diff --git a/src/help/shortcuts.ts b/src/help/shortcuts.ts
+index ba6597e6..8847b236 100644
+--- a/src/help/shortcuts.ts
++++ b/src/help/shortcuts.ts
+@@ -1,6 +1,4 @@
+-import { foldSearch } from '../board-panels/fold-search';
+-import { holds, knownWords, searchWords, splitQuery } from './find-topics';
+-import { keyName } from './key-names';
++import { found, searchable, searchWords } from './search-words';
+ 
+ /** Ce que la personne peut faire en ce moment : la liste n’annonce que ce qui marche pour elle. */
+ export type ShortcutRights = {
+@@ -11,12 +9,15 @@ export type ShortcutRights = {
+   board: boolean;
+   /** Mode privé : seuls des post-it se posent. */
+   notesOnly: boolean;
++  /** Hors ligne, un post-it à la suite attendrait l’enregistrement du précédent. */
++  live: boolean;
+   copy: boolean;
+   /** Mise en forme d’une partie du texte, listes et post-it à la suite. */
+   rich: boolean;
+-  /** Copie tirée à la souris, style, vidage et verrou demandent le tableau en direct, hors mode privé. */
++  /** Le style d’un objet et une zone vide se recopient en direct, même pendant une activité. */
++  replicate: boolean;
++  /** Copie tirée à la souris, vidage et verrou attendent en plus la fin du mode privé et d’une présentation commune. */
+   dragCopy: boolean;
+-  style: boolean;
+   clearNotes: boolean;
+   lock: boolean;
+   /** Outils que l’animation laisse aux participants. */
+@@ -63,13 +64,14 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
+       { label: 'Rechercher un objet', keys: '`Mod` + `F`', also: 'chercher trouver texte' },
+       can.copy && can.board && { label: 'Exporter le tableau', keys: '`Mod` + `E`', also: 'télécharger pdf image' },
+       can.chat && { label: 'Écrire à côté de son curseur, sans rien de sélectionné', keys: '`,`', also: 'discuter message bulle' },
+-      { label: 'Ouvrir ou fermer cette liste', keys: '`?`', also: 'raccourcis aide' },
++      { label: 'Ouvrir ou fermer cette liste', keys: '`?`', also: 'raccourcis touches clavier aide' },
+       { label: select ? 'Fermer, désélectionner' : 'Fermer', keys: '`Échap`', also: 'quitter annuler' },
+     ]) },
+     { id: 'vote', title: 'Voter', shortcuts: listed([
+       can.voting && { label: 'Voter pour un objet', keys: 'Clic' },
+       can.voting && { label: 'Retirer un vote', keys: '`Maj` + clic', also: 'enlever annuler' },
+       can.voting && { label: 'Déplacer la vue pendant le vote', keys: 'Glisser', also: 'main bouger' },
++      can.voting && can.board && { label: 'Menu du tableau', keys: '`Mod` + `Entrée` ou `Maj` + `F10`', also: 'contextuel clic droit' },
+     ]) },
+     { id: 'tools', title: 'Outils', hint: can.edit ? 'Avec un seul post-it, texte, forme ou carte sélectionné, ce que vous tapez s’écrit dedans. Échap rend ces touches aux outils.' : undefined,
+       shortcuts: listed(can.voting ? [] : [
+@@ -99,7 +101,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
+       add && can.rich && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
+       add && can.rich && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
+       add && can.rich && { label: 'Changer le niveau d’une liste', keys: '`Tab` ou `Maj` + `Tab`', also: 'puces retrait' },
+-      add && can.rich && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },
++      add && can.rich && can.live && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },
+       add && can.mindMaps && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
+       add && can.mindMaps && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
+       can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
+@@ -119,8 +121,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
+       can.copy ? { label: 'Copier, couper, coller', keys: '`Mod` + `C`, `X` ou `V`' } : { label: 'Coller', keys: '`Mod` + `V`' },
+       { label: 'Dupliquer', keys: '`Mod` + `D`', also: 'copie double' },
+       can.dragCopy && { label: 'Tirer une copie', keys: '`Alt` + glisser', also: 'dupliquer' },
+-      can.style && { label: 'Copier le style', keys: '`Mod` + `Alt` + `C`', also: 'couleur mise en forme' },
+-      can.style && { label: 'Appliquer le style', keys: '`Mod` + `Alt` + `V`', also: 'couleur mise en forme' },
++      add && can.replicate && { label: 'Dupliquer une zone sans son contenu', keys: '`Alt` + `Maj` + glisser le titre', also: 'tirer copie vide' },
++      can.replicate && { label: 'Copier le style', keys: '`Mod` + `Alt` + `C`', also: 'couleur mise en forme' },
++      can.replicate && { label: 'Appliquer le style', keys: '`Mod` + `Alt` + `V`', also: 'couleur mise en forme' },
+       { label: 'Déplacer d’un point, ou de dix', keys: '`←` `↑` `→` `↓`, avec `Maj`', also: 'bouger flèches' },
+       can.board && { label: 'Agrandir ou réduire', keys: '`Mod` + `Alt` + `Maj` + `+` ou `−`', also: 'taille redimensionner' },
+       { label: 'Grouper', keys: '`Mod` + `G`' },
+@@ -168,28 +171,11 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
+   return sections.filter(({ shortcuts }) => shortcuts.length > 0);
+ }
+ 
+-/** Autres noms qu’on tape pour chercher une touche. */
+-const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
+-  'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
+-
+-const keyWords = (keys: string, mac: boolean) => keys.split('`').filter((_, index) => index % 2).map(key => keyName(key, mac))
+-  .flatMap(name => foldSearch(`${name} ${spokenKeys[name] ?? ''}`).split(' ')).filter(Boolean);
+-
+-/**
+- * Un mot se cherche, comme dans l’aide, dans l’action, ses synonymes, sa rubrique et ses touches. Une lettre ou un signe seul,
+- * ou à côté d’autres touches comme dans « ctrl d », désigne une touche ; dans « revenir à 100 », il ne compte pas.
+- */
++/** Lignes où chaque mot cherché se trouve : dans l’action, ses synonymes, sa rubrique, ses touches ou son geste. */
+ export function findShortcuts(sections: readonly ShortcutSection[], query: string, mac: boolean): readonly ShortcutSection[] {
+   if (!query.trim()) return sections;
+-  const read = sections.map(section => ({ section, entries: section.shortcuts.map(shortcut => {
+-    const keys = keyWords(shortcut.keys, mac);
+-    return { shortcut, keys, text: `${shortcut.label} ${shortcut.also ?? ''} ${section.title} ${keys.join(' ')}` };
+-  }) }));
+-  const entries = read.flatMap(({ entries }) => entries);
+-  const known = new Set(entries.flatMap(({ keys }) => keys));
+-  const long = (word: string) => word.length > 1;
+-  const words = knownWords(searchWords(query).filter(long), entries.map(({ text }) => text));
+-  const letters = words.every(word => known.has(word)) ? splitQuery(query).filter(word => !long(word)) : [];
+-  const matches = ({ text, keys }: typeof entries[number]) => words.every(word => holds(text, word)) && letters.every(letter => keys.includes(letter));
+-  return read.map(({ section, entries }) => ({ ...section, shortcuts: entries.filter(matches).map(({ shortcut }) => shortcut) })).filter(({ shortcuts }) => shortcuts.length > 0);
++  const read = sections.map(section => section.shortcuts.map(shortcut => searchable(`${shortcut.label} ${shortcut.also ?? ''} ${section.title} ${shortcut.keys}`, mac)));
++  const words = searchWords(query, read.flat());
++  return sections.map((section, at) => ({ ...section, shortcuts: section.shortcuts.filter((_, index) => words.every(word => found(read[at][index], word))) }))
++    .filter(({ shortcuts }) => shortcuts.length > 0);
+ }
+diff --git a/src/help/topics.ts b/src/help/topics.ts
+index d5d2e209..c3ad3fa5 100644
+--- a/src/help/topics.ts
++++ b/src/help/topics.ts
+@@ -81,7 +81,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+       see: ['vue', 'clavier', 'telephone'],
+     },
+     {
+-      id: 'vue', title: 'Se déplacer et zoomer', icon: 'move', also: 'bouger naviguer perdu molette pavé tactile agrandir réduire minimap carte main loupe',
++      id: 'vue', title: 'Se déplacer et zoomer', icon: 'move', also: 'bouger naviguer perdu molette pavé tactile agrandir réduire minimap carte main loupe 100 %',
+       summary: 'Un tableau dépasse souvent l’écran. Voici comment en faire le tour sans se perdre.',
+       parts: [
+         { title: 'Se déplacer', lines: [
+@@ -242,6 +242,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+           'Ou appuyez sur `F` et entourez les objets à réunir.',
+           'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
+           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
++          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez son titre.',
+         ] },
+         { title: 'La remplir', lines: [
+           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
+@@ -282,7 +283,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
+       parts: [
+         { title: 'La faire pousser', lines: [
+           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
+-          '`Tab` ajoute une sous-idée, `Entrée` une idée au même niveau.',
++          'Pendant que vous écrivez, `Tab` ajoute une sous-idée et `Entrée` une idée au même niveau. Sur l’idée centrale, `Entrée` termine.',
+           'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
+         ] },
+         { title: 'La réorganiser', lines: [
+diff --git a/tests/browser/shortcuts-panel.spec.mjs b/tests/browser/shortcuts-panel.spec.mjs
+index c041ee8a..ec2f1c96 100644
+--- a/tests/browser/shortcuts-panel.spec.mjs
++++ b/tests/browser/shortcuts-panel.spec.mjs
+@@ -33,6 +33,19 @@ async function importBoard(page, name, objects) {
+   return (await imported.json()).board.id;
+ }
+ 
++/** Deux formes sous le milieu du tableau, dont seule la première est colorée. */
++const pink = '#ffb3c1';
++const pair = () => [[-130, pink], [10, '#ffffff']].map(([x, fill]) => ({ id: randomUUID(), type: 'rect', x, y: 110, w: 120, h: 80, fill, stroke: '#2f4858' }));
++/** Passe le style de la première à la seconde, avec les touches annoncées. L’animation choisit le zoom, le milieu reste au milieu. */
++async function carryStyle(page) {
++  const canvas = page.getByTestId('board-canvas');
++  const zoom = Number.parseInt(await page.locator('.zoom-percent').innerText(), 10) / 100;
++  for (const [x, key] of [[-70, 'c'], [70, 'v']]) {
++    await canvas.click({ position: { x: 720 + x * zoom, y: 450 + 150 * zoom } });
++    await canvas.press(`Control+Alt+${key}`);
++  }
++}
++
+ test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+ 
+ test('the list stands beside the board, which stays usable, and « ? » opens and closes it', async ({ page }) => {
+@@ -79,6 +92,8 @@ test('a word or a key finds a shortcut, and Escape clears the search before it c
+   await expect(shortcutsPanel(page).getByRole('heading', { level: 3 })).toHaveText(['Modifier']);
+   await shortcutSearch(page).fill('d');
+   await expect(shortcutsPanel(page).getByRole('term')).toHaveText(['Passer de la flèche au crayon, et retour', 'Dupliquer', 'Dire l’objet sélectionné']);
++  await shortcutSearch(page).fill('molette');
++  await expect(shortcutsPanel(page).getByRole('term')).toHaveText(['Zoomer, dézoomer']);
+   await shortcutSearch(page).fill('introuvable');
+   await expect(shortcutsPanel(page)).toContainText('Aucun raccourci ne correspond.');
+   await page.keyboard.press('Escape');
+@@ -155,16 +170,19 @@ test('the list follows what each person may do, and changes with a private round
+ 
+     await open(page, board);
+     await openList(page);
+-    for (const action of ['Titre', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur']) await expect(await announcedKeys(page, action), action).toBeVisible();
++    const settled = ['Titre', 'Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Pointer au laser'];
++    for (const action of settled) await expect(await announcedKeys(page, action), action).toBeVisible();
+     await openFacilitation(page, 'Mode privé');
+     await button(page, 'Lancer le mode privé').click();
+     await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+     await page.keyboard.press('Escape');
+     if (!await shortcutsPanel(page).isVisible()) await openList(page);
+-    for (const action of ['Post-it carré', 'Dupliquer', 'Grouper']) await expect(await announcedKeys(page, action), action).toBeVisible();
+-    for (const action of ['Titre', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Tirer une copie']) {
+-      await expect(await announcedKeys(page, action), action).toHaveCount(0);
+-    }
++    for (const action of ['Post-it carré', 'Dupliquer', 'Grouper', 'Copier le style']) await expect(await announcedKeys(page, action), action).toBeVisible();
++    await expectAbsent(page, settled);
++    // Pendant la manche, personne ne verrait le laser : « Animer » ne le propose plus non plus.
++    await button(page, 'Animer').click();
++    await expect(page.getByRole('menuitem', { name: 'Mode privé', exact: true })).toBeVisible();
++    await expect(page.getByRole('menuitem', { name: 'Pointeur laser', exact: true })).toHaveCount(0);
+   } finally { await context.close(); }
+ });
+ 
+@@ -178,9 +196,11 @@ test('every action the list announces to a reader answers', async ({ page: owner
+     // La vue de départ place le point 0, 0 au milieu de l’écran.
+     const at = (x, y) => ({ x: 720 + x, y: 450 + y });
+     const area = { id: randomUUID(), type: 'frame', text: 'Première', x: -420, y: -210, w: 330, h: 270 };
++    // Plus long que l’annonce courte, qui s’arrête avant le dernier mot.
++    const long = 'Dedans, une idée assez longue pour que l’annonce courte s’arrête en chemin, et que seule l’annonce complète aille jusqu’au tout dernier mot : girafe';
+     const board = await importBoard(owner, 'Touches d’un lecteur', [area,
+       { id: randomUUID(), type: 'frame', text: 'Seconde', x: -420, y: 110, w: 330, h: 160 },
+-      { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -396, y: -140, w: 145, h: 95, color: '#fff1a8', frameParentId: area.id },
++      { id: randomUUID(), type: 'sticky', text: long, x: -396, y: -140, w: 145, h: 95, color: '#fff1a8', frameParentId: area.id },
+       { id: randomUUID(), type: 'sticky', text: 'Verrouillé', x: 60, y: -87, w: 153, h: 95, color: '#ffb3c1', locked: true },
+       { id: randomUUID(), type: 'code', text: 'let somme = 0;', x: 60, y: 80, w: 260, h: 120 }]);
+     expect((await owner.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+@@ -331,7 +351,7 @@ test('every action the list announces to a reader answers', async ({ page: owner
+         await canvas.press('Alt+ArrowDown');
+         await expect(chosen).not.toHaveText(first);
+         await canvas.press('Alt+ArrowUp');
+-        await expect(chosen).toHaveCount(1);
++        await expect(chosen).toHaveText(first);
+       },
+       'Changer l’ordre de lecture': async () => { await canvas.press('Alt+r'); await expect(said).toHaveText(/^Ordre de lecture par/u); },
+       'Entrer dans une zone ou un groupe': async () => {
+@@ -339,9 +359,9 @@ test('every action the list announces to a reader answers', async ({ page: owner
+         await canvas.press('Alt+h');
+         await expect(said).toHaveText('Dans la zone « Première ».');
+       },
+-      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText('Note · Dedans'); },
++      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText(/^Note · Dedans, (?!.*girafe)/u); },
+       'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Note (1).'); },
+-      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText('Note · Dedans'); },
++      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText(`Note · ${long}`); },
+       'En sortir': async () => { await canvas.press('Alt+Shift+h'); await expect(said).toHaveText('Retour au niveau précédent.'); },
+       'Parcourir à plat ou par niveau': async () => { await canvas.press('Alt+n'); await expect(said).toHaveText(/^Navigation (?:à plat|par niveau)\.$/u); },
+     };
+@@ -359,20 +379,79 @@ test('every action the list announces to a reader answers', async ({ page: owner
+ test('a private round keeps the shortcuts it announces and refuses the others', async ({ page }) => {
+   await registerByApi(page, 'Camille Manche');
+   const note = { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
+-  const { board: { id } } = await (await page.request.post('/api/boards/import', { data: { name: 'Raccourcis en mode privé', objects: [note] } })).json();
++  const shapes = pair();
++  const id = await importBoard(page, 'Raccourcis en mode privé', [note, ...shapes]);
++  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
++  const read = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
++  const common = async () => (await read()).find(object => object.id === note.id);
+   const canvas = await open(page, id);
+   await openFacilitation(page, 'Mode privé');
+   await button(page, 'Lancer le mode privé').click();
+   await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+   await canvas.press('Alt+Home');
+   await canvas.press('ArrowRight');
+-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].x).toBe(-79);
++  await expect.poll(async () => (await common()).x).toBe(-79);
+   // Verrou et vidage attendent la fin de la manche : la liste ne les montre pas, la touche ne fait rien.
+   await canvas.press('Control+Shift+l');
+   await canvas.press('Control+Backspace');
+   await canvas.press('ArrowRight');
+-  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0]).toMatchObject({ x: -78, text: 'Commun' });
+-  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].locked ?? false).toBe(false);
++  await expect.poll(common).toMatchObject({ x: -78, text: 'Commun' });
++  expect((await common()).locked ?? false).toBe(false);
++  // Le style, le groupe et la suppression restent annoncés, et agissent.
++  await carryStyle(page);
++  await expect.poll(async () => (await read()).find(object => object.id === shapes[1].id).fill).toBe(pink);
++  const groups = async () => new Set((await read()).map(({ groupId }) => groupId ?? 'seul'));
++  await canvas.press('Control+a');
++  await canvas.press('Control+g');
++  await expect.poll(async () => (await groups()).has('seul')).toBe(false);
++  await canvas.press('Control+Shift+g');
++  await expect.poll(async () => [...await groups()]).toEqual(['seul']);
++  await canvas.press('Alt+Home');
++  await canvas.press('Delete');
++  await expect.poll(common).toBeUndefined();
++  await canvas.press('Control+z');
++  await expect.poll(common).toMatchObject({ text: 'Commun' });
++});
++
++test('an area dragged by its title with Alt and Shift leaves its content behind', async ({ page }) => {
++  await registerByApi(page, 'Camille Zone');
++  const area = { id: randomUUID(), type: 'frame', text: 'À refaire', x: -400, y: -200, w: 300, h: 200 };
++  const note = { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -380, y: -180, w: 120, h: 80, color: '#fff1a8', frameParentId: area.id };
++  const id = await importBoard(page, 'Zone à refaire', [area, note]);
++  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
++  const canvas = await open(page, id);
++  await openList(page);
++  await expect(await announcedKeys(page, 'Dupliquer une zone sans son contenu')).toHaveText(new RegExp(`^${alt} \\+ Maj \\+ glisser le titre$`, 'u'));
++  const title = { x: 720 + area.x + 20, y: 450 + area.y - 14 };
++  await canvas.focus();
++  await page.keyboard.down('Alt');
++  await page.keyboard.down('Shift');
++  await page.mouse.move(title.x, title.y);
++  await page.mouse.down();
++  await page.mouse.move(title.x + 420, title.y + 60, { steps: 6 });
++  await page.mouse.up();
++  await page.keyboard.up('Shift');
++  await page.keyboard.up('Alt');
++  const placed = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ type, text, x, y }) => [type, text, Math.round(x), Math.round(y)]);
++  await expect.poll(placed).toEqual([['frame', 'À refaire', -400, -200], ['sticky', 'Dedans', -380, -180], ['frame', 'À refaire', 20, -140]]);
++});
++
++test('without a connection the list drops the note that waits for the one before', async ({ page }) => {
++  let live, down = false;
++  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
++    if (down) return void socket.close();
++    socket.connectToServer();
++    live = socket;
++  });
++  await registerByApi(page, 'Camille Réseau');
++  await open(page, await createBoardByApi(page, 'Raccourcis hors ligne'));
++  await openList(page);
++  await expect(await announcedKeys(page, 'Post-it suivant, hors d’une liste')).toHaveText('Tab');
++  down = true;
++  await live.close();
++  await expect(page.locator('#connection-status')).not.toContainText('En direct');
++  await expectAbsent(page, ['Post-it suivant, hors d’une liste', 'Copier le style', 'Dupliquer une zone sans son contenu']);
++  await expect(await announcedKeys(page, 'Dupliquer')).toBeVisible();
+ });
+ 
+ /** Une personne qui anime et une autre qui édite, toutes deux sur le tableau. */
+@@ -389,6 +468,14 @@ async function workshop(host, { browser, baseURL }, objects, act) {
+     await act({ guest, canvas: guest.getByTestId('board-canvas'), read: async () => (await (await host.request.get(`/api/boards/${board}`)).json()).objects });
+   } finally { await context.close(); }
+ }
++/** Fenêtre des groupes, une zone par groupe et la personne invitée dans le premier. */
++async function prepareGroups(host, areas) {
++  await openFacilitation(host, 'Groupes d’atelier');
++  const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
++  for (const { text } of areas) await groups.getByRole('checkbox', { name: text, exact: true }).check();
++  await groups.getByRole('combobox', { name: 'Groupe de Sacha Atelier', exact: true }).selectOption(areas[0].id);
++  return groups;
++}
+ const titles = page => shortcutsPanel(page).getByRole('heading', { level: 3 });
+ async function expectAbsent(page, actions) {
+   for (const action of actions) await expect(await announcedKeys(page, action), action).toHaveCount(0);
+@@ -407,6 +494,14 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
+     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
+     await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
+     await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']);
++    await expect(await announcedKeys(guest, 'Menu du tableau')).toHaveText(new RegExp(`^${ctrl} \\+ Entrée ou Maj \\+ F10$`, 'u'));
++    const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
++    for (const key of ['Control+Enter', 'Shift+F10']) {
++      await canvas.press(key);
++      await expect(menu, key).toBeVisible();
++      await guest.keyboard.press('Escape');
++      await expect(menu).toHaveCount(0);
++    }
+     const mark = guest.getByTestId('canvas-vote-mark');
+     await canvas.click();
+     await expect(mark).toHaveText('1');
+@@ -419,21 +514,19 @@ test('in a workshop group held to its area the list drops what stays without eff
+   const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
+   const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
+   const note = { id: randomUUID(), type: 'sticky', text: 'Du groupe', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8', frameParentId: area.id };
+-  await workshop(host, { browser, baseURL }, [area, other, note], async ({ guest, canvas, read }) => {
+-    await openFacilitation(host, 'Groupes d’atelier');
+-    const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+-    for (const { text } of [area, other]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
++  await workshop(host, { browser, baseURL }, [area, other, note, ...pair()], async ({ guest, canvas, read }) => {
++    const groups = await prepareGroups(host, [area, other]);
+     await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
+-    await groups.getByRole('combobox', { name: 'Groupe de Sacha Atelier', exact: true }).selectOption(area.id);
+     await button(groups, 'Démarrer les groupes').click();
+     await expect(guest.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
+     await openList(guest);
+     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
+     for (const action of ['Post-it carré', 'Dupliquer', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toBeVisible();
+     await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste',
+-      'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Tirer une copie', 'Copier le style', 'Étape suivante ou précédente']);
++      'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Copier le style', 'Étape suivante ou précédente']);
+     await expect(button(guest, 'Présenter')).toHaveCount(0);
+ 
++    await carryStyle(guest);
+     await canvas.click();
+     await canvas.press('Control+Shift+l');
+     await canvas.press('Control+Backspace');
+@@ -450,13 +543,45 @@ test('in a workshop group held to its area the list drops what stays without eff
+     await editor.press('Tab');
+     await expect(editor).toHaveCount(0);
+     await expect.poll(kept).toEqual([{ x: -79, text: '- un', locked: false }]);
++    expect((await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill)).toEqual([pink, '#ffffff']);
++  });
++});
++
++test('in a workshop group free to move, the style still goes from one shape to another', async ({ page: host, browser, baseURL }) => {
++  const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
++  const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
++  await workshop(host, { browser, baseURL }, [area, other, ...pair()], async ({ guest, read }) => {
++    const groups = await prepareGroups(host, [area, other]);
++    await openList(guest);
++    await expect(await announcedKeys(guest, 'Verrouiller ou déverrouiller')).toBeVisible();
++    await button(groups, 'Démarrer les groupes').click();
++    await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Vider les post-it sélectionnés']);
++    for (const action of ['Copier le style', 'Appliquer le style', 'Dupliquer une zone sans son contenu']) await expect(await announcedKeys(guest, action), action).toBeVisible();
++    // La vue vient d’abord à la zone du groupe.
++    await expect(guest.locator('.zoom-percent')).not.toHaveText(/^100/u);
++    await carryStyle(guest);
++    await expect.poll(async () => (await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill)).toEqual([pink, pink]);
+   });
+ });
+ 
+ test('the canvas opened during a shared presentation keeps the keys the list announces', async ({ page: host, browser, baseURL }) => {
+-  const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 450, y: -200, w: 400, h: 300 }));
+-  await workshop(host, { browser, baseURL }, areas, async ({ guest, canvas, read }) => {
++  const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 200, y: -200, w: 400, h: 400 }));
++  await workshop(host, { browser, baseURL }, [...areas, ...pair()], async ({ guest, canvas, read }) => {
++    const fills = async () => (await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill);
+     await openFacilitation(host, 'Lancer une présentation commune');
++    await expect(button(guest, 'Rejoindre la présentation')).toBeVisible();
++    // Sans la suivre, on garde le style mais pas la copie tirée, qui attend la fin de la présentation.
++    await openList(guest);
++    await expect(await announcedKeys(guest, 'Copier le style')).toBeVisible();
++    await expectAbsent(guest, ['Tirer une copie', 'Vider les post-it sélectionnés']);
++    await carryStyle(guest);
++    await expect.poll(fills).toEqual([pink, pink]);
++    await canvas.press('Control+z');
++    await expect.poll(fills).toEqual([pink, '#ffffff']);
++    // Une forme sélectionnée recevrait le « ? » : Échap le rend à la liste.
++    await canvas.press('Escape');
++    await canvas.press('?');
++    await expect(shortcutsPanel(guest)).toHaveCount(0);
+     await button(guest, 'Rejoindre la présentation').click();
+     await button(host, 'Ouvrir le canevas').click();
+     const opened = guest.getByRole('status').filter({ hasText: 'Camille Atelier a ouvert le canevas.' });
+@@ -464,7 +589,10 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
+     await openList(guest);
+     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer']);
+     await expectAbsent(guest, ['Passer de la flèche à la main, et retour', 'Post-it carré', 'Exporter le tableau', 'Verrouiller ou déverrouiller', 'Revenir au tableau',
+-      'Gras, italique, souligné', 'Tirer une copie', 'Copier le style', 'Quitter la présentation']);
++      'Gras, italique, souligné', 'Tirer une copie', 'Quitter la présentation']);
++    await expect(await announcedKeys(guest, 'Appliquer le style')).toBeVisible();
++    await carryStyle(guest);
++    await expect.poll(fills).toEqual([pink, pink]);
+     await expect(await announcedKeys(guest, 'Post-it à l’endroit voulu')).toHaveText('Double-clic dans le vide');
+     await canvas.dblclick({ position: { x: 720, y: 780 } });
+     await guest.getByTestId('canvas-text-editor').fill('Ajouté d’un double-clic');
+@@ -499,11 +627,17 @@ test('while someone holds the view the list drops the keys that would move it',
+     await expectAbsent(guest, ['Zoomer, dézoomer', 'Voir tout le contenu', 'Revenir à 100 %', 'Déplacer la vue à la souris', 'Passer de la flèche à la main, et retour', 'Étape suivante ou précédente']);
+     const zoom = guest.locator('.zoom-percent');
+     const held = await zoom.innerText();
+-    for (const key of ['+', '+', '0']) await canvas.press(key);
+-    await button(host, 'Rendre la main').click();
+-    await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText('0 ou Alt + 1');
++    await canvas.press('+');
++    // La liste s’est refermée : la touche d’avant a eu son effet, ou n’en a pas.
++    await canvas.press('?');
++    await expect(shortcutsPanel(guest)).toHaveCount(0);
+     await expect(zoom).toHaveText(held);
++    await button(host, 'Rendre la main').click();
++    await openList(guest);
++    await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText(new RegExp(`^0 ou ${alt} \\+ 1$`, 'u'));
+     await expect(titles(guest)).toHaveText(['Se déplacer et zoomer']);
++    await canvas.press('+');
++    await expect(zoom).not.toHaveText(held);
+   });
+ });
+ 
+diff --git a/tests/product/help-topics.test.mjs b/tests/product/help-topics.test.mjs
+index 8719a16c..1c0229d4 100644
+--- a/tests/product/help-topics.test.mjs
++++ b/tests/product/help-topics.test.mjs
+@@ -9,7 +9,9 @@ registerHooks({ resolve(specifier, context, next) {
+   return next(specifier.startsWith('.') && !/\.[a-z]+$/u.test(specifier) ? `${specifier}.ts` : specifier, context);
+ } });
+ const { helpSections, helpTopics } = await import('../../src/help/topics.ts');
+-const { findTopics, highlighted, searchWords } = await import('../../src/help/find-topics.ts');
++const { findTopics, highlighted } = await import('../../src/help/find-topics.ts');
++const { keyName, mac } = await import('../../src/help/key-names.ts');
++const { searchable, searchWords } = await import('../../src/help/search-words.ts');
+ const { localImageFileLimit } = await import('../../src/board-files.ts');
+ const { timerMaximumSeconds } = await import('../../src/facilitation/clock.ts');
+ const { attachmentLimits } = await import('../../server/board-attachments.mjs');
+@@ -18,6 +20,11 @@ const { deletedObjectRecoveryWindowMs } = await import('../../server/deleted-obj
+ 
+ const textOf = topic => [topic.summary, ...topic.parts.flatMap(part => part.lines), topic.who ?? ''];
+ const found = query => findTopics(helpTopics, query).map(({ topic }) => topic.id);
++const read = helpTopics.map(topic => searchable(textOf(topic).join(' '), mac));
++const asked = query => searchWords(query, read);
++/** Un extrait tel qu’il s’affiche, les mots trouvés entre crochets. */
++const shown = (text, words) => highlighted(text, words).map(piece => piece.hit ? `[${piece.text}]` : piece.text).join('');
++const [mod, alt] = ['Mod', 'Alt'].map(key => keyName(key, mac));
+ 
+ /** Textes entiers écrits dans le code de l’application : ni les commentaires, ni un morceau de phrase. */
+ function writtenTexts() {
+@@ -91,11 +98,14 @@ test('each topic has its own address, a text, and neighbours that exist', () =>
+ });
+ 
+ test('the search answers a question, whatever its accents, plurals and small words', () => {
+-  assert.deepEqual(searchWords('Comment faire des Post-its ?'), ['post-its']);
+-  assert.deepEqual(searchWords('comment'), ['comment']);
+-  assert.deepEqual(searchWords('Ctrl+Maj+Z'), ['ctrl', 'maj', 'z']);
+-  assert.deepEqual(searchWords('l\'accès'), ['acces']);
+-  assert.deepEqual(searchWords('  '), []);
++  assert.deepEqual(asked('Comment faire des Post-its ?'), ['post-its']);
++  assert.deepEqual(asked('comment'), ['comment']);
++  assert.deepEqual(asked('Alt+Maj+Z'), ['alt', 'maj', 'z']);
++  assert.deepEqual(asked('l\'accès'), ['acces']);
++  assert.deepEqual(asked('touche D'), ['d']);
++  assert.deepEqual(asked('raccourcis'), ['raccourcis']);
++  assert.deepEqual(asked('revenir à 100 %'), ['revenir', '100']);
++  assert.deepEqual(asked('  '), []);
+   for (const [query, first] of Object.entries({
+     'post-it': 'post-it', 'relier deux post-it': 'fleches', 'comment voter ?': 'vote', 'commentaire': 'commentaires', 'Étiquettes': 'etiquettes', 'etiquette': 'etiquettes',
+     'zoom': 'vue', 'mini-carte': 'vue', 'inviter quelqu’un': 'partage', 'gomme': 'dessin', 'organigramme': 'formes', 'lecteur d’écran': 'accessibilite',
+@@ -116,21 +126,38 @@ test('the search answers a question, whatever its accents, plurals and small wor
+   assert.equal(found('oter').includes('vote'), false);
+   assert.deepEqual(found('gras'), ['texte']);
+   assert.equal(found('ctrl+k').includes('contenus'), false, '« Vue Kanban » commence par un k');
+-  assert.match(findTopics(helpTopics, 'copier-coller')[0].excerpt, /^Pour copier et coller : (?:Ctrl|⌘) \+ C/u);
+-  assert.deepEqual(findTopics(helpTopics, 'copier-coller')[0].words, ['copier', 'coller']);
++  const [pasted] = findTopics(helpTopics, 'copier-coller');
++  assert.deepEqual(pasted.words, ['copier', 'coller']);
++  assert.ok(shown(pasted.excerpt, pasted.words).startsWith(`Pour [copier] et [coller] : ${mod} + C`));
++});
++
++test('a letter is a key, never a word', () => {
++  for (const letter of ['A', 'C', 'D', 'L', 'N', 'S', 'Y']) {
++    const named = helpTopics.filter(topic => textOf(topic).some(line => line.includes(`\`${letter}\``))).map(({ id }) => id);
++    assert.deepEqual(found(letter.toLowerCase()).sort(), named.sort(), letter);
++  }
++  assert.equal(found('d')[0], 'dessin');
++  for (const [query, first, excerpt] of [
++    ['alt+c', 'style', `${mod} + [${alt}] + [C] copie le style d’un objet, ${mod} + [${alt}] + V l’applique à la sélection.`],
++    ['alt d', 'accessibilite', `[${alt}] + → ou ← sélectionne l’objet suivant ou précédent. [${alt}] + [D] dit alors lequel c’est.`],
++  ]) {
++    const [answer] = findTopics(helpTopics, query);
++    assert.deepEqual([answer.topic.id, shown(answer.excerpt, answer.words)], [first, excerpt], query);
++  }
++  assert.equal(shown('D’un geste, `Mod` + `D`', ['d']), `D’un geste, ${mod} + [D]`);
+ });
+ 
+ test('a result shows the words found, accents and plural included', () => {
+-  assert.deepEqual(highlighted('Des étiquettes, une étiquette', searchWords('etiquettes')), [
++  assert.deepEqual(highlighted('Des étiquettes, une étiquette', ['etiquettes']), [
+     { text: 'Des ', hit: false }, { text: 'étiquettes', hit: true }, { text: ', une ', hit: false }, { text: 'étiquette', hit: true }]);
+   // Le pluriel tapé ne vaut pas pour le début d’un autre mot.
+-  assert.deepEqual(highlighted('Une note à noter', searchWords('notes')), [{ text: 'Une ', hit: false }, { text: 'note', hit: true }, { text: ' à noter', hit: false }]);
++  assert.deepEqual(highlighted('Une note à noter', ['notes']), [{ text: 'Une ', hit: false }, { text: 'note', hit: true }, { text: ' à noter', hit: false }]);
+   assert.deepEqual(highlighted('Le trait suit', ['it']), [{ text: 'Le trait suit', hit: false }]);
+   assert.deepEqual(highlighted('Rien', []), [{ text: 'Rien', hit: false }]);
+   // « œ » compte pour deux lettres : la suite du texte ne se décale pas.
+-  assert.deepEqual(highlighted('Un cœur, un pouce', searchWords('coeur pouce')), [
++  assert.deepEqual(highlighted('Un cœur, un pouce', ['coeur', 'pouce']), [
+     { text: 'Un ', hit: false }, { text: 'cœur', hit: true }, { text: ', un ', hit: false }, { text: 'pouce', hit: true }]);
+-  assert.match(findTopics(helpTopics, 'loupe')[0].excerpt, /^Maintenez X et survolez/u);
+-  assert.match(findTopics(helpTopics, 'rétablit un geste')[0].excerpt, /^(?:Ctrl|⌘) \+ Z annule/u);
+-  for (const { title } of helpTopics) for (const { excerpt } of findTopics(helpTopics, title)) assert.doesNotMatch(excerpt, /`|\bMod\b/u);
++  assert.match(findTopics(helpTopics, 'loupe')[0].excerpt, /^Maintenez `X` et survolez/u);
++  assert.match(findTopics(helpTopics, 'rétablit un geste')[0].excerpt, /^`Mod` \+ `Z` annule/u);
++  for (const { title } of helpTopics) for (const { excerpt, words } of findTopics(helpTopics, title)) assert.doesNotMatch(shown(excerpt, words), /`|\bMod\b/u);
+ });
+diff --git a/tests/product/shortcuts.test.mjs b/tests/product/shortcuts.test.mjs
+index cb99bac2..49d2908e 100644
+--- a/tests/product/shortcuts.test.mjs
++++ b/tests/product/shortcuts.test.mjs
+@@ -8,12 +8,12 @@ registerHooks({ resolve(specifier, context, next) {
+ const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
+ const { keyName } = await import('../../src/help/key-names.ts');
+ 
+-const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, rich: true, dragCopy: true, style: true, clearNotes: true, lock: true, animatorLock: true,
++const everything = { edit: true, voting: false, board: true, notesOnly: false, live: true, copy: true, rich: true, replicate: true, dragCopy: true, clearNotes: true, lock: true, animatorLock: true,
+   notes: true, text: true, mindMaps: true, shapes: true, images: true, drawing: true, laser: true, chat: true, move: true, present: true };
+ const nothing = Object.fromEntries(Object.keys(everything).map(right => [right, false]));
+-const reader = { ...nothing, board: true, copy: true, move: true, present: true };
++const reader = { ...nothing, board: true, live: true, copy: true, move: true, present: true };
+ /** Ce que perdent le mode privé, un vote et la présentation commune. */
+-const settled = { rich: false, dragCopy: false, style: false, clearNotes: false, lock: false, animatorLock: false };
++const settled = { rich: false, dragCopy: false, clearNotes: false, lock: false, animatorLock: false };
+ const viewTools = [{ id: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', label: 'Déplacer la vue', shortcut: 'H' }];
+ const sticky = { id: 'sticky', label: 'Post-it', shortcut: 'N' };
+ const tools = [...viewTools, sticky, { id: 'pen', label: 'Dessiner', shortcut: 'P' }, { id: 'stamp', label: 'Sans touche' }];
+@@ -50,18 +50,18 @@ test('a reader sees no command that changes the board', () => {
+ 
+ test('a private round keeps the notes and drops what waits for its end', () => {
+   const list = labels(shortcutSections({ ...everything, ...settled, notesOnly: true }, [...viewTools, sticky]));
+-  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Grouper', 'Supprimer']) {
++  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Copier le style', 'Appliquer le style', 'Grouper', 'Supprimer']) {
+     assert.ok(list.includes(label), label);
+   }
+-  for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
++  for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
+     'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
+ });
+ 
+ test('someone who votes finds the gestures of the vote, and nothing that would stay without effect', () => {
+-  const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, laser: false, chat: false }, viewTools);
++  const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, replicate: false, laser: false, chat: false }, viewTools);
+   assert.deepEqual(titles(sections), ['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
+   assert.deepEqual(labels(sections.filter(({ id }) => id === 'vote' || id === 'reader')),
+-    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Revenir au tableau', 'Résumer le tableau']);
++    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Menu du tableau', 'Revenir au tableau', 'Résumer le tableau']);
+   assert.ok(!labels(sections).includes('Voir la sélection de près'));
+   assert.ok(!titles(shortcutSections(everything, tools)).includes('Voter'));
+ });
+@@ -87,8 +87,10 @@ test('what is not possible at the moment leaves the list', () => {
+     ['text', ['Titre', 'Paragraphe']],
+     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau']],
+     ['rich', ['Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
++    // Hors ligne, un post-it n’en ouvre pas un autre.
++    ['live', ['Post-it suivant, hors d’une liste']],
+     ['dragCopy', ['Tirer une copie']],
+-    ['style', ['Copier le style', 'Appliquer le style']],
++    ['replicate', ['Dupliquer une zone sans son contenu', 'Copier le style', 'Appliquer le style']],
+     ['present', ['Étape suivante ou précédente', 'Première ou dernière étape', 'Quitter la présentation']],
+     // Quand quelqu’un guide la vue, seule la loupe reste.
+     ['move', ['Déplacer la vue', 'Passer de la flèche à la main, et retour', 'Zoomer, dézoomer', 'Voir tout le contenu', 'Voir la sélection de près', 'Revenir à 100 %',
+@@ -113,17 +115,30 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
+   assert.deepEqual(find('copier-coller'), ['Copier, couper, coller']);
+   assert.ok(['Tirer une copie', 'Dupliquer'].every(label => find('comment faire une copie').includes(label)));
+   assert.deepEqual(find('noter'), []);
++  // Ce qu’une ligne affiche la retrouve : le geste comme la touche.
++  assert.deepEqual(find('molette'), ['Zoomer, dézoomer']);
++  assert.deepEqual(find('double-clic'), ['Post-it à l’endroit voulu']);
++  assert.deepEqual(find('plein écran'), ['Quitter la présentation']);
++  assert.deepEqual(find('survoler'), ['Pointer au laser', 'Regarder un objet de près']);
++  assert.ok(find('glisser').includes('Tirer une copie') && find('maintenir').includes('Pointer au laser'));
++  // « Touche » et « raccourci » annoncent la suite. Seuls, ils mènent à cette liste.
++  assert.deepEqual(find('touche espace'), ['Commencer une liste', 'Déplacer la vue à la souris']);
++  assert.deepEqual(find('raccourci copier'), find('copier'));
++  assert.deepEqual([find('touches'), find('raccourci')], [['Ouvrir ou fermer cette liste'], ['Ouvrir ou fermer cette liste']]);
+   assert.deepEqual(find('peut-être'), []);
+   assert.equal(find('   ').length, labels(shortcutSections(everything, tools)).length);
+ });
+ 
+ test('one letter or sign looks for a key, alone or combined', () => {
+   assert.deepEqual(find('d'), ['Passer de la flèche au crayon, et retour', 'Dupliquer', 'Dire l’objet sélectionné']);
++  assert.deepEqual(find('touche D'), find('d'));
+   assert.deepEqual(find('ctrl d'), ['Dupliquer']);
+   assert.deepEqual(find('ctrl+d'), ['Dupliquer']);
+   assert.deepEqual(find('shift ctrl g'), ['Dissocier']);
+   assert.deepEqual(find('?'), ['Ouvrir ou fermer cette liste']);
+   assert.deepEqual(find('+'), ['Agrandir ou réduire', 'Zoomer, dézoomer']);
++  assert.deepEqual(find('1.'), ['Commencer une liste']);
++  assert.deepEqual(find('%'), []);
+ });
+ 
+ test('keys carry the names of the computer in use', () => {

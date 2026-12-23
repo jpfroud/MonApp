@@ -8,6 +8,12 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
   return hidden.size ? objects.filter(object => !hidden.has(object.id)) : objects;
 }
 
+/** Les rideaux en objets simples, aux teintes de `outline-covers.css`. */
+export const curtainObjects = (panels: readonly BoardObject[]): BoardObject[] => panels.map(step => {
+  const { x, y, w, h } = rotatedShapeBounds(step);
+  return { id: `cover:${step.id}`, type: 'rect', x, y, w, h, fill: '#dee6ec', stroke: '#9db2c0' };
+});
+
 export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
 export const readableElsewhereNotice = 'L’étape est masquée sur le tableau. Un jeton de lecture ou une version publiée sur un site, ouverts plus tôt, peuvent encore montrer son contenu : le propriétaire du tableau peut les retirer.';
 

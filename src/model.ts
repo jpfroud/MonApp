@@ -739,6 +739,8 @@ export interface CanvasProps {
   voteMarks?: ReadonlyMap<string, number>;
   /** Contenu personnel posé dans le repère du tableau, hors de la scène commune. */
   world?: ReactNode;
+  /** Les calques de `world` en objets simples, pour la mini-carte. */
+  worldObjects?: BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
