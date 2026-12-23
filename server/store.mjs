@@ -143,6 +143,7 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
+import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -3995,6 +3996,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
   const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
+  const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
@@ -6314,7 +6316,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures,
+    organizations, organizationDepartures, organizationInvites,
     presentationSequences,
     presentationOutline,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {

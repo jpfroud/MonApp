@@ -3,6 +3,7 @@ export const auditLabels: Record<string, string> = {
   'organization.created': 'Organisation créée',
   'organization.invite.created': 'Invitation à l’organisation créée',
   'organization.invite.redeemed': 'Membre ajouté à l’organisation',
+  'organization.invite.revoked': 'Invitation à l’organisation révoquée',
   'organization.member.removed': 'Membre retiré de l’organisation',
   'organization.classification.published': 'Catalogue de classification publié',
   'organization.activity_audience.enabled': 'Invitations aux activités autorisées',

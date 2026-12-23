@@ -1341,6 +1341,12 @@ export function createMonAppServer({
           return json(response, 201, { space });
         }
       }
+      if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        if (!target) return json(response, 200, { invites: store.organizationInvites.list(organizationId, user.id, principal) });
+        store.organizationInvites.revoke(organizationId, user.id, segment(target), principal);
+        return json(response, 200, { ok: true });
+      }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash);
         await readJson(request, true, 1024);

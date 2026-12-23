@@ -27,7 +27,7 @@ export const organizationAuditSchema = `
 `;
 
 export const eventTypes = new Set([
-  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.member.removed',
+  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed',
