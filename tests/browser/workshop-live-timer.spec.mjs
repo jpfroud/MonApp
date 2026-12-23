@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, marimba, openFacilitation, playedNotes, presentTogether, recordNotes, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseBarCommand, createBoardByApi, grantByApi, marimba, openFacilitation, playedNotes, presentTogether, recordNotes, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
@@ -81,7 +81,7 @@ test('a reading member follows the board timer in a common presentation without 
     await button(page, 'Zone suivante').click();
     await expect(currentFrame(reader)).toHaveValue(frames[1].id);
     await expect(timer(reader)).toBeVisible();
-    await button(page, 'Ouvrir le canevas').click();
+    await chooseBarCommand(page, 'Ouvrir le canevas');
     await expect(button(page, 'Revenir aux zones')).toBeVisible();
     await expect(currentFrame(reader)).toHaveCount(0);
     await expect(timer(reader)).toBeVisible();

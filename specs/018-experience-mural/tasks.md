@@ -55,7 +55,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | livré, limites dans la fiche |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | livré |
-| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | livré, sauf le surlignage |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | livré |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
 | [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et limites en cours |
@@ -124,7 +124,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T50 Coller et déposer images et textes
 - [x] T51 Cartes mentales au clavier et à la souris
 - [x] T52 Formes, liaisons, dessin
-- [ ] T53 Barre d’objet, menus, verrous visibles
+- [x] T53 Barre d’objet, menus, verrous visibles
 - [x] T54 Inviter, être prévenu, compte
 - [x] T55 Documents
 - [ ] T56 Objets dans les cellules

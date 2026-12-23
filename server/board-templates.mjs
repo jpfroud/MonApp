@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { storedScene } from './content-library.mjs';
+import { wholeScene } from './content-library.mjs';
 import { portableSceneLimits } from './portable-scene.mjs';
 import { sceneBounds } from './shape-rotation.mjs';
 import { portableTableFields } from './table-field-data.mjs';
@@ -221,7 +221,7 @@ export function createBoardTemplates(db, {
         if (parts.objects.length > portableSceneLimits.objects) {
           throw new RequestError(413, 'template_too_large', `Ce tableau réunit ${parts.objects.length} objets. Un modèle en garde jusqu’à ${portableSceneLimits.objects}.`);
         }
-        const scene = storedScene({ ...parts, ...portableTableFields(layouts) });
+        const scene = wholeScene({ ...parts, ...portableTableFields(layouts) });
         const payload = JSON.stringify(scene);
         const bytes = Buffer.byteLength(payload);
         if (bytes > portableSceneLimits.bytes) throw new RequestError(413, 'template_too_large', `Un modèle ne peut pas dépasser ${megabytes(portableSceneLimits.bytes)} Mo.`);

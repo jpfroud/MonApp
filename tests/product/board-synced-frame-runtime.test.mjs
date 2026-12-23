@@ -138,7 +138,7 @@ async function unchanged(f, actor, board, tag) {
   assert.equal(match.tag, tag);
   assert.equal(match.bytes, 0);
   assert.equal(match.data, undefined);
-  assert.deepEqual(match.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats']);
+  assert.deepEqual(match.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats', 'x-monapp-text-highlights']);
 }
 
 test('frame previews are negotiated, local and conditional over the currently visible explicit branch', { timeout: 24_000 }, async t => {
@@ -184,7 +184,7 @@ test('frame previews are negotiated, local and conditional over the currently vi
   assert.deepEqual(admitted.data, full([nested, first, second, partial]));
   assert.deepEqual(denied.data, { copies: unknown, materials: [] });
   assert.deepEqual(legacy.vary, ['x-monapp-projection']);
-  assert.deepEqual(admitted.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats']);
+  assert.deepEqual(admitted.vary, ['x-monapp-projection', 'x-monapp-frame-projection', 'x-monapp-synced-text-formats', 'x-monapp-text-highlights']);
   for (const result of [legacy, ordinary, admitted, denied]) assert.match(result.tag, validator);
   assert.equal(new Set([legacy.tag, ordinary.tag, admitted.tag, denied.tag]).size, 4);
   await unchanged(f, reader, target, admitted.tag);

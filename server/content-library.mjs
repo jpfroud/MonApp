@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { projectEditableLabelFormat, richTextHighlights } from './board-rich-text.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
 import { sceneBounds } from './shape-rotation.mjs';
 import { portableTableFields } from './table-field-data.mjs';
@@ -19,7 +20,8 @@ const sceneVersion = 1;
 const missing = () => new RequestError(404, 'library_item_not_found', 'Ce contenu n’est plus dans votre bibliothèque.');
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
-export function storedScene(input) {
+/** Un contenu vérifié, sans ses listes vides, surlignages compris. */
+export function wholeScene(input) {
   const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene(input);
   return {
     version: sceneVersion, objects,
@@ -30,6 +32,22 @@ export function storedScene(input) {
     ...(stickyTags.length && { stickyTags }),
     ...(textBackgrounds.length && { textBackgrounds }),
   };
+}
+
+function storedScene(input) {
+  const { textFormats: formats = [], ...whole } = wholeScene(input);
+  const textFormats = formats.flatMap(({ objectId, format }) => {
+    const base = projectEditableLabelFormat(format);
+    return base ? [{ objectId, format: base }] : [];
+  });
+  // Dans une ligne à part : la version précédente refuserait de poser un contenu dont un format porte un champ inconnu.
+  const highlights = formats.flatMap(({ objectId, format }) => {
+    const marks = richTextHighlights(format);
+    return marks.length ? [{ objectId, marks }] : [];
+  });
+  const { version, objects, ...rest } = whole;
+  const scene = { version, objects, ...(textFormats.length && { textFormats }), ...rest };
+  return { scene, highlights: highlights.length ? JSON.stringify(highlights) : null };
 }
 
 export function contentLibraryName(value) {
@@ -48,6 +66,7 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
     find: db.prepare(`${item} WHERE b.id = :id AND ${owned}`),
     scene: db.prepare(`SELECT content.payload FROM boards b JOIN board_objects content ON content.board_id = b.id AND content.id = 'scene'
       WHERE b.id = :id AND ${owned}`),
+    highlights: db.prepare("SELECT payload FROM board_objects WHERE board_id = ? AND id = 'highlights'"),
     insert: db.prepare(`INSERT INTO boards (id, name, owner_id, created_at, updated_at, thumbnail_color, archived)
       VALUES (?, ?, ?, ?, ?, '#ffffff', ${libraryState})`),
     write: db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, 0)'),
@@ -131,7 +150,8 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         const row = find(userId, id);
         requireOrigin(userId, row, principal);
         // Le texte enregistré est rendu tel quel : une scène de 6 Mo n’est ni relue ni réécrite.
-        return { item: summary(userId, row), scene: statement.scene.get({ userId, id: row.id }).payload };
+        return { item: summary(userId, row), scene: statement.scene.get({ userId, id: row.id }).payload,
+          highlights: statement.highlights.get(row.id)?.payload ?? null };
       }, 'DEFERRED');
     },
     /** Une bibliothèque pleine se dit avant de lire plusieurs mégaoctets. */
@@ -152,13 +172,13 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         requireCurrentSession(userId, sessionHash, Date.now());
         if (!statement.find.get({ userId, id: target })) requireCopy(source, userId, principal);
       }, 'DEFERRED');
-      const scene = storedScene(requestedScene);
+      const { scene, highlights } = storedScene(requestedScene);
       const payload = JSON.stringify(scene);
-      const bytes = Buffer.byteLength(payload);
+      const bytes = Buffer.byteLength(payload) + Buffer.byteLength(highlights ?? '');
       if (bytes > contentLibraryLimits.itemBytes) {
         throw new RequestError(413, 'library_item_too_large', `Un contenu ne peut pas dépasser ${megabytes(contentLibraryLimits.itemBytes)} Mo.`);
       }
-      const digest = createHash('sha256').update(JSON.stringify([name, source])).update(payload).digest('hex');
+      const digest = createHash('sha256').update(JSON.stringify([name, source])).update(payload).update(highlights ?? '').digest('hex');
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const previous = statement.find.get({ userId, id: target });
@@ -176,6 +196,7 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         statement.insert.run(target, name, userId, time, time);
         statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, w, h, digest, boardId: source, ...(organizationId && { organizationId }) }));
         statement.write.run(target, 'scene', payload);
+        if (highlights) statement.write.run(target, 'highlights', highlights);
         recordCopy(organizationId, source, userId, time);
         return { item: summary(userId, statement.find.get({ userId, id: target })), created: true };
       });

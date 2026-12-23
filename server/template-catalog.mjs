@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { storedScene } from './content-library.mjs';
+import { wholeScene } from './content-library.mjs';
 import { sceneBounds } from './shape-rotation.mjs';
 import { templateCategories, templateLimits } from './template-categories.mjs';
 import { boardBackgroundInput } from './board-appearance.mjs';
@@ -16,7 +16,7 @@ export function readTemplateFile(slug, text) {
   // Le reste de l’archive (révision, statut, ordre de présentation) n’appartient pas au modèle.
   const parts = Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags, textBackgrounds })
     .filter(([, value]) => value !== undefined));
-  const stored = storedScene(parts);
+  const stored = wholeScene(parts);
   const payload = JSON.stringify(stored);
   const { w, h } = sceneBounds(stored.objects);
   return {

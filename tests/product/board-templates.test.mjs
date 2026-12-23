@@ -41,7 +41,7 @@ async function workspace(t) {
   const { space } = await ok(people.owner, `${path}/spaces`, 'POST', { name: 'Recherche' });
   for (const name of ['member', 'other', 'guest']) await ok(people.owner, `/api/spaces/${space.id}/members/${people[name].id}`, 'PUT', { role: 'editor', expectedRole: null });
   const personal = async (person, objects, more) => (await ok(person, '/api/boards/import', 'POST', more
-    ? { format: 'canevif-board', version: 3, name: 'Tableau source', scene: { objects, textFormats: [], gridAreas: [], ...more } } : { name: 'Tableau source', objects }, more && { 'X-MonApp-Native-Archive-Cell-Formats': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1' })).board.id;
+    ? { format: 'canevif-board', version: 3, name: 'Tableau source', scene: { objects, textFormats: [], gridAreas: [], ...more } } : { name: 'Tableau source', objects }, more && { 'X-MonApp-Native-Archive-Cell-Formats': '1', 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Text-Highlights': '1' })).board.id;
   const open = async (person, id) => {
     const live = connectBoard(app.url, id, person.cookie, [['account', person.id], ['presentationOutline', '1'], ['outlineCovers', '1']]);
     sockets.push(live);
@@ -270,6 +270,7 @@ test('ni comment, ni vote, ni personne, ni étape masquée n’entre dans un mod
 test('mise en forme, grilles, tableaux et liens reviennent dans le tableau créé', async t => {
   const f = await workspace(t);
   const { textBackgrounds, ...content } = fullContent();
+  content.textFormats[0].format.label.runs.push({ start: 5, end: 7, highlight: '#fff59d' });
   const boardId = await f.personal(f.owner, content.objects, Object.fromEntries(Object.entries(content).filter(([key]) => key !== 'objects')));
   const { template: { id }, omitted } = (await f.publish(f.owner, boardId)).data;
   assert.equal(omitted, 0);
@@ -290,6 +291,7 @@ test('mise en forme, grilles, tableaux et liens reviennent dans le tableau cré�
   assert.deepEqual(await shape(second), await shape(id));
   const { scene } = await f.ok(f.owner, `/api/templates/${id}`);
   assert.equal(scene.objects.length, content.objects.length);
+  assert.match(JSON.stringify(scene.textFormats), /#fff59d/u);
   for (const part of ['textFormats', 'gridAreas', 'tableFields', 'tableTextFormats', 'stickyTags']) assert.equal(scene[part].length, content[part].length, part);
   // Le droit de créer dans l’espace reste vérifié.
   assert.equal((await f.call(f.outsider, '/api/templates/canevif.bilan-equipe/boards', 'POST', { name: 'Vu', spaceId: f.space.id })).status, 404);

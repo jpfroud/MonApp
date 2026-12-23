@@ -96,7 +96,7 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
 
 function readTextFormat(value: unknown, anchor: Pick<SyncedFrameItem, 'type' | 'text'>) {
   if (!isEditableRichTextLabelType(anchor.type, true)) throw new Error('Libellé de copie liée incompatible.');
-  const format = normalizeEditableLabelFormat(value, anchor.text ?? null, { lists: true, links: false });
+  const format = normalizeEditableLabelFormat(value, anchor.text ?? null, { lists: true, links: false, highlights: true });
   if (!format) throw new Error('Format de copie liée invalide.');
   return format;
 }
@@ -394,7 +394,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
           const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/synced-copies`, {
             cache: 'no-store', credentials: 'same-origin',
             headers: { 'X-MonApp-Account': accountId, 'X-MonApp-Projection': 'compact', 'X-MonApp-Frame-Projection': String(frameVersion),
-              [textFormatsHeader]: '1', ...(tag && { 'If-None-Match': tag }) }, signal,
+              [textFormatsHeader]: '1', 'X-MonApp-Text-Highlights': '1', ...(tag && { 'If-None-Match': tag }) }, signal,
           });
           signal.throwIfAborted();
           if (!active() || request !== controller) return;

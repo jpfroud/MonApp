@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, presentTogether, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseBarCommand, grantByApi, inBarMenu, leaveFullscreen, openBoardSearch, presentTogether, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -97,7 +97,7 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await button(page, 'Pointeur laser').click();
     await expect(button(page, 'Pointeur laser')).toHaveAttribute('aria-pressed', 'true');
 
-    await button(page, 'Passer la main').click();
+    await chooseBarCommand(page, 'Passer la main');
     const dialog = page.getByRole('dialog', { name: 'Passer la main', exact: true });
     const chooser = dialog.getByLabel('Éditeur en ligne');
     await expect(chooser.locator(`option[value="${nextHost.id}"]`)).toHaveCount(1);
@@ -111,15 +111,14 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await editor.keyboard.press('Enter');
     await expect(controls(editor)).toBeFocused();
 
-    for (const view of [page, editor, viewer]) {
-      await expect(currentFrame(view)).toHaveValue(decisions.id);
-      await expect(controls(view).getByText('Malik Coanimation', { exact: true })).toBeVisible();
-    }
-    await expect(button(page, 'Passer la main')).toHaveCount(0);
+    for (const view of [page, editor, viewer]) await expect(currentFrame(view)).toHaveValue(decisions.id);
+    for (const view of [page, viewer]) await expect(controls(view).getByText('Malik Coanimation', { exact: true })).toBeVisible();
+    await expect(button(editor, 'Faire suivre')).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(page, command => expect(command('Passer la main')).toHaveCount(0));
     await expect(button(page, 'Pointeur laser')).toHaveCount(0);
     await expect.poll(() => page.getByTestId('board-canvas').evaluate(canvas => canvas.style.cursor)).toBe('grab');
     await expect(currentFrame(page)).toBeDisabled();
-    await expect(button(editor, 'Passer la main')).toBeVisible();
+    await inBarMenu(editor, command => expect(command('Passer la main')).toBeVisible());
     await button(editor, 'Zone précédente').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(viewer)).toHaveValue(conclusion.id);
@@ -238,14 +237,15 @@ test('a shared projection stays veiled while navigating and handing off, and the
     await expect(currentFrame(editor)).toHaveValue(conclusion.id);
     for (const view of views) await expect(view.getByTestId('board-canvas')).toBeVisible();
 
-    const veilToggle = view => button(view, 'Voile de projection');
+    const reveal = view => button(view, 'Révéler la projection');
+    const pause = 'Mettre la projection en pause';
     const veil = view => view.locator('.presentation__veil');
     const status = view => controls(view).getByRole('status');
-    await expect(veilToggle(editor)).toHaveCount(0);
-    await expect(veilToggle(page)).toHaveAttribute('aria-pressed', 'false');
-    await veilToggle(page).press('Space');
-    await expect(veilToggle(page)).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(page, 'Ouvrir le canevas')).toBeDisabled();
+    await inBarMenu(editor, command => expect(command(pause)).toHaveCount(0));
+    await expect(reveal(page)).toHaveCount(0);
+    await chooseBarCommand(page, pause, 'keyboard');
+    await expect(reveal(page)).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(page, command => expect(command('Ouvrir le canevas')).toBeDisabled());
     for (const view of views) {
       await expect(veil(view)).toBeVisible();
       await expect(view.getByTestId('board-canvas')).toHaveCSS('visibility', 'hidden');
@@ -281,15 +281,15 @@ test('a shared projection stays veiled while navigating and handing off, and the
       await expect(controls(view)).not.toContainText(decisions.text);
     }
 
-    await button(page, 'Passer la main').press('Enter');
+    await chooseBarCommand(page, 'Passer la main', 'keyboard');
     const dialog = page.getByRole('dialog', { name: 'Passer la main', exact: true });
     await dialog.getByLabel('Éditeur en ligne').selectOption(nextHost.id);
     await button(dialog, 'Proposer le pilotage').click();
     await button(editor, 'Accepter le pilotage').press('Enter');
     await expect(controls(editor)).toBeFocused();
-    await expect(veilToggle(page)).toHaveCount(0);
-    await expect(veilToggle(editor)).toHaveAttribute('aria-pressed', 'true');
-    await expect(button(editor, 'Ouvrir le canevas')).toBeDisabled();
+    await expect(reveal(page)).toHaveCount(0);
+    await expect(reveal(editor)).toHaveAttribute('aria-pressed', 'true');
+    await inBarMenu(editor, command => expect(command('Ouvrir le canevas')).toBeDisabled());
     for (const view of views) {
       await expect(currentFrame(view)).toHaveValue(decisions.id);
       await expect(veil(view)).toBeVisible();
@@ -303,7 +303,7 @@ test('a shared projection stays veiled while navigating and handing off, and the
     }
 
     // Qui présente est en plein écran : là, la première touche Échap appartient au navigateur.
-    await button(page, 'Quitter le plein écran').press('Enter');
+    await leaveFullscreen(page, 'keyboard');
     await controls(page).press('Escape');
     await expect(controls(page)).toHaveCount(0);
     await expect(page.getByTestId('board-canvas')).toBeVisible();
@@ -313,9 +313,13 @@ test('a shared projection stays veiled while navigating and handing off, and the
     await expect(veil(page)).toBeVisible();
     await expect(page.getByTestId('board-canvas')).toHaveCSS('visibility', 'hidden');
 
-    await veilToggle(editor).press('Space');
-    await expect(veilToggle(editor)).toHaveAttribute('aria-pressed', 'false');
-    await expect(button(editor, 'Ouvrir le canevas')).toBeEnabled();
+    await reveal(editor).press('Space');
+    await expect(reveal(editor)).toHaveCount(0);
+    await expect(controls(editor)).toBeFocused();
+    await inBarMenu(editor, async command => {
+      await expect(command('Ouvrir le canevas')).toBeEnabled();
+      await expect(command(pause)).toBeVisible();
+    });
     for (const view of views) {
       await expect(currentFrame(view)).toHaveValue(decisions.id);
       await expect(veil(view)).toHaveCount(0);
@@ -371,7 +375,8 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(viewer, 'Rejoindre la présentation').click();
-    const gate = button(page, 'Commentaires des participants');
+    const gate = { click: () => chooseBarCommand(page, 'Commentaires des participants') };
+    const gateOff = () => inBarMenu(page, command => expect(command('Commentaires des participants')).toHaveAttribute('aria-checked', 'false'));
     const open = button(viewer, 'Commentaires de la zone');
     const panel = viewer.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     await expect(button(viewer, 'Commentaires des participants')).toHaveCount(0);
@@ -391,12 +396,12 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     await expect(panel).toHaveCount(0);
     await expect(open).toBeFocused();
     await open.click();
-    await button(page, 'Voile de projection').click();
+    await chooseBarCommand(page, 'Mettre la projection en pause');
     await expect(panel).toHaveCount(0);
     await expect(open).toHaveCount(0);
     await expect(viewer.getByText('Fil du support rattaché', { exact: true })).toHaveCount(0);
-    await button(page, 'Voile de projection').click();
-    await expect(gate).toHaveAttribute('aria-pressed', 'false');
+    await button(page, 'Révéler la projection').click();
+    await gateOff();
     await expect(open).toHaveCount(0);
     await gate.click();
     await open.click();
@@ -428,7 +433,8 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
-    const gate = button(page, 'Commentaires des participants');
+    const gate = { click: () => chooseBarCommand(page, 'Commentaires des participants') };
+    const gateOff = () => inBarMenu(page, command => expect(command('Commentaires des participants')).toHaveAttribute('aria-checked', 'false'));
     const open = button(participant, 'Commentaires de la zone');
     const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
@@ -440,10 +446,10 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await expect(panel.getByText('Commentaire publié.', { exact: true })).toBeVisible();
     await expect(panel.getByText('Commentaire envoyé pendant la présentation', { exact: true })).toBeVisible();
     await text.fill('Brouillon qui doit être effacé');
-    await button(page, 'Voile de projection').click();
+    await chooseBarCommand(page, 'Mettre la projection en pause');
     await expect(panel).toHaveCount(0);
-    await button(page, 'Voile de projection').click();
-    await expect(gate).toHaveAttribute('aria-pressed', 'false');
+    await button(page, 'Révéler la projection').click();
+    await gateOff();
     await gate.click();
     await open.click();
     await expect(text).toHaveValue('');
@@ -495,7 +501,7 @@ test('after losing the frame comment receipt a participant explicitly verifies t
     const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
     await join.click();
-    await button(page, 'Commentaires des participants').click();
+    await chooseBarCommand(page, 'Commentaires des participants');
     await open.click();
     await text.fill(body);
     await button(panel, 'Publier').click();
@@ -569,7 +575,7 @@ test('changing a participant to viewer and back restores posting without advanci
     await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
-    await button(page, 'Commentaires des participants').click();
+    await chooseBarCommand(page, 'Commentaires des participants');
     await button(participant, 'Commentaires de la zone').click();
     const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
@@ -656,7 +662,7 @@ test('a failed board sign-out leaves the same frame writable and discards the pr
     const draft = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
 
     await join.click();
-    await button(page, 'Commentaires des participants').click();
+    await chooseBarCommand(page, 'Commentaires des participants');
     await open.click();
     await draft.fill(before);
     await button(panel, 'Publier').click();
