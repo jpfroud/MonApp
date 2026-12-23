@@ -180,6 +180,15 @@ test('changing the file of an image follows the same limits', async t => {
   await f.refuses(f.live.editor, update(image, { url: otherPicture }), 'autre image');
   for (const patch of [{ text: 'Idée relue' }, { x: 300, y: 40 }]) await f.accepts(f.live.editor, update(note, patch), 'un objet présent reste modifiable');
   await f.accepts(f.live.editor, update(image, { x: 12 }));
+
+  // Le dessin compte, pas l’en-tête : une image qui imite une icône suit la case « Images ».
+  const real = libraryIcon('rocket', '#243e52');
+  const disguised = () => boardObject('image', { url: `${real.slice(0, -60)}${real.at(-60) === 'A' ? 'B' : 'A'}${real.slice(-59)}` });
+  await f.refuses(f.live.editor, creation(disguised()), 'image à l’en-tête d’une icône');
+  await f.accepts(f.live.editor, creation(boardObject('image', { url: real })), 'vraie icône');
+  await f.hide(['icons']);
+  await f.accepts(f.live.editor, creation(disguised()), 'la même image, quand les images sont proposées');
+  await f.refuses(f.live.editor, creation(boardObject('image', { url: real })), 'vraie icône, outil retiré');
 });
 
 test('a refused batch writes nothing', async t => {
@@ -416,8 +425,10 @@ test('placing a saved content follows the library box and the tool of each objec
   assert.deepEqual(await shown(), ['Rituel', 'Titre', 'facilitator', 'owner']);
 
   await f.hide(['sticky']);
-  await refused(place('editor', [outline, boardObject('sticky', { text: 'Refusé' })]), 'l’outil d’un seul objet suffit');
+  const objects = [outline, boardObject('sticky', { text: 'Refusé', tags: ['Terrain'] })];
+  await refused(place('editor', objects, { scene: { objects, stickyTags: [{ label: 'Terrain', color: '#2266cc' }] } }), 'l’outil d’un seul objet suffit');
   assert.equal((await shown()).length, 4, 'un refus ne pose rien');
+  assert.deepEqual((await f.call(f.owner)).data.boardTags?.tags ?? [], [], 'ni la couleur de ses étiquettes');
   assert.equal((await place('editor', [outline])).status, 201);
   await f.hide(['library', 'sticky'], false);
   assert.equal((await place('editor', [boardObject('sticky', { text: 'Limites arrêtées' })])).status, 201);
