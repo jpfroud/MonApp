@@ -18,7 +18,8 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const visit = useVisitorVisit({ initialToken, invalidLink });
   const { snapshot, canvasModule } = visit;
   const fit = useCallback((edits: readonly VisitorEdit[], { objects, formats }: VisitorScene) => canvasModule
-    ? fittedEdits(edits, objects, formats, (object: BoardObject, format?: BoardLabelTextFormat | null) => canvasModule.fittedTextHeight(object, format ?? undefined)) : [...edits], [canvasModule]);
+    ? fittedEdits(edits, objects, formats, (object: BoardObject, format?: BoardLabelTextFormat | null) => canvasModule.fittedTextHeight(object, format ?? undefined),
+      canvasModule.fittedMindMapNode) : [...edits], [canvasModule]);
   const editing = useVisitorEdits({ snapshot, reads: visit.reads, connection: visit.connection, refresh: visit.refresh, confirmed: visit.confirmed,
     closeVisit: visit.closeVisit, fit });
   const [identity, setIdentity] = useState(readVisitorIdentity);

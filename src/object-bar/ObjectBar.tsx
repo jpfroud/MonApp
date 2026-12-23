@@ -62,8 +62,10 @@ type Readiness = {
  * les abandonne, en le disant. L’appel rend de quoi retirer la commande : faux si elle est déjà partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
-  { busy, disabled = false, endsText = false, aside = false, view = false, toggles = false, dropped }: Readiness & {
+  { busy, disabled = false, endsText = false, aside = false, view = false, toggles = false, pressed, dropped }: Readiness & {
     view?: boolean;
+    /** Repère pris à l’appui : ce qu’une autre personne change avant le relâchement compte aussi. */
+    pressed?: RefObject<QueuedCommand['lost']>;
     /** Appelée à la place de la commande si elle est abandonnée. */
     dropped?: (...args: Args) => void;
   }) {
@@ -83,7 +85,8 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
-    const lost = toggles ? untouched?.() : undefined;
+    const lost = toggles ? pressed?.current ?? untouched?.() : undefined;
+    if (pressed) pressed.current = undefined;
     const withdraw = request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
       run: () => (waited ? latest.current.run : run)(...args), dropped: () => latest.current.dropped?.(...args),
       lost: step => mounted.current ? lost?.(step) : 'late' });
@@ -288,17 +291,21 @@ type ButtonProps = Readiness & {
   ref?: RefObject<HTMLButtonElement | null>;
 };
 
-export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, toggles, id, ref, run }: ButtonProps & {
+export function BarAction<Seen = undefined>({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, toggles, id, ref, seen, run }: ButtonProps & {
   /** Fenêtre ouverte par la commande, si elle en a une. */
   expanded?: boolean;
-  run: () => unknown;
+  /** État montré par le bouton : la commande reçoit celui de l’appui, même si elle attend. */
+  seen?: Seen;
+  run: (seen?: Seen) => unknown;
 }) {
   const press = usePressAction();
-  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, toggles });
+  const bar = useObjectBar();
+  const untouched = useRef<QueuedCommand['lost']>(undefined);
+  const start = useWhenReady((seen?: Seen) => run(seen), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, toggles, pressed: untouched });
   return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
     aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
     aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}
-    data-tooltip={hint ?? label} {...press(start, disabled)}>
+    data-tooltip={hint ?? label} {...press<QueuedCommand['lost']>(lost => { untouched.current = lost; start(seen); }, disabled, () => toggles ? bar.untouched?.() : undefined)}>
     {icon}{text && <span>{text}</span>}
   </button>;
 }

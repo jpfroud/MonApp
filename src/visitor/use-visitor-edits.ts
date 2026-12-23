@@ -16,6 +16,8 @@ interface Entry {
   kind: EntryKind;
   scope: string;
   edits: VisitorEdit[];
+  /** Le texte seul, renvoyé sans la taille ni les branches écartées si le serveur les refuse : il passe avant elles. */
+  plain?: VisitorEdit[];
   /** Recalcule le geste sur la version que le serveur vient de donner ; un texte explique pourquoi il n’a plus de sens. */
   rebase?: (objects: readonly BoardObject[]) => VisitorEdit[] | string;
   /** Texte à rendre à l’invité si le geste est refusé. */
@@ -76,6 +78,9 @@ const lostAccess = (error: VisitorRequestError) => error.status === 401 || error
 /** Un texte refusé n’est jamais réécrit de force : il revient à l’invité. */
 const writesText = (edit: VisitorEdit) => edit.kind === 'text' || edit.kind === 'update' && edit.patch.text !== undefined;
 const temporary = (error: unknown) => !(error instanceof VisitorRequestError) || error.status === 429 || error.status >= 500;
+
+/** Un texte qui part avec la taille de son nœud. */
+const resizesText = (edit: VisitorEdit) => edit.kind === 'update' && edit.patch.text !== undefined && edit.patch.w !== undefined;
 
 /**
  * File des gestes d’un invité : affichés tout de suite, envoyés l’un après l’autre, confirmés par le serveur.
@@ -192,7 +197,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
           return drainRef.current();
         }
         entry.edits = rebased;
-        const built = visitorEditOperations(entry.edits, base, ids);
+        let built = visitorEditOperations(entry.edits, base, ids);
+        if ('unavailable' in built && entry.plain) {
+          entry.edits = entry.plain;
+          entry.plain = undefined;
+          built = visitorEditOperations(entry.edits, base, ids);
+        }
         if ('unavailable' in built) {
           discard(entry, 'conflict');
           setNotice({ text: visitorRefusal('visitor_edit_protected') });
@@ -243,6 +253,15 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
         entry.rereads++;
         entry.request = undefined;
         state.waitForRead = live.current.reads + 1;
+        live.current.refresh(true);
+        return;
+      }
+      if (entry.plain) {
+        entry.edits = entry.plain;
+        entry.plain = undefined;
+        entry.request = undefined;
+        state.waitForRead = live.current.reads + 1;
+        publish();
         live.current.refresh(true);
         return;
       }
@@ -326,12 +345,15 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   }, [holdsDraft]);
 
   const sceneRef = useRef(scene);
-  useLayoutEffect(() => { sceneRef.current = scene; });
+  const editableRef = useRef(editable);
+  useLayoutEffect(() => { sceneRef.current = scene; editableRef.current = editable; });
   const enqueue = useCallback((kind: EntryKind, edits: VisitorEdit[], extra: Pick<Entry, 'settle' | 'rebase' | 'draft' | 'accept'> = {}) => {
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
+    const { objects, formats } = sceneRef.current;
+    const fitted = live.current.fit?.(edits, { objects: visitorView(objects, editableRef.current), formats }) ?? edits;
     runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
-      edits: live.current.fit?.(edits, sceneRef.current) ?? edits, since: performance.now(), attempts: 0, rereads: 0, ...extra });
+      edits: fitted, ...(fitted.length && resizesText(fitted[0]) && !resizesText(edits[0]) && { plain: edits }), since: performance.now(), attempts: 0, rereads: 0, ...extra });
     setNotice(undefined);
     publish();
     drainRef.current();

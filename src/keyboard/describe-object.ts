@@ -78,6 +78,7 @@ export function describeObject(object: BoardObject, { type, label, contents, ran
   return [
     color ? `${type}, ${color}` : type,
     text ? text.length > 120 ? `${text.slice(0, 120).trimEnd()}…` : text : missingText(object),
+    object.mindMapBranchLabel ? `Étiquette de sa liaison : ${object.mindMapBranchLabel.text}` : '',
     rows ? `${sized(rows.length, 'ligne')}, ${sized(rows[0]?.length ?? 0, 'colonne')}` : '',
     contents ? contentsOf(contents) : '',
     `Position ${Math.round(object.x)}, ${Math.round(object.y)}`,

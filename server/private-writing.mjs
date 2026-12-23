@@ -18,7 +18,9 @@ export const addedSketch = (object, removed) => filled(object.stickySketch) && !
 
 /** Textes d’un objet neuf ou rétabli, moins ceux de l’objet retiré qu’il remplace. */
 export function writtenByCreation(object, removed) {
-  return createdFields.flatMap(field => filled(object[field]) && !same(object[field], removed?.[field]) ? [[field, object[field]]] : []);
+  const label = object.mindMapBranchLabel?.text;
+  return [...createdFields.flatMap(field => filled(object[field]) && !same(object[field], removed?.[field]) ? [[field, object[field]]] : []),
+    ...(filled(label) && label !== removed?.mindMapBranchLabel?.text ? [['mindMapBranchLabel.text', label]] : [])];
 }
 
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',

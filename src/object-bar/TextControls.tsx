@@ -4,6 +4,7 @@ import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
 import { inkBackdrop, inkChoices, textFamilies, type TextInkAppearance } from '../board-rich-text-marks';
 import { canonicalFillColor, canvasInk } from '../canvas-object-style';
+import type { QueuedCommand } from '../command-queue';
 import { usePressAction } from '../use-press-action';
 import ColorControl from './ColorControl';
 import ColorPanel from './ColorPanel';
@@ -68,8 +69,12 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
   const press = usePressAction();
   const { disabled, busy } = target;
   const apply = useWhenReady(target.apply, { busy, disabled });
-  const toggle = useWhenReady((key: (typeof decorations)[number]['key']) => target.apply({ [key]: target.value(key) !== true }), { busy, disabled, toggles: whole });
-  const toggleList = useWhenReady((kind: (typeof listKinds)[number]['kind']) => target.lists?.toggle(kind), { busy, disabled, toggles: whole });
+  const bar = useObjectBar();
+  const untouched = useRef<QueuedCommand['lost']>(undefined);
+  /** Une bascule compare avec ce que la personne voyait en appuyant. */
+  const pressToggle = (run: () => void) => press<QueuedCommand['lost']>(lost => { untouched.current = lost; run(); }, disabled, () => whole ? bar.untouched?.() : undefined);
+  const toggle = useWhenReady((key: (typeof decorations)[number]['key']) => target.apply({ [key]: target.value(key) !== true }), { busy, disabled, toggles: whole, pressed: untouched });
+  const toggleList = useWhenReady((kind: (typeof listKinds)[number]['kind']) => target.lists?.toggle(kind), { busy, disabled, toggles: whole, pressed: untouched });
   const family = target.value('family');
   const marks = decorations.filter(({ key }) => target.supports(key));
   const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans';
@@ -87,13 +92,13 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
         const state = target.value(key);
         return <button key={key} type="button" className="object-bar__button" aria-label={label} title={label}
           aria-pressed={state === 'mixed' ? 'mixed' : state === true} aria-disabled={disabled || undefined}
-          {...press(() => toggle(key), disabled)}><Icon size={17} aria-hidden="true"/></button>;
+          {...pressToggle(() => toggle(key))}><Icon size={17} aria-hidden="true"/></button>;
       })}
     </div>}
     {target.lists && <div className="text-format__marks" role="group" aria-label="Listes">
       {listKinds.map(({ kind, label, Icon }) => <button key={kind} type="button" className="object-bar__button" aria-label={label} title={label}
         aria-pressed={target.lists?.state(kind)} aria-disabled={disabled || undefined}
-        {...press(() => toggleList(kind), disabled)}><Icon size={17} aria-hidden="true"/></button>)}
+        {...pressToggle(() => toggleList(kind))}><Icon size={17} aria-hidden="true"/></button>)}
     </div>}
     {inks && target.ink && target.supports('color') && <InkRow ink={target.ink} value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
     {inks && target.supports('color') && <MoreInks value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
