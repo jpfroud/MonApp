@@ -80,6 +80,7 @@ import { createStickyReactionCompensation, stickyClearReactionContentHash, stick
 import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
+import { strokeCutChanged } from './stroke-cut.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -99,6 +100,7 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { createTypingTargets } from './typing-targets.mjs';
 import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { createBoardSharing } from './board-sharing.mjs';
@@ -148,6 +150,7 @@ import { createOrganizationDiscoveryReport } from './organization-discovery-repo
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
 import { createOrganizationInvites } from './organization-invites.mjs';
+import { createOrganizationSuspensions, createSuspensionRegister } from './organization-suspensions.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -203,6 +206,7 @@ terminalOperationErrors.add('sticky_style_changed');
 terminalOperationErrors.add('grid_area_full');
 terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
+terminalOperationErrors.add('stroke_cut_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -1459,6 +1463,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_reaction_compensation_full') return stickyReactionCompensationFull();
     if (code === 'layer_step_changed') return layerStepChanged();
     if (code === 'paste_form_changed') return pasteFormChanged();
+    if (code === 'stroke_cut_changed') return strokeCutChanged();
     if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'grid_cut_recovery_expired') return gridCutRecoveryExpired();
@@ -3189,6 +3194,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
   });
   const administrators = createAdministratorRegister(db, () => administrationInstalled);
+  const suspended = createSuspensionRegister(db, () => administrationInstalled);
   const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
 
   function members(boardId, userId, role) {
@@ -3260,7 +3266,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardCovers = createBoardCovers(db);
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
-  const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
+  const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
+    keepsRestriction: () => administrationInstalled });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -3690,7 +3697,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended,
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
@@ -4116,6 +4123,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
+  const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const organizationSuspensions = createOrganizationSuspensions(db, {
+    transaction, installed: () => administrationInstalled, suspended, organizations, audit: organizationAudit, requireCurrentSession, receipts: spaceMoveReceipts, projectMember, now: archiveNow,
+    organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
+    /** Le tableau reste à la personne ; la ligne qui le lui ouvre et tout ce qu’elle a ouvert vers l’extérieur partent. */
+    closeOwnedBoard(boardId, ownerId) {
+      statement.demoteOwner.run(boardId, ownerId);
+      projectMember(boardId, ownerId, null);
+      expirePersonalInvites.run(boardId);
+      revokeBoardReadGrants.run(boardId);
+      visitorLinks.revokeBoard(boardId);
+      activityAudience.revokeBoard(boardId);
+      accessRequests.discardBoard(boardId);
+    },
+  });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
@@ -5260,6 +5282,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
     recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId),
   });
+  const typingTargets = createTypingTargets(db, { privateRoundActive: privateWorkshop.isActive, curtain: presentationOutline.curtain,
+    linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
@@ -6015,6 +6039,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || voting.covers(boardId, removed)) throw pasteFormChanged();
   }
 
+  /** Les traits gommés sont encore ceux que l’auteur voyait, et aucun n’est verrouillé : l’écriture ne vérifierait pas le verrou d’une suppression. */
+  function checkStrokeCut(board, operations, observedRevision) {
+    const boardId = board.id;
+    if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw strokeCutChanged();
+    for (const { kind, objectId } of operations) {
+      if (kind === 'create') continue;
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw strokeCutChanged();
+      const object = JSON.parse(row.payload);
+      if (object.type !== 'pen') throw invalid('La gomme ne change que des traits.');
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un trait de ce dessin est verrouillé.');
+    }
+  }
+
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
   function movedGridAreas(boardId, operations) {
     const permitted = new Set();
@@ -6049,7 +6088,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, liveWorkshop, usedTools } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, strokeCut, liveWorkshop, usedTools } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -6144,6 +6183,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       fresh = true;
       const movedGrids = areaBatch && checkAreaBatch(boardId, operations);
       if (pasteChange) checkPasteChange(board, operations, pasteChange.observedRevision);
+      if (strokeCut) checkStrokeCut(board, operations, strokeCut.observedRevision);
       const gridChanges = gridIds ? undefined : gridAreaWrites.observe(boardId, operations);
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
@@ -6399,7 +6439,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
-    administrationInstalled: () => administrationInstalled, organizationAdministrators,
+    administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
@@ -6466,6 +6506,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations, organizationDepartures, organizationInvites,
     presentationSequences,
     presentationOutline,
+    typingTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
       return transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
@@ -8252,6 +8293,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         return writeOperationBatch(board, userId, batch.operations, id, scope, { pasteChange: batch });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyStrokeCut(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { strokeCut: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;

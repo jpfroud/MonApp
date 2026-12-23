@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { OwnershipOffer } from '../admin/Administrators';
 import { accountRequest } from '../admin/shared';
-import { administers, spaceInitial, spaceRoleLabels, type Organization } from './home-data';
+import { administers, spaceInitial, spaceRoleLabels, type Organization, type SuspendedSpace } from './home-data';
+import SuspendedSpaces from './SuspendedSpaces';
 import { ApiError, organizationsPath } from './workspace-api';
 
 type Numbers = { members: { total: number }; boards: { active: number } };
@@ -29,15 +30,15 @@ function useNumbers(ids: string, accountId: string) {
 }
 
 /** Tous ses espaces de travail : ce que l’on y est, et de quoi y entrer, les administrer ou les quitter. */
-export default function SpacesView({ organizations, accountId, open, manage, leave, changed, verifyIdentity }: {
-  organizations: readonly Organization[]; accountId: string; open: (organization: Organization) => void; manage: (organization: Organization) => void;
+export default function SpacesView({ organizations, suspended, accountId, open, manage, leave, changed, verifyIdentity }: {
+  organizations: readonly Organization[]; suspended: readonly SuspendedSpace[]; accountId: string; open: (organization: Organization) => void; manage: (organization: Organization) => void;
   leave: (organization: Organization, trigger: HTMLButtonElement) => void; changed: () => void; verifyIdentity?: (trigger: HTMLButtonElement) => void;
 }) {
   const readings = useNumbers(organizations.filter(administers).map(({ id }) => id).join(' '), accountId);
   const proof = [...readings.values()].some(reading => 'proof' in reading && reading.proof);
   return <>
     {proof && verifyIdentity && <button type="button" className="button button-secondary spaces-verify" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
-    <ul className="spaces-list" aria-label="Mes espaces">{organizations.map(organization => {
+    {organizations.length > 0 && <ul className="spaces-list" aria-label="Mes espaces">{organizations.map(organization => {
       const { id, name, role } = organization;
       const reading = readings.get(id);
       return <li key={id}>
@@ -50,6 +51,7 @@ export default function SpacesView({ organizations, accountId, open, manage, lea
           {administers(organization) && <button type="button" className="button button-secondary" aria-label={`Gérer ${name}`} onClick={() => manage(organization)}>Gérer</button>}
           {role !== 'owner' && <button type="button" className="button button-secondary" aria-label={`Quitter ${name}`} onClick={event => leave(organization, event.currentTarget)}>Quitter</button>}</span>
       </li>;
-    })}</ul>
+    })}</ul>}
+    <SuspendedSpaces spaces={suspended} accountId={accountId} changed={changed}/>
   </>;
 }

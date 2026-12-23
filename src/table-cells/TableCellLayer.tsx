@@ -15,7 +15,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, undo, preview, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, undo, preview, typing, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -25,6 +25,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   undo?: () => void;
   /** Peint le tableau agrandi par la saisie en cours ; `held` rend la main au tableau enregistré. */
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
+  /** Annonce la saisie aux autres personnes ; sans texte, elle est finie. */
+  typing?: (cell: TableCell | null, text?: string) => void;
   leave: () => void;
 }) {
   const { selection, change, write } = control;
@@ -60,11 +62,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   latest.current = write;
   const latestDraft = useRef(control.onDraft);
   latestDraft.current = control.onDraft;
+  const latestTyping = useRef(typing);
+  latestTyping.current = typing;
 
   function save() {
     const current = draft.current;
     draft.current = null;
     latestDraft.current?.(false);
+    latestTyping.current?.(null);
     const held = painted.current;
     painted.current = null;
     // Quitter la cellule sans corriger un texte refusé l’abandonne ; le message l’a rappelé.
@@ -306,6 +311,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? cell.text, text: event.currentTarget.value,
           base: current ? current.base : object.text, refused: current?.refused };
         latestDraft.current?.(true);
+        typing?.({ row: cell.row, column: cell.column }, event.currentTarget.value);
         repaint(value => value + 1);
         if (selection.chosen) change({ id: object.id, anchor: cell, focus: cell });
       }}

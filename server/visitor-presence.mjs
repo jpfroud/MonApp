@@ -12,7 +12,9 @@ const cursorSilence = 30_000;
 const guestPrefix = 'visiteur-';
 /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
 export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction']);
+const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch']);
+/** Un aperçu de frappe tient dans la mémoire d’envoi d’un visiteur ; au-delà, il attend le texte enregistré. */
+const typingBytes = 12 * 1024;
 
 export const isVisitorPresence = message => messageTypes.has(message?.type);
 
@@ -144,7 +146,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -338,6 +340,11 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
       if (!presence) throw invalid('Présence indisponible.');
       if (type === 'visitor-identity' && fields === 3) return identify(client, message);
       if (!presence.guest) throw invalid('Le visiteur ne s’est pas présenté.');
+      if (type === 'visitor-typing-watch' && fields === 1) {
+        // Une page restée sur la version précédente ne connaît pas ces messages : elle ne les demande pas.
+        presence.typing ??= new Map();
+        return;
+      }
       if (type === 'visitor-cursor' && (fields === 1 || fields === 3)) return move(client, message, fields === 3);
       if (type === 'visitor-view' && (fields === 4 || fields === 6 && message.width !== undefined && message.height !== undefined)) return look(client, message);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
@@ -437,6 +444,35 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     presentationChanged(boardId) {
       const board = boards.get(boardId);
       if (board) board.presentation = true;
+    },
+    /**
+     * Textes en cours de frappe que la salle des membres vient d’autoriser. Un visiteur qui contribue voit le même tableau qu’un membre.
+     * Chacun reçoit ce qui lui manque, un aperçu par message ; faux si l’un d’eux attend encore la suite.
+     */
+    typed(boardId, shown) {
+      const board = boards.get(boardId);
+      let settled = true;
+      if (!board) return settled;
+      const streams = new Map();
+      for (const stream of suspended(boardId) ? [] : shown) {
+        const { id, userId, name, color, objectId, cell, text } = stream;
+        const message = JSON.stringify({ type: 'visitor-typing', id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), color, objectId, ...(cell && { cell }), text });
+        if (Buffer.byteLength(message) <= typingBytes) streams.set(id, { stream, message });
+      }
+      for (const { presence: { typing, offer } } of board.clients) {
+        if (!typing) continue;
+        const gone = [...typing.keys()].filter(id => !streams.has(id));
+        if (gone.length) {
+          if (!offer(JSON.stringify({ type: 'visitor-typing-end', ids: gone }))) { settled = false; continue; }
+          for (const id of gone) typing.delete(id);
+        }
+        for (const [id, { stream, message }] of streams) {
+          if (typing.get(id) === stream) continue;
+          if (!offer(message)) { settled = false; break; }
+          typing.set(id, stream);
+        }
+      }
+      return settled;
     },
     /** Réactions des membres ; celles des visiteurs sont déjà dans leur propre envoi. */
     reacted(boardId, reactions) {

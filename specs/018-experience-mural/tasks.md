@@ -23,33 +23,34 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
-| [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | à faire, dernier lot fonctionnel |
+| [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | extraction et conversion livrées ; import en cours |
+| [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | à faire, première place libre |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
-| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | points 1, 3, 4, 8, 11, 12 livrés ; stockage, 5 et 6 en cours |
+| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | points 1 à 5, 8, 11, 12 livrés ; suite en cours |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
-| [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | livré ; restes en cours |
+| [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | livré, limites dans la fiche |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | livré, écarts dans la fiche |
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, écarts dans la fiche |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
-| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | point 1 livré ; points 2 à 6 en cours |
-| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | points 1 à 7 livrés ; point 8 en cours |
+| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | livré, limites dans la fiche |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré, sauf images et tableaux privés |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
 | [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | livré, écarts dans la fiche |
 | [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `medium` | livré, écarts dans la fiche |
 | [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | livré, écarts dans la fiche |
-| [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
+| [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | livré, écarts dans la fiche |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | livré, écarts dans la fiche |
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | points 1 à 8 livrés ; point 9 en cours |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | en cours |
-| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | en cours |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | première tranche livrée ; suite en cours |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
 | [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | à faire |
-| [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | à faire |
+| [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | en cours |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
@@ -91,7 +92,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
-- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs (contrat éteint par défaut) ; restent : comptes désactivés, membres et invités, fichiers, couleurs
+- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs, comptes désactivés (contrat éteint par défaut) ; restent : membres et invités, fichiers, couleurs
 
 ## Tranche 5 · Écarts relevés avec Mural
 
@@ -102,7 +103,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T38 Guide de démarrage, aide, mini-carte
 - [x] T39 Zones et grilles
 - [x] T40 Exports complets, versions et journal
-- [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
+- [x] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
 - [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture
 - [x] T44 Lien de partage avec niveaux d’accès
@@ -122,6 +123,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
 - [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
 - [ ] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
+- [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 
 ## Clôture
 

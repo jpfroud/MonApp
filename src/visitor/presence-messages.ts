@@ -1,3 +1,4 @@
+import type { TypingPreview } from '../typing/typing-previews';
 import type { BoardView, Point, LiveReactionKind, WorkshopTimerState } from '../model';
 import type { VisitorAnimal } from './identity';
 
@@ -19,7 +20,9 @@ export interface VisitorPresentation {
 }
 
 export type VisitorPresenceMessage =
-  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true }
+  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1 }
+  | ({ type: 'visitor-typing'; person: string | null } & Omit<TypingPreview, 'userId'>)
+  | { type: 'visitor-typing-end'; ids: string[] }
   | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
   | { type: 'visitor-cursors'; cursors: [id: string, x: number, y: number][] }
   | { type: 'visitor-followers'; count: number; people: VisitorPerson[] }

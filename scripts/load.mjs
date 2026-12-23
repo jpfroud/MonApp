@@ -18,6 +18,8 @@ const { values } = parseArgs({ options: {
   'rtt-ms': { type: 'string', default: '80' },
   'exercise-versions': { type: 'boolean', default: false },
   'exercise-arrangement': { type: 'boolean', default: false },
+  /** Personnes qui écrivent sans arrêt, quatre envois par seconde chacune. */
+  typists: { type: 'string', default: '0' },
   'exercise-search': { type: 'boolean', default: false },
   output: { type: 'string', default: '.local/recette-charge.json' },
 } });
@@ -32,6 +34,9 @@ const clients = integer(values.clients, 2, 300, 'clients');
 const objects = integer(values.objects, clients, 20_000, 'objects');
 const seconds = integer(values.seconds, 5, 3600, 'seconds');
 const rtt = integer(values['rtt-ms'], 0, 1000, 'rtt-ms');
+const typists = integer(values.typists, 0, clients, 'typists');
+const typingPeriod = 250;
+const typingWords = 'Une idée que cette personne écrit devant les autres, mot après mot, sans s’arrêter. '.repeat(3);
 const delay = rtt / 2;
 const presencePeriod = 100;
 const exerciseVersions = values['exercise-versions'];
@@ -124,11 +129,18 @@ try {
   let sent = 0;
   let acknowledged = 0;
   let presenceEvents = 0;
+  const typingEpochs = Array(clients).fill(null);
+  const typingSlots = new Int32Array(clients).fill(-1);
+  const typingSentAt = new Map();
+  const typingTimes = [];
+  let typingSent = 0;
+  let typingFrames = 0;
+  let typingBytes = 0;
   let finishing = false;
 
   for (const [index, actor] of actors.entries()) {
     const started = performance.now();
-    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live`, {
+    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live${typists ? '?typingPreviews=1' : ''}`, {
       headers: { Cookie: actor.cookie, Origin: service.url },
     });
     sockets.push(socket);
@@ -152,6 +164,19 @@ try {
         }
         if (message.type === 'error') {
           errors.set(message.code, (errors.get(message.code) ?? 0) + 1);
+          return;
+        }
+        if (message.type === 'cursor-chat-policy') {
+          typingEpochs[index] = message.epoch;
+          return;
+        }
+        if (message.type === 'typing') {
+          typingFrames += 1;
+          typingBytes += raw.length;
+          for (const { text } of message.updates) {
+            const [author, slot] = text.split(' ', 1)[0].split('-').map(Number);
+            if (index === (author + 1) % clients) typingTimes.push(performance.now() - typingSentAt.get(`${author}-${slot}`) + delay * 2);
+          }
           return;
         }
         if (message.type === 'presence') {
@@ -241,6 +266,15 @@ try {
         presenceSent[index]++;
       }
     }
+    for (let index = 0; index < typists; index++) {
+      const slot = Math.floor((presenceElapsed - index * typingPeriod / typists) / typingPeriod);
+      if (presenceElapsed >= duration || slot <= typingSlots[index] || sockets[index].readyState !== WebSocket.OPEN) continue;
+      typingSlots[index] = slot;
+      typingSentAt.set(`${index}-${slot}`, performance.now());
+      sockets[index].send(JSON.stringify({ type: 'typing', epoch: typingEpochs[index], objectId: initialIds[objects - 1 - index],
+        text: `${index}-${slot} ${typingWords.slice(0, 20 + slot * 3 % 220)}` }));
+      typingSent += 1;
+    }
     if (elapsed - lastReport >= 15_000) {
       console.log(`${Math.floor(elapsed / 1000)} s | ${acknowledged}/${sent} acquittées | ${pending.size} en attente`);
       lastReport = elapsed;
@@ -319,6 +353,8 @@ try {
       editors: Array.from(presenceSent, (emitted, index) => ({ client: index + 1, planned: presencePlannedPerEditor,
         emitted, skipped: presencePlannedPerEditor - emitted })),
     },
+    ...(typists && { typing: { typists, periodMs: typingPeriod, sent: typingSent, frames: typingFrames, receivedMiB: Math.round(typingBytes / 1024 ** 2 * 10) / 10,
+      kibPerSecondPerReader: Math.round(typingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(typingTimes, 0.5), shownP95Ms: percentile(typingTimes, 0.95) } }),
     joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),
     remoteProtocolP95Ms: percentile(remoteTimes, 0.95), errors: Object.fromEntries(errors),
     disconnects, finalRevision: after.data.revision, converged, durableAfterRestart: true,

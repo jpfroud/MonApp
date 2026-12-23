@@ -55,6 +55,9 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   const eraser = drawBar.getByRole('button', { name: 'Gomme', exact: true });
   await eraser.click();
   await expect(eraser).toHaveAttribute('aria-pressed', 'true');
+  await drawBar.getByRole('button', { name: /^Réglages de la gomme/ }).click();
+  await page.getByRole('dialog', { name: 'Réglages de la gomme', exact: true }).getByRole('button', { name: 'Trait entier', exact: true }).click();
+  await page.keyboard.press('Escape');
   await move(dot.x, dot.y);
   await page.mouse.down();
   await page.mouse.up();

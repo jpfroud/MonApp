@@ -135,9 +135,29 @@ test('drawing, highlighting and erasing: each stroke can be undone', async ({ br
     expect((await objects('pen')).find(({ id }) => id !== stroke.id).opacity).toBeLessThan(1);
     await bar.getByRole('button', { name: /^Gomme/u }).click();
     await stage.drag([-220, -60], [-180, 160]);
-    await expect.poll(async () => (await objects('pen')).map(({ id }) => id)).not.toContain(stroke.id);
+    // La gomme par touches enlève le milieu : deux morceaux d’un même dessin remplacent le trait.
+    const rest = async () => (await objects('pen')).filter(({ opacity }) => (opacity ?? 1) === 1).sort((a, b) => a.x - b.x);
+    await expect.poll(async () => (await rest()).length).toBe(2);
+    const [left, right] = await rest();
+    expect([left.id, right.id]).not.toContain(stroke.id);
+    expect(left.groupId).toBe(right.groupId);
+    expect(left.x + left.w).toBeLessThan(right.x);
     await guest.keyboard.press('Control+z');
-    await expect.poll(async () => (await objects('pen')).find(({ id }) => id === stroke.id)).toEqual(stroke);
+    await expect.poll(rest).toEqual([stroke]);
+    await bar.getByRole('button', { name: /^Réglages de la gomme/u }).click();
+    await button(guest.getByRole('dialog', { name: 'Réglages de la gomme', exact: true }), 'Trait entier').click();
+    await guest.keyboard.press('Escape');
+    await stage.drag([-220, -60], [-180, 160]);
+    await expect.poll(rest).toEqual([]);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(rest).toEqual([stroke]);
+    // Les traits d’une même séance forment un seul croquis.
+    await button(bar, 'Crayon').click();
+    await stage.drag([-300, 200], [-200, 200]);
+    await stage.drag([-300, 230], [-200, 230]);
+    const drawn = async () => (await objects('pen')).filter(({ y, groupId }) => y > 150 && groupId);
+    await expect.poll(async () => (await drawn()).length).toBe(2);
+    expect(new Set((await drawn()).map(({ groupId }) => groupId)).size).toBe(1);
     await button(bar, 'Terminer le dessin').click();
     await expect(bar).toHaveCount(0);
     await expect(visitorTool(guest, 'draw')).toBeVisible();
@@ -784,5 +804,21 @@ test('a click in the text of a selected object places the caret, except in a tex
     await expect(guest.locator('.object-bar')).toBeVisible();
     await expect(editor(guest)).toHaveCount(0);
     expect(await words(linked.id)).toBe(linked.text);
+  });
+});
+
+test('a guest cuts a stroke pasted by a member and leaves a mixed group whole', async ({ browser }) => {
+  const pen = (y, extra) => ({ id: newId(), type: 'pen', x: -200, y, w: 400, h: 0, points: [{ x: 0, y: 0 }, { x: 400, y: 0 }], color: '#223344', strokeWidth: 4, ...extra });
+  const groupId = newId();
+  const pasted = pen(-60, { locked: false });
+  const grouped = pen(60, { groupId });
+  const note = { id: newId(), type: 'sticky', x: 260, y: 40, w: 160, h: 160, text: 'Groupé', color: '#fff1a5', groupId };
+  await visit(browser, { objects: [pasted, grouped, note] }, async ({ guest, objects, stage }) => {
+    await visitorTool(guest, 'draw').click();
+    await guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true }).getByRole('button', { name: 'Gomme', exact: true }).click();
+    await stage.drag([0, -90], [0, 90]);
+    await expect.poll(async () => (await objects('pen')).length).toBe(3);
+    expect((await objects('pen')).find(({ id }) => id === grouped.id)).toMatchObject({ w: 400, groupId });
+    await expect(guest.getByText('Un trait d’une zone fermée ou d’un groupe mixte ne se coupe pas. Choisissez « Trait entier » pour l’effacer.', { exact: true })).toBeVisible();
   });
 });
