@@ -8,6 +8,13 @@ const layoutFields = new Set(['x', 'y', 'w', 'h', 'frameParentId']);
 const isLayout = ({ patch, expectedFrameLayout, ...operation }) => Object.keys(operation).length === 3 && Boolean(expectedFrameLayout)
   && Object.keys(expectedFrameLayout).length === 3 && Object.keys(patch).every(field => layoutFields.has(field));
 
+// Une liaison attachée à une cellule garde ses bouts et ses côtés dans quatre points, puis ses deux cellules : elle suit le rang qui se déplace.
+const isRelink = ({ patch, expectedFrameLayout, ...operation }) => Array.isArray(patch.points) && [2, 4, 6].includes(patch.points.length)
+  && isLayout({ ...operation, expectedFrameLayout, patch: Object.fromEntries(Object.entries(patch).filter(([field]) => field !== 'points')) });
+
+/** Liaisons de ce lot dont la cellule change avec les rangs du tableau. Le serveur vérifie ensuite qu’elles y sont attachées. */
+export const relinksOf = operations => operations.filter(operation => operation.kind === 'update' && operation.expectedFrameLayout && operation.patch.points !== undefined);
+
 /** Écriture d’un tableau que ce lot réunit à la place des objets posés dessus. Le serveur vérifie ensuite qu’il s’agit bien d’un tableau. */
 export function tableWriteOf(operations) {
   return operations.find(operation => operation.kind === 'update' && operation.expectedFrameLayout === undefined);
@@ -47,7 +54,7 @@ export function areaBatchOperations(input) {
       throw invalid('Une action de zone ne peut créer qu’une zone.');
     }
     if (operation.kind === 'update') {
-      if (item === table ? Object.keys(operation.patch).some(field => !tableWriteFields.has(field)) : !isLayout(operation)) throw invalid('Une action de zone modifie seulement la position, la taille et le rattachement.');
+      if (item === table ? Object.keys(operation.patch).some(field => !tableWriteFields.has(field)) : !isLayout(operation) && !(table && isRelink(operation))) throw invalid('Une action de zone modifie seulement la position, la taille et le rattachement.');
     }
     return operation;
   });
