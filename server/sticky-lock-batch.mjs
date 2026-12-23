@@ -1,3 +1,4 @@
+import { centeredOnCanvas } from './canvas-area.mjs';
 import { identifier, invalid, requireRecord } from './validation.mjs';
 
 export const stickyLockBatchLimit = 32;
@@ -7,7 +8,7 @@ export function isSelectionLockTarget(object, bounds) {
     && object.groupId == null && !Object.hasOwn(object, 'mindMapParentId')
     && object.prototypeTargetId == null && object.prototypeBranch == null && object.prototypeControl == null
     && object.opacity !== 0 && object.w > 0 && object.h > 0
-    && (!bounds || Math.abs(object.x + object.w / 2) <= bounds.width / 2 && Math.abs(object.y + object.h / 2) <= bounds.height / 2);
+    && centeredOnCanvas(bounds, object);
 }
 
 export function stickyLockBatchInput(input) {

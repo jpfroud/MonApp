@@ -1,3 +1,5 @@
+import { fitsOnCanvas } from './canvas-area.mjs';
+
 export const imageSizeBatchType = 'op-batch-image-size';
 
 export function isImageSizeTarget(object) {
@@ -6,9 +8,8 @@ export function isImageSizeTarget(object) {
     && /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/iu.test(object.url) && object.w > 0 && object.h > 0;
 }
 
-export function imageSizeWithinCanvas({ x, y, w, h }, limits) {
-  return !limits || x >= -limits.width / 2 && y >= -limits.height / 2
-    && x + w <= limits.width / 2 && y + h <= limits.height / 2;
+export function imageSizeWithinCanvas(image, limits) {
+  return fitsOnCanvas(limits, image);
 }
 
 export function proportionalImageSize(w, h, nextW, nextH) {

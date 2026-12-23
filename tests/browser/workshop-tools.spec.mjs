@@ -33,7 +33,7 @@ test('D toggles the member pen with canvas focus and honors the active workshop'
     await grantByApi(page, board.id, email, 'editor');
     await open(editor, board.id);
     const canvas = editor.getByTestId('board-canvas');
-    const pen = button(editor, 'Dessiner (P)');
+    const pen = button(editor, 'Dessiner (D)');
     // La barre de dessin remplace les outils du tableau tant que le crayon est armé.
     const ink = button(drawBar(editor), 'Crayon');
     const selection = button(editor, 'Sélection (V)');
@@ -112,7 +112,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await expect.poll(tools).toMatchObject({ version: expect.any(Number), active: false, hidden: ['icons', 'images', 'drawing'] });
     expect(await read('shapeTools')).toEqual({ version: expect.any(Number), active: false, images: false, drawing: false, shapes: true });
     const { version } = await tools();
-    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
+    await expect(button(editor, 'Dessiner (D)')).toBeVisible();
 
     const canvas = editor.getByTestId('board-canvas');
     await canvas.focus();
@@ -126,7 +126,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     const activate = await page.request.patch(`${path}/workshop/tools`, { headers: { 'X-MonApp-Account': user.id },
       data: { draftScope: before.draftScope, expectedVersion: version, active: true, images: false, drawing: false } });
     expect(activate.status()).toBe(200);
-    await expect(button(editor, 'Dessiner (P)')).toHaveCount(0);
+    await expect(button(editor, 'Dessiner (D)')).toHaveCount(0);
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await editor.mouse.up();
     await canvas.focus();
@@ -179,7 +179,7 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
     await expect.poll(tools).toMatchObject({ active: false, hidden: ['icons', 'drawing'] });
     expect(patches).toHaveLength(2);
     await openFacilitation(page, 'Outils des participants');
-    await expect(button(editor, 'Dessiner (P)')).toBeVisible();
+    await expect(button(editor, 'Dessiner (D)')).toBeVisible();
     await expect(check(form, 'Dessiner')).not.toBeChecked();
     await armTool(editor, 'p');
     await editor.mouse.move(start.x, start.y);
