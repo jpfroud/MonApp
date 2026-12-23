@@ -200,6 +200,10 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   const name = await addFrom(page, at(0, 0));
   await expect(name).toBeFocused();
   await expect(name).toHaveValue('Parcours client');
+  // La fenêtre montre ce que l’on garde avant de l’enregistrer.
+  const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
+  await expect(preview).toBeVisible();
+  expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
   await page.keyboard.press('Enter');
   await expect(naming(page)).toHaveCount(0);
   await expect(page.getByText('« Parcours client » est dans votre bibliothèque.', { exact: true })).toBeVisible();
@@ -1030,6 +1034,22 @@ test.describe('quand le réseau tombe', () => {
     expect(others).toEqual([]);
     const { scene } = await (await page.request.get(`/api/content-library/${id}`, { headers: await headersOf(page) })).json();
     expect(scene.objects.map(({ text }) => text)).toEqual(['Décision']);
+  });
+
+  test('l’aperçu suit ce que le plan masque pendant que la fenêtre est ouverte', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const area = { id: randomUUID(), type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Décision' };
+    const secret = note('Montant réservé', { frameParentId: area.id });
+    const board = await plannedBoard(page, [area, secret], [secret]);
+    await open(page, board.id);
+    await addAll(page);
+    const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
+    await expect(preview).toBeVisible();
+    expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.01);
+    await board.cover('hide', secret);
+    await expect(naming(page).getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
+    await expect(preview).toBeVisible();
+    await expect.poll(() => share(preview, [0xff, 0xf2, 0xa8])).toBeLessThan(0.001);
   });
 
   test('renoncer à l’enregistrement ne laisse rien dans la bibliothèque, même après une réponse perdue', async ({ page }) => {

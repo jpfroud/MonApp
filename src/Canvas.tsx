@@ -4405,7 +4405,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /**
    * Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. Sans place libre dans la vue, un objet posé sans viser
-   * (`elsewhere`) se trouve plus loin : la vue y va.
+   * (`elsewhere`) se trouve plus loin, ou dépasse d’elle : la vue le montre en entier.
    */
   function approachPlaced(target: FrameBounds, elsewhere = false) {
     if (viewport.current.zoom >= farZoom) {
@@ -4413,7 +4413,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const camera = centeredView(target, readableZoom);
-    if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
+    if (camera && (camera.zoom > viewport.current.zoom || elsewhere && !inside(shownArea(), target))) setCamera(camera, 'command');
   }
 
   /** Vue centrée sur un cadre, sans dépasser `limit` ni couper ce qui tient dans la surface libre. */
@@ -6198,7 +6198,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, whole, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6226,7 +6226,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h }, corner !== aligned);
+      approachPlaced({ ...corner, w, h }, corner !== aligned || Boolean(whole && !position && (w > shownArea().w || h > shownArea().h)));
     } else initialViewEstablished.current = viewed;
   }
 

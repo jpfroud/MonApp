@@ -22,6 +22,21 @@
 - Une zone neuve se réduit à 60 % de la vue sur un canevas borné ; une grille neuve garde 420 px de large.
 - Le guide attend la fin du minuteur pour s’ouvrir seul ; l’Aide l’ouvre toujours. Écarté : ne jamais l’ouvrir sur un tableau déjà rempli.
 
+## Comparaison d’usage, seconde partie
+
+Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de poids 2 et trois vidéos point par point : [usage-compare.md](../../../docs/project/usage-compare.md).
+
+- Corrigé : pose d’un grand contenu montrée en entier (`src/Canvas.tsx`, `whole`), zone trop petite évitée (`src/unaimed-place.ts`), aperçu à l’enregistrement (`src/content-library/SaveToLibrary.tsx`), titres des modèles (`server/templates/`), en-tête du tableau dynamique, liens de l’accueil.
+- Relecture, `enterprise-reviewer`, en lecture seule : rien de bloquant. Trois importants corrigés, avec un essai chacun : grande zone encore recouverte quand la vue est dedans, vue trop éloignée qui ne s’écartait pas davantage, aperçu figé quand le plan masque un objet. Mineurs laissés : boutons d’en-tête d’un tableau dynamique sous 24 px quand on dézoome ; débordement horizontal des modèles non contrôlé par un essai.
+
+**Décisions prises en autonomie, seconde partie.**
+
+- La quatrième préversion corrigeait aussi la vue d’un grand modèle. Un seul mécanisme est gardé, celui qui couvre la bibliothèque et les vues sous 30 % ; les essais des deux restent.
+- La vue s’écarte seulement pour un modèle ou un contenu de bibliothèque posé sans viser et plus grand qu’elle. Écarté : le faire pour tout ajout, ce qui bougerait la vue pour un seul objet.
+- Le texte perdu au rechargement et celui du visiteur ne sont pas corrigés ici : ils touchent au direct et demandent un lot.
+
+**Essais, seconde partie.** `templates` et `content-library` sous les trois moteurs : 155 réussis, 1 échec WebKit (« les gestes faits sur un contenu se rétablissent après lui »), réussi trois fois sur trois à part ; cause non établie. Douze autres parcours touchés, trois moteurs : 276 réussis, 3 ignorés, aucun échec. Après fusion de la quatrième préversion : `templates`, `touch-tools` et `dynamic-table`, 105 réussis ; suite produit, 3 304 essais, 3 236 réussis, 67 ignorés, 1 échec de durée dans `styled-paste`, réussi trois fois sur trois à part. Suite navigateur complète et réseau lent non rejoués.
+
 ## Seconde relecture de sécurité
 
 Faite le 23 décembre 2026, avant le reste du lot, sur les corrections que personne n’avait relues. Cinq relectures courtes, puis une sur les corrections elles-mêmes. Aucun texte privé lisible avant sa révélation, aucune exécution de code trouvée.

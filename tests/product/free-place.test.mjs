@@ -85,6 +85,17 @@ test('un import évite zones et tableaux, même plus grands que la vue ; un autr
   assert.ok(!overlaps(held, table) && held.x >= -1000 && held.y >= -1000 && held.x <= 900 && held.y <= 900);
 });
 
+test('un contenu plus grand qu’une zone se pose à côté d’elle au lieu de la cacher', () => {
+  const zone = { id: 'z', type: 'frame', text: 'Zone', ...box(-170, -130, 340, 260) };
+  const wide = box(-360, -170, 720, 340);
+  assert.ok(!overlaps({ ...wide, ...unaimedPlace([zone], wide, { view: box(-400, -400, 800, 800) }) }, zone));
+  assert.deepEqual(unaimedPlace([zone], box(-50, -50), {}), { x: -50, y: -50 });
+  // Même quand la vue se trouve tout entière dans la zone.
+  assert.ok(!overlaps({ ...wide, ...unaimedPlace([zone], wide, { view: box(-100, -100, 200, 200) }) }, zone));
+  // La zone d’atelier imposée contient forcément l’ajout, même trop grand pour elle.
+  assert.deepEqual(unaimedPlace([zone], wide, { limit: zone }), unaimedPlace([], wide, { limit: zone, view: undefined }));
+});
+
 test('un lot ramené dans le canevas se pose quand même à la place trouvée', () => {
   const limit = box(0, 0, 2000, 900);
   const scene = [{ id: 'p', type: 'rect', text: '', ...box(1300, 100, 700, 700) }];
