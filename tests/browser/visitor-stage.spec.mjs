@@ -57,7 +57,7 @@ test('a guest follows the presentation without touching the board, leaves it and
   await session(browser, async ({ guest, host, board, areas }) => {
     const stage = await canvasStage(guest);
     await host.present();
-    await expect(invitation(guest)).toContainText('Lou Atelier présente les zones.');
+    await expect(invitation(guest)).toContainText('Lou Atelier présente ce tableau.');
     await button(guest, 'Rejoindre la présentation').click();
     await expect(guest.getByText('Zone 1 sur 2 · Contexte')).toBeAttached();
     await expect(guest.locator('.board-header')).toBeHidden();
@@ -141,14 +141,33 @@ test('a reading link gets the timer and the step presented, and is told neither 
     await expect(invitation(guest)).toContainText('Une présentation est en cours.');
     await button(guest, 'Rejoindre la présentation').click();
     await expect(guest.getByText('Zone 1 sur 2 · Contexte')).toBeAttached();
-    const plan = await planBoard(board.owner, board.boardId, [areas[1]]);
+    // Le plan commencé pendant la présentation remplace aussitôt l’ordre des zones.
+    const plan = await planBoard(board.owner, board.boardId, areas);
+    await expect(guest.getByText('Étape 1 sur 2 · Contexte')).toBeAttached();
     await plan.cover('hide', areas[1]);
     await host.command('frame', { frameId: areas[1].id });
-    await expect(guest.getByText('Zone 2 sur 2 · Étape masquée')).toBeAttached();
+    await expect(guest.getByText('Étape 2 sur 2 · Étape masquée')).toBeAttached();
     expect(await guest.content()).not.toMatch(/Lou Atelier|Décision|Budget/u);
     await plan.cover('reveal', areas[1]);
-    await expect(guest.getByText('Zone 2 sur 2 · Décision')).toBeAttached();
+    await expect(guest.getByText('Étape 2 sur 2 · Décision')).toBeAttached();
   }, { role: 'read' });
+});
+
+test('a guest follows the steps of the plan, and a hidden one stays unnamed', async ({ browser }) => {
+  for (const role of ['contribute', 'read']) await session(browser, async ({ guest, host, board, areas }) => {
+    const { objects } = await board.scene();
+    const budget = objects.find(({ type }) => type === 'sticky');
+    const plan = await planBoard(board.owner, board.boardId, [budget, areas[0]]);
+    await host.present();
+    await button(guest, 'Rejoindre la présentation').click();
+    await expect(guest.getByText('Étape 1 sur 2 · Budget 2027')).toBeAttached();
+    await host.command('frame', { frameId: areas[0].id });
+    await expect(guest.getByText('Étape 2 sur 2 · Contexte')).toBeAttached();
+    await plan.cover('hide', budget);
+    await host.command('frame', { frameId: budget.id });
+    await expect(guest.getByText('Étape 1 sur 2 · Étape masquée')).toBeAttached();
+    await expect(guest.getByText('Budget 2027')).toHaveCount(0);
+  }, { role });
 });
 
 test('a private round ends the presentation, and a vote opened meanwhile welcomes who arrives', async ({ browser }) => {

@@ -110,7 +110,9 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       expect(previewCenter.y).toBeCloseTo(center.y, 3);
       expect(writes).toHaveLength(0);
       expect((await readScene()).revision).toBe(baseRevision);
-      expect((await paint(owner)).angle).toBe(0);
+      // L’autre personne voit la forme tourner pendant le geste, sans qu’il s’enregistre.
+      await expect.poll(async () => Math.abs((await paint(owner)).angle - previewAngle)).toBeLessThan(0.5);
+      expect((await readScene()).revision).toBe(baseRevision);
       await page.screenshot({ path: testInfo.outputPath('apercu-rotation-poignee.png') });
 
       await page.evaluate(() => { window.__shapeRotationPointer.samples = []; });
@@ -136,9 +138,11 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       await expect.poll(async () => (await readScene()).objects[0]).toEqual(shape);
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
       await drag(-36);
+      await expect.poll(async () => Math.abs((await paint(owner)).angle + 36)).toBeLessThan(1);
       await page.keyboard.press('Escape');
       await page.mouse.up();
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
+      await expect.poll(async () => (await paint(owner)).angle).toBe(0);
       await expect(toolbar).toBeVisible();
       await expectCommand(true);
       expect((await readScene()).revision).toBe(baseRevision + 2);
@@ -148,6 +152,7 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       await grantByApi(owner, board.id, editorEmail, 'viewer');
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
       await page.mouse.up();
+      await expect.poll(async () => (await paint(owner)).angle).toBe(0);
       await expect(toolbar).toHaveCount(0);
       await expectCommand(false);
       expect((await readScene()).revision).toBe(baseRevision + 2);

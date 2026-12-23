@@ -1,3 +1,5 @@
+import type { MotionFrame } from './motions/object-motions';
+import type { MotionControl } from './motions/use-object-motions';
 import type { TypingControl, TypingFrame } from './typing/typing-previews';
 import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
@@ -57,7 +59,11 @@ export type LineArrow = 'none' | 'arrow';
 export type LineTip = 'triangle' | 'open-triangle' | 'circle' | 'diamond' | 'bar';
 /** Silhouette ajoutée à une forme simple : voir `server/drawing-looks.mjs`. */
 export type Figure = 'cylinder' | 'cloud' | 'bubble-round-left' | 'bubble-round-right' | 'bubble-square-left' | 'bubble-square-right'
-  | 'bubble-thought-left' | 'bubble-thought-right';
+  | 'bubble-thought-left' | 'bubble-thought-right'
+  | 'terminator' | 'document' | 'documents' | 'internal-storage' | 'subprocess' | 'manual-operation' | 'manual-input' | 'display' | 'off-page' | 'delay'
+  | 'or' | 'junction' | 'merge' | 'sort' | 'collate' | 'stored-data' | 'direct-data' | 'brackets' | 'braces'
+  | 'arrow-left' | 'arrow-up' | 'arrow-down' | 'arrow-both' | 'arrow-up-down' | 'arrow-turn' | 'arrow-return' | 'arrow-tag'
+  | 'ribbon' | 'banner-wave' | 'banner-notched';
 /** Réglages d’une liaison qu’un `null` rend à leur valeur d’origine. */
 export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null };
 /** Forme choisie à l’écran : une forme enregistrée, ou une silhouette. */
@@ -136,6 +142,8 @@ export interface SharedPresentation {
   canControl?: true;
   canvas?: true;
   veiled?: true;
+  /** Suit les étapes du plan, qui ne sont pas toutes des zones. */
+  plan?: true;
   veilSupported?: true;
   commentsSupported?: true;
   commentsAvailable?: true;
@@ -512,6 +520,7 @@ export interface Snapshot {
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
   presentationOutlineFrameVeil?: boolean;
+  presentationPlan?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;
@@ -586,7 +595,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; objectMotions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
@@ -632,6 +641,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
   | ({ type: 'typing' } & TypingFrame)
+  | ({ type: 'object-motions' } & MotionFrame)
   | { type: 'room-chat-changed' }
   | { type: 'comment'; comment: Comment }
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
@@ -856,6 +866,8 @@ export interface CanvasProps {
   cursorOverlay?: CursorOverlay;
   /** Textes en cours de frappe : ceux des autres, peints sans toucher aux objets, et le sien, annoncé aux autres. */
   typing?: TypingControl;
+  /** Objets en cours de déplacement : ceux des autres, peints sans toucher au tableau, et les siens, annoncés aux autres. */
+  motions?: MotionControl;
   canEdit: boolean;
   workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
   brushPresets: Pick<BrushPresets, 'pen' | 'highlight'>;

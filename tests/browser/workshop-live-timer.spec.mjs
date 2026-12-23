@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, marimba, openFacilitation, playedNotes, recordNotes, registerByApi, setTimerDuration } from './support.mjs';
+import { createBoardByApi, grantByApi, marimba, openFacilitation, playedNotes, presentTogether, recordNotes, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
@@ -72,7 +72,7 @@ test('a reading member follows the board timer in a common presentation without 
     // La fenêtre se referme d’elle-même : le compte à rebours prend le relais dans la barre du haut.
     await expect(workshop(page)).toHaveCount(0);
 
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(frames[0].id);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(frames[0].id);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { armTool, grantByApi, presentTogether, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -29,7 +29,7 @@ test('the audience can edit or leave a live canvas interlude before the new host
     const url = `/?board=${board.id}`;
     await Promise.all([page, editor, viewer].map(view => view.goto(url)));
     for (const view of [page, editor, viewer]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     await expect(currentFrame(page)).toHaveValue(frames[0].id);
     await button(editor, 'Rejoindre la présentation').click();
     await button(viewer, 'Rejoindre la présentation').click();
@@ -84,7 +84,7 @@ test('the audience can edit or leave a live canvas interlude before the new host
     await button(editor, 'Zone suivante').click();
     await expect(currentFrame(page)).toHaveValue(frames[2].id);
     await expect(currentFrame(viewer)).toHaveCount(0);
-    await button(editor, 'Arrêter la présentation commune').click();
+    await button(editor, 'Terminer la présentation').click();
     for (const view of [page, editor, viewer]) await expect(controls(view)).toHaveCount(0);
     await expect(button(viewer, 'Rejoindre la présentation')).toHaveCount(0);
   } finally {
