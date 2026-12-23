@@ -160,8 +160,19 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   }, [panel, open, locked]);
   useLayoutEffect(() => {
     if (!request) return;
-    setPanel({ owner, kind, locked, id: request.id, keyboard: true });
-    request.done();
+    let frame = 0, waits = 0;
+    const answer = () => {
+      // La barre d’un objet qu’on vient de choisir reste cachée jusqu’à sa mise en place : elle ne prendrait pas le clavier.
+      if (waits < 30 && bar.current && getComputedStyle(bar.current).visibility === 'hidden') {
+        waits += 1;
+        frame = requestAnimationFrame(answer);
+        return;
+      }
+      setPanel({ owner, kind, locked, id: request.id, keyboard: true });
+      request.done();
+    };
+    answer();
+    return () => cancelAnimationFrame(frame);
   }, [request, owner, kind, locked]);
 
   useEffect(() => {

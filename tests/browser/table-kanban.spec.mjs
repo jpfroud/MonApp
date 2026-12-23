@@ -338,7 +338,12 @@ test('adds a card from an existing Kanban column without changing the saved grid
     await expect(card(column(read, 'Terminé'), 'Nouvelle carte (ligne 23)')).toBeVisible();
     const expectedRows = sourceRows.map((row, index) => index === 3 ? [row[0], row[1], 'Équipe conservée', row[3]] : row);
     const published = serializeTableText([...expectedRows, ['Nouvelle carte', 'Terminé', '', ''], ['', '', '', '']]);
-    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published }] });
+    // Les deux lignes ajoutées agrandissent le tableau, dans la même écriture que leur contenu.
+    await expect.poll(f.snapshot).toEqual({ revision: 1, objects: [{ ...f.object, text: published, h: expect.any(Number), points: expect.any(Array) }] });
+    const [{ h, points }] = (await f.snapshot()).objects;
+    expect(h).toBeGreaterThan(f.object.h);
+    expect(points.map(({ x }) => Math.floor(x / 256))).toEqual(Array.from({ length: expectedRows.length + 2 }, (_, row) => 9100 + row));
+    expect(points.reduce((sum, { y }) => sum + y, 0)).toBe(h);
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]).toMatchObject({ expectedText: f.object.text, expectedTableFields: initialFields });
     const persistedFields = await f.readFields();
@@ -348,7 +353,7 @@ test('adds a card from an existing Kanban column without changing the saved grid
     expect(persistedFields.rowLayout.edges).toEqual(f.rowLayout.edges);
 
     await button(page, 'Annuler (Ctrl+Z)').click();
-    await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [f.object] });
+    await expect.poll(f.snapshot).toEqual({ revision: 2, objects: [{ ...f.object, points: [] }] });
     expect(await f.readFields()).toEqual(initialFields);
   } finally { await context.close(); }
 });

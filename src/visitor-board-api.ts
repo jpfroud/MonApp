@@ -86,6 +86,8 @@ export interface VisitorSnapshot {
     noteComments?: true;
     /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
     edits?: { writable: boolean; appearance: boolean;
+      /** Bords du tableau blanc ; absents, il n’en a pas. */
+      canvasBounds?: { width: number; height: number };
       objects: [id: string, createdRevision: number][]; linkedTexts?: string[]; history: Record<VisitorNoteHistoryAction, string | null> };
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };

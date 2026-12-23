@@ -81,7 +81,7 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     async function verifyCopy(receipt, originalText) {
       const scene = await readBoard();
       const copy = scene.objects.find(({ id }) => id === receipt.objectId);
-      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + 28, y: source.y + 28, text: originalText, locked: false });
+      expect(copy).toEqual({ ...source, id: receipt.objectId, x: source.x + source.w + 28, y: source.y, text: originalText, locked: false });
       expect(await readFields(page, owner, copy.id)).toEqual({ generation: receipt.generation, fields, rowLayout });
       const formats = (await archive()).tableTextFormats;
       expect(formats.find(entry => entry.objectId === copy.id)?.format).toEqual(format);
@@ -252,7 +252,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
     expect(observed).toHaveLength(2);
     const copied = await readBoard();
     for (const [index, item] of created.objects.entries()) {
-      const expectedCopy = { ...grids[index], id: item.objectId, x: grids[index].x + 28, y: grids[index].y + 28, locked: false };
+      const expectedCopy = { ...grids[index], id: item.objectId, x: grids[index].x + 838, y: grids[index].y, locked: false };
       expect(copied.objects.find(object => object.id === item.objectId)).toEqual(expectedCopy);
       expect(await json(page.request.get(path + '/table-fields/' + item.objectId, { headers: {
         'X-MonApp-Account': owner.id, 'X-MonApp-Table-Relations': '1',

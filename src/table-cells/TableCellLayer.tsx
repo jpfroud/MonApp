@@ -4,6 +4,8 @@ import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, ty
 import { previewTable, settleTable } from '../table-size';
 import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
+import { cellFontFamily } from '../table-cell-format';
+import { toggleCellMark } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
@@ -223,6 +225,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       }
       return;
     }
+    const mark = (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey ? ({ b: 'bold', i: 'italic', u: 'underline' } as const)[key.toLowerCase()] : undefined;
+    if (mark) {
+      event.preventDefault();
+      if (!event.repeat) editSame(current => toggleCellMark(current, selection, mark), save());
+      return;
+    }
     if (selection.chosen && !several && (key === 'Enter' || key === 'F2') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       event.currentTarget.setSelectionRange(cell.text.length, cell.text.length);
@@ -312,8 +320,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       }}
       onDoubleClick={event => event.stopPropagation()}
       style={{ left: inner.x, top: inner.y, width: inner.width, height: inner.height,
-        color: object.textColor ?? ink, fontFamily, fontSize: cell.font, fontStyle: object.fontStyle,
-        fontWeight: object.fontWeight === 'bold' ? 700 : cell.row === 0 ? 675 : 500, textAlign: object.textAlign ?? 'left' }}/>
+        color: cell.look.color ?? ink, fontFamily: cellFontFamily(cell.look, fontFamily), fontSize: cell.font, fontStyle: cell.look.italic ? 'italic' : 'normal',
+        fontWeight: cell.look.weight, textAlign: cell.look.align,
+        textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined}
       style={{ left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
   </div>;
