@@ -229,10 +229,16 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await canvas.focus();
     await editor.keyboard.press('r');
     await editor.keyboard.press('l');
-    await editor.keyboard.down('c');
+    await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
+    // Sans connecteur à tenir, C ne sert plus qu’au mode commentaire.
+    for (const armed of ['true', 'false']) {
+      await editor.keyboard.down('c');
+      await expect(button(editor, 'Commentaire (C)')).toHaveAttribute('aria-pressed', armed);
+      await editor.keyboard.up('c');
+      await expect(button(editor, 'Commentaire (C)')).toHaveAttribute('aria-pressed', armed);
+    }
     await expect(button(editor, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
     await expect(canvas).toHaveCSS('cursor', 'default');
-    await editor.keyboard.up('c');
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
     await canvas.press('Control+Alt+KeyL');

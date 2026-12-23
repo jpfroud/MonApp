@@ -505,18 +505,19 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['partage', 'presentation'],
     },
     {
-      id: 'commentaires', title: 'Commentaires et discussion', icon: 'comment', also: 'chat message conversation répondre mention notification prévenir activité résoudre fil arobase',
-      summary: 'Discutez à propos d’un objet sans écrire dessus.',
+      id: 'commentaires', title: 'Commentaires et discussion', icon: 'comment', also: 'chat message conversation répondre mention notification prévenir activité résoudre fil arobase bulle repère pastille épingle',
+      summary: 'Discutez à propos d’un objet ou d’un endroit du tableau, sans écrire dessus.',
       parts: [
         { title: 'Commenter', lines: [
-          'Sélectionnez un objet, ouvrez « Commentaires », écrivez, puis « Publier ». Une bulle reste accrochée à l’objet.',
-          'Sans sélection, ou avec plusieurs objets, le commentaire porte sur tout le tableau.',
+          '« Commentaire », à gauche, ou `C` sans rien de sélectionné : cliquez un objet ou un endroit vide, écrivez, puis `Entrée`. Une pastille reste là.',
+          'La pastille suit son objet, ou garde sa place dans le vide. Glissez-la pour déplacer toute la conversation.',
+          'Vous pouvez aussi écrire en bas de « Commentaires » : sur l’objet sélectionné, sinon au centre de la vue.',
           'Tapez @, puis choisissez la personne dans la liste : elle est prévenue dans « Activité ».',
         ] },
         { title: 'Suivre les échanges', lines: [
-          'Un clic sur une bulle ouvre « Commentaires » à la discussion de cet objet.',
-          '« Résoudre » ferme un fil et retire sa bulle, « Rouvrir » la ramène. Un commentateur ne ferme que les fils qu’il a ouverts.',
-          '« Suivre le fil » vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
+          'Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.',
+          'La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.',
+          'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
           '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
         ] },
         { title: 'Parler à tout le monde', lines: [
@@ -651,7 +652,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
           '« Plan de présentation », en haut, montre les étapes. Glissez-en une pour changer l’ordre, cliquez-la pour y amener la vue.',
           'Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation.',
-          'L’œil cache une étape à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
+          'L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
         ] },
         { title: 'Préparer les zones', lines: [
           '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
@@ -763,7 +764,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le bouton …, au bout de la barre de l’objet, remplace le clic droit.',
         ] },
         { title: 'Les commandes', lines: [
-          'En bas : « Post-it », « Dessiner », « Photo », « Texte » et les formes. « Plus d’outils » contient le reste.',
+          'En bas : « Post-it », « Dessiner », « Photo », « Texte » et « Commentaire ». « Plus d’outils » contient le reste.',
           '« Post-it » en pose un, prêt à écrire. Un appui long sur ce bouton propose les couleurs et les formats.',
           '« Photo » prend une photo ou en choisit une, et la pose sur le tableau.',
           '« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.',
