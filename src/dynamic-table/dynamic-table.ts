@@ -1,0 +1,143 @@
+import type { BoardObject } from '../model';
+import { numericCell, parseTableText, serializeTableText, tableRowLimit, type TableRows } from '../table.ts';
+import type { TableContentChange } from '../table-structure';
+import { emptyTableStyle, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableStyle } from '../table-style.ts';
+import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } from './dynamic-table-style.ts';
+
+export const kindLabels: Record<ColumnKind, string> = { text: 'Texte', choice: 'Choix', check: 'Case à cocher', date: 'Date', person: 'Personne' };
+export const checkedCell = '☑';
+const columnWidth = 240, rowHeight = 56, startRows = 5;
+
+export const dynamicStyleOf = (table: Pick<BoardObject, 'type' | 'points'> | undefined): DynamicStyle | undefined =>
+  table?.type === 'table' && table.points?.length ? readTableStyle(table.points).dynamic : undefined;
+
+export type TableStart = 'tasks' | 'decisions' | 'ideas' | 'blank' | 'skip';
+interface Template { name: string; heads: string[]; columns: (DynamicColumn | undefined)[]; group?: number }
+const templates: Record<TableStart, Template> = {
+  tasks: { name: 'Suivi des tâches', heads: ['Tâche', 'État', 'Responsable', 'Échéance'], columns: [undefined, { kind: 'choice', list: 1 }, { kind: 'person' }, { kind: 'date' }], group: 1 },
+  decisions: { name: 'Décisions', heads: ['Décision', 'État', 'Décidée par', 'Le'], columns: [undefined, { kind: 'choice', list: 2 }, { kind: 'person' }, { kind: 'date' }], group: 1 },
+  ideas: { name: 'Idées', heads: ['Idée', 'Suite', 'Proposée par', 'Vue ensemble'], columns: [undefined, { kind: 'choice', list: 3 }, { kind: 'person' }, { kind: 'check' }], group: 1 },
+  blank: { name: 'Tableau', heads: ['Nom', 'Détail', 'Note'], columns: [] },
+  skip: { name: 'Tableau', heads: ['Nom'], columns: [] },
+};
+
+const sized = (columns: number) => ({ columns: Array.from({ length: columns }, () => columnWidth), rows: Array.from({ length: startRows + 1 }, () => rowHeight) });
+export const dynamicTableSize = { w: columnWidth * 3, h: rowHeight * (startRows + 1) };
+
+/** Tableau tel qu’il arrive sur le canevas, sa question de départ encore posée. */
+export function newDynamicTable(): Pick<BoardObject, 'text' | 'points' | 'stroke' | 'strokeWidth'> {
+  return { text: serializeTableText([['Nom'], ...Array.from({ length: startRows }, () => [''])]),
+    points: writeTableStyle({ ...emptyTableStyle, dynamic: { name: templates.skip.name, asking: true, columns: [] } }), stroke: '#c9ccd8', strokeWidth: 1 };
+}
+
+export function startDynamicTable(table: BoardObject, rows: TableRows, start: TableStart): TableContentChange | string {
+  const style = readTableStyle(table.points);
+  if (!style.dynamic?.asking) return 'Quelqu’un vient de commencer ce tableau.';
+  const { name, heads, columns, group } = templates[start];
+  // Un contenu arrivé par une page plus ancienne ne s’efface pas : la question disparaît seulement.
+  if (rows[0].length > 1 || rows.some((row, index) => index && row.some(Boolean))) return changeDynamic(table, ({ asking: _, ...rest }) => rest);
+  const { dynamic } = style;
+  return { rows: [heads, ...Array.from({ length: startRows }, () => heads.map(() => ''))],
+    order: { rows: Array.from({ length: startRows + 1 }, (_, row) => row < rows.length ? row : null), columns: heads.map((_, column) => column ? null : 0) },
+    sizes: sized(heads.length),
+    style: { ...emptyTableStyle, dynamic: { name: dynamic.name === templates.skip.name ? name : dynamic.name, columns, ...(group !== undefined && { group }) } } };
+}
+
+function changeDynamic(table: BoardObject, next: (dynamic: DynamicStyle) => DynamicStyle): TableContentChange | string {
+  const style = readTableStyle(table.points);
+  return style.dynamic ? { style: { ...style, dynamic: next(style.dynamic) } } : 'Ce tableau n’est plus dynamique.';
+}
+
+export const renameTable = (table: BoardObject, name: string) => changeDynamic(table, dynamic => ({ ...dynamic, name }));
+
+export function setColumnKind(table: BoardObject, column: number, kind: ColumnKind): TableContentChange | string {
+  return changeDynamic(table, dynamic => {
+    const columns = Array.from({ length: parseTableText(table.text)[0].length }, (_, index) => dynamic.columns[index]);
+    columns[column] = kind === 'text' ? undefined : columns[column]?.kind === kind ? columns[column] : { kind };
+    const { group, ...rest } = dynamic;
+    return { ...rest, columns, ...(group !== undefined && (group !== column || kind === 'choice') && { group }) };
+  });
+}
+
+/** Colonne qui regroupe la vue « Colonnes » : celle qu’on a retenue, sinon la première colonne de choix. */
+export function groupColumn({ group, columns }: DynamicStyle, count: number) {
+  if (group !== undefined && group < count && columns[group]?.kind === 'choice') return group;
+  const found = columns.findIndex((column, index) => index < count && column?.kind === 'choice');
+  return found < 0 ? undefined : found;
+}
+
+/** Ajoute la vue « Colonnes », et une colonne « État » si rien ne permet encore de regrouper. */
+export function addLanes(table: BoardObject, rows: TableRows): TableContentChange | string {
+  const style = readTableStyle(table.points);
+  if (!style.dynamic) return 'Ce tableau n’est plus dynamique.';
+  const found = groupColumn(style.dynamic, rows[0].length);
+  if (found !== undefined) return changeDynamic(table, dynamic => ({ ...dynamic, lanes: true, group: found }));
+  const count = rows[0].length;
+  const order = { rows: rows.map((_, row) => row), columns: insertIndex(count, count) };
+  const next = reorderTableStyle(style, order);
+  const columns = Array.from({ length: count + 1 }, (_, index) => index === count ? { kind: 'choice' as const, list: 1 } : style.dynamic!.columns[index]);
+  return { rows: rows.map((row, index) => [...row, index ? '' : 'État']), order, style: { ...next, dynamic: { ...next.dynamic!, lanes: true, group: count, columns } } };
+}
+
+export const removeLanes = (table: BoardObject) => changeDynamic(table, ({ lanes: _, ...dynamic }) => dynamic);
+
+/** Choix d’une colonne : la liste proposée d’office, puis ce qui est déjà écrit, dans l’ordre des lignes. */
+export function columnChoices(rows: TableRows, column: number, list = 0): string[] {
+  return [...new Set([...choiceLists[list] ?? [], ...rows.slice(1).map(row => row[column]?.trim() ?? '').filter(Boolean)])];
+}
+
+/** Range les lignes d’après une colonne, pour tout le monde. Les cellules vides restent en bas ; l’en-tête ne bouge pas. */
+export function sortRows(table: BoardObject, column: number, direction: 1 | -1): TableContentChange | string {
+  const rows = parseTableText(table.text), style = readTableStyle(table.points);
+  if (style.merges.some(({ rows: spanned }) => spanned > 1)) return 'Défusionnez les lignes de ce tableau avant de le trier.';
+  const order = sortedRows(rows, column, direction, style.dynamic?.columns[column]);
+  if (order.every((from, index) => from === index)) return {};
+  const moved = { rows: order, columns: rows[0].map((_, index) => index) };
+  return { rows: order.map(from => rows[from]), order: moved, style: reorderTableStyle(style, moved) };
+}
+
+function sortedRows(rows: TableRows, column: number, direction: 1 | -1, kind?: DynamicColumn) {
+  const values = rows.map(row => row[column]?.trim() ?? '');
+  const choices = kind?.kind === 'choice' ? columnChoices(rows, column, kind.list) : undefined;
+  const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+  const numbers = values.map(value => numericCell(value));
+  const compare = (first: number, second: number) => choices ? choices.indexOf(values[first]) - choices.indexOf(values[second])
+    : numbers[first] && numbers[second] ? Number(values[first].replace(',', '.')) - Number(values[second].replace(',', '.')) : words.compare(values[first], values[second]);
+  const lines = values.map((_, index) => index).slice(1);
+  return [0, ...lines.filter(index => values[index]).sort((first, second) => direction * compare(first, second) || first - second), ...lines.filter(index => !values[index])];
+}
+
+/** Sens dans lequel une colonne est déjà rangée ; rien si toutes ses valeurs se valent. */
+export function sortDirection(table: BoardObject, column: number): 1 | -1 | undefined {
+  const rows = parseTableText(table.text), kind = dynamicStyleOf(table)?.columns[column];
+  if (new Set(rows.slice(1).map(row => row[column]?.trim()).filter(Boolean)).size < 2) return;
+  return ([1, -1] as const).find(direction => sortedRows(rows, column, direction, kind).every((from, index) => from === index));
+}
+
+/** Une ligne par texte : les lignes vides d’abord, puis de nouvelles en bas. */
+export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly string[]): TableContentChange | string {
+  const style: TableStyle = readTableStyle(table.points);
+  const free = rows.flatMap((row, index) => index && !row.some(cell => cell.trim()) && !style.merges.some(merge => merge.row <= index && index < merge.row + merge.rows) ? [index] : []);
+  const missing = Math.max(0, texts.length - free.length);
+  if (rows.length + missing > tableRowLimit) {
+    const room = free.length + tableRowLimit - rows.length;
+    return room ? `Ce tableau n’a plus que ${room} ligne${room > 1 ? 's' : ''} : déposez moins de post-it.` : `Ce tableau a déjà ses ${tableRowLimit - 1} lignes.`;
+  }
+  const next = [...rows.map(row => [...row]), ...Array.from({ length: missing }, () => rows[0].map(() => ''))];
+  const places = [...free, ...Array.from({ length: missing }, (_, index) => rows.length + index)];
+  texts.forEach((text, index) => { next[places[index]][0] = text; });
+  if (!missing) return { rows: next };
+  const order = { rows: next.map((_, index) => index < rows.length ? index : null), columns: rows[0].map((_, index) => index) };
+  return { rows: next, order, style: reorderTableStyle(style, order) };
+}
+
+/** Ordre de lecture : de haut en bas par rangées, puis de gauche à droite. */
+export function readingOrder<T extends Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>(notes: readonly T[]): T[] {
+  const lines: T[][] = [];
+  for (const note of [...notes].sort((first, second) => first.y - second.y)) {
+    const line = lines[lines.length - 1];
+    if (line && note.y + note.h / 2 < line[0].y + line[0].h) line.push(note);
+    else lines.push([note]);
+  }
+  return lines.flatMap(line => line.sort((first, second) => first.x - second.x));
+}

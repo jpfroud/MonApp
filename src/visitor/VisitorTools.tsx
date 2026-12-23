@@ -173,7 +173,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
       {panel === 'icons' && <IconsPanel place={placeIcon} surface={surface} close={close}/>}
       {panel === 'images' && <ImagesPanel objects={objects} choose={() => { dismiss(); pickImage(); }} take={() => { dismiss(); pickImage(true); }} drop={files => { dismiss(); dropImages(files); }}
         place={placeImage} surface={surface} close={close}/>}
-      {panel === 'tables' && <TablesPanel available={kind => kind !== 'grid' && kind !== 'planner'} place={placeTable} surface={surface} close={close}/>}
+      {panel === 'tables' && <TablesPanel available={kind => kind !== 'grid' && kind !== 'planner' && kind !== 'dynamic'} place={placeTable} surface={surface} close={close}/>}
       {panel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." close={close} groups={[{ actions: [
         { id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>, run: () => { dismiss(); pickImage(); } }] }]}/>}
       {panel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" close={close} groups={[{ actions: overflowed }]}/>}
