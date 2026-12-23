@@ -1,7 +1,8 @@
 import type { BoardObject, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
-import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
+import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
+import { gridMembers } from '../server/grid-area-settle.mjs';
 import { carriedOrder } from './grid-area-order.ts';
 
 export type GridAreaMarker = { version: 1; noteIds: string[] };
@@ -170,13 +171,15 @@ export function gridAreaVisual(plan: GridAreaPlan, objects: ReadonlyMap<string, 
   if (plan.notes.some(note => note.create || note.remove)) return preview;
   for (const { id, expected, next } of plan.areas) {
     if (!expected || !next) continue;
-    const notes = next.noteIds.flatMap(noteId => {
-      const object = objects.get(noteId);
-      return object ? [object] : [];
-    });
-    const { w, h, placements } = layoutGridArea(next, notes);
+    const read = (noteIds: string[]) => noteIds.flatMap(noteId => objects.get(noteId) ?? []);
+    const notes = read(next.noteIds);
+    const { others } = gridMembers([...objects.values()].filter(object => object.frameParentId === id));
+    const frame = { ...next, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
+    const carried = carriedOthers(others, { x: expected.x, below: layoutGridArea(expected, read(expected.noteIds)).below },
+      { x: next.x, below: layoutGridArea(frame, notes).below });
+    const { w, h, placements } = layoutGridArea(frame, notes, carried);
     preview.set(id, { x: next.x, y: next.y, w, h });
-    for (const { id: noteId, x, y } of placements) preview.set(noteId, { x, y });
+    for (const { id: objectId, x, y } of [...placements, ...carried]) preview.set(objectId, { x, y });
   }
   for (const { id, outside } of plan.notes) if (outside) preview.set(id, { x: outside.x, y: outside.y });
   return preview;

@@ -96,6 +96,22 @@ test('a group enters whole or stays out, and follows the area it shares', () => 
   assert.deepEqual(parents(resolveAreaDrag(carried, 100, 0)), {}, 'a group shared with the outside keeps its areas');
 });
 
+test('an area carries its locked content, and takes the locked objects it covers when it grows', () => {
+  const options = { lockedContent: true };
+  const objects = [area('zone', 0, 0, 200, 200), note('inside', 20, 20, { frameParentId: 'zone', locked: true }), note('beside', 220, 20, { locked: true }),
+    area('sealed', 220, 220, 100, 100, { locked: true }), note('kept', 230, 230, { frameParentId: 'sealed', w: 20, h: 20 })];
+  assert.deepEqual(moved(drag(objects, ['zone'], options)), ['inside', 'zone']);
+  // Glissée sur un objet verrouillé, une zone ne le prend pas ; agrandie, si.
+  assert.deepEqual(parents(resolveAreaDrag(drag(objects, ['zone'], options), 210, 0)), {});
+  assert.deepEqual(parents(resizeArea(areaScene(objects, options), objects[0], { x: 0, y: 0, w: 400, h: 400 })), { beside: 'zone', sealed: 'zone' });
+  assert.deepEqual(parents(resizeArea(areaScene(objects, options), objects[0], { x: 0, y: 0, w: 40, h: 40 })), { inside: null });
+  assert.deepEqual(parents(resizeArea(areaScene(objects), objects[0], { x: 0, y: 0, w: 400, h: 400 })), {}, 'un serveur plus ancien les laisse dehors');
+  // Seul un objet verrouillé reste immobile ; un groupe verrouillé qui dépasse retient sa zone.
+  assert.equal(prepareAreaDrag(areaScene(objects, options), ['inside']).error.code, 'frame_layout_locked');
+  const split = [...objects.map(object => object.id === 'inside' ? { ...object, groupId: 'g' } : object), note('out', 900, 0, { groupId: 'g' })];
+  assert.equal(prepareAreaDrag(areaScene(split, options), ['zone']).error.code, 'frame_layout_locked');
+});
+
 test('locks keep free objects in place and block the content of an area', () => {
   const free = [area('zone', 0, 0, 400, 400), note('locked', 20, 20, { locked: true }), note('a', 200, 200)];
   assert.deepEqual(moved(drag(free, ['zone', 'locked'])), ['a', 'zone']);

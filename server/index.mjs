@@ -1483,7 +1483,10 @@ export function createMonAppServer({
         const blocked = live.nativeObjectEditContextBlocked(boardId);
         if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, blocked));
         const { receipt, commit } = store.changeImageCropAction(boardId, user.id, objectId, scope, input, principal, blocked);
-        if (commit) live.publishOperations(boardId, [commit]);
+        if (commit) {
+          const { settled, ...applied } = commit;
+          live.publishOperations(boardId, [applied, ...settled]);
+        }
         return json(response, 200, { receipt });
       }
       case 'object-conversion': {
@@ -2137,8 +2140,8 @@ export function createMonAppServer({
         }
         const input = connectorAttachmentInput(await readJson(request, false, 8192));
         requirePrincipalSession(request, principal);
-        const { receipt, commit } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
-        if (commit) live.publishOperations(boardId, [commit]);
+        const { receipt, commit, settled = [] } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
+        if (commit) live.publishOperations(boardId, [commit, ...settled]);
         return json(response, commit && input.action === 'reattach' ? 201 : 200, { receipt });
       }
       case 'note-clusters':

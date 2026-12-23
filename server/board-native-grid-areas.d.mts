@@ -14,3 +14,4 @@ type ArchiveObject = {
 export function normalizeNativeGridAreas(input: unknown, objects: readonly ArchiveObject[]): NativeGridArea[];
 export function nativeGridAreasFromObjects(objects: readonly ArchiveObject[]): NativeGridArea[];
 export function attachNativeGridAreas<T extends ArchiveObject>(objects: readonly T[], gridAreas: readonly NativeGridArea[]): T[];
+export function gridAreaIds(gridAreas: readonly { objectId: string }[], objects: readonly Pick<ArchiveObject, 'id' | 'frameParentId'>[]): string[];

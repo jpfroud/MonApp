@@ -246,7 +246,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
-          '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement.',
+          '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement. Les post-it se rangent, les autres objets restent dessous.',
+          'Un texte ou une forme lâchés dans une grille se posent sous les post-it, et la zone s’agrandit.',
           'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
           'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
@@ -409,6 +410,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Un objet', lines: [
           'Le cadenas de sa barre le verrouille, un second clic le libère. `Mod` + `Maj` + `L` fait de même.',
+          'Dans une zone, il la suit quand elle se déplace. Une zone que vous agrandissez prend aussi les objets verrouillés qu’elle recouvre.',
           'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
         ] },
         { title: 'Tout un tableau', lines: [
