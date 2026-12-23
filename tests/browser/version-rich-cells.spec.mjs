@@ -123,6 +123,9 @@ test('a private version shows and compares confirmed cell styles, then restores 
   expect(restored.status()).toBe(201);
   const { board: copy } = await restored.json();
   expect(copy.id).not.toBe(board.id);
+  // La page ouvre d’elle-même la copie : une adresse demandée au même moment pouvait se perdre.
+  await expect(page).toHaveURL(url => url.searchParams.get('board') === copy.id);
+  await expect(liveStatus(page)).toContainText('En direct');
   await page.goto(`/?board=${copy.id}#object=${table.id}`);
   await expect(liveStatus(page)).toContainText('En direct');
   await showObjectProperties(page);

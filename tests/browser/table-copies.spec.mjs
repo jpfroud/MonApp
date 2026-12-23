@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, byName, canvas, gridOf, item, olderServer } from './area-board-support.mjs';
-import { chooseContextCommand, createBoardByApi, openAtStartView, withoutGuides } from './support.mjs';
+import { chooseCellCommand, chooseContextCommand, createBoardByApi, openAtStartView, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -243,7 +243,8 @@ test.describe('sur un écran large', () => {
     await expect(page.getByText('Sélectionnez uniquement les grilles autonomes pour les dupliquer ensemble.')).toBeVisible();
     await board.expectContents(rows);
     await page.keyboard.press('Escape');
-    await chooseContextCommand(await board.openMenu({ x: -380, y: 0 }), 'Dupliquer');
+    await board.openMenu({ x: -380, y: 0 });
+    await chooseCellCommand(page, 'Dupliquer');
     await board.expectContents([...rows, ['Tableau', 68, -200, null, complete]]);
   });
 });

@@ -11,9 +11,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 
 const installed = '/opt/pw-browsers/chromium';
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const remove = (...args) => { try { docker(...args); } catch { /* Déjà retiré. */ } };
-const freePort = () => new Promise((resolve, reject) => {
+export const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export const remove = (...args) => { try { docker(...args); } catch { /* Déjà retiré. */ } };
+export const freePort = () => new Promise((resolve, reject) => {
   const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
     const { port } = server.address();
     server.close(() => resolve(port));
@@ -21,12 +21,12 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 // Le serveur ne répond qu'à son adresse publique, que « fetch » ne laisse pas choisir.
-const healthy = (port, host) => new Promise(resolve => {
+export const healthy = (port, host) => new Promise(resolve => {
   request({ host: '127.0.0.1', port, path: '/api/health', headers: { Host: host } }, response => { response.resume(); resolve(response.statusCode === 200); }).on('error', () => resolve(false)).end();
 });
 
 // Un lien visiteur exige une adresse HTTPS : ce relais la fournit devant le conteneur, comme le routeur d'OpenShift.
-async function secureFront(target) {
+export async function secureFront(target) {
   const folder = process.env.MONAPP_OIDC_BROWSER_CERTS;
   if (!folder) throw new Error('Lancer d’abord : eval "$(scripts/agent/tls-certs.sh)"');
   const front = createTlsServer({ key: readFileSync(join(folder, 'server.key')), cert: readFileSync(join(folder, 'server.pem')) }, (incoming, outgoing) => {
@@ -101,7 +101,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
       if (docker('inspect', '--format', '{{.State.Running}}', tag) !== 'true') break;
       await delay(250);
     }
-    const { stdout, stderr } = spawnSync('docker', ['logs', '--tail', '5', tag], { encoding: 'utf8' });
+    const { stdout, stderr } = spawnSync('docker', ['logs', '--tail', '20', tag], { encoding: 'utf8' });
     throw new Error(`Serveur muet : ${(stdout + stderr).trim()}`);
   };
   const call = async (who, method, path, data) => {

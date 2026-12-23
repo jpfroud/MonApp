@@ -8,7 +8,7 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
-## Quatrième préversion : en préparation, commit pas encore choisi
+## Quatrième préversion : `7fd81eda`, 23 décembre 2026
 
 **Lecture de la passe `51322142261` (`f4b14aca`).** Deux rouges sur trois moteurs, deux essais en retard sur un choix du produit, aucun défaut :
 
@@ -44,9 +44,38 @@
 
 **Décisions prises en autonomie.**
 
-- Les brouillons vivent dans `docs/operations/*-preversion-suivante.md`. Le bouton lit les fichiers sans suffixe, qui décrivent `63cd2828` : ils ne bougent pas avant le feu vert. « [à confirmer] » marque ce que seule l’image prouvera.
+- Les brouillons de `docs/operations/*-preversion-suivante.md` ont pris la place des fichiers sans suffixe, que lit le bouton : `63cd2828` est en ligne depuis le 23 décembre, 15 h 12 UTC.
 - Une fois commencé au téléphone, un tableau dynamique garde des colonnes d’au moins 160 : à la largeur de l’écran, quatre colonnes cachaient leurs titres sous leurs commandes. On le parcourt donc de côté.
 - Le nom « Tableau », donné à la naissance, ne sert pas de titre : plusieurs étapes du plan se ressembleraient.
+
+### Dernières corrections avant le gel, 23 décembre
+
+- **Relecture de sécurité des lots 56 et 57** : aucun défaut bloquant, trois à corriger, corrigés. Une invitation collée dans une cellule (menu, Ctrl+V, plage) devient « Tableau Canevif », et « Ajouter un lien » la refuse. La première modification d'une cellule est gardée au rechargement, comme les suivantes. Une commande demandée sur un texte refusé attend sa correction au lieu de toucher le texte de l'autre personne.
+- **Frappe perdue après Gras ou Ctrl+B** : reproduite sans retard réseau, environ une fois sur dix. La cellule repart maintenant du texte qu'elle vient d'envoyer.
+- **Lien visiteur retiré pendant l'ouverture** : la page restait affichée jusqu'à 10 secondes ; elle se ferme aussitôt.
+- **Fin d'un suivi** : la dernière vue reçue pouvait annuler le premier déplacement de la personne libérée.
+- **Passe 51361692274** : les autres rouges venaient d'essais qui cherchaient encore « Grille » ou l'ancien menu des espaces, et des pannes connues de Firefox. `new-area-table-typing:202` (Firefox, une fois) ne s'est pas reproduit en douze passages chargés.
+- **Points de liaison** : ils disparaissaient pendant la saisie. Ils restent ; en tirer un valide le texte, puis relie, et une annulation ne retire que la liaison. Le réglage est rallumé pour tous (clé `v2`) et seul son interrupteur le change.
+- **Réparation de l'administration générale** (lot 58), relue : elle ferme aussi les accès publics d'un compte suspendu pendant que la protection manquait, et le journal la note. Si tous les objets du contrat ont disparu, la base se lit comme jamais équipée : il faut déjà pouvoir écrire dans le fichier.
+
+### Contrôles de `7fd81eda`
+
+- *Image* `sha256:3042a007…`, passe `51390101627`, artefact 17686093175, gardé 90 jours. Rejoués sur elle : `image.sh`, 32 retours et le lien au droit changé vers `63cd2828`, `e45dd7c`, `21e63d8` et `856a63a`, quatre bascules, `retour-general`, `visiteur-sso`, `bascule-mesuree` dans les deux sens, et les 20 essais du mode privé.
+- *Suite produit* : 3 270 réussis, 0 échec, 67 non joués.
+- *Passe complète* `51389815759` : Chromium 2 437 réussis et 4 échecs, Firefox 2 398 et 9, WebKit 2 405 et 4. Neuf parcours, aucun défaut du produit :
+  - en retard sur le produit, accordés après le gel : `mermaid-mindmap-import:39` et `board-mermaid-export:151` (couleur par branche), `table-copies:236` et `presentation-plan:190` (commandes rangées dans « Tableau » au clic droit sur une cellule) ;
+  - plantage de Firefox après axe : `organization-guest-files:24`, `organization-space-colors:51`, `administrators:31`, `application-administration:61`. Sans axe, ces quatre fichiers passent cinq fois de suite ;
+  - `version-rich-cells:17`, Firefox : l'essai demandait l'adresse d'une copie pendant que la page l'ouvrait. Il attend maintenant cette ouverture. L'aide `showVersion` attend aussi la frise avant de compter ses repères.
+- *Détection de secrets* : rouge sur `846f5af3` seulement, contrôle rejoué ici avec le même outil. Aucune exception.
+- *T22 reste ouvert* : la passe du commit figé est rouge, et le plantage de Firefox n'a pas de cause trouvée.
+- *Essais joués dans l'image* : elle fixe `MONAPP_SECURE_COOKIES=1`, ce qui interdit d'ajouter une personne sans invitation. Passer `MONAPP_SECURE_COOKIES=0` pour jouer un essai qui le fait.
+- *Copie préparée pour la connexion obligatoire* : le conteneur la refuse tant qu'elle n'est pas en `0660`, comme le dit le [runbook](../../../docs/operations/runbook.md).
+
+### Décisions prises pour `7fd81eda`
+
+- `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION` gardent leur valeur de départ dans les modèles. Le passage à 1 a été demandé par le pilotage juste avant le gel, puis refusé par le contrôle automatique de cette session : le propriétaire décidera. Le guide passe déjà ces deux paramètres à 1.
+- La mesure d'interruption garde un client d'essai : elle dit ce que fait le serveur, pas le délai de reconnexion de la page.
+- Laissé, mineur : la molette ne fait rien quand le pointeur est juste sur la ligne entre deux rangées d'un tableau de cellules.
 
 ## Troisième préversion : `63cd2828`, 23 décembre 2026
 
@@ -57,7 +86,7 @@
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
 2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_COMMIT` (`.github/workflows/preversion.yml`) et pousser. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
@@ -73,15 +102,22 @@ Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une 
    eval "$(scripts/agent/tls-certs.sh)"
    node scripts/agent/preversion-essais/retour-contenus.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-recents.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
+   node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
+   Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
+
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828` et `7fd81eda` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
 6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
 7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
@@ -251,11 +287,3 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - Passe verte sur les trois moteurs : reprise par l’intégration. Tous les échecs Firefox et WebKit de la passe 51160758194 sont corrigés. Les autres fichiers n’ont pas été rejoués ici sous Firefox et WebKit après les fusions.
 
 **Refaire une préversion** : [marche à suivre](#préversion-suivante--marche-à-suivre).
-
-### Dernières corrections avant le gel, 23 décembre
-
-- **Relecture de sécurité des lots 56 et 57** : aucun défaut bloquant, trois à corriger, corrigés. Une invitation collée dans une cellule (menu, Ctrl+V, plage) devient « Tableau Canevif », et « Ajouter un lien » la refuse. La première modification d'une cellule est gardée au rechargement, comme les suivantes. Une commande demandée sur un texte refusé attend sa correction au lieu de toucher le texte de l'autre personne.
-- **Frappe perdue après Gras ou Ctrl+B** : reproduite sans retard réseau, environ une fois sur dix. La cellule repart maintenant du texte qu'elle vient d'envoyer.
-- **Lien visiteur retiré pendant l'ouverture** : la page restait affichée jusqu'à 10 secondes ; elle se ferme aussitôt.
-- **Fin d'un suivi** : la dernière vue reçue pouvait annuler le premier déplacement de la personne libérée.
-- **Passe 51361692274** : les autres rouges venaient d'essais qui cherchaient encore « Grille » ou l'ancien menu des espaces, et des pannes connues de Firefox. `new-area-table-typing:202` (Firefox, une fois) ne s'est pas reproduit en douze passages chargés.

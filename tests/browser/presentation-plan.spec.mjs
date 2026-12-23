@@ -199,7 +199,11 @@ test('a right click adds any single object to the plan, which names it, shows it
   const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-MonApp-Outline-Objects': '1' } })).json()).outline.steps;
   for (const [index, object] of [shape, grid].entries()) {
     await canvas.click({ button: 'right', position: { x: box.width / 2 + object.x + 30, y: box.height / 2 + object.y + object.h - 12 } });
-    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Plan de présentation');
+    const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    // Sur une cellule, les commandes de l’objet sont rangées dans « Tableau ».
+    const onCell = object === grid;
+    if (onCell) await menu.getByRole('menuitem', { name: 'Tableau', exact: true }).press('ArrowRight');
+    await chooseContextCommand(onCell ? menu.getByRole('menu', { name: 'Tableau', exact: true }) : menu, 'Plan de présentation');
     await expect.poll(async () => (await outline()).length).toBe(index + 1);
   }
   expect((await outline()).map(({ id, kind }) => [id, kind])).toEqual([[shape.id, 'rect'], [grid.id, 'table']]);
