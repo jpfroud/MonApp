@@ -117,7 +117,7 @@ function waitForProjection(page, path, matches = () => true) {
 
 async function expectFrameHeaders(response) {
   expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('9');
+  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('10');
   expect(await response.headerValue('cache-control')).toBe('no-store');
 }
 
@@ -371,7 +371,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
     await reader.goto(`/?board=${target}`);
     const response = await rendered;
     expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('1');
-    expect(versions.slice(0, 9)).toEqual(['9', '8', '7', '6', '5', '4', '3', '2', '1']);
+    expect(versions.slice(0, 10)).toEqual(['10', '9', '8', '7', '6', '5', '4', '3', '2', '1']);
     await expectLabels(reader.getByTestId('board-canvas'), labels);
   } finally { await context.close(); }
 });

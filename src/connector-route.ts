@@ -3,7 +3,7 @@ import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn
 import { shownShape } from './figure-shapes.ts';
 import { shapeVertices } from './shape-geometry.ts';
 import { rotatedShapeBounds, rotateShapePoint } from '../server/shape-rotation.mjs';
-import { shownHandRoute } from '../server/drawing-looks.mjs';
+import { shownHandRoute, turnedHandRoute } from '../server/drawing-looks.mjs';
 import { handRoutePoints } from './hand-route.ts';
 
 export type ConnectionSide = 'n' | 'e' | 's' | 'w';
@@ -216,7 +216,7 @@ export function sidedConnectorRoute(object: BoardObject, from: BoardObject | und
   const ends = attachments(to, sides[1], end, hand?.to);
   const kind = object.lineRoute ?? 'straight';
   const trace: (from: End, to: End) => { points: readonly Point[]; cost: number } = kind === 'elbow' ? elbow : kind === 'curve' ? curve : straight;
-  const shaped = kind === 'elbow' && hand && starts.length === 1 && ends.length === 1 ? handRoutePoints(hand, starts[0], ends[0]) : undefined;
+  const shaped = kind === 'elbow' && hand && starts.length === 1 && ends.length === 1 ? handRoutePoints(turnedHandRoute(object, from, to)!, starts[0], ends[0]) : undefined;
   const drawn = shaped && tidy(shaped);
   let best: ReturnType<typeof trace> | undefined = drawn && { points: drawn, cost: 0 };
   if (!best) for (const a of starts) for (const b of ends) {

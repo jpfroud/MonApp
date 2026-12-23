@@ -8016,8 +8016,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               }
             }
           }
-          const includeCellLinks = frameVersion === '9' && includeTextFormats;
-          const includeScalarSketches = frameVersion === '8' || frameVersion === '9';
+          const handRoutes = frameVersion === '10';
+          const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
+          const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
           const visible = rows.map(row => {
             const { id, sourceBoardId } = row;
             if (!row.sourceAvailable) return { id, origin: null };
@@ -8036,7 +8037,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
+          const variant = handRoutes ? 'linked-copy-projection/frames-v10' : frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
             : frameVersion === '7' ? 'linked-copy-projection/frames-v7'
             : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
@@ -8066,7 +8067,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches);
+            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, handRoutes);
             frameBytes += frame.bytes;
             return frame;
           }

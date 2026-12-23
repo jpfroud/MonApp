@@ -39,12 +39,12 @@ function motionOf(kind, values, count) {
     if (values.length !== count || count > motionPlaceLimit || !values.every(place)) return undefined;
     return values.map(entry => entry.map(value => value === null ? null : tenth(value)));
   }
-  // Tracé d’un connecteur : deux côtés, direction, deux places d’attache, puis part et écart de chaque segment.
+  // Tracé d’un connecteur : deux côtés, direction et quarts de tour, deux places d’attache, puis part et écart de chaque segment.
   if (kind === 'route') {
     const pairs = (values.length - 5) / 2;
     const share = value => within(value, 1) && value >= 0;
     const valid = count === 1 && Number.isInteger(pairs) && pairs >= 0 && pairs <= handRouteTurnLimit && values.every((value, index) => index < 2 ? [0, 1, 2, 3, 4].includes(value)
-      : index === 2 ? value === 0 || value === 1 : index < 5 || index % 2 ? share(value) : within(value, 1e6));
+      : index === 2 ? Number.isInteger(value) && value >= 0 && value < 32 : index < 5 || index % 2 ? share(value) : within(value, 1e6));
     return valid ? [...values] : undefined;
   }
   if (!Object.hasOwn(sizes, kind) || values.length !== sizes[kind] || !values.every(value => within(value, coordinateLimit))) return undefined;

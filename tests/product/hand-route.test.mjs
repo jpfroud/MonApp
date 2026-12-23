@@ -18,6 +18,8 @@ const hook = registerHooks({
 const { connectorSides, connectorSidePoints, edgePlace } = await import('../../src/connector-route.ts');
 const { connectionGeometry } = await import('../../src/connection-line.ts');
 const { automaticRoute, canShapeConnector, segmentAt, shapedConnector, steppedConnector } = await import('../../src/shape-connector.ts');
+const { reshapedSince } = await import('../../src/route-history.ts');
+const { turnedSelection } = await import('../../src/turn-selection.ts');
 const { lineEndPatch } = await import('../../src/line-end.ts');
 const { isRoute, routedLine, routeMotion } = await import('../../src/motions/route-motion.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
@@ -30,7 +32,7 @@ const link = { id: 'lien', type: 'connector', x: 50, y: 50, w: 400, h: 200, from
   points: [{ x: 0, y: 0 }, { x: 400, y: 200 }] };
 const sceneOf = (...objects) => new Map(objects.map(object => [object.id, object]));
 const scene = sceneOf(left, right);
-const path = (line, objects = scene) => connectionGeometry(line, objects).path.points.map(({ x, y }) => [Math.round(x), Math.round(y)]);
+const path = (line, objects = scene) => connectionGeometry(line, objects).path.points.map(({ x, y }) => [Math.round(x) || 0, Math.round(y) || 0]);
 const drag = (line, index, place, objects = scene) => {
   const shaped = shapedConnector(line, objects, { index }, place, 1);
   assert.ok(shaped, `segment ${index} vers ${place}`);
@@ -183,7 +185,7 @@ test('les autres voient le même tracé pendant le geste, et un message forgé s
   assert.equal(motionInput({ key: 1, ...motion, values: values.slice(0, -1) }, 400), undefined);
   assert.equal(motionInput({ key: 1, ...motion, values: [...values, ...Array(40).fill(0)] }, 400), undefined);
   assert.equal(isRoute([0, 0, 0, .5]), false);
-  for (const [index, value] of [[0, 5], [0, 1.5], [2, 2], [3, 1.1], [4, -1], [5, 1e6], [6, 1e7]]) assert.equal(motionInput({ key: 1, ...motion, values: values.with(index, value) }, 400), undefined, `rang ${index}`);
+  for (const [index, value] of [[0, 5], [0, 1.5], [2, 32], [2, .5], [3, 1.1], [4, -1], [5, 1e6], [6, 1e7]]) assert.equal(motionInput({ key: 1, ...motion, values: values.with(index, value) }, 400), undefined, `rang ${index}`);
 });
 
 test('SVG : les angles s’arrondissent ; une version sans ce réglage garde les deux bouts et ses côtés', async () => {
@@ -230,4 +232,98 @@ test('un segment qui a changé de sens depuis l’appui ne se tire plus ; un anc
   const line = drag(link, 1, 180);
   assert.equal(Object.hasOwn(withoutHandRoute({ kind: 'create', object: line }).object, 'handRoute'), false);
   assert.deepEqual(withoutHandRoute({ kind: 'update', patch: { x: 2, handRoute: null } }).patch, { x: 2 });
+});
+
+/** Le tracé visible, comparé à celui d’avant tourné du même angle autour du même milieu. */
+const spun = (points, middle, quarters) => points.map(([x, y]) => {
+  for (let turn = 0; turn < quarters; turn += 1) [x, y] = [middle.x - (y - middle.y), middle.y + (x - middle.x)];
+  return [Math.round(x) || 0, Math.round(y) || 0];
+});
+
+test('le tracé façonné tourne avec ses deux objets, à tout quart de tour et par petits pas, et revient', () => {
+  const middle = { x: 250, y: 150 };
+  const line = drag(drag(link, 1, 180), 0, 70);
+  const turnedBy = (objects, degrees) => {
+    const places = turnedSelection([...objects.values()], middle, degrees);
+    return new Map([...objects].map(([id, object]) => [id, { ...object, ...places.get(id) }]));
+  };
+  const before = path(line, scene);
+  for (const quarters of [1, 2, 3]) {
+    assert.deepEqual(path({ ...line }, turnedBy(scene, quarters * 90)).map(point => point.map(value => Math.round(value) || 0)), spun(before, middle, quarters), `${quarters * 90}°`);
+  }
+  let objects = scene;
+  for (let step = 1; step <= 24; step += 1) {
+    objects = turnedBy(objects, 15);
+    assert.equal(path({ ...line }, objects).length, before.length, `segments à ${step * 15}°`);
+    if (step === 6) assert.deepEqual(path({ ...line }, objects).map(point => point.map(value => Math.round(value) || 0)), spun(before, middle, 1));
+  }
+  assert.deepEqual(path({ ...line }, objects).map(point => point.map(value => Math.round(value) || 0)), before.map(point => point.map(value => Math.round(value) || 0)));
+});
+
+test('annuler son tracé reste possible tant que personne ne l’a changé', () => {
+  const mine = drag(link, 1, 180), theirs = drag(mine, 1, 320);
+  const step = (line, fields = line) => [{ kind: 'update', objectId: line.id, patch: { points: fields.points, handRoute: fields.handRoute ?? null } }];
+  const seen = line => id => id === link.id ? line : undefined;
+  assert.equal(reshapedSince(step(mine), seen(mine)), false);
+  assert.equal(reshapedSince(step(mine), seen({ ...mine, x: 900, stroke: '#000000' })), false, 'déplacer ou recolorer ne compte pas');
+  assert.equal(reshapedSince(step(mine), seen(theirs)), true);
+  assert.equal(reshapedSince(step(link), seen(link)), false, 'tracé automatique');
+  assert.equal(reshapedSince(step(link), seen(mine)), true);
+  // Une autre personne fixe un côté, ou rattache un bout, sans toucher à `handRoute`.
+  const automatic = { ...link, ...automaticRoute(link), handRoute: undefined };
+  const end = { edge: 'to', end: { x: 450, y: 300 }, fixed: { x: 50, y: 50 }, targetId: 'b', targetSide: 's' };
+  const sided = { ...automatic, ...lineEndPatch(automatic, end) }, elsewhere = { ...automatic, ...lineEndPatch(automatic, { ...end, targetId: 'c', targetSide: undefined }) };
+  for (const line of [sided, elsewhere]) {
+    assert.equal(line.handRoute, undefined);
+    assert.equal(reshapedSince(step(automatic), seen(line)), true);
+  }
+  assert.equal(reshapedSince(step(automatic), seen(automatic)), false);
+  assert.equal(reshapedSince(step(mine), () => undefined), false);
+  assert.equal(reshapedSince([{ kind: 'update', objectId: link.id, patch: { x: 3 } }, { kind: 'delete', objectId: link.id }], seen(theirs)), false);
+});
+
+test('un tracé libre des deux bouts tourne avec la sélection', () => {
+  const free = { ...link, fromId: undefined, toId: undefined, handRoute: { axis: 'x', turns: [[.25, 10]] } };
+  const middle = { x: 250, y: 150 };
+  const turned = { ...free, ...turnedSelection([free], middle, 90).get(free.id) };
+  assert.deepEqual(path(turned, new Map()), spun(path(free, new Map()), middle, 1));
+  assert.equal(turnedSelection([free], middle, 15).get(free.id).handRoute, undefined);
+});
+
+test('façonné sur des objets déjà tournés, le tracé reste où on le met, part en direct et revient avec eux', () => {
+  const middle = { x: 250, y: 150 };
+  const turnedBy = degrees => {
+    const places = turnedSelection([left, right], middle, degrees);
+    return sceneOf({ ...left, ...places.get('a') }, { ...right, ...places.get('b') });
+  };
+  const flat = path(drag(link, 1, 180));
+  for (const quarters of [1, 2, 3]) {
+    const objects = turnedBy(quarters * 90), automatic = path({ ...link }, objects);
+    const middleSegment = quarters % 2 ? 'y' : 'x';
+    // Le même geste, vu tourné.
+    const wanted = spun([[180, 100]], middle, quarters)[0][middleSegment === 'x' ? 0 : 1];
+    const line = drag(link, 1, wanted, objects);
+    assert.equal(automatic.length, 4);
+    assert.deepEqual(line.handRoute.quarters, [quarters, quarters]);
+    assert.deepEqual(path({ ...line }, objects), spun(flat, middle, quarters));
+    assert.deepEqual(path({ ...line }), flat, 'remis droits, les objets ramènent le tracé');
+    const { values } = motionInput({ key: 1, ...routeMotion(link, line) }, 400);
+    assert.deepEqual(routedLine(link, values).handRoute.quarters, [quarters, quarters]);
+    assert.deepEqual(path(routedLine(link, values), objects), path({ ...line }, objects));
+  }
+});
+
+test('un seul objet tourné ne fait pas tourner le tracé ; un bout libre suit son seul objet', () => {
+  const line = drag(link, 1, 180);
+  const alone = sceneOf(left, { ...right, rotation: 180, turned: true });
+  const points = path({ ...line }, alone);
+  assert.ok(points.length >= 2 && points.flat().every(Number.isFinite));
+  assert.deepEqual(points[0], [100, 50], 'l’autre bout ne bouge pas');
+  const { toId: _none, ...loose } = link;
+  const shaped = drag(loose, 1, 180);
+  const middle = { x: 50, y: 50 };
+  const places = turnedSelection([left, shaped], middle, 90);
+  const turned = { ...shaped, ...places.get('lien') }, objects = sceneOf({ ...left, ...places.get('a') });
+  assert.equal(places.get('lien').handRoute, undefined);
+  assert.deepEqual(path(turned, objects), spun(path({ ...shaped }), middle, 1));
 });

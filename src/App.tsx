@@ -32,6 +32,7 @@ import { tableTextLimit } from '../server/table-text.mjs';
 import { centerOf, tablePoint, carriedPlaces, landingOnTables, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
+import { reshapedSince } from './route-history';
 import { restyledSince } from './table-history';
 import { tableFontSize } from './table-cell-format';
 import TagControl from './object-bar/TagControl';
@@ -11865,6 +11866,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.');
       return;
     }
+    if (reshapedSince(entry.redo, id => getProjectedObject(sync, id))) {
+      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.');
+      return;
+    }
     const unavailable = unavailableGridStep(sync, entry.undo);
     if (unavailable) { setNotice(unavailable); return; }
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.undo, entry.redo, entry.ranks, 'undo', currentAreaScene().objects) : entry.undo;
@@ -11988,6 +11994,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (restyledSince(entry.undo, id => getProjectedObject(sync, id))) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être rétablie.');
+      return;
+    }
+    if (reshapedSince(entry.undo, id => getProjectedObject(sync, id))) {
+      setRedoHistory(history => history.filter(candidate => candidate !== entry));
+      setNotice('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être rétablie.');
       return;
     }
     const unavailable = unavailableGridStep(sync, entry.redo);

@@ -20,9 +20,9 @@ export function lineEndPatch(line: BoardObject, { edge, end, fixed, targetId, ta
   const attachment = targetId ?? null;
   const attached = edge === 'from' ? line.fromId : line.toId;
   // Sur le même côté du même objet, seule l’attache change de place ; ailleurs, les segments façonnés n’ont plus de sens.
-  const { [edge]: _replaced, axis, turns, ...other } = line.handRoute ?? {};
+  const { [edge]: _replaced, axis, turns, quarters, ...other } = line.handRoute ?? {};
   const kept = axis && turns && targetId && targetId === attached && side && side === (edge === 'from' ? fromSide : toSide);
-  const handRoute: HandRoute = { ...other, ...(side && targetShare !== undefined && targetShare !== .5 && { [edge]: targetShare }), ...(kept && { axis, turns }) };
+  const handRoute: HandRoute = { ...other, ...(side && targetShare !== undefined && targetShare !== .5 && { [edge]: targetShare }), ...(kept && { axis, turns, ...(quarters && { quarters }) }) };
   return {
     x, y, w: Math.abs(to.x - from.x), h: Math.abs(to.y - from.y),
     points: [{ x: from.x - x, y: from.y - y }, { x: to.x - x, y: to.y - y },

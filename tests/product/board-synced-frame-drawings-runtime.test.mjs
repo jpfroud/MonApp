@@ -592,6 +592,7 @@ test('frame rank validation and negotiation fail closed for malformed layouts an
   assert.equal(scene.objects[1].id, 'linked-frame-item-010');
   assert.equal(scene.objects[9].id, 'linked-frame-item-002');
   assert.ok(scene.objects[9].id < scene.objects[1].id);
+  assert.equal(previousSyncedFrameProjection(400, 10), 9);
   assert.equal(previousSyncedFrameProjection(400, 9), 8);
   assert.equal(previousSyncedFrameProjection(400, 8), 7);
   assert.equal(previousSyncedFrameProjection(400, 7), 6);

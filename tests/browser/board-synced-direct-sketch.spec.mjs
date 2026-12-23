@@ -62,7 +62,7 @@ function waitForProjection(page, path, matches = () => true) {
 
 async function expectSketchProjection(response, copyId, source, original, sketch) {
   expect(await response.request().headerValue('x-monapp-projection')).toBe('compact');
-  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('9');
+  expect(await response.request().headerValue('x-monapp-frame-projection')).toBe('10');
   expect(await response.headerValue('cache-control')).toBe('no-store');
   const { copies, materials } = await response.json();
   expect(copies).toEqual([{ id: copyId, material: 0 }]);
@@ -176,7 +176,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       const masked = waitForProjection(reader, copiesPath, async response => (await response.json()).materials?.length === 0);
       await json(await owner.request.delete(sourcePath + '/share?email=' + encodeURIComponent(email)));
       const revoked = await masked;
-      expect(await revoked.request().headerValue('x-monapp-frame-projection')).toBe('9');
+      expect(await revoked.request().headerValue('x-monapp-frame-projection')).toBe('10');
       expect(await revoked.json()).toEqual({ copies: [{ id: copyId }], materials: [] });
       await expectPaint(canvas, neutral, []);
       await expect(result).toHaveCount(0);

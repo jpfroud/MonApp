@@ -1,3 +1,5 @@
+import { shapeRotationDegrees } from './shape-rotation.mjs';
+
 /**
  * Formes, bouts, tirets et courbure ajoutés après coup. Chacun complète une valeur que les versions précédentes connaissent :
  * elles ignorent le champ et montrent cette valeur. Le champ ne compte que tant que la valeur l’accompagne encore.
@@ -47,15 +49,40 @@ export const handRouteTurnLimit = 16;
 
 /**
  * Tracé façonné à la main. `from` et `to` placent l’attache le long de son côté, de 0 à 1 (0,5 sans eux). `axis` donne la direction du premier
- * segment, `turns` la place de chaque segment intermédiaire : une part du chemin entre les deux bouts, puis un écart.
+ * segment, `turns` la place de chaque segment intermédiaire : une part du chemin entre les deux bouts, puis un écart. `quarters` : quarts de tour
+ * de l’objet de départ et de celui d’arrivée quand on l’a façonné, absents si aucun n’était tourné.
  */
 export function shownHandRoute(object) {
   return object.handRoute && (!object.fromId || object.fromId !== object.toId) ? object.handRoute : undefined;
 }
 
+/** Quart de tour le plus proche de l’angle d’un objet, de 0 à 3 ; 0 pour un bout libre. */
+export function quarterOf(node) {
+  return node ? (Math.floor(shapeRotationDegrees(node) / 90 + .5) % 4 + 4) % 4 : 0;
+}
+
+/** Le même tracé, tourné de ce nombre de quarts de tour. */
+export function quarterTurned(route, quarters) {
+  const { axis, turns } = route;
+  const turn = (quarters % 4 + 4) % 4;
+  if (!axis || !turns || !turn) return route;
+  const signs = { x: turn < 2 ? 1 : -1, y: turn === 3 ? 1 : -1 };
+  return { ...route, axis: turn % 2 ? axis === 'x' ? 'y' : 'x' : axis, turns: turns.map(([share, offset], index) =>
+    [share, offset * signs[axis === 'x' === (index % 2 === 0) ? 'x' : 'y'] || 0]) };
+}
+
+/** Tracé façonné, tourné comme ses objets depuis qu’on l’a façonné. Deux objets tournés différemment le laissent dans son sens. */
+export function turnedHandRoute(object, from, to) {
+  const route = shownHandRoute(object);
+  if (!route?.turns) return route;
+  const [first, second] = route.quarters ?? [0, 0];
+  const turns = [from && quarterOf(from) - first, to && quarterOf(to) - second].flatMap(turn => turn === undefined ? [] : [(turn + 4) % 4]);
+  return turns.length && turns.every(turn => turn === turns[0]) ? quarterTurned(route, turns[0]) : route;
+}
+
 /** Coordonnées des segments intermédiaires entre ces deux bouts : ce qu’un tracé façonné peut occuper en plus d’eux. */
-export function handRouteReach(object, start, end) {
-  const { axis, turns } = object.lineRoute === 'elbow' && shownHandRoute(object) || {};
+export function handRouteReach(object, start, end, from, to) {
+  const { axis, turns } = object.lineRoute === 'elbow' && turnedHandRoute(object, from, to) || {};
   const reach = { x: [], y: [] };
   for (const [index, [share, offset]] of (turns ?? []).entries()) {
     const fixed = axis === 'x' === (index % 2 === 0) ? 'x' : 'y';

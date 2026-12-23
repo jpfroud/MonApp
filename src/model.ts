@@ -66,7 +66,7 @@ export type Figure = 'cylinder' | 'cloud' | 'bubble-round-left' | 'bubble-round-
   | 'ribbon' | 'banner-wave' | 'banner-notched';
 /** Réglages d’une liaison qu’un `null` rend à leur valeur d’origine. */
 export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null; handRoute?: HandRoute | null };
-export type HandRoute = { from?: number; to?: number; axis?: 'x' | 'y'; turns?: Array<[share: number, offset: number]> };
+export type HandRoute = { from?: number; to?: number; axis?: 'x' | 'y'; turns?: Array<[share: number, offset: number]>; quarters?: [from: number, to: number] };
 /** Forme choisie à l’écran : une forme enregistrée, ou une silhouette. */
 export type DrawnShape = ShapeKind | Figure;
 
@@ -237,7 +237,7 @@ type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 
 type SyncedDisplayFields = Pick<BoardObject, 'text' | 'fill' | 'color' | 'stroke' | 'shape' | 'strokeWidth'
   | 'textColor' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textAlign' | 'opacity'>;
 export type SyncedFrameItem = SyncedDisplayFields & Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'points'
-  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'> & {
+  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'handRoute'> & {
   type: SyncedPortableType | 'frame' | 'pen' | 'line' | 'arrow' | 'connector';
   fromIndex?: number;
   toIndex?: number;

@@ -215,7 +215,7 @@ export function validateSyncedTableEditText(expectedText, text) {
   }
 }
 
-export function syncedCopyContent(raw, drawings = false, framePatterns = false, tableStyles = false) {
+export function syncedCopyContent(raw, drawings = false, framePatterns = false, tableStyles = false, handRoutes = false) {
   try {
     const original = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!isRecord(original)) return null;
@@ -224,7 +224,7 @@ export function syncedCopyContent(raw, drawings = false, framePatterns = false, 
     if (original.type === 'frame' && ![original.w, original.h].every(value => Number.isFinite(value) && value > 0 && value <= 1e6)) return null;
     // Les fonds et les fusions d’un tableau sont dans `points` : seuls les lecteurs qui les attendent les reçoivent.
     const styled = tableStyles && original.type === 'table' && original.points?.length;
-    const visible = diagram || styled ? [...contentFields, ...(original.type === 'pen' || styled ? ['points'] : lineFields)] : contentFields;
+    const visible = diagram || styled ? [...contentFields, ...(original.type === 'pen' || styled ? ['points'] : handRoutes ? [...lineFields, 'handRoute'] : lineFields)] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
     if (original.type === 'frame' && original.frameTitleHidden === true) delete fields.text;
     // La copie d’une grille n’a pas la bande de son titre : il reste au-dessus, sans couvrir les post-it.
@@ -273,7 +273,7 @@ function drawingTouchesFrame(root, child, content) {
   return insideFrame(root, left, top, right, bottom, padding);
 }
 
-export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false, includeSketches = false) {
+export function syncedFramePreview(root, descendants, availableBytes, readPayload, drawings, rankIds = false, includeNodes = false, framePatterns = false, includeSketches = false, handRoutes = false) {
   const preview = { width: root.w, height: root.h };
   if (availableBytes < 2) return { preview, bytes: 0 };
   const levels = frameLevels(descendants.filter(({ type }) => type === 'frame'));
@@ -293,7 +293,7 @@ export function syncedFramePreview(root, descendants, availableBytes, readPayloa
     const raw = readPayload(child);
     if (!raw) continue;
     const original = JSON.parse(raw);
-    const content = syncedCopyContent(original, drawings, framePatterns);
+    const content = syncedCopyContent(original, drawings, framePatterns, false, handRoutes);
     if (!content) continue;
     const fromId = line ? original.fromId : undefined;
     const toId = line ? original.toId : undefined;

@@ -2,7 +2,7 @@ import { attachedNode, connectionGeometry } from './connection-line.ts';
 import { attachmentPoints, connectorCells } from './connector-cells.ts';
 import { attachment, connectionSides, connectorSidePoints, tidy, type ConnectionSide } from './connector-route.ts';
 import { across, routePlaces, routePoints, routeTurns } from './hand-route.ts';
-import { handRouteTurnLimit } from '../server/drawing-looks.mjs';
+import { handRouteTurnLimit, quarterOf } from '../server/drawing-looks.mjs';
 import type { BoardObject, HandRoute, Point } from './model';
 
 type Axis = 'x' | 'y';
@@ -168,9 +168,11 @@ export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, 
   const [first = { x: 0, y: 0 }, second = { x: line.w, y: line.h }] = line.points ?? [];
   const moved = (exit?: Exit) => exit && exit.share !== .5 ? exit.share : undefined;
   const from = moved(start.exit), to = moved(end.exit);
+  const quarters: [number, number] = [quarterOf(start.node), quarterOf(end.node)];
   return {
     points: [first, second, ...attachmentPoints(connectorSidePoints(start.exit?.side, end.exit?.side), connectorCells(line))], lineAnchors: 'outline',
-    handRoute: { ...(from !== undefined && { from }), ...(to !== undefined && { to }), axis: kept.axis, turns: routeTurns(kept.axis, final, start.point, end.point) },
+    handRoute: { ...(from !== undefined && { from }), ...(to !== undefined && { to }), axis: kept.axis, turns: routeTurns(kept.axis, final, start.point, end.point),
+      ...(quarters.some(Boolean) && { quarters }) },
   };
 }
 

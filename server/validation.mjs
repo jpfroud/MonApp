@@ -999,7 +999,7 @@ export function atomicUpdateOperations(input) {
       objects.add(operation.objectId);
     } else if (operation.expectedText !== undefined || !keys.length || keys.some(key => !arrangementFields.has(key)
       && !(turningFields.has(key) && keys.includes('turned'))
-      && !(key === 'points' && ['x', 'y', 'w', 'h'].every(field => keys.includes(field)))
+      && !((key === 'points' || key === 'handRoute' && keys.includes('points')) && ['x', 'y', 'w', 'h'].every(field => keys.includes(field)))
       && !(key === 'frameParentId' && operation.expectedFrameLayout))) {
       throw invalid('Propriété de disposition invalide.');
     }
@@ -1281,13 +1281,14 @@ function bend(value) {
 /** Tracé façonné : deux places d’attache, puis les segments intermédiaires avec la direction du premier. */
 function handRoute(value) {
   if (value === null) return null;
-  const { from, to, axis, turns, ...unknown } = requireRecord(value);
+  const { from, to, axis, turns, quarters, ...unknown } = requireRecord(value);
   const shaped = turns !== undefined;
-  if (Object.keys(unknown).length || shaped !== (axis !== undefined) || !shaped && from === undefined && to === undefined
+  if (Object.keys(unknown).length || shaped !== (axis !== undefined) || !shaped && (quarters !== undefined || from === undefined && to === undefined)
+    || quarters !== undefined && (!Array.isArray(quarters) || quarters.length !== 2 || !quarters.every(turn => [0, 1, 2, 3].includes(turn)))
     || shaped && (axis !== 'x' && axis !== 'y' || !Array.isArray(turns) || turns.length > handRouteTurnLimit
       || turns.some(turn => !Array.isArray(turn) || turn.length !== 2))) throw invalid('Tracé de liaison invalide.');
   return { ...(from !== undefined && { from: styleNumber(from, 1) }), ...(to !== undefined && { to: styleNumber(to, 1) }),
-    ...(shaped && { axis, turns: turns.map(([share, offset]) => [styleNumber(share, 1), coordinate(offset, 1e6)]) }) };
+    ...(shaped && { axis, turns: turns.map(([share, offset]) => [styleNumber(share, 1), coordinate(offset, 1e6)]), ...(quarters && { quarters: [...quarters] }) }) };
 }
 
 export function mindMapBranchLabelInput(input) {

@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, withoutGuides } from './support.mjs';
+import { grantByApi, openAtStartView, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
 const note = (id, x, y, fill) => ({ id, type: 'sticky', x, y, w: 140, h: 140, text: '', color: fill, fill });
 
-async function openLinked(page, line = {}, { narrow = false } = {}) {
+async function openLinked(page, line = {}, { narrow = false, notes = {} } = {}) {
   await registerByApi(page, 'Alix Trait');
   const [from, to, id] = [randomUUID(), randomUUID(), randomUUID()];
   const objects = [narrow ? { ...note(from, -180, -90, '#ffe08a'), w: 90, h: 90 } : note(from, -360, -120, '#ffe08a'),
     narrow ? { ...note(to, 90, 60, '#bfe3ff'), w: 90, h: 90 } : note(to, 160, 60, '#bfe3ff'),
     { id, type: 'connector', x: -290, y: -50, w: 520, h: 180, points: [{ x: 0, y: 0 }, { x: 520, y: 180 }], fromId: from, toId: to,
-      lineAnchors: 'outline', lineRoute: 'elbow', stroke: '#176a56', strokeWidth: 2.5, ...line }];
+      lineAnchors: 'outline', lineRoute: 'elbow', stroke: '#176a56', strokeWidth: 2.5, ...line }].map(object => object.id === id ? object : { ...object, ...notes });
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Connecteur façonné', objects } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
@@ -24,22 +24,44 @@ async function openLinked(page, line = {}, { narrow = false } = {}) {
     return [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
   };
   const cursor = () => canvas.evaluate(element => element.style.cursor);
-  /** Le trait passe-t-il par ce point, dans cette couleur ? */
-  const drawn = (x, y, wanted) => canvas.evaluate((element, { x, y, wanted }) => {
+  const drawn = (...point) => drawnOn(page, ...point);
+  const pull = async (from, to, during) => pullOn(page, from, to, during);
+  return { id, board: board.id, from, to, read, at, cursor, drawn, pull };
+}
+
+/** Le trait passe-t-il par ce point, dans cette couleur ? */
+const drawnOn = (view, x, y, wanted) => view.getByTestId('board-canvas').evaluate((element, { x, y, wanted }) => {
     const ratio = element.width / element.clientWidth;
     const { data } = element.getContext('2d').getImageData((element.clientWidth / 2 + x - 3) * ratio, (element.clientHeight / 2 + y - 3) * ratio, 6 * ratio, 6 * ratio);
     for (let index = 0; index < data.length; index += 4) if (wanted.every((value, channel) => Math.abs(data[index + channel] - value) < 24)) return true;
     return false;
   }, { x, y, wanted });
-  const pull = async (from, to, during) => {
-    await page.mouse.move(...await at(...from));
-    await page.mouse.down();
-    await page.mouse.move(...await at((from[0] + to[0]) / 2, (from[1] + to[1]) / 2), { steps: 4 });
-    await page.mouse.move(...await at(...to), { steps: 4 });
-    await during?.();
-    await page.mouse.up();
-  };
-  return { id, board: board.id, from, to, read, at, cursor, drawn, pull };
+
+async function pullOn(view, from, to, during) {
+  const box = await view.getByTestId('board-canvas').boundingBox();
+  const at = ([x, y]) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+  await view.mouse.move(...at(from));
+  await view.mouse.down();
+  await view.mouse.move(...at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]), { steps: 4 });
+  await view.mouse.move(...at(to), { steps: 4 });
+  await during?.();
+  await view.mouse.up();
+}
+
+/** Resté sur le trait, le pointeur le colorerait : il s’en va avant de lire sa couleur. */
+async function drawnClear(view, x, y, message) {
+  await view.mouse.move(100, 300);
+  await expect.poll(() => drawnOn(view, x, y, green), { message }).toBe(true);
+}
+
+/** Une deuxième personne, avec son propre compte, sur le même tableau. */
+async function secondPerson(page, browser, boardId) {
+  const context = await browser.newContext({ viewport: page.viewportSize() });
+  const view = await context.newPage();
+  await withoutGuides(view);
+  await grantByApi(page, boardId, await registerByApi(view, 'Bo Segment'), 'editor');
+  await openAtStartView(view, boardId, undefined, page);
+  return { view, close: () => context.close() };
 }
 
 const green = [23, 106, 86], hovered = [27, 70, 168];
@@ -163,6 +185,95 @@ test('une autre personne voit le tracé changer pendant le geste', async ({ page
   });
   await expect.poll(() => seen(70, 40)).toBe(true);
   await other.close();
+});
+
+test('un connecteur verrouillé ne se tire pas ; relié à des objets verrouillés, il se tire', async ({ page }) => {
+  const board = await openLinked(page, { locked: true });
+  await page.mouse.move(...await board.at(-30, 40));
+  expect(await board.cursor()).not.toBe('ew-resize');
+  await board.pull([-30, 40], [70, 40]);
+  await page.waitForTimeout(300);
+  expect((await board.read()).handRoute).toBeUndefined();
+  await drawnClear(page, -30, 40);
+});
+
+test('des objets verrouillés laissent façonner leur connecteur, sans bouger', async ({ page }) => {
+  const board = await openLinked(page, {}, { notes: { locked: true } });
+  const before = await board.read(board.from);
+  await board.pull([-30, 40], [70, 40]);
+  await expect.poll(async () => (await board.read()).handRoute?.turns?.length).toBe(1);
+  await drawnClear(page, 70, 40);
+  expect(await board.read(board.from)).toEqual(before);
+});
+
+test('deux personnes façonnent le même connecteur en même temps, puis chacune annule', async ({ page, browser }) => {
+  const board = await openLinked(page);
+  const { view, close } = await secondPerson(page, browser, board.board);
+  try {
+    let second;
+    await expect.poll(() => drawnOn(view, -30, 40, green)).toBe(true);
+    // Bo lâche pendant qu’Alix tient encore son segment.
+    await board.pull([-30, 40], [70, 40], async () => {
+      await pullOn(view, [-30, 40], [-110, 40]);
+      await expect.poll(async () => (await board.read()).handRoute?.turns?.length).toBe(1);
+      second = await board.read();
+      await page.waitForTimeout(400);
+    });
+    await page.waitForTimeout(500);
+    const settled = await board.read();
+    // Le geste d’Alix, parti d’un tracé dépassé, n’écrase pas celui de Bo et le dit.
+    expect(settled.handRoute).toEqual(second.handRoute);
+    await expect(page.getByText('Le connecteur a changé. Reprenez son segment.')).toBeVisible();
+    for (const each of [page, view]) await drawnClear(each, -110, 40);
+    // Alix reprend : son geste part du tracé de Bo.
+    await board.pull([-110, 40], [70, 40]);
+    await expect.poll(async () => JSON.stringify((await board.read()).handRoute)).not.toBe(JSON.stringify(second.handRoute));
+    const alix = await board.read();
+    for (const each of [page, view]) await drawnClear(each, 70, 40);
+    // Bo annule en premier : le geste d’Alix, plus récent, reste.
+    await view.getByTestId('board-canvas').focus();
+    await view.keyboard.press('Control+z');
+    await expect(view.getByText('Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.')).toBeVisible();
+    expect((await board.read()).handRoute).toEqual(alix.handRoute);
+    // Alix annule le sien : le tracé de Bo revient, chez les deux.
+    await undoReady(page);
+    await page.getByTestId('board-canvas').focus();
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await board.read()).handRoute).toEqual(second.handRoute);
+    for (const each of [page, view]) await drawnClear(each, -110, 40);
+    expect(await board.read()).toMatchObject({ fromId: board.from, toId: board.to });
+  } finally { await close(); }
+});
+
+test('un groupe déplacé puis tourné garde la forme de son connecteur, en direct et après annulation', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const groupId = randomUUID();
+  const board = await openLinked(page, {}, { notes: { groupId } });
+  await board.pull([-30, 40], [60, 40]);
+  await expect.poll(async () => (await board.read()).handRoute?.turns?.length).toBe(1);
+  const { handRoute } = await board.read();
+  const { view, close } = await secondPerson(page, browser, board.board);
+  try {
+    await board.pull([-290, -50], [-290, -90]);
+    await expect.poll(async () => (await board.read(board.to)).y).toBe(20);
+    for (const each of [page, view]) await drawnClear(each, 60, 0);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await board.read(board.to)).y).toBe(60);
+    // Un quart de tour autour du milieu (-30, 40) : le segment vertical en x = 60 devient horizontal en y = 130.
+    await page.keyboard.down('Shift');
+    await board.pull([318, 218], [-208, 388], async () => {
+      if (process.env.HAND_ROUTE_SHOTS) await page.screenshot({ path: `${process.env.HAND_ROUTE_SHOTS}/groupe-geste.png` });
+      for (const each of [page, view]) await expect.poll(() => drawnOn(each, -80, 130, green)).toBe(true);
+    });
+    await page.keyboard.up('Shift');
+    await expect.poll(async () => (await board.read(board.to)).rotation).toBe(90);
+    for (const each of [page, view]) await drawnClear(each, -80, 130);
+    if (process.env.HAND_ROUTE_SHOTS) await page.screenshot({ path: `${process.env.HAND_ROUTE_SHOTS}/groupe-tourne.png` });
+    expect((await board.read()).handRoute).toEqual(handRoute);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => (await board.read(board.to)).rotation ?? 0).toBe(0);
+    for (const each of [page, view]) await drawnClear(each, 60, 40);
+  } finally { await close(); }
 });
 
 test.describe('au doigt', () => {

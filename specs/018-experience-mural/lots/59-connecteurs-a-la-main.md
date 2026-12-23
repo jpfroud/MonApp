@@ -29,6 +29,10 @@
 | Quand un objet ne laisse plus la place de sortir ou d’arriver, tout le connecteur reprend le tracé automatique ; le réglage reste gardé et revient avec la place | Effacer le réglage | Rien ne se perd | `handRoutePoints` |
 | Rattacher un bout ailleurs efface les segments façonnés ; sur le même côté, ils restent | Les garder toujours | Ils n’ont plus de sens vers un autre objet | `src/line-end.ts` |
 | Tous les traits brisés ont des angles arrondis, même jamais façonnés | Seulement les façonnés | Deux dessins pour le même trajet surprendraient | `cornerRadius`, `src/connection-line.ts` |
+| Le tracé retient les quarts de tour de ses deux objets et tourne avec eux, à l’affichage | Réécrire chaque connecteur pendant la rotation | Rien à enregistrer de plus : un connecteur verrouillé ne bloque pas la rotation, le direct et l’annulation suivent seuls | `quarters`, `turnedHandRoute` |
+| Deux objets tournés différemment ne font pas tourner le tracé ; s’il n’a plus la place de sortir, il redevient automatique | Suivre l’objet de départ | Aucun des deux sens ne serait juste | Même fonction |
+| À deux sur le même connecteur, le premier lâché l’emporte ; l’autre est averti. Annuler un tracé changé depuis par quelqu’un d’autre est refusé et le dit | Le dernier efface l’autre | Personne ne perd son tracé sans le savoir ; même règle que l’aspect des tableaux | `src/route-history.ts` |
+| Un connecteur relié à des objets verrouillés se façonne ; verrouillé lui-même, non | L’interdire aussi | Règle actuelle des connecteurs | Sans objet |
 | Au clavier, la flèche pousse le dernier segment touché, sinon celui du milieu | Une touche pour choisir le segment | Aucun réglage à apprendre | `steppedConnector` |
 | La ligne droite et le trajet d’un connecteur neuf ne changent pas (points 8 et 9) | Couder une ligne droite en la tirant | L’[aide publique](https://support.mural.co/s/article/Edit-and-manage-connectors), relue le 23 décembre 2026, ne dit ni quel trajet prend un connecteur neuf, ni ce que fait le milieu d’une ligne droite | Sans objet |
 

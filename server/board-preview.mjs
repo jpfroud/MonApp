@@ -55,7 +55,7 @@ function drawnArea(object, index) {
   if (from && from === to) return { x: from.x, y: from.y, w: from.w + 44, h: from.h };
   const a = from ? { x: from.x + from.w / 2, y: from.y + from.h / 2 } : { x: x + (start?.x ?? 0), y: y + (start?.y ?? 0) };
   const b = to ? { x: to.x + to.w / 2, y: to.y + to.h / 2 } : { x: x + (end?.x ?? w), y: y + (end?.y ?? h) };
-  const reach = handRouteReach(object, a, b);
+  const reach = handRouteReach(object, a, b, from, to);
   const [across, down] = [[a.x, b.x, ...reach.x], [a.y, b.y, ...reach.y]];
   const left = Math.min(...across), top = Math.min(...down);
   return { x: left, y: top, w: Math.max(...across) - left, h: Math.max(...down) - top };

@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import type { LinkedCellLink, Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
+import type { HandRoute, LinkedCellLink, Point, Role, SyncedCopyContent, SyncedCopySource, SyncedFrameItem, SyncedFramePreview } from './model';
 import { isEditableRichTextLabelType, normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
+import { handRouteTurnLimit } from '../server/drawing-looks.mjs';
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
 import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, readSyncedTableCellFormats, type FrameProjectionVersion } from './synced-frame-preview';
@@ -19,6 +20,7 @@ const styledFrameItemFields = new Set([...frameItemFields, 'linePattern']);
 const penItemFields = new Set([...frameItemFields, 'points']);
 const lineStyleFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'] as const;
 const lineItemFields = new Set([...penItemFields, ...lineStyleFields, 'fromIndex', 'toIndex']);
+const shapedLineItemFields = new Set([...lineItemFields, 'handRoute']);
 const lineTypes = new Set(['line', 'arrow', 'connector']);
 const lineRoutes = new Set(['straight', 'elbow', 'curve']);
 const lineAnchors = new Set(['center', 'outline']);
@@ -65,6 +67,18 @@ function copyPoints(value: Point[]) {
   return points;
 }
 
+function copyHandRoute(value: HandRoute): HandRoute | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const { from, to, axis, turns, quarters, ...unknown } = value;
+  if (Object.keys(unknown).length || [from, to].some(share => share !== undefined && !bounded(share, 0, 1))) return;
+  const shares = { ...(from !== undefined && { from }), ...(to !== undefined && { to }) };
+  if (!turns) return axis === undefined && turns === undefined && quarters === undefined ? shares : undefined;
+  if (axis !== 'x' && axis !== 'y' || !Array.isArray(turns) || turns.length > handRouteTurnLimit
+    || turns.some(turn => !Array.isArray(turn) || turn.length !== 2 || !bounded(turn[0], 0, 1) || !bounded(turn[1], -1e6, 1e6))
+    || quarters !== undefined && (!Array.isArray(quarters) || quarters.length !== 2 || !quarters.every(turn => [0, 1, 2, 3].includes(turn)))) return;
+  return { ...shares, axis, turns: turns.map(([share, offset]) => [share, offset]), ...(quarters && { quarters: [quarters[0], quarters[1]] }) };
+}
+
 function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersion): SyncedFrameItem | undefined {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return;
   const { type, x, y, w, h } = item;
@@ -72,7 +86,7 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
   const pen = type === 'pen';
   if (!allowedTypes.has(type) && (frameVersion === 1 || (!line && !pen))) return;
   const styledFrame = type === 'frame' && frameVersion >= 4;
-  const fields = line ? lineItemFields : pen ? penItemFields : styledFrame ? styledFrameItemFields : frameItemFields;
+  const fields = line ? frameVersion >= 10 ? shapedLineItemFields : lineItemFields : pen ? penItemFields : styledFrame ? styledFrameItemFields : frameItemFields;
   if (Object.keys(item).some(key => !fields.has(key)) || !bounded(x, -2e8, 2e8) || !bounded(y, -2e8, 2e8)
     || !bounded(w, 0, 1e6) || !bounded(h, 0, 1e6)) return;
   const appearance = copyAppearance(item);
@@ -91,7 +105,9 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
     || (linePattern !== undefined && !linePatterns.has(linePattern)) || (lineStartArrow !== undefined && !lineArrows.has(lineStartArrow))
     || (lineEndArrow !== undefined && !lineArrows.has(lineEndArrow))
     || [fromIndex, toIndex].some(index => index !== undefined && (!Number.isSafeInteger(index) || index < 0))) return;
-  return { ...object, lineRoute, lineAnchors: anchors, linePattern, lineStartArrow, lineEndArrow, fromIndex, toIndex, points };
+  const handRoute = item.handRoute === undefined ? undefined : copyHandRoute(item.handRoute);
+  if (item.handRoute !== undefined && !handRoute) return;
+  return { ...object, lineRoute, lineAnchors: anchors, linePattern, lineStartArrow, lineEndArrow, fromIndex, toIndex, points, ...(handRoute && { handRoute }) };
 }
 
 function readTextFormat(value: unknown, anchor: Pick<SyncedFrameItem, 'type' | 'text'>) {
@@ -206,7 +222,7 @@ function sameFramePreview(first: SyncedFramePreview, second: SyncedFramePreview)
     const next = after[index];
     return item.x === next.x && item.y === next.y && item.w === next.w && item.h === next.h && sameAppearance(item, next)
       && item.fromIndex === next.fromIndex && item.toIndex === next.toIndex
-      && lineStyleFields.every(key => item[key] === next[key]) && samePoints(item.points, next.points);
+      && lineStyleFields.every(key => item[key] === next[key]) && JSON.stringify(item.handRoute) === JSON.stringify(next.handRoute) && samePoints(item.points, next.points);
   });
 }
 
@@ -323,7 +339,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
   useLayoutEffect(() => {
     setDisplay(undefined);
     const previousNegotiation = negotiation.current;
-    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 9 as const };
+    const selectedFormat = previousNegotiation?.scope === scope ? previousNegotiation : { scope, frameVersion: 10 as const };
     negotiation.current = selectedFormat;
     if (!enabled) return;
     let open = true;
@@ -434,7 +450,7 @@ export function useSyncedBoardCopies(boardId: string, accountId: string, role: R
           const next = readCopies(payload, ids, projection, id => !retired.has(id) && allow(id), frameVersion, richText);
           ids = next.ids;
           publish({ contents: next.contents, sources: next.sources, etag: next.complete ? validatedTag : undefined,
-            richText, cellLinks: richText && frameVersion === 9, textFormatsOmitted: next.textFormatsOmitted, deadline, wallDeadline });
+            richText, cellLinks: richText && frameVersion >= 9, textFormatsOmitted: next.textFormatsOmitted, deadline, wallDeadline });
         } catch {
           if (active() && request === controller) flush();
         } finally {

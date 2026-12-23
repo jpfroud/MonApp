@@ -247,7 +247,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   /** Place réellement occupée : les coins d’un objet tourné, les deux bouts d’une ligne et le milieu de sa courbe, chaque point d’un trait et son épaisseur. */
-  function footprint(object) {
+  function footprint(boardId, object) {
     const { x, y, w, h, type, points, strokeWidth } = object;
     const box = rotatedShapeBounds({ ...object, x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
     const area = { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h };
@@ -270,8 +270,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       area.right = Math.max(area.right, middle.x);
       area.bottom = Math.max(area.bottom, middle.y);
     }
-    if (traced.length === 2) {
-      const reach = handRouteReach(object, traced[0], traced[1]);
+    if (traced.length === 2 && object.handRoute) {
+      const [from, to] = [object.fromId, object.toId].map(id => id ? live(boardId, id)?.object : undefined);
+      const reach = handRouteReach(object, traced[0], traced[1], from, to);
       area.left = Math.min(area.left, ...reach.x.map(value => x + value));
       area.top = Math.min(area.top, ...reach.y.map(value => y + value));
       area.right = Math.max(area.right, ...reach.x.map(value => x + value));
@@ -283,7 +284,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
 
   function fits(boardId, object) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    const { left, top, right, bottom } = footprint(object);
+    const { left, top, right, bottom } = footprint(boardId, object);
     // Une rotation laisse d’infimes restes de calcul au bord du canevas.
     return fitsOnCanvas(bounds, { x: left, y: top, w: right - left, h: bottom - top }, 1e-6);
   }
