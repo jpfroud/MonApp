@@ -61,6 +61,7 @@ Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server
 20. **Un retrait refusé laisse deviner un ajout que la personne ne voit pas**, un vote ou une note privée, sans dire lequel ni de qui. S’il n’y a rien, le contenu part vraiment : sonder un vote se voit. Écarté : retirer quand même, ce qui effacerait le travail d’une autre personne ; refuser tout retrait pendant un vote. À valider avec la décision 8.
 21. **Pendant un vote, l’attente passe en bas de l’écran** : en haut, elle couvrait le bouton qui rend le tableau modifiable.
 22. **Annuler un premier choix de couleur, de contour ou d’alignement rend ce que l’objet montrait** (`src/resting-style.ts`). Cela vaut pour tout le tableau, pas seulement pour la bibliothèque : une carte blanche devenait menthe, la légende d’une image passait à gauche. La bibliothèque en dépend : elle reconnaît un réglage annulé à sa valeur, et prenait une carte passée en menthe par une autre personne pour un réglage annulé. Revenir en arrière : les valeurs par défaut de `invertOperation`.
+23. **Étapes masquées du plan** (lot 09) : ce qu’elles cachent n’entre pas dans la bibliothèque, et rien ne se pose sous leur rideau, avec le message des autres outils. Un contenu rendu par « Rétablir » revient derrière le sien. Un retrait qui découvrirait un objet masqué est réservé aux personnes qui animent.
 
 **Écarts qui restent**
 
