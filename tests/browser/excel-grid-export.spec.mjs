@@ -85,9 +85,18 @@ test('Excel exports the visible account’s full grid and round-trips draft valu
     await expect(dialog.getByRole('status')).toHaveText('5 lignes, 5 colonnes.');
     await button(dialog, 'Importer la feuille').click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(async () => (await scene()).revision).toBe(1);
+    // La feuille arrive au centre, sur la grille : elle entre dans une cellule, qui s’agrandit autour d’elle.
+    const within = (inner, outer) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+    await expect.poll(async () => {
+      const { objects: all } = await scene();
+      const host = all.find(item => item.id === object.id), sheet = all.find(item => item.id !== object.id);
+      return Boolean(sheet) && host.w > object.w && within(sheet, host);
+    }).toBe(true);
     const { objects } = await scene();
-    expect(objects.find(item => item.id === object.id)).toEqual(object);
+    const { w, h, points, ...kept } = objects.find(item => item.id === object.id);
+    const { w: firstWidth, h: firstHeight, points: firstPoints, ...before } = object;
+    expect(kept).toEqual(before);
+    expect([w > firstWidth, h > firstHeight]).toEqual([true, true]);
     expect(parseTableText(objects.find(item => item.id !== object.id).text)).toEqual([
       rows[0], ['Nord', '15.25', '2032-04-04', '30.5', rows[1][4]],
       rows[2], ['Est', '0.125', '1900-03-01', '0.25', '-007'], rows[4],

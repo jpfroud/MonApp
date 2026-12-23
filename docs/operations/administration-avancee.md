@@ -4,6 +4,8 @@ Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`,
 
 Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il range aussi les couleurs de l’espace, proposées dans ses tableaux. Aucune table existante n’est modifiée.
 
+La même commande installe un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que lui.
+
 ## Activer
 
 C’est à l’exploitant de le décider et de le lancer.
@@ -17,7 +19,7 @@ C’est à l’exploitant de le décider et de le lancer.
 node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-administration.sqlite --legacy-drained --rollback-ready
 ```
 
-`--backup` désigne un fichier qui n’existe pas encore. La commande sauvegarde la base et vérifie son intégrité avant d’écrire. Relancée sur une base déjà activée, elle ne change rien. `--legacy-drained` et `--rollback-ready` attestent les étapes 1 et 2 : ne pas les ajouter sans les avoir faites.
+`--backup` désigne un fichier qui n’existe pas encore. La commande sauvegarde la base et vérifie son intégrité avant d’écrire. Relancée sur une base qui porte les deux contrats, elle ne change rien. `--legacy-drained` et `--rollback-ready` attestent les étapes 1 et 2 : ne pas les ajouter sans les avoir faites.
 
 5. Redémarrer en mode classique, puis vérifier les sondes. Dans **Administration › Membres**, le menu d’une personne propose « Nommer administrateur ».
 
@@ -47,6 +49,21 @@ Dans **Administration › Membres**, ⋮ convertit un membre en invité, ou l’
 - Ce qui est posé sur le tableau reste visible, pages extraites d’un PDF et images collées comprises. Une couverture de tableau prise sur un PDF en montre la première page. Pour le protéger, utiliser la classification.
 - Une archive ZIP peut contenir n’importe quel document : fermer aussi « Archives ZIP » pour fermer vraiment un type.
 
+## Ouvrir les visiteurs sous connexion obligatoire
+
+Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs sont fermés. Trois gestes les ouvrent, dans cet ordre :
+
+1. **Exploitant** : `MONAPP_VISITOR_LINKS=1` pour la lecture, plus `MONAPP_VISITOR_CONTRIBUTION=1` pour écrire, et la commande d’activation ci-dessus. Conséquence : le serveur accepte des requêtes de personnes sans compte. Les tableaux personnels peuvent aussitôt donner un lien ; ceux d’une organisation restent fermés.
+2. **Propriétaire de l’organisation**, identité vérifiée : **Administration › Partage et visiteurs › Visiteurs et connexion obligatoire**, puis choisir les classifications dans « Liens visiteurs de l’organisation ». Conséquence : qui tient un lien entre sans passer par le fournisseur d’identité, sur ce seul tableau.
+3. **Propriétaire du tableau** : **Partager**, « Toute autre personne avec le lien ».
+
+- Un administrateur lit ce réglage sans pouvoir le changer. Chaque changement est inscrit au journal, retire les liens déjà donnés et ferme les visites en cours.
+- L’accord vaut pour la connexion obligatoire telle qu’elle est ce jour-là. La régler de nouveau, ou la rendre obligatoire après coup, referme tout : le propriétaire accorde de nouveau.
+- L’accord suit la personne qui l’a donné. Après une cession de l’espace, il tombe et la nouvelle personne propriétaire l’accorde à son tour. Si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent : fermer le réglage pour les retirer.
+- Durée maximale d’un lien, comptée depuis sa création même s’il est prolongé : sept jours tant que personne ne l’a changée ; de 1 jour à 1 an ensuite. Une visite, elle, se referme après sept jours au plus : le visiteur rouvre le lien.
+- Le lien d’un tableau personnel dure un an au plus.
+- Un tableau archivé, une classification restrictive ou retirée de la liste, un propriétaire d’organisation suspendu : le lien se ferme toujours.
+
 ## Remplacer un propriétaire parti pour de bon
 
 Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
@@ -72,6 +89,7 @@ La première ligne montre le propriétaire et les membres, avec ce qui empêche 
 | Connaît les invités, mais pas les fichiers fermés | Elle démarre et les invités le restent, mais **elle leur rouvre tous les fichiers**, et les partages d’un invité propriétaire remarchent. |
 | Connaît les fichiers fermés, mais pas les couleurs | Tout continue ; les couleurs restent en base, sans être proposées. |
 | Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
+| Connaît le contrat, mais pas les réglages des visiteurs | En mode classique, elle démarre et ferme les liens donnés avec ces réglages. En mode roulant, elle refuse de démarrer. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
 
@@ -79,6 +97,8 @@ Quand une image antérieure sert la base :
 
 - un administrateur redevient simple membre ;
 - après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
+- aucun lien visiteur n’est plus ouvert qu’avant : sous connexion obligatoire, tous se ferment ; ailleurs, ceux donnés après un réglage de l’organisation se ferment, et il faut les redonner. Cette image ne connaît pas la durée maximale choisie : un lien **créé sous elle** peut durer sept jours. Fermer d’abord les liens visiteurs de l’organisation si son maximum est plus court. De retour sur une image à jour, ces liens sont retirés ;
+- un lien long d’un tableau personnel continue d’ouvrir jusqu’à sa date, et se retire depuis **Partager** ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
 - **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus tant qu’il est invité. S’il redevient membre, ceux qui n’ont pas expiré remarchent : les retirer d’abord si besoin. Les transmettre en le retirant, ou le convertir en membre.

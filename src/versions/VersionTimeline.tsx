@@ -15,9 +15,10 @@ const curveHeight = 43;
 /** Nombre de changements qui ont mené à chaque version, en courbe douce ; la racine carrée garde visibles les petites séances. */
 function activityCurve(revisions: readonly number[], place: (index: number) => number) {
   const heights = revisions.map((revision, index) => Math.sqrt(Math.max(0, revision - (index ? revisions[index - 1] : 0))));
-  const highest = Math.max(...heights);
+  // La première version résume tout ce qui la précède : elle n’écrase pas les séances suivantes.
+  const highest = Math.max(...heights.slice(1));
   if (!highest || revisions.length < 2) return '';
-  const points = heights.map((value, index) => ({ x: place(index), y: curveHeight - 1 - value / highest * (curveHeight - 5) }));
+  const points = heights.map((value, index) => ({ x: place(index), y: curveHeight - 1 - Math.min(1, value / highest) * (curveHeight - 5) }));
   const line = points.slice(1).map((point, index) => {
     const middle = (points[index].x + point.x) / 2;
     return `C${middle} ${points[index].y} ${middle} ${point.y} ${point.x} ${point.y}`;

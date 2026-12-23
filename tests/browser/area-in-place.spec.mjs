@@ -101,7 +101,7 @@ test.describe('sur un écran large', () => {
     expect([await parent('Dehors'), await parent('Trop haut')]).toEqual([null, 'Dehors']);
   });
 
-  test('un seul objet ou une grille s’entourent aussi, pas un post-it d’une grille ni un objet verrouillé', async ({ page }) => {
+  test('un seul objet, une grille ou un objet verrouillé s’entourent aussi, pas un post-it d’une grille', async ({ page }) => {
     const grid = gridOf('Idées', -500, -200, 344, ['Un', 'Deux'], { size: 140 });
     const free = item('sticky', 'Libre', 0, -200, 140, 140);
     const locked = item('sticky', 'Fixe', 240, -200, 140, 140, { locked: true });
@@ -130,12 +130,16 @@ test.describe('sur un écran large', () => {
     await page.mouse.up();
     await expect.poll(async () => (await board.contents()).filter(([name]) => ['Idées', 'Un', 'Deux'].includes(name)).map(([, , y]) => y - top)).toEqual([120, 100, 120]);
 
-    for (const place of [{ x: -420, y: 10 }, { x: 310, y: -90 }]) {
-      await page.keyboard.press('Escape');
-      await expect(await command(place)).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await page.keyboard.press('Escape');
-    }
+    await page.keyboard.press('Escape');
+    await expect(await command({ x: -420, y: 10 })).toHaveCount(0);
+    for (let index = 0; index < 3; index++) await page.keyboard.press('Escape');
+
+    // L’objet verrouillé entre dans la zone sans bouger, et garde son verrou.
+    const fixed = (await board.contents()).find(([name]) => name === 'Fixe');
+    await (await command({ x: 310, y: -90 })).click();
+    await field(page).press('Escape');
+    await expect.poll(async () => (await board.contents()).find(([name]) => name === 'Fixe')).toEqual([...fixed.slice(0, 3), 'Zone']);
+    expect((await board.archive()).objects.find(({ text }) => text === 'Fixe').locked).toBe(true);
   });
 
   test('ranger une sélection dans une grille ne déplace pas la vue', async ({ page }) => {

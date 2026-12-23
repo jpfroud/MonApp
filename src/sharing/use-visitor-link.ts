@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
+import { allowedEnd, endOf, endRequest, type LinkEnd } from './LinkEnd';
 
 export type VisitorAccess = 'none' | 'read' | 'contribute';
-export type VisitorLinkHours = 1 | 24 | 168;
 export type VisitorLinkCapacity = 50 | 120;
 export interface VisitorLink {
   id: string;
@@ -15,10 +15,13 @@ export interface VisitorLink {
   noteComments?: true;
   maxSessions?: VisitorLinkCapacity;
 }
-export interface VisitorLinkSettings { hours: VisitorLinkHours; capacity: VisitorLinkCapacity; noteComments: boolean; protect: boolean }
+export interface VisitorLinkSettings { end: LinkEnd; capacity: VisitorLinkCapacity; noteComments: boolean; protect: boolean }
 type Replacement = { access: VisitorAccess; from: 'access' | 'settings' };
 
-const defaultSettings: VisitorLinkSettings = { hours: 24, capacity: 50, noteComments: false, protect: false };
+const defaultSettings: VisitorLinkSettings = { end: { choice: '720', day: '' }, capacity: 50, noteComments: false, protect: false };
+/** Ce que permet un serveur qui n’annonce pas de maximum. */
+const standardMaximum = 168;
+const longestTimer = 2 ** 31 - 1;
 const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const controls = /[\p{Cc}\p{Bidi_Control}]/u;
 const segments = new Intl.Segmenter('fr', { granularity: 'grapheme' });
@@ -35,8 +38,7 @@ export function linkAccess(link: VisitorLink | null | undefined): VisitorAccess 
 }
 
 function settingsOf(link: VisitorLink): VisitorLinkSettings {
-  const hours = Math.round((Date.parse(link.expiresAt) - Date.parse(link.createdAt)) / 3_600_000);
-  return { hours: hours === 1 || hours === 168 ? hours : 24, capacity: link.maxSessions ?? 50, noteComments: link.noteComments === true, protect: link.protected === true };
+  return { end: endOf(link), capacity: link.maxSessions ?? 50, noteComments: link.noteComments === true, protect: link.protected === true };
 }
 
 /** Même règle que le serveur, vérifiée avant de retirer un lien en service. */
@@ -57,6 +59,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
   const [settings, setSettings] = useState(defaultSettings);
   const [commentsAvailable, setCommentsAvailable] = useState(false);
   const [largeWorkshopAvailable, setLargeWorkshopAvailable] = useState(false);
+  const [maxHours, setMaxHours] = useState(standardMaximum);
   const [replacement, setReplacement] = useState<Replacement | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [busy, setBusy] = useState(false);
@@ -84,18 +87,23 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setAddress('');
     setCommentsAvailable(false);
     setLargeWorkshopAvailable(false);
-    void request<{ link: VisitorLink | null; token?: string; noteCommentsAvailable?: true; largeWorkshopAvailable?: true }>(path, 'GET', undefined,
+    void request<{ link: VisitorLink | null; token?: string; noteCommentsAvailable?: true; largeWorkshopAvailable?: true; maxHours?: number }>(path, 'GET', undefined,
       AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
       { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1', 'X-MonApp-Visitor-Link-Capacity': '1' })
       .then(result => {
         if (current.signal.aborted) return;
         setLink(result.link);
         // Un lien retiré laisse ses réglages : le suivant ne perd pas la phrase secrète sans qu’on l’ait décoché.
-        if (result.link) setSettings(settingsOf(result.link));
+        const maximum = result.maxHours ?? standardMaximum;
+        setSettings(current => {
+          const next = result.link ? settingsOf(result.link) : current;
+          return { ...next, end: allowedEnd(next.end, maximum) };
+        });
         // Le serveur recalcule l’adresse à chaque ouverture ; elle manque si le lien date d’avant, ou si la clé a changé.
         setAddress(result.link && result.token ? visitorAddress(result.token, linkAccess(result.link), boardId) : '');
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
+        setMaxHours(maximum);
       }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.')); })
       .finally(() => { if (!current.signal.aborted) setLoading(false); });
     return () => {
@@ -107,11 +115,14 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
 
   useEffect(() => {
     if (!link || expiryChecked.current === link.id) return;
+    const remaining = Date.parse(link.expiresAt) - Date.now();
+    // Au-delà, un minuteur part aussitôt : la fenêtre ne restera pas ouverte si longtemps.
+    if (remaining > longestTimer) return;
     const timer = window.setTimeout(() => {
       expiryChecked.current = link.id;
       setAddress('');
       setRefresh(value => value + 1);
-    }, Math.max(0, Date.parse(link.expiresAt) - Date.now()));
+    }, Math.max(0, remaining));
     return () => window.clearTimeout(timer);
   }, [link]);
 
@@ -125,6 +136,12 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       setFailure(link ? 'La phrase secrète doit compter au moins 12 caractères visibles.' : 'Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.');
       if (!passphrase.current?.checkVisibility()) flushSync(showSettings);
       passphrase.current?.focus();
+      return;
+    }
+    const end = next === 'none' ? null : endRequest(settings.end, maxHours);
+    if (next !== 'none' && !end) {
+      setFailure('Choisissez une date de fin valable dans les réglages avancés.');
+      showSettings();
       return;
     }
     clearPassphrase();
@@ -149,7 +166,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         report(() => { setNotice('Lien retiré.'); setRefresh(value => value + 1); });
         return;
       }
-      const result = await send<{ link: VisitorLink; token: string }>(path, 'POST', { durationHours: settings.hours,
+      const result = await send<{ link: VisitorLink; token: string }>(path, 'POST', { ...end,
         ...(canContribute && { role: contribute ? 'contribute' : 'read' }), ...(capacity === 120 && { maxSessions: capacity }),
         ...(comments && { noteComments: true }), ...(secret !== null && { passphrase: secret }) });
       const granted = linkAccess(result.link);
@@ -171,7 +188,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
   }
 
   /** Durée ou phrase d’un lien en service : son adresse ne change pas. Rend vrai si le changement est enregistré. */
-  async function adjust(change: { durationHours: VisitorLinkHours } | { passphrase: string }) {
+  async function adjust(change: { end: LinkEnd } | { passphrase: string }) {
     const current = lifecycle.current;
     if (!current || running.current || loading || !link) return false;
     setNotice('');
@@ -179,12 +196,17 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       setFailure('La phrase secrète doit compter au moins 12 caractères visibles.');
       return false;
     }
+    const body = 'end' in change ? endRequest(change.end, maxHours) : change;
+    if (!body) {
+      setFailure('Choisissez une date de fin valable.');
+      return false;
+    }
     running.current = true;
     setBusy(true);
     setFailure('');
     let saved = false;
     try {
-      const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', change, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+      const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
       if (current.signal.aborted) return true;
       expiryChecked.current = null;
       setLink(result.link);
@@ -201,7 +223,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
 
   return {
     adjust,
-    link, access, settings, replacement, loading, busy, failure, notice, passphrase, commentsAvailable, largeWorkshopAvailable,
+    link, access, settings, replacement, loading, busy, failure, notice, passphrase, commentsAvailable, largeWorkshopAvailable, maxHours,
     /** Adresse à diffuser ; vide si elle n’est plus connue ici ou si la contribution vient d’être fermée. */
     address: access === 'contribute' && !canContribute ? '' : address,
     changeSettings(patch: Partial<VisitorLinkSettings>) {

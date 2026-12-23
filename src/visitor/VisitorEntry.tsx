@@ -10,10 +10,12 @@ function Card({ children }: { children: ReactNode }) {
 }
 
 /** Entrée sans compte : un nom si l’on veut, la phrase secrète si le lien en demande une. */
-export default function VisitorEntry({ visit, signIn, contributes, identity, rename, children }: {
+export default function VisitorEntry({ visit, signIn, account, contributes, identity, rename, children }: {
   visit: Pick<VisitorVisit, 'token' | 'state' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
   /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
   signIn: string;
+  /** Compte ouvert dans ce navigateur, sans accès au tableau. */
+  account: string | null;
   contributes: boolean;
   identity: VisitorIdentity;
   rename: (name: string) => void;
@@ -62,7 +64,8 @@ export default function VisitorEntry({ visit, signIn, contributes, identity, ren
     </form>
     {alert}
     {children}
-    <p className="visitor-account">Vous avez un compte Canevif ? <a href={signIn}>Se connecter</a></p>
+    <p className="visitor-account">{account ? <>Connecté : {account}. <a href={signIn}>Entrer avec mon compte</a>. Votre nom sera visible des membres du tableau.</>
+      : <>Vous avez un compte Canevif ? <a href={signIn}>Se connecter</a></>}</p>
   </Card>;
   return <Card>
     {state === 'closed' ? <><h1>Visite indisponible</h1><p>Ce lien a expiré ou a été retiré.</p></>
