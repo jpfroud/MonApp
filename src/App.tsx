@@ -14825,7 +14825,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const work = beginPictureExport('Préparation du PDF');
     try {
       const output = exportOutput(byFrame ? { ...subject, suffix: '-zones' } : subject);
-      const look = exportLook(fill);
+      const look = { ...exportLook(fill), iconsApart: new Map() };
       const [module, sequence] = await Promise.all([
         import('./board-pdf'), byFrame && status === 'live' ? refreshSequence(AbortSignal.timeout(5000)) : presentationSequence,
       ]);
@@ -14864,7 +14864,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setExportingPdf(true);
     const work = beginPictureExport('Préparation du PDF');
     try {
-      const look = exportLook(fill);
+      const look = { ...exportLook(fill), iconsApart: new Map() };
       const output = exportOutput({ objects, suffix: '-zones', selection: true });
       const { renderSelectedFramesPdf } = await import('./board-pdf');
       const pdf = await renderSelectedFramesPdf(withoutCovered(objects, coveredSteps.hidden), frames, (page, area, referenceScene, side) => {
