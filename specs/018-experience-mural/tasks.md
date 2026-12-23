@@ -25,8 +25,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
 | [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | livré ; premier essai réel par le propriétaire |
 | [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
-| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | à faire, après le 48 |
-| [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | à faire, première place libre |
+| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | à faire, première place libre |
+| [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | en cours |
+| [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | en cours |
+| [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | à faire, après le 47 |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
@@ -51,7 +53,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | deux tranches livrées ; fin en cours |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
-| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | en cours |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et essais de retour après le 34 |
 | [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | livré, limites dans la fiche |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | comparaison d’usage et relecture de sécurité en cours |
 
@@ -128,6 +130,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [ ] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports
 - [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
+- [ ] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
+- [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 
 ## Clôture
 

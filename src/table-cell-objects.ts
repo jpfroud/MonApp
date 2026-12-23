@@ -2,7 +2,7 @@ import type { AreaScene, AreaUnit } from './frame-layout';
 import { placedMembers } from './frame-layout.ts';
 import type { BoardObject, Point } from './model';
 import { rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
-import { centerOf, tablePoint } from './table-contents.ts';
+import { centerOf, tableContents, tablePoint } from './table-contents.ts';
 import { previewTable, settleTable, tableSizes, type SettledTable, type TableMeasure } from './table-size.ts';
 import type { TableAxis, TableContentChange } from './table-structure';
 import { layoutTable, writeTableStyle, type TableOrder, type TableRange } from './table-style.ts';
@@ -127,4 +127,42 @@ export function removedAxis(order: TableOrder | undefined, rows: number): { axis
   const lost = (axis: readonly (number | null)[], total: number) => total - axis.filter(from => from !== null).length;
   const count = lost(order.rows, rows);
   return { axis: count > 0 ? 'row' : 'column', count };
+}
+
+const drawn = new Set(['pen', 'line', 'connector']);
+/** Un trait dessiné par-dessus, ou une forme qui entoure d’autres cellules, n’agrandit rien : c’est une annotation. */
+function growsCell(table: BoardObject, { unit, row, column }: Seat) {
+  if (unit.members.some(({ type }) => drawn.has(type))) return false;
+  if (!unit.members.some(({ type }) => type === 'rect' || type === 'ellipse')) return true;
+  const { x, y, w, h } = unit.box!;
+  return !layoutOf(table).cells.some(cell => {
+    if (cell.row <= row && row < cell.row + cell.rows && cell.column <= column && column < cell.column + cell.columns) return false;
+    const middle = rotateShapePoint(table, { x: table.x + cell.x + cell.width / 2, y: table.y + cell.y + cell.height / 2 });
+    return middle.x > x && middle.x < x + w && middle.y > y && middle.y < y + h;
+  });
+}
+
+/** Cellule de chacun de ces objets, sous la forme « tableau:ligne:colonne ». */
+export function seatsOf(scene: AreaScene, ids: ReadonlySet<string>): ReadonlyMap<string, { table: string; cell: string }> {
+  const seats = new Map<string, { table: string; cell: string }>();
+  for (const [id, units] of tableContents(scene)) {
+    const table = scene.objects.get(id)!;
+    for (const seat of cellSeats(table, units.filter(unit => unit.objects.some(object => ids.has(object.id))))) {
+      if (growsCell(table, seat)) for (const object of seat.unit.objects) seats.set(object.id, { table: id, cell: `${id}:${seat.row}:${seat.column}` });
+    }
+  }
+  return seats;
+}
+
+/** Objets arrivés dans une cellule, ou agrandis dedans, rangés par tableau : leur cellule s’ajuste alors à eux. */
+export function enteringCells(before: AreaScene, after: AreaScene, placed: ReadonlySet<string>, grown: ReadonlySet<string>, still: ReadonlySet<string>) {
+  const entering = new Map<string, Set<string>>();
+  const seats = seatsOf(after, placed);
+  if (!seats.size) return entering;
+  const old = seatsOf(before, placed);
+  for (const [id, { table, cell }] of seats) {
+    if (still.has(table) || !grown.has(id) && old.get(id)?.cell === cell) continue;
+    entering.set(table, (entering.get(table) ?? new Set()).add(id));
+  }
+  return entering;
 }

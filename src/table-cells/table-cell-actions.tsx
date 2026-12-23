@@ -1,4 +1,4 @@
-import { Columns3, Copy, Eraser, Eye, EyeOff, PanelTop, Rows3, TableCellsMerge, TableCellsSplit, Trash2 } from 'lucide-react';
+import { Columns3, Copy, Eraser, Eye, EyeOff, PanelTop, Rows3, StickyNote, TableCellsMerge, TableCellsSplit, Trash2 } from 'lucide-react';
 import type { BoardContextAction } from '../BoardContextMenu';
 import type { BoardObject } from '../model';
 import { duplicateTableLine, insertTableLine, removeTableLines, tableAxisFull, type TableContentChange } from '../table-structure';
@@ -31,6 +31,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   // Un rang masqué pris dans le choix part avec lui : le menu le dit.
   const removed = (count: number, masked: number, name: string) => masked > 0 ? `Supprimer ${count} ${name}s, dont ${masked} masquée${masked > 1 ? 's' : ''}` : count > 1 ? `Supprimer les ${name}s` : `Supprimer la ${name}`;
   return [
+    ...(control.addNote ? [{ group: 'Contenu', label: 'Ajouter un post-it dans la cellule', icon: <StickyNote size={16}/>, run: () => control.addNote!(table.id, selection.focus) }] : []),
     { group: 'Lignes', label: 'Insérer une ligne au-dessus', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row)) },
     { group: 'Lignes', label: 'Insérer une ligne au-dessous', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row + range.rows)) },
     { group: 'Lignes', label: 'Dupliquer la ligne', icon: <Copy size={16}/>, disabled: full, run: edit(current => duplicateTableLine(current, 'row', row + range.rows - 1)) },

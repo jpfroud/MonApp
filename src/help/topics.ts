@@ -293,6 +293,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
           'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
           'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
+          'Lâchez un post-it, une image ou une forme sur une cellule : elle grandit autour, et l’objet suit ensuite le tableau, sa ligne et sa colonne. `Alt` + double-clic y ajoute un post-it. Pour l’en sortir, faites-le glisser dehors.',
         ] },
       ],
       see: ['importer', 'contenus'],
