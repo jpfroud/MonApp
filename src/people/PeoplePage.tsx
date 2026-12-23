@@ -48,7 +48,8 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
   const path = `/boards/${encodeURIComponent(boardId)}`;
   const headers = useMemo(() => ({ 'X-MonApp-Account': accountId }), [accountId]);
 
-  const load = useCallback(async () => {
+  /** `keep` : après un changement, une relecture manquée laisse la liste et ce qui a été refusé à l’écran. */
+  const load = useCallback(async (keep = false) => {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
@@ -62,6 +63,8 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
       return people;
     } catch (reason) {
       if (controller.signal.aborted) return;
+      const lost = typeof reason === 'object' && reason !== null && 'status' in reason && [401, 403, 404].includes(reason.status as number);
+      if (keep && !lost) return void setNotice('La liste n’a pas pu être relue : rechargez la page pour voir les droits actuels.');
       setData(null);
       setFailure(errorText(reason));
     }
@@ -108,7 +111,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
     }
     setChange(null); setRestrict(false); setTicked(new Set());
     // Le compte rendu vient de la liste relue, jamais de ce qui a été demandé.
-    const now = await load();
+    const [now, access] = await Promise.all([load(true), close ? general.refresh() : undefined]);
     if (now) {
       const after = new Map(now.map(person => [person.userId, person]));
       const changed = targets.filter(person => {
@@ -123,10 +126,10 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
       });
       const gone = right === 'remove' ? changed.filter(({ userId }) => !after.has(userId)).length : changed.length;
       setNotice([gone > 0 && (right === 'remove' ? `${count(gone, 'accès retiré', 'accès retirés')}.` : `${count(gone, 'droit modifié', 'droits modifiés')}.`), ...kept,
+        close && access?.general === null && 'L’accès général est repassé à « Restreint ».',
         !changed.length && !refused.length && 'Aucun droit n’a changé.'].filter(Boolean).join(' '));
     }
     if (refused.length) setError(refused.join(' '));
-    if (close) void general.refresh();
     setBusy(false);
   }
   /** Retirer se confirme ; donner un droit que l’accès général rendrait aussitôt aussi. */
@@ -186,15 +189,15 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
           <td data-label="Télécharger">{mayDownload(person)}</td><td data-label="Dupliquer">{ownerOnly(person)}</td><td data-label="Inviter">{ownerOnly(person)}</td>
         </tr>)}</tbody></table></div>}
     </>}
-    {change && <Dialog title={change.right === 'remove' ? 'Retirer l’accès' : 'Baisser le droit'} dismissible={!busy} onClose={() => { setChange(null); setRestrict(false); }}>
-      <p>{change.right === 'remove' ? 'Ces personnes n’ouvriront plus le tableau :' : `« ${roleRights[change.right as GrantedRole]} » pour :`}</p>
+    {change && <Dialog title={change.right === 'remove' ? 'Retirer l’accès' : 'Changer le droit'} dismissible={!busy} onClose={() => { setChange(null); setRestrict(false); }}>
+      <p>{change.right === 'remove' ? 'Retirer l’accès donné à :' : `« ${roleRights[change.right as GrantedRole]} » pour :`}</p>
       <ul className="admin-chosen">{change.people.map(person => { const kept = keptRole(person); return <li key={person.userId}>{person.name} <small>{person.email}</small>
         {kept && above(kept, change.right) && <small> · garde « {roleRights[kept]} » par un salon ou un groupe</small>}</li>; })}</ul>
       {change.entry && <label className="checkbox-field"><input type="checkbox" checked={restrict} onChange={event => setRestrict(event.currentTarget.checked)}/>
         Repasser aussi l’accès général à « Restreint » : {change.entry === 'unknown' ? 'il n’a pas pu être vérifié, et ces personnes pourraient retrouver un accès en rouvrant le lien.'
           : `sinon, ces personnes retrouveront « ${roleRights[change.entry]} » en rouvrant le lien.`}</label>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => { setChange(null); setRestrict(false); }}>Annuler</button>
-        <button type="button" className="button button-danger" disabled={busy} onClick={() => void run(change, restrict)}>{busy ? 'Enregistrement…' : change.right === 'remove' ? 'Retirer l’accès' : 'Baisser le droit'}</button></div>
+        <button type="button" className="button button-danger" disabled={busy} onClick={() => void run(change, restrict)}>{busy ? 'Enregistrement…' : change.right === 'remove' ? 'Retirer l’accès' : 'Changer le droit'}</button></div>
     </Dialog>}
     {inviting && <Dialog title={`Inviter dans « ${board.name} »`} restoreFocus={inviting} onClose={() => setInviting(null)}><div className="share-dialog">
       <InviteForm boardId={boardId} accountId={accountId} request={request} directGrants={data.directGrants} workspace={Boolean(board.organizationId)} members={people as unknown as Member[]} invitations={invitations}

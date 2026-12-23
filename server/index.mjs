@@ -513,6 +513,7 @@ export function createMonAppServer({
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitPeople = createVisitorRateLimits({ reads: 120 });
+  const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
@@ -2709,7 +2710,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
         }
-        limitPeople('read', user.id);
+        limitPeoplePage('read', user.id);
         return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
       }
       case 'membership': {
