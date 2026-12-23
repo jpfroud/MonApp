@@ -18,7 +18,8 @@
 - **Zones** : un objet créé ou déposé dans une zone y entre. La page propose la zone, le serveur vérifie qu’elle contient l’objet et qu’elle est ouverte.
 - **À plusieurs** : les changements arrivent en direct, en lecture seule aussi. Un texte n’est jamais écrasé en silence ; un brouillon refusé reste à l’écran, prêt à être copié.
 - **Pendant une panne** : le tableau reste affiché, en lecture seule aussi. Le dernier geste repart à la reprise, une seule fois ; après plusieurs refus, « Abandonner cette modification » laisse passer les suivants. « Fermer la visite » attend les gestes en cours, et le navigateur demande avant de quitter la page.
-- **Droits** : une seule commande générale sur le serveur, avec une liste fermée de types et de champs. Chaque refus a son test : lecture seule, lien retiré ou arrivé à son terme, session d’un autre tableau, objet verrouillé, copie liée, texte lié, zone ou grille verrouillée, champ réservé, image externe ou trop lourde, dépassement des limites, geste d’un autre visiteur, mode privé. Les mêmes refus valent pour annuler et rétablir.
+- **Droits** : une seule commande générale sur le serveur, avec une liste fermée de types et de champs. Refus testés sur le serveur : lecture seule, lien retiré ou arrivé à son terme, session d’un autre tableau, objet verrouillé, copie liée, texte lié, zone ou grille verrouillée, champ réservé, image externe ou trop lourde, point ou bout de ligne hors du canevas, outil retiré par l’animation, tableau plein, geste d’un autre visiteur, mode privé. Annuler et rétablir revérifient l’auteur, le verrou et ce qui a changé depuis, pas les bords du canevas ni l’outil.
+- **Animation** : les outils que l’animateur retire aux participants disparaissent aussi chez les visiteurs, un par un et sans recharger la page, volet ouvert compris.
 
 @@CONTROLES@@
 
@@ -29,8 +30,9 @@
 | Une commande générale `edit`, avec une liste fermée de champs par type | Une capacité négociée par geste, comme avant | Même moteur que les membres, une seule porte à contrôler | Retirer `edits` de la lecture : la page passe en lecture seule. L’ancien protocole reste servi aux pages déjà ouvertes |
 | Aucun changement de schéma : les gestes vont dans l’historique visiteur existant, avec une marque | Une table neuve | Le schéma est gelé et deux versions se succèdent sur les mêmes données | Sans objet |
 | 200 objets par geste et 100 suppressions, 1 000 écritures gardées par visite, par gestes entiers | Mêmes limites que les membres | La corbeille d’un tableau garde 100 objets : au-delà, une suppression ne s’annulerait plus en entier | `visitor-edit-fields.mjs` et `visitor-note-history.mjs` |
-| Ajouts arrêtés à 12 Mio ou 9 000 objets par tableau, 15 Mio ou 9 900 pour une annulation, 256 Mio enregistrés par lien. Par minute et par adresse : 12 000 objets, 200 images, 1 200 lectures | Compter seulement les envois | Un visiteur n’a pas de compte à qui rattacher un abus. Au-delà de 16 Mio un visiteur n’ouvre plus le tableau, et au-delà de 10 000 objets les versions automatiques s’arrêtent | Constantes en tête de `visitor-board-edits.mjs`, `visitor-link-usage.mjs` et `visitor-links.mjs` |
+| Ajouts arrêtés à 14 Mio de lecture ou 9 000 objets par tableau, juste sous 16 Mio ou à 9 900 pour une annulation, 256 Mio enregistrés par lien. La mise en forme et les droits comptent. Par minute et par adresse : 12 000 objets, 200 images, 1 200 lectures | Compter seulement les envois, ou le texte sans sa mise en forme | Un visiteur n’a pas de compte à qui rattacher un abus. Au-delà de 16 Mio un visiteur n’ouvre plus le tableau, et au-delà de 10 000 objets les versions automatiques s’arrêtent | Constantes en tête de `visitor-board-edits.mjs`, `visitor-link-usage.mjs` et `visitor-links.mjs` |
 | Images intégrées seulement, jusqu’à 750 000 caractères | La limite des membres | Une image externe révélerait l’adresse de chaque lecteur ; la taille reste celle que la page prépare | `visitor-edit-fields.mjs` |
+| Les onze outils que l’animation peut retirer suivent la règle commune du lot 14. Rétablir un objet qu’on avait posé reste permis, même si son outil a été retiré depuis | Garder les trois cases précédentes | Une seule règle pour les membres et les visiteurs, sur le serveur et à l’écran | `requireVisitorCreation` dans `workshop-tools.mjs`, `hiddenTools` dans `use-visitor-edits.ts` |
 | L’option V13 garde seule les étiquettes, la bordure et le format d’un post-it déjà posé | Tout ouvrir | L’option doit rester désactivée ; le format reste libre à la création | Sans objet |
 | Quand une autre personne écrit au même moment, la page relit et réapplique le geste. La dernière couleur ou position l’emporte, les étiquettes s’additionnent, une suppression l’emporte | Refuser le geste | C’est ce que vivent les membres | `use-visitor-edits.ts` |
 | Un texte n’est jamais écrasé : le brouillon refusé reste à copier, même après la fermeture du lien | Dernier texte gagnant | Perdre une phrase coûte plus qu’un message | `VisitorMessages` |
@@ -57,10 +59,10 @@ Même comportement que les membres, vérifié côte à côte : un objet verrouil
 
 | Ancien fichier | Garanties reprises dans |
 |---|---|
-| `visitor-contribution` | `visitor-live`, `visitor-editing`, `visitor-text`, `visitor-tools`, `visitor-together` |
-| `visitor-sticky-palette` | `visitor-tools`, `visitor-together`, `visitor-phone`, `visitor-text` |
+| `visitor-contribution` | `visitor-live`, `visitor-editing`, `visitor-text`, `visitor-tools`, `visitor-together`. Tirer le vide d’une sélection (lot 16) : `visitor-tools` |
+| `visitor-sticky-palette` | `visitor-tools`, `visitor-together`, `visitor-phone`, `visitor-text`. Outils laissés aux participants (lot 14) : `visitor-tools` |
 | `visitor-tags-history` | `visitor-appearance`, `visitor-live`, suite serveur `visitor-history-v13-transition` |
-| `visitor-note-removal` | `visitor-editing`, `visitor-together`, `visitor-live` |
+| `visitor-note-removal` | `visitor-editing`, `visitor-together`, `visitor-live`. Le contrôle ajouté par `a7fde285` n’est pas repris : il ouvrait « Dimensions du post-it », un volet que ni les visiteurs ni les membres n’ont plus. La garde reste dans `use-typing-field.ts` |
 | `visitor-connectors` | `visitor-tools`, `visitor-live`, `visitor-together` |
 | `visitor-connector-styles` | `visitor-tools`, `visitor-live`, `visitor-together` |
 
@@ -75,6 +77,7 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
 - `src/object-bar/TagPicker.tsx` (lot 13) : la liste du tableau peut se consulter sans se modifier.
 - `src/model.ts`, `src/AccountColorPalette.tsx`, `src/object-bar/ColorPanel.tsx`, `src/board-shell/PresenceBar.tsx`, `src/SelectionColorSwatches.tsx` : options neutres pour les membres.
 - `server/live.mjs`, `server/store.mjs`, `server/index.mjs`, `server/validation.mjs` : le branchement de la commande et sa diffusion.
+- `server/workshop-tools.mjs` (lot 14) : `requireVisitorCreation` ne lit rien de l’objet quand aucun outil n’est retiré.
 
 ## Reste à faire
 
@@ -83,9 +86,9 @@ Du plus visible au moins visible. Les deux premiers points viennent de l’audit
 1. **Présence.** Un membre ne voit pas les visiteurs, un visiteur ne voit ni les noms ni les curseurs des autres, personne ne peut suivre un visiteur. La salle des membres (`server/live.mjs`, message `presence`) et celle des visiteurs (`server/visitor-live.mjs`) sont séparées. Piste : une liste fermée de messages qui passe de l’une à l’autre, avec un nom affiché, une couleur et un identifiant propre à la visite, jamais un compte ni une adresse. Le nom choisi à l’entrée partirait alors au serveur, en mémoire seulement. Une manche privée et un vote continuent de tout suspendre. Côté page, `VisitorWorkspace` passe aujourd’hui `peers={[]}` et `showCursors={false}`, et `PresenceBar` ne montre que soi.
 2. **Séance.** Minuteur, laser, réactions en direct, présentation commune et vue rassemblée ne parviennent pas aux visiteurs. À ouvrir message par message, en lecture.
 3. **Charge d’une salle.** Le direct ne décrit que les changements simples de texte et de géométrie ; après un autre geste, chaque page relit le tableau. Piste : étendre `projectionDelta` (`server/visitor-links.mjs`) aux créations, aux suppressions et à tous les champs, avec la projection de `readSnapshot`, puis remesurer à 120 personnes.
-4. **Objets.** Poser un lien, réagir à un post-it, tourner, grouper, convertir une forme, fond de texte, styles de carte mentale, connecteur lâché dans le vide, post-it inséré dans une grille automatique, « Changer le collage », cellules d’un tableau aux colonnes typées.
+4. **Objets.** Poser un lien, réagir à un post-it, tourner, grouper, convertir une forme, fond de texte, styles de carte mentale, connecteur lâché dans le vide, post-it inséré dans une grille automatique, dupliquer un objet dont l’outil est retiré (un membre le peut : la commande devrait nommer sa source, comme `repeatsObject`), « Changer le collage », cellules d’un tableau aux colonnes typées.
 5. **Outils absents.** Rechercher, importer un fichier autre qu’une image, et dans « Plus d’outils » : Carte, Document, Bloc de code, Graphique, maquette, copie liée, post-it en série.
 6. **Commentaires.** Le nom choisi à l’entrée n’y paraît pas : les messages gardent un pseudonyme.
 7. **Thème d’avatars** au choix de qui partage. Demande un réglage du tableau, donc une décision sur le schéma.
 
-Points pour d’autres lots : la coquille commune demande 360 px de haut, donc une fenêtre de 414 × 320 fait défiler la page, pour les membres aussi ; « Relier à un autre objet » pourrait servir au clavier des membres ; les chemins `notePermissions` de `src/Canvas.tsx` ne servent plus à aucune page et peuvent partir.
+Points pour d’autres lots : la coquille commune demande 360 px de haut, donc une fenêtre de 414 × 320 fait défiler la page, pour les membres aussi ; « Relier à un autre objet » pourrait servir au clavier des membres ; « Étiquettes » choisi au clavier dans le menu d’un membre ouvre le volet sans y placer le clavier, donc la frappe suivante écrit dans le post-it ; les chemins `notePermissions` de `src/Canvas.tsx` ne servent plus à aucune page et peuvent partir.

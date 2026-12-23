@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { participantTools, type ParticipantToolId } from '../../server/participant-tools.mjs';
 import { isGridArea } from '../grid-area';
 import type { BoardObject, CanvasProps, CanvasRichTextResult } from '../model';
 import { nextStickyX } from '../sticky-appearance';
@@ -102,6 +103,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const drafting = useRef(false);
   const publish = useCallback(() => setVersion(value => value + 1), []);
   const permission = snapshot?.contribution?.edits;
+  const contributes = permission !== undefined;
+  const hidden = snapshot?.contribution?.hiddenTools?.join() ?? '';
+  const hiddenTools = useMemo(() => participantTools.filter(tool => hidden.split(',').includes(tool)), [hidden]);
+  /** Outils que l’animation laisse aux participants ; aucun pour un lien en lecture seule. */
+  const tools = useMemo(() => contributes
+    ? Object.fromEntries(participantTools.map(tool => [tool, !hiddenTools.includes(tool)])) as Record<ParticipantToolId, boolean> : undefined, [contributes, hiddenTools]);
   const scope = permission?.writable && connection?.writable && connection.linkId === snapshot?.linkId ? connection.scope : null;
 
   const server = useMemo<VisitorScene>(() => snapshot ? { objects: snapshot.objects,
@@ -402,7 +409,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools: permission?.tools, appearance: permission?.appearance === true,
+    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     undo: useCallback((repeated?: unknown) => step('undo', repeated === true), [step]), redo: useCallback((repeated?: unknown) => step('redo', repeated === true), [step]),

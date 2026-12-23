@@ -3,6 +3,7 @@ import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter } from '../clipboard';
 import { imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from '../board-files';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
 import { defaultStickyColor } from '../sticky-appearance';
@@ -68,6 +69,10 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   function send(gesture: VisitorGesture) {
     if ('refusal' in gesture) {
       say(gesture.refusal);
+      return false;
+    }
+    if (gesture.edits.some(edit => edit.kind === 'create' && !creationAllowed(editing.hiddenTools, edit.object))) {
+      say(workshopToolUnavailable);
       return false;
     }
     const sent = editing.submit(gesture.edits, { whole: true });
@@ -168,7 +173,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
 
   async function importImages(files: readonly File[], point: Point, valid: () => boolean = () => true) {
     if (!files.length || reading) return;
-    if (!editing.tools?.images) return say('L’animateur a désactivé les images sur ce tableau.');
+    if (!editing.tools?.images) return say(workshopToolUnavailable);
     if (files.length > localImageDropBatchLimit || files.some(file => !isLocalImageType(file.type))
       || files.reduce((total, file) => total + file.size, 0) > localImageFileLimit) {
       return say(`Déposez jusqu’à ${localImageDropBatchLimit} images PNG, JPEG, GIF, WebP ou AVIF, pour un total de 12 Mo maximum.`);
@@ -300,6 +305,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
   return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate: () => place(withContent(), editing.formats), stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
-    areaRemoval, cancelRemoval: () => setAreaRemoval(undefined), externalPaste, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
+    areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
+    externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
 }
 export type VisitorGestures = ReturnType<typeof useVisitorGestures>;

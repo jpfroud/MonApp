@@ -1,10 +1,10 @@
 import { ImageUp } from 'lucide-react';
 import { useMemo, useState, type DragEvent } from 'react';
+import { pictogramColor } from '../../server/icons/color.mjs';
 import type { BoardObject } from '../model';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { emojiGroups } from './emojis';
 import { navigateChoiceGrid } from './grid-navigation';
-import { usePictogramCatalog } from './IconsPanel';
 import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
 import ToolPanel from './ToolPanel';
@@ -16,11 +16,11 @@ const emojiSize = 72;
 const reusedLimit = 24;
 
 /** Images déjà posées sur le tableau, sans doublon ni pictogramme, pour les replacer sans les réimporter. */
-function reusableImages(objects: readonly BoardObject[], isPictogram: (url: string) => unknown): ImagePanelChoice[] {
+function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
   const images = new Map<string, ImagePanelChoice>();
   for (let index = objects.length - 1; index >= 0 && images.size < reusedLimit; index--) {
     const { type, url, w, h, imageAlt } = objects[index];
-    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || isPictogram(url)) continue;
+    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url)) continue;
     const scale = Math.min(1, 280 / Math.max(w, h));
     images.set(url, { kind: 'image', url, label: imageAlt || `Image ${images.size + 1}`, w: w * scale, h: h * scale });
   }
@@ -39,8 +39,7 @@ export default function ImagesPanel({ objects, choose, drop, place, surface, clo
   const [query, setQuery] = useState('');
   const [hovered, setHovered] = useState(false);
   const { preview, handlers } = usePlacementDrag(place);
-  const catalog = usePictogramCatalog();
-  const images = useMemo(() => catalog === undefined ? [] : reusableImages(objects, url => catalog?.identifyPictogram(url)), [objects, catalog]);
+  const images = useMemo(() => reusableImages(objects), [objects]);
   const emojis = emojiGroups.map(group => ({ ...group,
     emojis: group.emojis.filter(([, label]) => matchesSearch(`${label} ${group.label}`, query)) })).filter(group => group.emojis.length);
   const carriesFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');

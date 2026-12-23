@@ -249,11 +249,12 @@ export function isContributionVisitorSession(sessionHash) {
   return Boolean(sessionHash?.startsWith(contributionSessionPrefix) || sessionHash?.startsWith(organizationContributionPrefix));
 }
 
-export function createVisitorRateLimits({ now = Date.now } = {}) {
+/** `reads` : lectures par minute et par adresse. Une salle entière de visiteurs partage la sienne et demande plus. */
+export function createVisitorRateLimits({ now = Date.now, reads = 400 } = {}) {
   const windowMs = 60_000;
   const buckets = new Map();
   // `write` compte les gestes, `object` et `image` ce qu’ils contiennent.
-  const limits = { issue: 12, redeem: 120, read: 1200, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const limits = { issue: 12, redeem: 120, read: reads, names: 400, write: 1800, object: 12_000, image: 200, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
 
   function take(key, limit, time, count) {
     let bucket = buckets.get(key);
@@ -362,8 +363,8 @@ function readStickyGeometryReceipt(patch) {
 }
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
-  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, readWorkshopTools, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, now = Date.now }) {
+  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
+  visitorComments, requireCommentTarget, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -415,11 +416,6 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const noteHistory = createVisitorNoteHistory(db, historyV13Available);
   const linkUsage = createVisitorLinkUsage(db);
-
-  function editTools(boardId) {
-    const { active, shapes, images, drawing } = readWorkshopTools(boardId);
-    return { shapes: !active || shapes, images: !active || images, drawing: !active || drawing };
-  }
 
   /** Têtes de pile après l’écriture : l’annulation est proposée sans attendre une nouvelle lecture. */
   function editHeads(boardId, author) {
@@ -596,7 +592,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const stickyStroke = Boolean(historyV13StylesEnabled && history?.stickyStroke && supportsStickyStrokeWrite);
     const stickyStrokeWidth = Boolean(historyV13StylesEnabled && history?.stickyStrokeWidth && supportsStickyStrokeWidthWrite);
     const stickyShape = Boolean(historyV13StylesEnabled && history?.stickyShape && supportsStickyShapeWrite);
+    const hidden = history ? hiddenTools(id) : [];
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      ...(hidden.length && { hiddenTools: hidden }),
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
       ...(supportsRoundNotes && { roundNotes: true }),
       ...(writable && session.note_comments && { noteComments: true }),
@@ -613,7 +611,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const stickyStrokeHistory = history?.stickyStroke ? { history: history.stickyStroke } : null;
     const stickyStrokeWidthHistory = history?.stickyStrokeWidth ? { history: history.stickyStrokeWidth } : null;
     const stickyShapeHistory = history?.stickyShape ? { history: history.stickyShape } : null;
-    const boardEdits = history?.edits ? { writable, tools: editTools(id), appearance: historyV13StylesEnabled, objects: [], history: history.edits } : null;
+    const boardEdits = history?.edits ? { writable, appearance: historyV13StylesEnabled, objects: [], history: history.edits } : null;
     const scope = liveScope(session, sessionHash);
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
@@ -640,7 +638,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       ...(stickyStrokeHistory ? ['stickyStrokeHistory'] : []),
       ...(stickyStrokeWidthHistory ? ['stickyStrokeWidthHistory'] : []),
       ...(stickyShapeHistory ? ['stickyShapeHistory'] : []),
-      ...(boardEdits ? [['edits', boardEdits.writable, boardEdits.tools, boardEdits.appearance]] : [])]));
+      ...(boardEdits ? [['edits', boardEdits.writable, boardEdits.appearance]] : [])]));
     return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: Boolean(contribution?.writable) };
   }
 
@@ -1018,7 +1016,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const step = historyAction ? noteHistory.prepare(session.id, author, historyAction, request.targetOperationId,
           historyType, shapeColor, connectorField, removeNote, stickyAppearanceField) : null;
         if (historyAction && !step) return { historyConflict: true };
-        const written = step ? mutateNoteHistory(session, request, step) : mutateNote(session, request);
+        const written = step ? edits.keepReadable(session.id, () => mutateNoteHistory(session, request, step)) : mutateNote(session, request);
         if (written === null && removeNote && historyAction === 'undo') {
           noteHistory.discard(session.id, author, step.originalRevision);
           return { noteRecoveryExpired: true };

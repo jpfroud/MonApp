@@ -16,8 +16,10 @@ function sourceChoice(source: BoardObject) {
   return !source.shape || source.shape === 'rectangle' ? 'rect' : 'shape';
 }
 
-export function ConnectorDropPalette({ source, screen, canvas, close, choose }: {
+export function ConnectorDropPalette({ source, stickies, screen, canvas, close, choose }: {
   source: BoardObject;
+  /** Faux quand l’animation a retiré les post-it. */
+  stickies: boolean;
   screen: Point;
   canvas: HTMLCanvasElement;
   close: () => void;
@@ -76,12 +78,12 @@ export function ConnectorDropPalette({ source, screen, canvas, close, choose }: 
         || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') event.preventDefault();
     }}
     onMouseDown={event => event.preventDefault()}>
-    <button type="button" onClick={() => choose('same')} title="Reprendre les dimensions et le style de l’objet de départ">
+    {(stickies || same !== 'sticky') && <button type="button" onClick={() => choose('same')} title="Reprendre les dimensions et le style de l’objet de départ">
       <span aria-hidden="true" data-kind={same} style={{ background: source.fill ?? source.color,
         borderColor: source.stroke, borderRadius: source.shape === 'ellipse' ? '50%' : undefined }}/>
       {same === 'shape' ? 'Même forme' : labels[same]}
-    </button>
-    {(['sticky', 'rect', 'ellipse'] as const).filter(type => type !== same).map(type =>
+    </button>}
+    {(['sticky', 'rect', 'ellipse'] as const).filter(type => type !== same && (stickies || type !== 'sticky')).map(type =>
       <button key={type} type="button" onClick={() => choose(type)}>
         <span aria-hidden="true" data-kind={type}/>{labels[type]}
       </button>)}

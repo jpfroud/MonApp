@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, openBoardSearch, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const recording = { name: 'Enregistrer l’écran', exact: true };
 const refusal = 'La capture n’a pas pu démarrer. Vérifiez les autorisations et réessayez.';
@@ -325,7 +325,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       await editor.goto(`/?board=${board.id}`);
       await expect(editor.locator('#connection-status')).toContainText('En direct');
       const options = button(editor, 'Options du tableau');
-      await openFacilitation(editor, recording.name);
+      await openWorkshopEntry(editor, recording.name);
       const panel = editor.getByRole('region', recording);
       await button(panel, 'Choisir un écran').click();
       await expect(button(panel, 'Arrêter l’enregistrement')).toBeVisible();
@@ -343,7 +343,10 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       await expect(button(editor, 'Exporter en PNG')).toBeVisible();
       await editor.keyboard.press('Escape');
       await editor.keyboard.press('Escape');
-      await expect(await recordingCommand(editor)).toHaveCount(0);
+      await expect(button(editor, 'Animer')).toHaveCount(0);
+      const workshop = await showBoardOptionsGroup(editor, 'Atelier');
+      await expect(button(workshop, 'Activités')).toBeVisible();
+      await expect(workshop.getByRole('button', recording)).toHaveCount(0);
       const snapshot = await editor.request.get(`/api/boards/${board.id}`);
       expect(snapshot.status()).toBe(200);
       const visible = await snapshot.json();

@@ -2,7 +2,7 @@ import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Ex
   Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { isWorkshopShapeTool } from '../../server/workshop-tools.mjs';
+import { canvasToolAllowed } from '../facilitation/participant-limits';
 import { acceptsVote } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
@@ -124,7 +124,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const viewCenter = useRef<Point>({ x: 0, y: 0 });
   const commentRetryUntil = useRef(0);
 
-  const { tools, setNotice, drafting } = editing;
+  const { tools, hiddenTools, setNotice, drafting } = editing;
   const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
   const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
   const center = useCallback(() => viewCenter.current, []);
@@ -145,10 +145,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const contributes = tools !== undefined;
   const canEdit = editing.scope !== null && !voting.joined;
   const tool = temporaryConnector ? 'connector' : chosenTool;
-  const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser'
-    && (next === 'pen' || next === 'highlight' ? tools!.drawing : !isWorkshopShapeTool(next) || tools!.shapes), [contributes, tools]);
+  const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser' && canvasToolAllowed(hiddenTools, next),
+    [contributes, hiddenTools]);
   const shownTool = canEdit && allowed(tool) || tool === 'hand' ? tool : 'select';
-  const panel: VisitorPanel | null = !canEdit ? null : tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
+  const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
+  // L’animation peut retirer un outil pendant que son volet est ouvert.
+  const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
   const drawing = shownTool === 'pen' || shownTool === 'highlight' || shownTool === 'eraser';
   const brush: BrushTool = shownTool === 'highlight' ? 'highlight' : 'pen';
 
@@ -256,9 +258,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }
   const boardActions = (point: Point): BoardContextAction[] => [
     ...(canEdit ? [
-      { group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) },
-      { group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') },
-      { group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') },
+      ...(tools?.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
+      ...(tools?.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
+      ...(tools?.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
       { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) }] : []),
     { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
     { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
@@ -302,7 +304,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
         if (code === 'Digit0') return act(() => command('reset'));
         const kind = event.ctrlKey ? insertShortcuts.get(code) : undefined;
-        if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' || tools?.shapes)) act(() => gestures.insert(viewCenter.current, kind, true));
+        if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(viewCenter.current, kind, true));
         return;
       }
       if (modified && !altKey) {
@@ -438,7 +440,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         <Canvas objects={objects} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
-          appendSticky={canEdit && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
+          appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} peers={[]} canEdit={canEdit} tool={shownTool} shape={shape}
           voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
@@ -448,7 +450,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
           onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
           onOperation={gestures.operation} onOperations={gestures.operations} onSeparateOperations={next => gestures.operations(next)} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
-          onMindMapBranch={tools?.shapes ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
+          onMindMapBranch={tools?.mindMaps ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
           onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
           onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}

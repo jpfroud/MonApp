@@ -1,5 +1,4 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
-import type { Role } from './model';
 import { useWorkshop, type VoteState, type WorkshopAction } from './use-workshop';
 import { workshopTitles } from './workshop-sections';
 import './workshop.css';
@@ -16,7 +15,9 @@ function Icon({ name, size }: { name: keyof typeof icons; size: number }) {
 }
 
 interface Controls {
-  owner: boolean;
+  facilitator: boolean;
+  /** Le serveur sait reconnaître le vote à fermer. */
+  shared: boolean;
   busy: boolean;
   perform: (action: WorkshopAction) => Promise<boolean>;
 }
@@ -69,7 +70,7 @@ function NewVoteForm({ busy, finish, perform }: Pick<Controls, 'busy' | 'perform
   );
 }
 
-function OpenVote({ vote, owner, busy, perform }: Controls & { vote: VoteState }) {
+function OpenVote({ vote, facilitator, shared, busy, perform }: Controls & { vote: VoteState }) {
   const name = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const chosen = draft ?? vote.myOptionId;
@@ -95,7 +96,8 @@ function OpenVote({ vote, owner, busy, perform }: Controls & { vote: VoteState }
         {saved && <p className="workshop-vote-saved" role="status"><Icon name="check" size={15}/> Votre vote a été enregistré.</p>}
         {!saved && <button className="button button-primary workshop-button" type="submit" disabled={busy || !chosen}>{vote.myOptionId ? 'Modifier mon vote' : 'Voter'}</button>}
       </form>
-      {owner && <button className="button button-secondary workshop-button" type="button" disabled={busy} onClick={() => void perform({ action: 'vote-close' })}>Clore le vote</button>}
+      {facilitator && <button className="button button-secondary workshop-button" type="button" disabled={busy}
+        onClick={() => void perform({ action: 'vote-close', ...(shared && { expectedVoteId: vote.id }) })}>Clore le vote</button>}
     </>
   );
 }
@@ -118,7 +120,7 @@ function VoteResults({ vote }: { vote: VoteState }) {
   );
 }
 
-function VoteSection({ vote, owner, busy, perform }: Controls & { vote: VoteState | null }) {
+function VoteSection({ vote, facilitator, shared, busy, perform }: Controls & { vote: VoteState | null }) {
   const titleId = useId();
   const [creating, setCreating] = useState(false);
   return (
@@ -128,11 +130,11 @@ function VoteSection({ vote, owner, busy, perform }: Controls & { vote: VoteStat
         <h3 id={titleId}>Vote</h3>
         {vote && <span className={`workshop-state${vote.active ? ' is-running' : ''}`} role="status">{vote.active ? 'Ouvert' : 'Clos'}</span>}
       </header>
-      {vote?.active ? <OpenVote key={vote.id} vote={vote} owner={owner} busy={busy} perform={perform}/> : (
+      {vote?.active ? <OpenVote key={vote.id} vote={vote} facilitator={facilitator} shared={shared} busy={busy} perform={perform}/> : (
         <>
           {vote && <VoteResults vote={vote}/>}
           {!vote && !creating && <p className="workshop-muted">Aucun vote ouvert.</p>}
-          {owner && (creating ? <NewVoteForm busy={busy} perform={perform} finish={() => setCreating(false)}/> : (
+          {facilitator && (creating ? <NewVoteForm busy={busy} perform={perform} finish={() => setCreating(false)}/> : (
             <button className="button button-secondary workshop-button" type="button" disabled={busy} onClick={() => setCreating(true)}><Icon name="plus" size={15}/> Créer un vote</button>
           ))}
         </>
@@ -141,9 +143,9 @@ function VoteSection({ vote, owner, busy, perform }: Controls & { vote: VoteStat
   );
 }
 
-export default function Workshop({ boardId, accountId, role }: { boardId: string; accountId: string; role: Role }) {
+export default function Workshop({ boardId, accountId, facilitator, shared }: { boardId: string; accountId: string; facilitator: boolean; shared: boolean }) {
   const { snapshot, syncError, actionError, busy, perform, refresh } = useWorkshop(boardId, accountId);
-  const controls = { owner: role === 'owner', busy, perform };
+  const controls = { facilitator, shared, busy, perform };
   return (
     <div className="workshop" role="group" aria-label={workshopTitles.vote}>
       {!snapshot && !syncError && <p className="workshop-muted" role="status">Connexion aux outils d’atelier…</p>}

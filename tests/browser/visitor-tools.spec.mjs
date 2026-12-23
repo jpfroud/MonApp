@@ -188,6 +188,96 @@ test('mind map, table and area: branches, cells and content stay together', asyn
   });
 });
 
+/** Limites posées par l’animation, l’une après l’autre : `limit(['sticky'])` retire ces outils aux participants. */
+async function toolLimits(board) {
+  const { draftScope } = await board.scene();
+  let expectedVersion = 0;
+  return async hidden => {
+    const response = await board.owner.request.patch(`${board.boardPath}/workshop/tools?participantTools=1`, { headers: board.headers,
+      data: { active: true, hidden, expectedVersion: expectedVersion++, draftScope } });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+}
+
+test('a guest keeps only the tools the facilitator leaves to participants, one tool at a time', async ({ browser }) => {
+  const idea = { id: newId(), type: 'rect', shape: 'rounded-rectangle', text: 'Idée', mindMapParentId: null, x: 100, y: -200, w: 160, h: 80 };
+  await visit(browser, { objects: [idea] }, async ({ board, guest, panel, stage, writes }) => {
+    const limit = await toolLimits(board);
+    const [hand, selection] = ['hand', 'select'].map(name => visitorTool(guest, name));
+    await visitorTool(guest, 'sticky').click();
+    await expect(panel.getByRole('heading', { name: 'Post-it', exact: true })).toBeVisible();
+    // L’outil disparaît avec son volet ouvert ; ni la touche ni le double-clic ne le rendent.
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    await hand.click();
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await stage.canvas.press('n');
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await selection.click();
+    await stage.dblclick(-300, 200);
+    await expect(editor(guest)).toHaveCount(0);
+    await stage.canvas.press('Shift+F10');
+    const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter un titre', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter un post-it', exact: true })).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+
+    // Chaque case ne retire que son outil, à la même place que chez les membres.
+    const bar = ['sticky', 'text', 'shapes', 'icons', 'images', 'mind-map', 'tables', 'draw', 'import'];
+    for (const [hidden, gone] of [['text', ['text']], ['shapes', ['shapes']], ['icons', ['icons']], ['images', ['images', 'import']], ['mindMaps', ['mind-map']],
+      ['tables', ['tables']], ['drawing', ['draw']], ['import', ['import']], ['library', []]]) {
+      await limit([hidden]);
+      for (const name of bar) await expect(visitorTool(guest, name), `${name} sans ${hidden}`).toHaveCount(gone.includes(name) ? 0 : 1);
+    }
+    // La branche d’une carte mentale suit la case des cartes mentales, pas celle des formes.
+    await stage.click(180, -160);
+    await expect(button(guest, 'Ajouter un nœud enfant')).toBeVisible();
+    await limit(['mindMaps']);
+    await expect(button(guest, 'Ajouter un nœud enfant')).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+});
+
+test('content pasted while a tool is hidden only offers the forms that remain, and nothing refused is drawn', async ({ browser }) => {
+  await visit(browser, {}, async ({ board, guest, objects, stage, writes }) => {
+    const limit = await toolLimits(board);
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    await stage.click(0, 0);
+    await pasteExternal(guest, 'Un\nDeux');
+    const options = guest.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en post-it')).toBeDisabled();
+    await expect(options.getByText('Outil retiré par l’animateur', { exact: true })).toBeVisible();
+    // L’animation change pendant que le choix est ouvert : les formes offertes suivent.
+    await limit(['text']);
+    await expect(button(options, 'Coller en post-it')).toBeEnabled();
+    await expect(button(options, 'Coller en paragraphes')).toBeDisabled();
+    await limit(['sticky']);
+    await expect(button(options, 'Coller en post-it')).toBeDisabled();
+    await button(options, 'Coller en paragraphes').click();
+    await expect(options).toHaveCount(0);
+    await expect.poll(async () => (await objects()).map(({ type, text }) => [type, text]).sort()).toEqual([['text', 'Deux'], ['text', 'Un']]);
+
+    // Un objet copié avant que son outil soit retiré ne se colle plus : rien ne s’affiche puis disparaît.
+    await limit([]);
+    await visitorTool(guest, 'sticky').click();
+    await button(guest.locator('.tool-panel'), 'Post-it Bleu').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => objects('sticky')).toHaveLength(1);
+    await stage.canvas.press('Control+c');
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    const count = writes.length;
+    await stage.canvas.press('Control+d');
+    await expect(guest.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
+    expect(writes).toHaveLength(count);
+    expect(await objects('sticky')).toHaveLength(1);
+  });
+});
+
 test('images come from a file and stay within the limits; tools closed by the member disappear', async ({ browser }) => {
   await visit(browser, {}, async ({ board, guest, objects, panel, writes }) => {
     await visitorTool(guest, 'images').click();
@@ -206,9 +296,7 @@ test('images come from a file and stay within the limits; tools closed by the me
     const closed = await board.owner.request.patch(`${board.boardPath}/workshop/tools?shapeTools=1`, { headers: board.headers,
       data: { active: true, images: false, drawing: false, shapes: false, expectedVersion: 0, draftScope } });
     expect(closed.status(), await closed.text()).toBe(200);
-    for (const tool of ['images', 'draw', 'shapes', 'icons', 'mind-map']) {
-      await expect.poll(async () => await visitorTool(guest, tool).count() === 0 || await visitorTool(guest, tool).isDisabled(), tool).toBe(true);
-    }
+    for (const tool of ['images', 'draw', 'shapes', 'icons', 'mind-map']) await expect(visitorTool(guest, tool), tool).toHaveCount(0);
     await expect(visitorTool(guest, 'sticky')).toBeEnabled();
   });
 });
@@ -374,6 +462,44 @@ test('two objects can be linked without a pointer, and Escape drops a link being
     await stage.drag([-220, 0], [220, -120]);
     await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: first.id }]);
     expect(writes).toHaveLength(count + 1);
+  });
+});
+
+test('between two chosen objects, the middle line sets the gap and the rest drags those the guest may move', async ({ browser }) => {
+  const [free, held] = [sticky('Libre', -300, -80), sticky('Retenu', 140, -80)];
+  await visit(browser, { objects: [free, held] }, async ({ board, guest, writes, objects, stage }) => {
+    const places = async () => (await objects()).map(({ id, x, y }) => [id === free.id ? 'libre' : 'retenu', x, y]).sort();
+    async function chooseBoth(x, y) {
+      await stage.click(x - 220, y);
+      await guest.keyboard.down('Shift');
+      await stage.click(x + 220, y);
+      await guest.keyboard.up('Shift');
+    }
+    const member = await board.member();
+    await chooseBoth(0, 0);
+    await stage.drag([-90, -60], [-60, -20]);
+    await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
+    expect(writes).toHaveLength(1);
+    // Au milieu, le trait règle l’écart : seul l’objet de droite recule, en une commande qui s’annule d’un coup.
+    await stage.drag([30, 40], [60, 40]);
+    await expect.poll(async () => (await places())[1][1]).toBeGreaterThan(200);
+    expect(await places()).toEqual([['libre', -270, -40], ['retenu', expect.any(Number), -40]]);
+    expect(writes).toHaveLength(2);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
+
+    // Le verrou est connu de la page quand la barre du post-it disparaît.
+    await stage.canvas.press('Escape');
+    await stage.click(250, 40);
+    await expect(button(guest, 'Couleur du post-it')).toBeVisible();
+    await member.write(held.id, { locked: true });
+    await expect(button(guest, 'Couleur du post-it')).toHaveCount(0);
+    await stage.canvas.press('Escape');
+    await chooseBoth(30, 40);
+    await stage.drag([-60, -20], [-90, -60]);
+    await expect.poll(places).toEqual([['libre', -300, -80], ['retenu', 170, -40]]);
+    expect(writes.at(-1).operations).toMatchObject([{ kind: 'update', objectId: free.id }]);
+    expect(writes.at(-1).operations).toHaveLength(1);
   });
 });
 

@@ -138,18 +138,19 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
       refusal: 'Déposez la carte mentale à l’intérieur du canevas.', create: ({ x, y }) => addMindMap({ x: x + w / 2, y: y + h / 2 }) }, position, commit)),
   };
   const creation: BoardTool[] = tools ? [
-    stickyTool(),
+    ...(tools.sticky ? [stickyTool()] : []),
     ...(compact ? [...drawTools(), ...photoTools()] : []),
-    panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' }),
+    ...(tools.text ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
     ...(tools.shapes ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !panel || undefined })] : []),
-    ...(tools.images ? [panelTool('icons', 'Icônes', <Smile size={20}/>), panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(tools.shapes ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, drag: drags['mind-map'], run: () => { addMindMap(center()); } }] : []),
-    panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: tool === 'frame' && !panel || undefined }),
+    ...(tools.icons ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
+    ...(tools.images ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
+    ...(tools.mindMaps ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !enabled, drag: drags['mind-map'], run: () => { addMindMap(center()); } }] : []),
+    ...(tools.tables ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: tool === 'frame' && !panel || undefined })] : []),
     ...(compact ? [] : drawTools()),
-    ...(tools.images ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
+    ...(tools.import && tools.images ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
   ] : [];
   const overflowed: PanelAction[] = [
-    ...(compact ? [{ id: 'sticky-panel', label: 'Post-it : couleurs et formats', icon: <Palette size={18}/>, disabled: !enabled, run: (button: HTMLButtonElement) => toggle('sticky', button, true) }] : []),
+    ...(compact && tools?.sticky ? [{ id: 'sticky-panel', label: 'Post-it : couleurs et formats', icon: <Palette size={18}/>, disabled: !enabled, run: (button: HTMLButtonElement) => toggle('sticky', button, true) }] : []),
     ...creation.filter(({ id }) => hidden.includes(id)).map(({ id, label, icon, disabled, run }) => ({ id, label, icon, disabled, run: (button: HTMLButtonElement) => run(button, true) })),
   ];
 

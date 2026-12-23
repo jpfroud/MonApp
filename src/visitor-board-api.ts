@@ -1,3 +1,4 @@
+import type { ParticipantToolId } from '../server/participant-tools.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardBackground } from './board-background';
 import type { BoardTag } from './board-tags';
@@ -70,6 +71,8 @@ export interface VisitorSnapshot {
   live?: true;
   contribution?: {
     writable: boolean;
+    /** Outils que l’animation a retirés ; absent, aucun. */
+    hiddenTools?: ParticipantToolId[];
     notes: VisitorNotePermission[];
     history?: Record<VisitorNoteHistoryAction, string | null>;
     noteColor?: true;
@@ -78,8 +81,8 @@ export interface VisitorSnapshot {
     noteTextStyle?: true;
     noteRichText?: true;
     noteComments?: true;
-    /** Modification générale : objets ouverts à l’invité, outils laissés par l’animateur et tête de sa propre pile. */
-    edits?: { writable: boolean; tools: { shapes: boolean; images: boolean; drawing: boolean }; appearance: boolean;
+    /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
+    edits?: { writable: boolean; appearance: boolean;
       objects: [id: string, createdRevision: number][]; linkedTexts?: string[]; history: Record<VisitorNoteHistoryAction, string | null> };
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };

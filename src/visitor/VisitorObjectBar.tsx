@@ -150,7 +150,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     align={<AlignControl value={textStyle(target, isBpmnShape(target.shape)).textAlign} change={textAlign => update({ textAlign })}/>}/>;
 
   const shapeControls = (target: BoardObject) => <>
-    {isMindMapNode(target) && editing.tools?.shapes && <BarGroup>
+    {isMindMapNode(target) && editing.tools?.mindMaps && <BarGroup>
       <BarAction label="Ajouter un nœud enfant" icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText run={() => gestures.growMindMap(target.id, 'child')}/>
       {target.mindMapParentId !== null && <BarAction label="Ajouter un nœud voisin" icon={<ListPlus size={17} aria-hidden="true"/>} endsText
         run={() => gestures.growMindMap(target.id, 'sibling')}/>}

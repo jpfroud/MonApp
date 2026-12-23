@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { visitorBoardLimits, visitorEditLimit } from '../../server/visitor-board-edits.mjs';
+import { readingWeight, visitorBoardLimits, visitorEditLimit } from '../../server/visitor-board-edits.mjs';
 import { visitorRemovalLimit } from '../../server/visitor-edit-fields.mjs';
 import { createVisitorLinkUsage, visitorLinkByteLimit } from '../../server/visitor-link-usage.mjs';
 import { createVisitorRateLimits } from '../../server/visitor-links.mjs';
@@ -73,14 +73,13 @@ test('members receive a guest’s text with its format, and a detached line, wit
 });
 
 test('a board stops growing through a link before its guests can no longer open it, and leaves them room to undo', { timeout: 60_000 }, async t => {
-  const pictures = Array.from({ length: 16 }, (_, index) => picture(749_000, index * 100));
+  const pictures = Array.from({ length: 18 }, (_, index) => picture(749_000, index * 100));
   const [note, ...papers] = row(101, 300);
   const { guest, scene, server, link, update, boardId } = await workshop(t, [...pictures, note, ...papers]);
   const database = server.database();
   t.after(() => database.close());
-  const room = () => visitorBoardLimits.added.bytes
-    - database.prepare('SELECT sum(octet_length(payload)) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0').get(boardId).bytes;
-  // Onze mébioctets et demi : il reste de la place pour un trait, pas pour deux envois.
+  const room = () => visitorBoardLimits.added.bytes - readingWeight(database)(boardId).bytes;
+  // Treize mébioctets : il reste de la place pour un trait, pas pour trois.
   await accepted(guest.edit([create(stroke())]));
   await refused(scene, () => guest.edit([create(stroke()), create(stroke()), create(stroke())]), 'visitor_board_full', 'traits');
   const generations = new Map((await guest.read()).contribution.edits.objects);
@@ -88,7 +87,7 @@ test('a board stops growing through a link before its guests can no longer open 
     expected: { text, format: null }, text: 'a'.repeat(length), format: null }));
   assert.ok(room() < 800_000, 'cent longs textes ne tiennent plus');
   await refused(scene, () => guest.edit(texts(100, 8_000)), 'visitor_board_full', 'textes');
-  while (room() > 7_000) await accepted(guest.edit([create(sticky(0, 1_200, { text: 'a'.repeat(Math.min(8_000, room() - 3_000)) }))]));
+  while (room() > 7_000) await accepted(guest.edit([create(sticky(0, 1_200, { text: 'a'.repeat(Math.min(8_000, room() - 4_000)) }))]));
   const { w, h, ...earlier } = sticky(0, 900);
   await refused(scene, () => guest.post({ id: randomUUID(), kind: 'create', object: { ...earlier, w, h, text: 'a'.repeat(8_000) } }), 'visitor_board_full', 'ancienne commande, création');
   await refused(scene, async () => guest.post({ id: randomUUID(), kind: 'update', objectId: papers[99].id, expectedCreatedRevision: generations.get(papers[99].id),
@@ -106,6 +105,59 @@ test('a board stops growing through a link before its guests can no longer open 
   await accepted(peer.edit(await removal(peer, theirs)));
   await accepted(guest.history('undo', removed.history.undo));
   assert.equal((await scene()).objects.filter(({ type }) => type === 'image').length, pictures.length);
+});
+
+/** Texte de 257 signes à 128 passages mis en forme : sa mise en forme pèse trente fois plus que lui. */
+const styledText = 'ab'.repeat(128) + 'a';
+const styledFormat = { version: 1, label: { basis: styledText, runs: Array.from({ length: 128 }, (_, index) => ({ start: index * 2, end: index * 2 + 1, bold: true, italic: true, underline: true, color: '#112233' })) } };
+
+test('text styles count in the size of a board, which its guests can still open once it is full', { timeout: 60_000 }, async t => {
+  const { guest, server, boardId } = await workshop(t);
+  const { size: bytes } = new Blob([JSON.stringify(styledFormat)]);
+  const each = Math.floor(900_000 / (bytes + 700));
+  let sent = 0;
+  let answer;
+  do answer = await guest.edit(row(each, ++sent * 200, { text: styledText }).map(object => ({ ...create(object), format: styledFormat })));
+  while (answer.status === 200 && sent < 40);
+  assert.equal(answer.data.code, 'visitor_board_full', `${sent} envois`);
+  assert.ok(sent > 10, 'la limite vient bien des mises en forme');
+  const snapshot = await guest.read();
+  assert.equal(snapshot.objects?.length, (sent - 1) * each);
+  const database = server.database();
+  t.after(() => database.close());
+  // Colorer reste possible ; seules des mises en forme de plus sont refusées.
+  const { objects: weighed } = readingWeight(database)(boardId);
+  assert.equal(weighed, snapshot.objects.length);
+  const [first] = snapshot.objects;
+  await accepted(guest.edit([{ kind: 'update', objectId: first.id, createdRevision: snapshot.contribution.edits.objects.find(([id]) => id === first.id)[1], expected: { color: first.color }, patch: { color: '#8ce99a' } }]));
+});
+
+test('the size of a board covers all that a guest reads, permissions included, whatever the page asks for', async t => {
+  const label = { version: 1, label: { basis: 'Idée', runs: [{ start: 0, end: 4, bold: true }] } };
+  const everything = Object.fromEntries(['basic-shapes', 'connector-styles', 'connectors', 'free-text', 'free-text-style', 'note-comments', 'note-removal', 'pen', 'round-notes',
+    'shape-colors', 'sticky-shape', 'sticky-shape-history', 'sticky-stroke', 'sticky-stroke-history', 'sticky-stroke-width', 'sticky-stroke-width-history', 'sticky-tags',
+    'sticky-tags-history'].map(name => [`X-MonApp-Visitor-${name}`, '1']));
+  for (const [identify, kind] of [[randomUUID, 'identifiants courts'], [() => `${randomUUID()}-${'i'.repeat(91)}`, 'identifiants longs']]) {
+    const parts = Array.from({ length: 30 }, (_, index) => {
+      const x = index * 200;
+      const [note, paper] = [sticky(x, 0, { id: identify() }), sticky(x, 300, { id: identify(), tags: ['Priorité'], stroke: '#112233', strokeWidth: 2 })];
+      return [note, paper, { id: identify(), type: 'text', x, y: 600, w: 160, h: 40, text: 'Idée' }, { id: identify(), type: 'rect', x, y: 900, w: 160, h: 90, text: 'Idée', fill: '#ffffff' },
+        { id: identify(), type: 'ellipse', x, y: 1200, w: 160, h: 90, text: '' },
+        { id: identify(), type: 'connector', x, y: 160, w: 10, h: 140, fromId: note.id, toId: paper.id, color: '#223344', linePattern: 'dashed' }];
+    }).flat();
+    const { guest, server, boardId } = await workshop(t, [], { v13Styles: true });
+    await accepted(guest.edit(parts.map(object => ({ ...create(object), ...(['sticky', 'text', 'rect'].includes(object.type) && { format: label }) }))));
+    const database = server.database();
+    t.after(() => database.close());
+    const { objects, bytes } = readingWeight(database)(boardId);
+    assert.equal(objects, parts.length);
+    for (const [headers, page] of [[{}, 'page actuelle'], [everything, 'page ancienne']]) {
+      const { objects: contents, textFormats, contribution } = await guest.read(headers);
+      assert.equal(contents.length, parts.length);
+      const read = Buffer.byteLength(JSON.stringify([contents, textFormats, contribution]));
+      assert.ok(read <= bytes, `${kind}, ${page} : ${read} octets lus, ${bytes} comptés`);
+    }
+  }
 });
 
 test('a guest adds no object beyond the size a version can keep', { timeout: 60_000 }, async t => {
@@ -145,6 +197,12 @@ test('the history of a guest drops whole gestures, never a part of one', { timeo
 test('images and objects count one by one in the rate of an address, and a refusal says how long to wait', async t => {
   let time = 1_000;
   const limit = createVisitorRateLimits({ now: () => time });
+  // Une salle partage son adresse ; un jeton, un tableau intégré ou un compte garde la cadence ordinaire.
+  const room = createVisitorRateLimits({ now: () => time, reads: 1_200 });
+  limit('read', 'jeton', 400);
+  assert.throws(() => limit('read', 'jeton'), { status: 429 });
+  room('read', 'salle', 1_200);
+  assert.throws(() => room('read', 'salle'), { status: 429 });
   limit('image', 'salle', 150);
   assert.throws(() => limit('image', 'salle', 51), { status: 429, retryAfter: 60 });
   limit('image', 'salle', 50);

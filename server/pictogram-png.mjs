@@ -1,45 +1,42 @@
-import { pictogramIdsByMask as byMask } from './pictogram-masks.mjs';
+import { createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
+import { drawingOffset, pictogramColor } from './icons/color.mjs';
+import { iconRows, iconSize, rowBytes } from './icons/drawing.mjs';
+import { iconPaths } from './icons/library.mjs';
+import { iconDrawing, maxIconLength } from './icons/png.mjs';
+import { pictogramIdsByMask } from './pictogram-masks.mjs';
 
-const pictogramMasks = new Map(Array.from(byMask, ([mask, id]) => [id, mask]));
-// PNG signature and IHDR for a 192 × 192 image with 4-bit palette indices.
-// Both header (33 bytes) and PLTE (60 bytes) end on a Base64 boundary.
-const prefix = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0';
-const maskOffset = prefix.length + 80;
-const maxLength = maskOffset + Math.max(...Array.from(byMask.keys(), mask => mask.length));
+const fingerprint = rows => createHash('sha256').update(rows).digest('base64');
+/** Empreinte des pixels de chaque icône déjà rencontrée : le serveur ne la dessine qu’une fois. */
+const drawn = new Map();
 
-function palette(color) {
-  const bytes = new Uint8Array(60);
-  bytes.set([0, 0, 0, 48, 80, 76, 84, 69]); // 16 RGB entries, chunk name PLTE.
-  const rgb = Number.parseInt(color.slice(1), 16);
-  for (let i = 8; i < 56; i += 3) {
-    bytes[i] = rgb >>> 16;
-    bytes[i + 1] = rgb >>> 8;
-    bytes[i + 2] = rgb;
-  }
-  // PNG CRC-32 covers the chunk name and its payload.
-  let crc = -1;
-  for (let i = 4; i < 56; i++) {
-    crc ^= bytes[i];
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-  }
-  new DataView(bytes.buffer).setUint32(56, ~crc);
-  return btoa(String.fromCharCode(...bytes));
+function isLibraryIcon(drawing) {
+  const bytes = Buffer.from(drawing, 'base64');
+  const start = /^[^]{31}tEXtIcon\0([a-z\d-]{1,60})[^]{8}IDAT/u.exec(bytes.toString('latin1'));
+  const id = start?.[1], path = iconPaths.get(id);
+  if (!path) return false;
+  const pixels = bytes.subarray(start[0].length, -16);
+  // Une image retouchée, ou qui porte un bloc de plus, ne se réécrit pas à l’identique.
+  if (iconDrawing(id, pixels) !== drawing) return false;
+  let rows;
+  try {
+    // Une image piégée s’arrête à la taille d’une icône. Aucun octet ne reste caché après les pixels.
+    const { buffer, engine } = inflateSync(pixels, { info: true, maxOutputLength: iconSize * rowBytes });
+    if (engine.bytesWritten === pixels.length) rows = buffer;
+  } catch { return false; }
+  if (!rows) return false;
+  if (!drawn.has(id)) drawn.set(id, fingerprint(iconRows(path)));
+  return fingerprint(rows) === drawn.get(id);
 }
 
-export function encodePictogram(id, color) {
-  const mask = pictogramMasks.get(id);
-  if (!mask || !/^#[\da-f]{6}$/iu.test(color)) throw new RangeError('Pictogramme ou couleur invalide.');
-  return prefix + palette(color) + mask;
+/** Icône d’une liste fermée : un des 81 premiers masques, à l’octet près, ou une icône de la bibliothèque, au pixel près. */
+export function isPictogram(url) {
+  if (!pictogramColor(url)) return false;
+  const drawing = url.slice(drawingOffset);
+  return pictogramIdsByMask.has(drawing) || url.length <= maxIconLength && isLibraryIcon(drawing);
 }
 
-export function decodePictogram(url) {
-  if (typeof url !== 'string' || url.length > maxLength || !url.startsWith(prefix)) return;
-  const id = byMask.get(url.slice(maskOffset));
-  if (!id) return;
-  // Read only the first RGB triple. Rebuild and compare the entire PNG, including all CRCs.
-  const start = url.slice(prefix.length, prefix.length + 16);
-  if (!/^[a-zA-Z0-9+/]{16}$/u.test(start)) return;
-  const rgb = atob(start).slice(8, 11);
-  const color = '#' + Array.from(rgb, byte => byte.charCodeAt(0).toString(16).padStart(2, '0')).join('');
-  if (encodePictogram(id, color) === url) return { id, color };
+/** Vrai si `next` est la même icône, au même dessin, dans une autre couleur. */
+export function recolorsPictogram(url, next) {
+  return Boolean(pictogramColor(next)) && next.slice(drawingOffset) === url.slice(drawingOffset) && isPictogram(url);
 }

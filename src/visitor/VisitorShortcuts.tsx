@@ -7,11 +7,13 @@ type Shortcut = [label: string, key: string];
 export default function VisitorShortcuts({ tools, close }: { tools: VisitorEditing['tools']; close: () => void }) {
   const groups: [title: string, shortcuts: Shortcut[]][] = [
     ['Outils', [['Sélection', 'V'], ['Déplacer la vue', 'H'],
-      ...(tools ? [['Post-it', 'N'], ['Texte', 'T'], ['Zone libre', 'F']] satisfies Shortcut[] : []),
+      ...(tools?.sticky ? [['Post-it', 'N']] satisfies Shortcut[] : []), ...(tools?.text ? [['Texte', 'T']] satisfies Shortcut[] : []),
+      ...(tools?.tables ? [['Zone libre', 'F']] satisfies Shortcut[] : []),
       ...(tools?.shapes ? [['Rectangle', 'R'], ['Ellipse', 'O'], ['Connecteur', 'L']] satisfies Shortcut[] : []),
       ...(tools?.drawing ? [['Dessiner', 'P'], ['Alterner le crayon et la sélection', 'D'], ['Gomme', 'E']] satisfies Shortcut[] : [])]],
-    ...(tools ? [['Ajouter', [['Ajouter un post-it carré', 'Ctrl + Alt + N'], ['Ajouter un post-it large', 'Ctrl + Alt + M'], ['Ajouter un post-it rond', 'Ctrl + Alt + X'],
-      ['Ajouter un titre', 'Ctrl + Alt + H'], ['Ajouter un paragraphe', 'Ctrl + Alt + T'],
+    ...(tools ? [['Ajouter', [
+      ...(tools.sticky ? [['Ajouter un post-it carré', 'Ctrl + Alt + N'], ['Ajouter un post-it large', 'Ctrl + Alt + M'], ['Ajouter un post-it rond', 'Ctrl + Alt + X']] satisfies Shortcut[] : []),
+      ...(tools.text ? [['Ajouter un titre', 'Ctrl + Alt + H'], ['Ajouter un paragraphe', 'Ctrl + Alt + T']] satisfies Shortcut[] : []),
       ...(tools.shapes ? [['Ajouter un rectangle', 'Ctrl + Alt + R'], ['Ajouter une ellipse', 'Ctrl + Alt + O'], ['Ajouter une ligne', 'Ctrl + Alt + L']] satisfies Shortcut[] : []),
       ...(tools.images ? [['Importer une image', 'Ctrl + Alt + U']] satisfies Shortcut[] : [])]] satisfies [string, Shortcut[]],
     ['Modifier', [['Annuler', 'Ctrl / ⌘ + Z'], ['Rétablir', 'Ctrl / ⌘ + Maj + Z'], ['Copier, couper et coller', 'Ctrl / ⌘ + C, X, V'],

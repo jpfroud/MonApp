@@ -75,7 +75,7 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
     </fieldset>
     <fieldset className="facilitation-choices">
       <legend>Qui peut terminer le vote</legend>
-      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>Moi seulement</label>
+      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>Les personnes qui animent</label>
       <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>Toute personne qui modifie le tableau</label>
     </fieldset>
     <p className="field-hint">{targets ? `Le vote est anonyme : seuls les totaux sont montrés. ${fewVotersWarning}` : 'Aucun objet du tableau ne correspond.'}</p>

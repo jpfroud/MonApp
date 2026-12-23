@@ -173,12 +173,12 @@ test('a read-only link, a closed tool, a private round, a lock and a tile stop g
   };
 
   await member('/workshop/tools?shapeTools=1', 'PATCH', { active: true, images: false, drawing: false, shapes: false, expectedVersion: 0, draftScope });
-  assert.deepEqual((await guest.read()).contribution.edits.tools, { shapes: false, images: false, drawing: false });
+  assert.deepEqual((await guest.read()).contribution.hiddenTools, ['shapes', 'icons', 'images', 'mindMaps', 'drawing']);
   const shape = { id: randomUUID(), type: 'ellipse', x: 0, y: 0, w: 100, h: 100, text: '' };
-  await refused([create(shape)], 'visitor_tool_unavailable', 'formes coupées');
-  await refused([create({ id: randomUUID(), type: 'image', x: 0, y: 0, w: 72, h: 72, text: '', url: pixel })], 'visitor_tool_unavailable', 'images coupées');
+  await refused([create(shape)], 'workshop_tool_restricted', 'formes coupées');
+  await refused([create({ id: randomUUID(), type: 'image', x: 0, y: 0, w: 72, h: 72, text: '', url: pixel })], 'workshop_tool_restricted', 'images coupées');
   await refused([create({ id: randomUUID(), type: 'pen', x: 0, y: 0, w: 10, h: 10, color: '#223344', strokeWidth: 2.5, points: [{ x: 0, y: 0 }] })],
-    'visitor_tool_unavailable', 'dessin coupé');
+    'workshop_tool_restricted', 'dessin coupé');
   await accepted(guest.edit([create(sticky(0, 1400))]));
   await member('/workshop/tools?shapeTools=1', 'PATCH', { active: false, images: true, drawing: true, shapes: true, expectedVersion: 1, draftScope });
   await accepted(guest.edit([create(shape)]));

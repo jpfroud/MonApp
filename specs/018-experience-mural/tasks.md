@@ -71,7 +71,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 - [x] T31 Fenêtre de collage illustrée, changer le collage, espacement à la souris, poignées de l’ensemble, taille automatique plafonnée
 - [x] T28 Une couleur par étiquette, commune au tableau
-- [ ] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun
+- [x] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun
 
 ## Tranche 3 · Collaboration
 

@@ -1,5 +1,6 @@
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { applyOperation, type BoardObject, type BoardOperation } from '../model';
+import { workshopToolUnavailable } from '../facilitation/participant-limits';
 
 /** `h` : hauteur d’une zone de texte, enregistrée avec le contenu qui la fixe. */
 export type VisitorLabel = { text: string | null; format: BoardLabelTextFormat | null; h?: number };
@@ -100,7 +101,7 @@ const messages = new Map(Object.entries({
   visitor_edit_refused: 'Cette modification n’est pas ouverte aux visiteurs.',
   visitor_edit_referenced: 'Un commentaire ou un autre objet dépend encore de cet objet.',
   visitor_edit_bounds: 'Déposez l’objet entièrement dans le canevas.',
-  visitor_tool_unavailable: 'L’animateur a désactivé cet outil sur ce tableau.',
+  workshop_tool_restricted: workshopToolUnavailable,
   visitor_connector_anchor_unavailable: 'Cette extrémité n’est plus disponible.',
   visitor_private_workshop: 'La contribution par lien reprend à la fin de l’atelier privé.',
   visitor_board_full: 'Ce tableau a atteint la taille prévue pour ses visiteurs. Supprimez du contenu, puis recommencez.',

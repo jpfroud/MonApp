@@ -7,6 +7,7 @@ export type StepContext = {
   grants: boolean;
   shapes: boolean;
   images: boolean;
+  icons: boolean;
   touch: boolean;
   compact: boolean;
 };
@@ -32,7 +33,7 @@ export const praises: Record<StepId, string> = {
 
 const live = 'Chacun voit le tableau changer en direct.';
 
-function sentence(step: StepPlace, { owner, grants, shapes, images, touch, compact }: StepContext, panel?: string | null) {
+function sentence(step: StepPlace, { owner, grants, shapes, images, icons, touch, compact }: StepContext, panel?: string | null) {
   switch (step) {
     case 'name': return `${touch ? 'Touchez le nom, écrivez, puis validez' : 'Cliquez sur le nom, écrivez, puis Entrée'} : c’est lui que vous chercherez dans vos tableaux.`;
     case 'note':
@@ -45,7 +46,8 @@ function sentence(step: StepPlace, { owner, grants, shapes, images, touch, compa
       const drop = touch ? '' : ' Une image se dépose aussi depuis votre ordinateur.';
       if (!images) return 'Les formes et les flèches sont ici. Une flèche relie deux objets et les suit quand ils bougent.';
       if (compact) return `${shapes ? 'Les formes et les flèches sont ici. L’appareil photo ajoute' : 'Ce bouton ajoute'} une image, les trois points ouvrent le reste.`;
-      return `${shapes ? 'Les formes et les flèches sont ici, les icônes et les images juste à côté.' : 'Les images sont ici, les icônes juste à côté.'}${drop}`;
+      return `${shapes ? `Les formes et les flèches sont ici, ${icons ? 'les icônes et ' : ''}les images juste à côté.`
+        : `Les images sont ici${icons ? ', les icônes juste à côté' : ''}.`}${drop}`;
     }
     case 'move': return touch ? 'Deux doigts font glisser le tableau et règlent le zoom. Le premier bouton montre tout d’un coup.'
       : 'Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.';

@@ -5,7 +5,6 @@ import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
   visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
-import { isWorkshopShapeTool } from './workshop-tools.mjs';
 
 /**
  * Modifications ordinaires du tableau ouvertes à un invité : créer, modifier, supprimer, à un ou plusieurs objets.
@@ -16,9 +15,11 @@ export const visitorEditLimit = 200;
 export const visitorEditBodyLimit = 1024 * 1024;
 /**
  * Au-delà de 16 Mio un visiteur n’ouvre plus le tableau, et au-delà de 10 000 objets ses versions automatiques s’arrêtent.
- * Un ajout s’arrête bien avant ; reprendre ce qu’on vient de retirer garde une marge de plus.
+ * Les tailles sont celles de cette lecture. Un ajout s’arrête bien avant ; reprendre ou colorer garde une marge de plus.
  */
-export const visitorBoardLimits = { added: { bytes: 12 * 1024 * 1024, objects: 9_000 }, restored: { bytes: 15 * 1024 * 1024, objects: 9_900 } };
+export const visitorBoardLimits = { added: { bytes: 14 * 1024 * 1024, objects: 9_000 }, restored: { bytes: 16 * 1024 * 1024 - 128 * 1024, objects: 9_900 } };
+/** La lecture répète l’identifiant d’un objet dans ses droits, sa version et sa mise en forme. Ses nombres changent sans être recomptés. */
+const readingCost = { ids: 4, object: 400 };
 const lineTypes = new Set(['connector', 'line', 'arrow']);
 const textFormats = { lists: true, links: false };
 const has = Object.hasOwn;
@@ -45,20 +46,36 @@ function shallow(value, depth = 3) {
 
 const weight = value => Buffer.byteLength(JSON.stringify(value ?? null));
 
-/** Place qu’un geste ajoute au tableau. Déplacer ou colorer n’en demande pas. */
+/** Place qu’un geste ajoute au tableau : son contenu, et à part les réglages d’apparence. Déplacer n’en demande pas. */
 function growth(operations) {
-  let bytes = 0;
-  let objects = 0;
+  const added = { content: 0, style: 0, objects: 0 };
+  const size = (field, value) => value == null ? 0 : field.length + 4 + weight(value);
   for (const { kind, object, format, expected, next, patch } of operations) {
     if (kind === 'create') {
-      objects++;
-      bytes += weight(object) + weight(format);
-    } else if (kind === 'text') bytes += Math.max(0, weight(next) - weight(expected));
+      added.objects++;
+      added.content += weight(object) + weight(format) + readingCost.object + readingCost.ids * Buffer.byteLength(object.id ?? '');
+    } else if (kind === 'text') added.content += Math.max(0, weight(next) - weight(expected));
     else if (kind === 'update') {
-      for (const field of ['text', 'points']) if (has(patch, field)) bytes += Math.max(0, weight(patch[field]) - weight(expected[field]));
+      for (const field of Object.keys(patch)) {
+        if (visitorGeometryFields.includes(field)) continue;
+        added[field === 'text' || field === 'points' ? 'content' : 'style'] += Math.max(0, size(field, patch[field]) - size(field, expected?.[field]));
+      }
     }
   }
-  return { bytes, objects };
+  return added;
+}
+
+/** Ce que coûte la lecture d’un tableau à un visiteur, au plus. */
+export function readingWeight(db) {
+  const contents = db.prepare(`SELECT count(*) AS objects, coalesce(sum(octet_length(payload) + ${readingCost.ids} * octet_length(id)), 0) AS bytes
+    FROM board_objects WHERE board_id = ? AND deleted = 0`);
+  const formats = db.prepare(`SELECT coalesce(sum(octet_length(rich.format)), 0) AS bytes FROM board_rich_text rich
+    JOIN board_objects object ON object.board_id = rich.board_id AND object.id = rich.object_id AND object.created_revision = rich.created_revision
+    WHERE rich.board_id = ? AND object.deleted = 0`);
+  return boardId => {
+    const { objects, bytes } = contents.get(boardId);
+    return { objects, bytes: bytes + formats.get(boardId).bytes + readingCost.object * objects };
+  };
 }
 
 function generation(value) {
@@ -172,7 +189,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
-  const boardSize = db.prepare('SELECT count(*) AS objects, coalesce(sum(octet_length(payload)), 0) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0');
+  const boardSize = readingWeight(db);
   const linkedFrom = db.prepare(`WITH targets AS (SELECT value FROM json_each(:ids))
     SELECT 1 FROM board_objects WHERE board_id = :boardId AND deleted = 0 AND id NOT IN targets AND (
       json_extract(payload, '$.fromId') IN targets OR json_extract(payload, '$.toId') IN targets
@@ -200,32 +217,38 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
 
   /** Un tableau que ses visiteurs ne pourraient plus ouvrir n’accepte plus leurs ajouts. */
   function requireRoom(boardId, operations) {
-    const added = growth(operations);
-    if (!added.bytes && !added.objects) return;
-    const { bytes, objects } = boardSize.get(boardId);
-    if (bytes + added.bytes > visitorBoardLimits.added.bytes || objects + added.objects > visitorBoardLimits.added.objects) throw boardFull();
+    const { content, style, objects } = growth(operations);
+    if (!content && !style && !objects) return;
+    const size = boardSize(boardId);
+    const limit = visitorBoardLimits[content || objects ? 'added' : 'restored'];
+    if (size.bytes + content + style > limit.bytes || objects && size.objects + objects > limit.objects) throw boardFull();
   }
 
-  function requireTool(boardId, type) {
-    const tools = workshopTools.read(boardId);
-    if (tools.active && (type === 'pen' && !tools.drawing || type === 'image' && !tools.images || isWorkshopShapeTool(type) && !tools.shapes)) {
-      throw new RequestError(409, 'visitor_tool_unavailable', 'L’animateur a désactivé cet outil sur ce tableau.');
-    }
+  /** Reprendre ce qu’on a retiré ne ferme jamais le tableau à ses visiteurs : au-delà, rien n’est écrit. */
+  function keepReadable(boardId, write) {
+    const size = boardSize(boardId);
+    const written = write();
+    const { bytes, objects } = boardSize(boardId);
+    if (objects > size.objects && objects > visitorBoardLimits.restored.objects
+      || bytes > size.bytes + 1024 && bytes > visitorBoardLimits.restored.bytes) throw boardFull();
+    return written;
   }
 
-  /** Place réellement occupée : les coins d’un objet tourné, chaque point d’un trait et son épaisseur. */
+  /** Place réellement occupée : les coins d’un objet tourné, les deux bouts d’une ligne, chaque point d’un trait et son épaisseur. */
   function footprint(object) {
     const { x, y, w, h, type, points, strokeWidth } = object;
     const box = rotatedShapeBounds({ ...object, x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
     const area = { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h };
-    if (type !== 'pen') return area;
-    for (const point of points ?? []) {
+    // Après ses deux bouts, une ligne garde ses attaches ; les points d’un tableau de cellules portent son style.
+    const traced = type === 'pen' ? points : lineTypes.has(type) ? points?.slice(0, 2) : undefined;
+    if (!traced) return area;
+    for (const point of traced) {
       area.left = Math.min(area.left, x + point.x);
       area.top = Math.min(area.top, y + point.y);
       area.right = Math.max(area.right, x + point.x);
       area.bottom = Math.max(area.bottom, y + point.y);
     }
-    const ink = (strokeWidth ?? 0) / 2;
+    const ink = type === 'pen' ? (strokeWidth ?? 0) / 2 : 0;
     return { left: area.left - ink, top: area.top - ink, right: area.right + ink, bottom: area.bottom + ink };
   }
 
@@ -307,11 +330,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format };
   }
 
-  function create(session, revision, id, source, { shared = new Set(), recovery, format } = {}) {
+  function create(session, revision, id, source, { shared = new Set(), recovery, repeated, format } = {}) {
     const { id: boardId } = session;
     const { frameParentId, groupId, ...object } = source;
     if (!recovery) {
-      requireTool(boardId, object.type);
+      // Remettre ce qui était là n’est pas se servir de l’outil : même règle que pour un membre.
+      if (!repeated) workshopTools.requireVisitorCreation(boardId, object);
       if (!fits(boardId, object)) throw outside();
       for (const field of ['fromId', 'toId']) if (object[field]) requireAnchor(boardId, object[field]);
     }
@@ -331,7 +355,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     if (has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw tableCellsHeld();
     const next = { ...object, ...patch };
-    if (moves && !fits(boardId, next) && fits(boardId, object)) throw outside();
+    const placed = moves || lineTypes.has(object.type) && has(patch, 'points');
+    if (placed && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;
     const area = (moves || proposal !== undefined) && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal) : parent;
@@ -482,7 +507,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const row = objectById.get(boardId, objectId);
       if (!row?.deleted || row.created_revision !== createdRevision) throw historyConflict();
       const { groupId } = source.object;
-      return create(session, revision, id, source.object, { shared: new Set(groupId ? [groupId] : []), format: source.visitorFormat ?? undefined });
+      return create(session, revision, id, source.object, { shared: new Set(groupId ? [groupId] : []), repeated: true, format: source.visitorFormat ?? undefined });
     }
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
@@ -512,25 +537,21 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const { frameParentId, ...patch } = kind === 'undo' ? before : operation.patch;
       return { objectId, object: target(boardId, objectId, createdRevision), patch };
     }));
-    // Un geste commence par les zones ; le défaire à l’envers les laisserait sortir de leur contenu : elles passent d’abord.
-    const order = steps.every(movesOnly)
-      ? [...steps].sort((a, b) => a.originalRevision - b.originalRevision) : steps;
+    // Un geste commence par les zones ; le défaire à l’envers les laisserait sortir de leur contenu : ses déplacements gardent leur ordre.
+    const moves = steps.filter(movesOnly).sort((a, b) => a.originalRevision - b.originalRevision);
+    const order = steps.map(step => movesOnly(step) ? moves.shift() : step);
     const removed = steps.filter(removes(kind)).map(({ objectId }) => objectId);
-    const size = boardSize.get(boardId);
     let unused = false;
-    const written = order.map((step, index) => {
+    const written = keepReadable(boardId, () => order.map((step, index) => {
       if (!unused && removes(kind)(step)) {
         requireUnused(boardId, removed);
         unused = true;
       }
       return { step, written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
-    });
+    }));
     requireRecoverable(boardId, written.map(entry => entry.written));
-    const { bytes, objects } = boardSize.get(boardId);
-    if (objects > size.objects && objects > visitorBoardLimits.restored.objects
-      || bytes > size.bytes + 1024 && bytes > visitorBoardLimits.restored.bytes) throw boardFull();
     return written;
   }
 
-  return { apply, revert, requireRoom };
+  return { apply, revert, requireRoom, keepReadable };
 }
