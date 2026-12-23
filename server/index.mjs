@@ -73,6 +73,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { closedOrganizationReport, organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
+import { guestForbidden, guestMay } from './organization-guests.mjs';
 import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
@@ -1440,11 +1441,12 @@ export function createMonAppServer({
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash, { pinRequired: store.administrationInstalled() });
-        await readJson(request, true, 1024);
+        const { role = 'member' } = await readJson(request, true, 1024) ?? {};
+        if (role !== 'member' && role !== 'guest') throw invalid('Type d’invitation invalide.');
         requirePrincipalSession(request, principal);
         const token = randomBytes(32).toString('hex');
         const expiry = Date.now() + inviteLifetime;
-        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal);
+        store.organizations.createInvite(organizationId, user.id, organizationInviteDigest(token), expiry, principal, role);
         return json(response, 201, { token, expiresAt: new Date(expiry).toISOString() });
       }
       return failNotFound();
@@ -1650,6 +1652,7 @@ export function createMonAppServer({
       if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) throw nativeArchiveBatchForbidden();
       const boardIds = nativeArchiveBatchInput(await readJson(request, false, 2048));
       requirePrincipalSession(request, principal);
+      if (boardIds.some(id => store.organizations.isBoardGuest(id, user.id))) throw guestForbidden();
       if (request.aborted || response.destroyed) return;
       if (nativeArchiveTransfers.size >= 3 || nativeArchiveTransfers.has(user.id)) {
         throw new RequestError(429, 'native_archive_batch_busy', 'Un téléchargement est en cours. Réessayez dans un instant.');
@@ -1689,6 +1692,7 @@ export function createMonAppServer({
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
+    if (store.organizations.isBoardGuest(boardId, user.id) && !guestMay(method, section, itemId)) throw guestForbidden();
 
     switch (section) {
       case 'image-crops': {

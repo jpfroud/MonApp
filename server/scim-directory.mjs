@@ -126,7 +126,11 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
       return transaction(() => {
         ensure(directory);
         const rows = attachable(directory);
-        const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword && !row.ownsOrganization);
+        // Un compte géré est toujours membre : un invité se convertit d’abord, par une décision de l’espace.
+        const guests = new Set(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_guests'").get()
+          ? db.prepare('SELECT user_id FROM organization_guests WHERE organization_id = ?').all(directory.organizationId).map(row => row.user_id) : []);
+        if (accountIds?.some(id => guests.has(id))) throw new Error('Un compte désigné est invité dans l’espace. Convertissez-le d’abord en membre. Rien n’a été rattaché.');
+        const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword && !row.ownsOrganization && !guests.has(row.id));
         if (accountIds && chosen.length !== new Set(accountIds).size) {
           throw new Error('Un compte désigné n’a pas d’identité SSO chez cet émetteur, ou il est déjà géré. Rien n’a été rattaché.');
         }

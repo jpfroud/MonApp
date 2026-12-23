@@ -3705,7 +3705,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,
-    boardScope: boardId => organizations.boardScope(boardId), canJoinBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    boardScope: boardId => organizations.boardScope(boardId), canJoinBoard: (boardId, userId) => organizations.canJoinFreely(boardId, userId),
     updateMembership, roleLevels, recordEvent: recordBoardEvent, missingBoard,
   });
   const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
@@ -6401,7 +6401,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const ssoPreflight = createOrganizationSsoPreflight(db, {
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
   });
-  const organizationOverview = createOrganizationOverview(db, {
+  const organizationOverview = createOrganizationOverview(db, { guestInvites: organizations.guestInvites,
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
@@ -7683,6 +7683,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const scope = syncedCopyScope(source, board);
           if (!scope) throw unavailableSyncSource(404);
           requireSso(source);
+          for (const id of [boardId, sourceBoardId]) organizations.refuseBoardGuest(id, userId);
           if (replicationRestricted(source)) {
             throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie au propriétaire du tableau d’origine.');
           }
@@ -7816,6 +7817,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       assign(boardId, userId, scope, input, principal) {
         return transaction(() => {
           const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
+          organizations.refuseBoardGuest(boardId, userId);
           const result = boardClassification.assign(boardId, board.organization_id, input);
           if (board.role !== 'owner' && result.previous?.restrictReplication && !result.label?.restrictReplication) {
             throw new RequestError(403, 'classification_replication_protected', 'Le propriétaire du tableau doit confirmer un niveau qui lève la restriction de réplication.');
@@ -7931,6 +7933,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (!target || !organizations.canJoinBoard(boardId, targetId)) {
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
+        organizations.refuseGuestTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {
           throw new RequestError(409, 'frame_stage_transfer_blocked', 'Révélez ou effacez les préparations privées avant de transmettre ce tableau.');
         }
