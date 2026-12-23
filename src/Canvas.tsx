@@ -63,6 +63,7 @@ import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   textBoxHeight } from './board-rich-text-canvas';
+import { frameTitleLine } from './frame-title-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { isDragCopySource } from '../server/note-drag.mjs';
@@ -1106,7 +1107,8 @@ function drawObject(
         context.fillStyle = ink;
         const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
         if (!richTextFormat || !drawRichCanvasText(context, object, text, richTextFormat, labelBox, ink, zoom)) {
-          drawWrappedText(context, text, labelBox, fontSize, fontSize * 1.35, textAlign, centersShapeLabel(object));
+          const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => context.measureText(value).width) : text;
+          drawWrappedText(context, label, labelBox, fontSize, fontSize * 1.35, textAlign, centersShapeLabel(object));
         }
       } else if (object.type === 'text') {
         const width = Math.min(box.width, text.length * fontSize * 0.45);
@@ -1258,21 +1260,15 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
 }
 
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
-  const text = object.frameTitleHidden ? '' : frameTitleText(object.text);
-  if (!text) return false;
+  if (object.frameTitleHidden || !object.text) return false;
   const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
   if (fontSize * zoom < 7) return false;
   const title = frameTitleBox(object, fontSize);
   if (!contains(title, point)) return false;
   context.save();
   context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
-  let line = '';
-  for (const word of text.split(/\s+/)) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (line && context.measureText(candidate).width > title.width) break;
-    line = candidate;
-  }
-  const width = Math.min(title.width, context.measureText(line).width);
+  const measure = (value: string) => context.measureText(value).width;
+  const width = Math.min(title.width, measure(frameTitleLine(object.text, title.width, fontSize, measure)));
   context.restore();
   const x = title.x + (textAlign === 'center' ? (title.width - width) / 2 : textAlign === 'right' ? title.width - width : 0);
   return width > 0 && contains({ ...title, x, width }, point);

@@ -26,6 +26,7 @@ const { frameTitleColor } = await import('../../src/canvas-object-style.ts');
 const { connectionGeometry } = await import('../../src/connection-line.ts');
 const { objectsOutsidePages, shownBox } = await import('../../src/export-coverage.ts');
 const { areaAround, areaScene } = await import('../../src/frame-layout.ts');
+const { frameTitleLine } = await import('../../src/frame-title-line.ts');
 const { freedGridArea } = await import('../../src/grid-area.ts');
 const { miniatureArea } = await import('../../src/minimap-drawing.ts');
 const { stickyBatchPlacement } = await import('../../src/sticky-batch.ts');
@@ -62,6 +63,22 @@ test('the title reads on the fill of its area', () => {
   assert.equal(frameTitleColor({ ...fresh, fill: '#17242b' }), '#ffffff');
   assert.equal(frameTitleColor({ ...fresh, fill: '#ffd166' }), '#29263d');
   assert.equal(frameTitleColor({ ...fresh, fill: '#00000000' }), '#676581', 'sans fond, il est sur celui du tableau');
+});
+
+test('a title too long for its area ends with an ellipsis, on the board as in an export', async () => {
+  const measure = value => [...value].length * 10;
+  const line = (text, width) => frameTitleLine(text, width, 20, measure);
+  assert.equal(line('Un titre court', 140), 'Un titre court');
+  assert.equal(line('Un titre court', 139), 'Un titre cou…');
+  assert.equal(line('Un titre court', 100), 'Un titre…', 'pas d’espace avant les points');
+  assert.equal(line('Idées\n\n  à trier \n', 200), 'Idées à trier');
+  assert.equal(line('👩‍👩‍👧 famille', 60), '👩‍👩‍👧…', 'une lettre composée reste entière');
+  assert.deepEqual([line('Titre', 9), line('', 200), line(undefined, 200)], ['', '', '']);
+  let measured = 0;
+  frameTitleLine('mot '.repeat(50_000), 400, 20, value => { measured += value.length; return measure(value); });
+  assert.ok(measured < 2_000, 'un très long texte ne ralentit pas le dessin');
+  const svg = await renderBoardSvg([{ ...fresh, text: 'Un titre beaucoup trop long pour la largeur de sa zone' }]).text();
+  assert.match(svg, /<tspan[^>]*>Un titre[^<]*…<\/tspan>/u);
 });
 
 test('exports, the miniature and the thumbnail show the whole grid, title included', async () => {

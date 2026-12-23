@@ -1,6 +1,6 @@
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleText } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { frameTitleColor, orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
@@ -14,6 +14,7 @@ import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
+import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
@@ -155,8 +156,10 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
   if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${fontFamily}`;
-  const lines = plainCanvasLines(text, { width: box.w, height: box.h }, style.leading,
-    value => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55);
+  const measure = (value: string) => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55;
+  const lines = object.type === 'frame' ? [frameTitleLine(text, box.w, style.size, measure)].filter(Boolean)
+    : plainCanvasLines(text, { width: box.w, height: box.h }, style.leading, measure);
+  if (!lines.length) return '';
   // SVG viewers can apply text-before-edge differently to tspans: position each line by its alphabetic baseline, as the canvas does.
   const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
     + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
@@ -231,7 +234,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   if (!text) return '';
   if (object.type === 'sticky') return stickyLabel(scene, object, text);
   if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
-  return label(scene, object, frame ? frameTitleText(text) : text, labelBox, {
+  return label(scene, object, text, labelBox, {
     size,
     weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
     color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? frameTitleColor(object) : ink),

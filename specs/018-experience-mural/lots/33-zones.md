@@ -51,11 +51,19 @@
 - **Une copie de post-it entre dans la grille de l’original.** Plusieurs copies forment un bloc après le dernier choisi, dans l’ordre de la grille ; dans une sélection mêlée, seules les copies de post-it rangés y entrent. Écarté : chaque copie après son original, qui sépare ce qu’on vient de copier.
 - Coller range après le dernier post-it choisi, à la fin si la grille est choisie ou couvre le milieu de la vue, et sous le pointeur avec « Coller ici ». Une grille verrouillée laisse la copie sur le tableau ; une grille pleine le dit. Dupliquer à la fois une grille entière et un post-it d’une autre laisse la copie de ce post-it sur le tableau. Retour en arrière : retirer les deux appels de `src/grid-note-copies.ts`.
 - `Maj+Entrée` termine aussi le titre d’une zone, parce qu’il ne montre qu’une ligne. Écarté : garder le retour à la ligne, qui cachait la suite. Un titre déjà enregistré n’est réécrit que si on le change. Retour en arrière : `fieldText` (`src/Canvas.tsx`).
+- **« Ajouter à › Zone » crée la zone aussitôt**, son titre ouvert. Un seul objet suffit, et ce qu’elle recouvre en entier y entre aussi, comme quand on la dessine. Écarté : la fenêtre d’avant, avec titre et aperçu ; elle reste pour le plan de présentation et sur un serveur plus ancien. Retour en arrière : `surroundSelection` (`src/App.tsx`).
+- **Une zone au titre intérieur se reconnaît à `shape: 'rectangle'`**, que les versions d’avant acceptent sans rien en faire : elles montrent le titre au-dessus. Écarté : un champ nouveau, que `856a63a` refuserait. Retour en arrière : retirer `shape` de `newFrameStyle` (`server/frame-appearance.mjs`).
+- Le titre d’une grille occupe une bande au-dessus de ses post-it et fait partie d’elle : on la prend par là, on y lâche un post-it, les liaisons s’arrêtent à son bord. Écarté : descendre les post-it enregistrés, que l’image d’avant remettrait en place. Passer de libre à grille et revenir ne bouge pas le haut de la zone.
+- Une zone créée autour d’objets garde 84 en haut pour son titre, et compte celui qu’une ancienne zone porte au-dessus d’elle. Une zone neuve entre dans celle où elle tient avec son titre ; sinon elle reste sur le tableau.
+- Un titre trop long finit par « … », au tableau, dans les exports et les vignettes, anciennes zones comprises. Écarté : plusieurs lignes, qui couvriraient le contenu ; la coupe muette d’avant, plus fréquente en taille 36. Un titre mis en forme par passages garde l’ancienne coupe.
+- La couleur du titre suit le fond : claire sur un fond foncé.
+- Gardent leur titre au-dessus, pour ne pas couvrir un contenu déjà placé : la copie liée d’une grille, les modèles, le tableau de démonstration, les maquettes, les pages venues de draw.io, PDF, PowerPoint et Visio. Les zones des regroupements par couleur, étiquette, auteur ou mots-clés sont neuves, avec un titre de 24 à 36 selon leur largeur.
+- Dans le PowerPoint modifiable, le titre intérieur devient un texte de la diapositive.
 - Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : les points 1 à 4.
+**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : les points 1 à 4, 6 et 7.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -69,6 +77,9 @@
 | Supprimer une zone en grille | Le même choix que pour une zone libre : « Zone seule » ou « Zone et son contenu », même posée dans une autre zone. Supprimer la zone autour emporte aussi la grille. Une annulation rend tout à sa place. |
 | Dupliquer ou coller un post-it dans une grille | La copie se range juste après l’original, la grille s’étend, une annulation la resserre. |
 | Finir le titre d’une zone | `Entrée` ou `Maj+Entrée` le termine, comme `Échap` ou un clic à côté. Un titre tient sur une ligne : une ligne vide déjà enregistrée ne paraît plus, un texte collé sur plusieurs lignes tient sur une seule. |
+| Poser une grille, ou « Ajouter à › Zone » | La vue ne bouge pas. La zone se crée autour de la sélection, sans fenêtre, titre prêt à écrire ; elle accepte aussi un seul objet, un groupe, un tableau ou une autre zone. |
+| Zone neuve | Fond blanc plein, titre à l’intérieur, en haut, taille 36, au tableau comme dans les vignettes et les exports. Un visiteur crée la même. Les zones d’avant ne changent pas. |
+| Titre trop long | Il finit par « … ». |
 | Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
 
 **Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
@@ -77,23 +88,9 @@
 
 **Limites laissées par la relecture de sécurité.** Le serveur mesure les colonnes d’un tableau après les avoir lues, et compte un lot de zone mal formé après l’avoir analysé. Un ordre de grille annoncé avec des identifiants inventés reste tel quel dans le journal. Supprimer d’un coup une zone au contenu mis en forme demande le droit de copier, comme avant. **À valider par une personne** avant la mise en production : supprimer et rendre une zone entière, et les deux limites de TM-058.
 
-Reste : les points 5 à 8. Les points 6 et 7 attendent dans un correctif.
+Reste : les points 5 et 8.
 
 ## Reprise
-
-Pause du 23 décembre 2026, quota.
-
-**Fait.** Les points 1 à 4 sont sur la branche.
-
-**Dans `docs/plans/pause/lot-33.patch`**, commit de base `b35b2c26` : les points 6 et 7, code complet et essais produit écrits. Types et construction vérifiés après les fusions ; essais produit passés avant elles. Vu à l’écran à 1440 px : une zone autour d’une sélection et une grille neuve, conformes.
-
-**Prochaine action exacte** : `git apply docs/plans/pause/lot-33.patch`, supprimer le correctif dans le même commit, construire, puis rejouer sous Chromium `area-in-place parent-area zone-palette canvas-context-menu auto-grid-area auto-grid-create area-title area-layout area-content area-created-content presentation-outline selection-to-outline sticky-clear commands-after-move help-paths`.
-
-**Reste pour les points 6 et 7**
-- Adapter au titre intérieur `zone-palette`, `canvas-context-menu` et `auto-grid-area` : une grille neuve garde 80 de haut, plus une bande de 64 pour son titre, au-dessus. Écrire un parcours du titre intérieur. Les trois moteurs, puis la suite produit.
-- À l’écran : fond foncé, titre trop long, titre masqué, passage de libre à grille et retour, vue éloignée, tout à 390 px.
-- Décisions à écrire. Point 6 : création directe, titre ouvert, ce que la zone recouvre y entre aussi, un seul objet suffit, fenêtre gardée pour un serveur plus ancien et pour le plan. Point 7 : `shape: 'rectangle'` marque un titre intérieur ; bande au-dessus d’une grille, qui garde son bord haut en changeant de disposition ; 84 réservés sous le titre ; la copie liée d’une grille, les modèles et les fichiers importés gardent le titre au-dessus, comme une page ancienne et `856a63a` (à dire dans `guide-preversion.md`).
-- Relectures : `enterprise-reviewer` sur ces deux points et sur ce qui a changé après les relectures des points 1 à 4 (`returningTextFormat`, bornes de `gridOrder`, étapes masquées et fils de commentaires dans les lots de zone) ; `enterprise-security-reviewer` pour la part serveur.
 
 **Point 5, conception retenue.** Les autres objets restent de vrais enfants de la grille (`frameParentId`), hors de `noteIds` ; aucun changement de schéma, les déclencheurs couvrent déjà tout enfant d’une grille.
 - Une fonction partagée pose leur bloc juste sous les post-it, sans changer leur abscisse ni leurs écarts ; la grille s’élargit pour les contenir. Elle ne dépend que des post-it, donc une annulation rend la même place. Au passage de libre à grille, les bandes vides entre eux se resserrent.
