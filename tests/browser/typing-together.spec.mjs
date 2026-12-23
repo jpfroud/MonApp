@@ -182,6 +182,82 @@ for (const [right, change] of [
   } finally { await context.close(); }
 });
 
+for (const [right, roles] of [['retiré', ['viewer']], ['retiré puis rendu', ['viewer', 'editor']]]) test(`texte fini hors ligne, page fermée, droit ${right} avant la réouverture : le texte revient à son auteur, à lui seul`, async ({ page, browser }) => {
+  let link;
+  const { bruno, context, id, other, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    async view => { link = await network(view); });
+  const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
+    const opening = indexedDB.open('monapp-drafts');
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const counting = opening.result.transaction('operations').objectStore('operations').count();
+      counting.onsuccess = () => { opening.result.close(); resolve(counting.result); };
+    };
+  }));
+  try {
+    await link.cut();
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    await finish(other);
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    for (const role of roles) await grantByApi(page, id, bruno, role);
+
+    // Une autre personne ouvre le même tableau sur cet appareil : rien ne lui est montré, rien ne se perd.
+    const session = await context.cookies();
+    await context.clearCookies();
+    const guest = await context.newPage();
+    const chloe = await registerByApi(guest, 'Chloé Saisie');
+    await grantByApi(page, id, chloe, 'viewer');
+    await openAtStartView(guest, id, undefined, page);
+    await guest.waitForTimeout(500);
+    await expect(returned(guest)).toHaveCount(0);
+    expect(await stored(guest)).toBe(1);
+    await guest.close();
+    await context.clearCookies();
+    await context.addCookies(session);
+
+    for (const visit of [1, 2]) {
+      const reopened = await context.newPage();
+      await openAtStartView(reopened, id, undefined, page);
+      // Tant que la fenêtre n’est pas fermée, une nouvelle ouverture rend encore le texte.
+      await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
+      if (visit === 2) {
+        await returned(reopened).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+        await expect.poll(() => stored(reopened)).toBe(0);
+        await openAtStartView(reopened, id, undefined, page);
+        await expect(returned(reopened)).toHaveCount(0);
+      }
+      await reopened.close();
+    }
+    expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+for (const [name, object] of [['un titre de carte', { type: 'card', text: 'Avant' }], ['le libellé d’un trait', { type: 'arrow', text: 'Avant', x: -150, y: 0, w: 300, h: 0 }]]) {
+  test(`${name} fini hors ligne, page rechargée, changé par l’autre : il revient à son auteur`, async ({ page, browser }) => {
+    const link = await network(page);
+    const { context, other, text, write, finish } = await together(page, browser, object);
+    try {
+      await link.cut();
+      await write(page);
+      await page.keyboard.type(' hors ligne');
+      await finish(page);
+      await write(other);
+      await other.keyboard.type(' en ligne');
+      await finish(other);
+      await expect.poll(text).toBe('Avant en ligne');
+      page.on('dialog', dialog => dialog.accept());
+      await page.reload();
+      await expect(page.getByTestId('board-canvas')).toBeVisible();
+      link.restore();
+      await expect(returned(page).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant hors ligne', { timeout: 20_000 });
+      expect(await text()).toBe('Avant en ligne');
+    } finally { await context.close(); }
+  });
+}
+
 test('texte en gras en cours d’envoi quand le droit est retiré : il revient à son auteur', async ({ page, browser }) => {
   let sent = 0;
   const { bruno, context, id, other, text, write } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },

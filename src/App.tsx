@@ -249,7 +249,7 @@ import { readBrushPresets, saveBrushPresets, type BrushPreset, type BrushTool } 
 import { createCardDependency, isCardDependency, type DependencyChange } from './card-dependencies';
 import { cardDates, defaultCardFields, hasCardDates, isCard, stripCardAssignee, type CardDates, type CardStatus, type CardTableEdit } from './card-fields';
 import { cardMirrorSource, isCardMirror, isPlanningCard, mirroredCardFields, resolveCardMirror } from './card-mirrors';
-import { BoardOutbox, clearBoardDrafts, forgetDraftKey, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
+import { BoardOutbox, clearBoardDrafts, forgetDraftKey, readStrandedDrafts, usesRowFormula, usesRowRelations, type DraftEntry } from './board-outbox';
 import { BoardLocalDataKeyError, requestBoardLocalDataKey, type ProtectedBoardLocalDataKey } from './board-local-data-key';
 import { heldFrameOrder } from './frame-order';
 import { layerSteps, type LayerStep, type LayerStepGuard } from './layer-step';
@@ -3753,13 +3753,29 @@ function returnsTypedText(state: SyncState, operation: BoardOperation | undefine
   // Fermé hors ligne puis rouvert : la page ne sait plus qui a tapé ce texte, mais il n’appartient qu’à cette personne.
   const object = state.objects.get(operation.objectId);
   return state.recovered.has(operation.id) && operation.expectedTableFields === undefined
-    && (!object || holdsPlainText(object));
+    && Object.keys(operation.patch).length === 1 && (!object || !copiedTextTypes.has(object.type));
 }
 
 /** Annuler ou rétablir un seul texte simple, gardé par le texte attendu : refusé, il laisse celui de l’autre personne. */
 function replaysText(state: SyncState, [operation, ...others]: readonly BoardOperation[]) {
   return !others.length && operation?.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
     && holdsPlainText(state.objects.get(operation.objectId));
+}
+
+const strandedTextNotice = 'Texte non enregistré : votre droit de modifier ce tableau a changé pendant que la page était fermée.';
+const strandedUnreadableNotice = 'Des modifications faites hors ligne sont perdues : votre droit de modifier ce tableau a changé, et leur clé de protection avec lui.';
+
+/** Derniers textes de brouillons que plus aucun droit ne peut envoyer. Le contenu d’un tableau ou d’un graphique ne se relit pas comme un texte. */
+function strandedTexts(state: SyncState, entries: readonly DraftEntry[]) {
+  const texts = new Map<string, string>();
+  for (const operation of entries.flatMap(({ operations }) => operations)) {
+    if (operation.kind === 'delete') continue;
+    const id = operationObjectId(operation);
+    const text = operation.kind === 'create' ? operation.object.text : operation.patch.text;
+    const type = operation.kind === 'create' ? operation.object.type : state.objects.get(id)?.type;
+    if (typeof text === 'string' && !(type ? copiedTextTypes.has(type) : text.startsWith('monapp-'))) texts.set(id, text);
+  }
+  return [...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []);
 }
 
 /** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
@@ -4840,6 +4856,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     else setNotice(reason);
   }, [sync]);
   /** Un texte saisi que le tableau ne prend pas revient à son auteur. */
+  /** Brouillons à effacer de l’appareil une fois leurs textes vus. */
+  const forgetReturned = useRef<(() => Promise<void>)[]>([]);
   const returnTypedText = useCallback((text: string, reason: string) => {
     setNotice('');
     setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
@@ -5632,7 +5650,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       resetRichTextDraft();
     }
 
-    function discardDrafts() {
+    function discardDrafts(recovering = false) {
       const previous = state.outbox;
       const scope = state.draftScope;
       state.outbox = null;
@@ -5643,7 +5661,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       activityResultAttempts.clear();
       recoveryAttempts.current.clear();
       pendingGridStickyFollowers.current.clear();
-      if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
+      // Une file jamais relue garde des textes que personne n’a vus : ils se rendent, ils ne s’effacent pas.
+      if (scope && (previous || !recovering)) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
       if (!state.pending.size) return;
       for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
       clearPending(state);
@@ -5868,6 +5887,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         livePresentationCanComment.current = allowed;
       }
 
+      /** Des textes écrits sous un droit perdu depuis reviennent à leur auteur ; ils quittent l’appareil quand il ferme la fenêtre. */
+      async function giveBackStranded(currentScope: string | null, known: ReadonlySet<string>) {
+        if (!globalThis.indexedDB || !globalThis.crypto?.subtle) return;
+        try {
+          const { entries, unreadable, forget } = await readStrandedDrafts(user.id, initialBoard.id, currentScope, id => known.has(id));
+          if (!alive || !entries.length && !unreadable) return;
+          const texts = strandedTexts(state, entries);
+          for (const text of texts) returnTypedText(text, strandedTextNotice);
+          if (unreadable) setNotice(strandedUnreadableNotice);
+          if (texts.length) forgetReturned.current.push(forget);
+          else await forget();
+        } catch { /* Sans clé ou sans stockage, ces textes restent sur l’appareil : la prochaine ouverture les rendra. */ }
+      }
+
       function applyRole(role: Role, scope?: string) {
         const wasEditor = state.editorUnlockNeedsCommit;
         state.editorUnlockNeedsCommit = role === 'editor';
@@ -5886,6 +5919,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           closeSyncedAction();
           if (seenRole === role) refreshSyncedCopies();
         }
+        const firstRole = seenRole === undefined;
         seenRole = role;
         const protectedOutbox = Boolean(nextScope && organizationProofDeadline.current);
         if (seenScope === nextScope && seenProtectedOutbox === protectedOutbox) return;
@@ -5893,8 +5927,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         seenProtectedOutbox = protectedOutbox;
         const revision = ++roleRevision;
         window.clearTimeout(recoveryTimer);
+        const recovering = Boolean(state.draftScope && !state.outbox && !state.writeAllowed && globalThis.indexedDB);
+        if (firstRole || recovering && state.draftScope !== nextScope) void giveBackStranded(nextScope, new Set(state.pending.keys()));
         if (state.draftScope && state.draftScope !== nextScope) {
-          discardDrafts();
+          discardDrafts(recovering);
           setUndoHistory([]);
           setRedoHistory([]);
         }
@@ -17933,7 +17969,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
-  const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => setRefusedText(undefined)}/>;
+  const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => {
+    setRefusedText(undefined);
+    for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
+  }}/>;
   if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">Vous avez quitté ce tableau.</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
 
