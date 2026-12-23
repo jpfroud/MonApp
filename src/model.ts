@@ -59,7 +59,11 @@ export type LineArrow = 'none' | 'arrow';
 export type LineTip = 'triangle' | 'open-triangle' | 'circle' | 'diamond' | 'bar';
 /** Silhouette ajoutée à une forme simple : voir `server/drawing-looks.mjs`. */
 export type Figure = 'cylinder' | 'cloud' | 'bubble-round-left' | 'bubble-round-right' | 'bubble-square-left' | 'bubble-square-right'
-  | 'bubble-thought-left' | 'bubble-thought-right';
+  | 'bubble-thought-left' | 'bubble-thought-right'
+  | 'terminator' | 'document' | 'documents' | 'internal-storage' | 'subprocess' | 'manual-operation' | 'manual-input' | 'display' | 'off-page' | 'delay'
+  | 'or' | 'junction' | 'merge' | 'sort' | 'collate' | 'stored-data' | 'direct-data' | 'brackets' | 'braces'
+  | 'arrow-left' | 'arrow-up' | 'arrow-down' | 'arrow-both' | 'arrow-up-down' | 'arrow-turn' | 'arrow-return' | 'arrow-tag'
+  | 'ribbon' | 'banner-wave' | 'banner-notched';
 /** Réglages d’une liaison qu’un `null` rend à leur valeur d’origine. */
 export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null };
 /** Forme choisie à l’écran : une forme enregistrée, ou une silhouette. */
@@ -138,6 +142,8 @@ export interface SharedPresentation {
   canControl?: true;
   canvas?: true;
   veiled?: true;
+  /** Suit les étapes du plan, qui ne sont pas toutes des zones. */
+  plan?: true;
   veilSupported?: true;
   commentsSupported?: true;
   commentsAvailable?: true;
@@ -512,6 +518,7 @@ export interface Snapshot {
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
   presentationOutlineFrameVeil?: boolean;
+  presentationPlan?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;

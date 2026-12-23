@@ -6691,6 +6691,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations, organizationDepartures, organizationInvites, muralBulkImport,
     presentationSequences,
     presentationOutline,
+    /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
+    sharedPresentationPlan(boardId) {
+      const steps = presentationOutline.sharedDeck(boardId);
+      const { bounds } = boardCanvasBounds.read(boardId);
+      return bounds ? steps.filter(({ id }) => centeredOnCanvas(bounds, JSON.parse(statement.objectById.get(boardId, id).payload))) : steps;
+    },
     typingTargets, motionTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
       return transaction(() => {

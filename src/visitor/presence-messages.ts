@@ -16,6 +16,8 @@ export interface VisitorPresentation {
   /** Objet montré depuis le plan, plutôt que la zone. */
   target?: string;
   covered?: true;
+  /** Suit les étapes du plan plutôt que les zones. */
+  plan?: true;
   veiled?: boolean;
   host?: { id: string | null; name: string };
 }

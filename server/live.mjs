@@ -28,7 +28,7 @@ import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
 import { scenePlacementRuns } from './scene-placement.mjs';
 import { firstReactions, liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
-import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
+import { createSharedPresentations, presentsRootFrame, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
@@ -263,6 +263,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.presentationOutlineFocus && { presentationOutlineFocus: true }),
       ...(client.presentationOutlineParagraphFocus && { presentationOutlineParagraphFocus: true }),
       ...(client.presentationOutlineFrameFocus && { presentationOutlineFrameFocus: true }),
+      ...(client.presentationPlan && { presentationPlan: true }),
       ...(client.presentationOutlineFrameVeil && { presentationOutlineFrameVeil: true }),
       ...(client.objectShapeConversions && { objectShapeConversions: true }),
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
@@ -337,7 +338,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   const presentations = createSharedPresentations({
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
-    readDeck: store.presentationSequences.sharedDeck,
+    readDeck: store.presentationSequences.sharedDeck, readPlan: store.sharedPresentationPlan,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
     requireFreeView: client => followControl.requireFreeView(client),
     announce({ boardId }) {
@@ -1994,6 +1995,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const presentationOutlineParagraphFocus = url.searchParams.getAll('presentationOutlineParagraphFocus');
       const presentationOutlineFrameFocus = url.searchParams.getAll('presentationOutlineFrameFocus');
       const presentationOutlineFrameVeil = url.searchParams.getAll('presentationOutlineFrameVeil');
+      const presentationPlan = url.searchParams.getAll('presentationPlan');
       const stickyReactions = url.searchParams.getAll('stickyReactions');
       const stickyReactionNames = url.searchParams.getAll('stickyReactionNames');
       const stickyReactionCounts = url.searchParams.getAll('stickyReactionCounts');
@@ -2075,6 +2077,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutlineFocus: outlineFocus,
         presentationOutlineParagraphFocus: outlineParagraphFocus,
         presentationOutlineFrameFocus: outlineFrameFocus,
+        presentationPlan: outlineFrames && presentationPlan.length === 1 && presentationPlan[0] === '1',
         presentationOutlineFrameVeil: outlineFrameFocus && veilSupported && presentationOutlineFrameVeil.length === 1
           && presentationOutlineFrameVeil[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
@@ -2230,7 +2233,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const current = room?.sharedPresentation;
       const active = current?.frames[current.index];
       if (!active || current.id !== presentation || active.id !== frame || current.step !== step || current.veiled
-        || current.mode !== 'frames' || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
+        || current.mode !== 'frames' || !presentsRootFrame(current) || room.privateRoundActive || room.breakoutSession || !hasPresentationSession(current.host)) return null;
       return { frame: active, deck: current.byId, host: current.host, scope: current.scope };
     },
     broadcast(boardId, message) {
