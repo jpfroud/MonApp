@@ -108,7 +108,7 @@ import { emailAddress, identifier, invalid, nameText, requiredText, RequestError
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorEditsCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
@@ -927,7 +927,8 @@ export function createMonAppServer({
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
           connectorStyles: visitorConnectorStylesCapability(request), noteRemoval: visitorNoteRemovalCapability(request), pen: visitorPenCapability(request),
           roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request),
-          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request), stickyStrokeWidthHistory: visitorStickyStrokeWidthHistoryCapability(request), stickyStrokeWidth: visitorStickyStrokeWidthCapability(request), stickyShapeHistory: visitorStickyShapeHistoryCapability(request), stickyShape: visitorStickyShapeCapability(request), edits: visitorEditsCapability(request) };
+          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request), stickyStrokeWidthHistory: visitorStickyStrokeWidthHistoryCapability(request), stickyStrokeWidth: visitorStickyStrokeWidthCapability(request), stickyShapeHistory: visitorStickyShapeHistoryCapability(request), stickyShape: visitorStickyShapeCapability(request), edits: visitorEditsCapability(request),
+          wide: visitorWideProjectionCapability(request) };
         // En lecture seule, une page récente suit aussi le tableau en direct ; les précédentes continuent de le relire.
         const answer = snapshot => json(response, 200, visitorLive && caps.edits && !snapshot.unchanged && snapshot.role !== 'contribute'
           ? { ...snapshot, live: true } : snapshot);

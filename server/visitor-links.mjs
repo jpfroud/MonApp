@@ -34,6 +34,9 @@ const snapshotByteLimit = 16 * 1024 * 1024;
 const maximumProjectionRevisions = 128;
 const maximumProjectionJournalBytes = 256 * 1024;
 const maximumProjectionPayloadBytes = 16 * 1024;
+/** Une page récente suit aussi les créations, les suppressions et les styles : elle relit chaque objet touché au lieu de tout le tableau. */
+const wideProjectionRevisions = 512;
+const wideProjectionPayloadBytes = 48 * 1024;
 const simpleProjectionTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
 const snapshotProjectionVersion = 3;
 const textFormatsFieldBytes = Buffer.byteLength(',"textFormats":[]');
@@ -178,6 +181,10 @@ export function visitorLinkCapacityCapability(request) {
 
 export function visitorEditsCapability(request) {
   return visitorCapability(request, 'x-monapp-visitor-edits');
+}
+
+export function visitorWideProjectionCapability(request) {
+  return visitorCapability(request, 'x-monapp-visitor-wide-projection');
 }
 
 export function visitorFreeTextCapability(request) {
@@ -388,6 +395,36 @@ function touchedProjectionObjects(rows, after, through) {
     touched.set(objectId, { type: visitorObjectType ?? previous?.type, editsText: editsText || previous?.editsText });
   }
   return after + count === through ? touched : null;
+}
+
+/**
+ * Objets à relire. Une opération n’écrit que l’objet qu’elle nomme : son contenu n’est pas repris, seule la ligne enregistrée fait foi.
+ * Une étiquette peut faire paraître une couleur que le tableau ne montrait pas encore : la lecture complète s’en charge.
+ */
+function widelyTouchedObjects(rows, after, through) {
+  let count = 0;
+  let bytes = 0;
+  const touched = new Set();
+  for (const row of rows) {
+    if (row.revision !== after + ++count || row.revision > through || typeof row.payload !== 'string') return null;
+    bytes += Buffer.byteLength(row.payload);
+    if (bytes > maximumProjectionJournalBytes) return null;
+    let operation;
+    try { operation = JSON.parse(row.payload); }
+    catch (error) { if (error instanceof SyntaxError) return null; throw error; }
+    const { kind, patch, object } = operation ?? {};
+    const objectId = kind === 'create' ? object?.id : kind === 'update' || kind === 'delete' ? operation.objectId : undefined;
+    if (typeof objectId !== 'string' || row.object_id !== null && row.object_id !== objectId
+      || object?.tags?.length || patch && Object.hasOwn(patch, 'tags')) return null;
+    touched.add(objectId);
+  }
+  return after + count === through ? touched : null;
+}
+
+/** Texte enregistré d’un objet, surlignage compris. */
+function storedTextFormat({ text_format: rawFormat, text_highlight: rawHighlight }, text) {
+  const savedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
+  return rawHighlight == null ? savedFormat : joinHighlights(savedFormat, JSON.parse(rawHighlight), text);
 }
 
 function isSimpleProjectionObject(object, change) {
@@ -732,6 +769,49 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: Boolean(contribution?.writable) };
   }
 
+  /** Une page de visite ouverte avant le surlignage refuserait un format qui en porte : il voyage à côté. */
+  function shownTextFormat(object, storedFormat) {
+    const shown = storedFormat === null ? null : projectTextFormat(object, storedFormat);
+    const marks = richTextHighlights(shown);
+    return { marks, format: marks.length ? projectEditableLabelFormat(shown) : shown };
+  }
+
+  /** Les objets touchés depuis la dernière révision reçue, tels que la lecture complète les donnerait. `null` : il faut cette lecture. */
+  function wideProjection(boardId, basis, revision, boardEdits, budgetLeft) {
+    const touched = widelyTouchedObjects(projectionRevisions(boardId, basis.revision, revision, wideProjectionRevisions + 1), basis.revision, revision);
+    if (!touched) return null;
+    const missing = new Set(touched);
+    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(boardEdits && { editable: [], linkedTexts: [] }) };
+    const rows = [];
+    let bytes = 0;
+    for (const row of projectionObjects(boardId, [...touched], wideProjectionPayloadBytes)) {
+      if (row.payload === null) return null;
+      bytes += Buffer.byteLength(row.payload);
+      if (bytes > wideProjectionPayloadBytes) return null;
+      missing.delete(row.id);
+      rows.push(row);
+    }
+    // Le même ordre que la lecture complète : ce qui vient d’être créé se range à la fin.
+    rows.sort((left, right) => left.created_revision - right.created_revision || (left.id < right.id ? -1 : 1));
+    for (const row of rows) {
+      const canonical = JSON.parse(row.payload);
+      const object = portableObject(canonical);
+      const storedFormat = storedTextFormat(row, canonical.text);
+      projection.objects.push(object);
+      if (row.created_revision > basis.revision) projection.created.push(row.id);
+      if (boardEdits?.writable && !row.facilitator_locked && !row.linked && isVisitorEditable(canonical)) {
+        projection.editable.push([row.id, row.created_revision]);
+        if (hasRichTextLinks(storedFormat)) projection.linkedTexts.push(row.id);
+      }
+      const { marks, format } = shownTextFormat(object, storedFormat);
+      if (marks.length) projection.textHighlights.push({ objectId: row.id, marks });
+      if (format) projection.textFormats.push({ objectId: row.id, format });
+    }
+    projection.removed = [...missing];
+    bytes = Buffer.byteLength(JSON.stringify(projection));
+    return bytes > wideProjectionPayloadBytes || bytes > budgetLeft ? null : { bytes, projection };
+  }
+
   function readSnapshot(sessionHash, cachedVersion, linkPin, capabilities, withProjectionBasis = false) {
     return transaction(() => {
       const session = authorizedSession(sessionHash, linkPin, now());
@@ -765,12 +845,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (stickyShapeHistory) countBytes(Buffer.byteLength(JSON.stringify({ stickyShapeHistory })));
       if (boardEdits) countBytes(Buffer.byteLength(JSON.stringify({ boardEdits })));
       for (const row of iterateObjects(board.id, Boolean(contribution))) {
-        const { payload, text_format: rawFormat, text_highlight: rawHighlight } = row;
+        const { payload } = row;
         countBytes(Buffer.byteLength(payload));
         const canonical = JSON.parse(payload);
         const object = portableObject(canonical);
-        const savedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
-        const storedFormat = rawHighlight == null ? savedFormat : joinHighlights(savedFormat, JSON.parse(rawHighlight), canonical.text);
+        const storedFormat = storedTextFormat(row, canonical.text);
         objects.push(object);
         if (removalReferences) {
           if (object.fromId) removalReferences.add(object.fromId);
@@ -820,15 +899,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
           basicShapes.objects.push(access);
         }
-        const shownFormat = storedFormat === null ? null : projectTextFormat(object, storedFormat);
-        // Une page de visite ouverte avant le surlignage refuserait un format qui en porte : il voyage à côté.
-        const marks = richTextHighlights(shownFormat);
+        const { marks, format } = shownTextFormat(object, storedFormat);
         if (marks.length) {
           const entry = { objectId: object.id, marks };
           countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textHighlights.length ? 1 : 20));
           textHighlights.push(entry);
         }
-        const format = marks.length ? projectEditableLabelFormat(shownFormat) : shownFormat;
         if (format) {
           const entry = { objectId: object.id, format };
           countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
@@ -1030,7 +1106,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const refresh = { kind: 'refresh' };
         if (basis?.boardId !== session.id || basis.scope !== liveScope(session, sessionHash)
           || !Number.isSafeInteger(basis.revision) || basis.revision < 0 || basis.revision > session.revision
-          || session.revision - basis.revision > maximumProjectionRevisions
+          || session.revision - basis.revision > (capabilities.wide ? wideProjectionRevisions : maximumProjectionRevisions)
           || !Number.isSafeInteger(basis.budget) || basis.budget < 0 || basis.budget > snapshotByteLimit) return refresh;
 
         const context = snapshotContext(session, sessionHash, ...projectionCapabilities(capabilities));
@@ -1038,6 +1114,13 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         const nextBasis = projectionBasis(context, basis.budget);
         if (nextBasis.metadataVersion !== basis.metadataVersion) return refresh;
         if (revision === basis.revision) return nextBasis.version === basis.version ? { kind: 'unchanged' } : refresh;
+        if (capabilities.wide && capabilities.edits && (contribution || !context.outlineCovers.length)) {
+          const wide = wideProjection(session.id, basis, revision, boardEdits, snapshotByteLimit - basis.budget);
+          if (!wide) return refresh;
+          nextBasis.budget += wide.bytes;
+          return { kind: 'delta', basis: nextBasis, projection: { ...wide.projection, wide: true, history: contribution?.history ?? { undo: null, redo: null },
+            ...(boardEdits && { editsHistory: boardEdits.history }) } };
+        }
         // Un lecteur ne reçoit pas ce qu’une étape masquée couvre : seule la lecture complète sait l’en écarter.
         if (privateRound(session.id) || !contribution && context.outlineCovers.length) return refresh;
 

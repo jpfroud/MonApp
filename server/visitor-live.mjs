@@ -12,6 +12,8 @@ const projectionTokenPattern = /^[a-f0-9]{64}$/u;
 const maximumConnections = { contributing: 512, reading: 384 };
 const maximumSessionConnections = 2;
 const maximumBufferedBytes = 16 * 1024;
+/** Une mise à jour étendue remplace une relecture de plusieurs mégaoctets : une salle active en remplit plus que le plafond ordinaire. */
+const maximumWideBufferedBytes = 64 * 1024;
 const joinDeadlineMs = 5_000;
 const coalesceIntervalMs = 35;
 const reviewIntervalMs = 250;
@@ -85,15 +87,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     if (client.linkId) schedule(true);
   }
 
-  function fits(socket, message) {
+  function fits(socket, message, limit = maximumBufferedBytes) {
     const bytes = Buffer.byteLength(message);
     const frameHeader = bytes < 126 ? 2 : 4;
-    return socket.bufferedAmount + bytes + frameHeader <= maximumBufferedBytes;
+    return socket.bufferedAmount + bytes + (bytes < 65_536 ? frameHeader : 10) <= limit;
   }
 
-  function send(client, message) {
+  function send(client, message, limit) {
     const { socket } = client;
-    if (socket.readyState !== WebSocket.OPEN || !fits(socket, message)) {
+    if (socket.readyState !== WebSocket.OPEN || !fits(socket, message, limit)) {
       socket.terminate();
       forget(client);
       return false;
@@ -271,7 +273,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       return null;
     }
     const { objects, history, freeTextHistory, freeTextStyleHistory, basicShapesHistory, shapeColorsHistory, connectorsHistory, connectorStylesHistory,
-      noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, editsHistory } = result.projection;
+      noteRemovalHistory, penHistory, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, editsHistory, wide, created, removed, textFormats, textHighlights, editable, linkedTexts } = result.projection;
     const ack = projectionToken();
     const message = JSON.stringify({ type: 'projection-delta', fromRevision: basis.revision, revision: result.basis.revision,
       version: result.basis.version, objects, history, ...(caps.freeText && { freeTextHistory }),
@@ -281,12 +283,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       ...(caps.noteRemoval && { noteRemovalHistory }), ...(caps.pen && { penHistory }),
       ...(caps.stickyTagsHistory && { stickyTagsHistory }), ...(caps.stickyStrokeHistory && { stickyStrokeHistory }),
       ...(caps.stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ...(caps.stickyShapeHistory && { stickyShapeHistory }),
-      ...(caps.edits && { editsHistory }), ack });
-    if (!fits(client.socket, message)) {
+      ...(caps.edits && { editsHistory }), ...(wide && { wide, created, removed, textFormats, textHighlights, editable, linkedTexts }), ack });
+    const limit = wide ? maximumWideBufferedBytes : maximumBufferedBytes;
+    // Un envoi étendu attend que le précédent soit parti ; le tableau entier ne serait pas plus rapide.
+    if (wide && client.socket.bufferedAmount && !fits(client.socket, message, limit)) return now + reviewIntervalMs;
+    if (!fits(client.socket, message, limit)) {
       resetProjection(client, true);
       return null;
     }
-    if (!send(client, message)) return null;
+    if (!send(client, message, limit)) return null;
     const deadline = now + projectionDeadlineMs;
     projection.outgoing = { ack, basis: result.basis, deadline };
     return deadline;
