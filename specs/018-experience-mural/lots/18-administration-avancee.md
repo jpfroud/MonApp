@@ -157,3 +157,9 @@ Trop pour une seule session. Trois, dans cet ordre :
 **Hors sujet.** Facturation, tableau de bord d’entreprise, envoi d’e-mails, vérification des domaines, statistiques par personne.
 
 **Résultat.** À remplir par la sous-session.
+
+## Ajout du 23 décembre 2026 : une organisation en SSO, relevé par le lot 43
+
+- **Inscription par mot de passe** : elle reste ouverte à côté du SSO. Un réglage d’installation la ferme, sans changer le comportement par défaut ; le guide OpenShift le recommande avec le SSO. Le compte de secours local continue d’entrer.
+- **Suspendre un compte né avant l’import de l’annuaire** : l’annuaire refuse aujourd’hui de le reprendre. Prévoir un rattachement décidé par un administrateur, sur l’identité SSO vérifiée, jamais sur la seule adresse ; ou, à défaut, une suspension depuis l’administration.
+- **Journal** : un gros import fait sortir les anciennes suspensions des 10 000 événements gardés. Les événements de sécurité ne doivent pas être chassés par les créations.

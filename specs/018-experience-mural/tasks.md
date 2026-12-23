@@ -22,10 +22,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
-| [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | en cours |
+| [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
 | [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | à faire, dernier lot fonctionnel |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
-| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | à faire |
+| [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | en cours |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
