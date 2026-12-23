@@ -10,9 +10,10 @@ export type SuspendedSpace = { id: string; name: string; request: 'none' | 'pend
 export const spaceRoleLabels: Record<SpaceRole, string> = { owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre', guest: 'Invité' };
 /** Seul endroit de l’interface qui décide qui administre un espace ; le serveur le vérifie à chaque demande. */
 export const administers = (organization: Pick<Organization, 'role'> | undefined) => organization?.role === 'owner' || organization?.role === 'administrator';
-export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null };
+/** `favorite` et `description` sont absents quand le serveur ne sait pas les garder. */
+export type RoomRecord = { id: string; name: string; organizationId: string; role: RoomRole | null; favorite?: boolean; description?: string };
 export type Room = RoomRecord & { canCreate: boolean; organizationName: string };
-export type RoomFilter = 'all' | 'create' | 'read';
+export type RoomFilter = 'all' | 'create' | 'read' | 'favorites';
 
 export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
 export const untitledBoard = 'Tableau sans titre';
@@ -67,7 +68,8 @@ export function openedFirst(boards: readonly BoardSummary[], openings: Openings)
 }
 
 export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = '') {
-  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create')) && matchesWords(room.name, query));
+  return rooms.filter(room => (filter === 'all' || (filter === 'favorites' ? room.favorite === true : room.canCreate === (filter === 'create')))
+    && matchesWords(`${room.name} ${room.description ?? ''}`, query));
 }
 
 export type Openings = Readonly<Record<string, number>>;
@@ -103,6 +105,11 @@ export function rememberOpening(accountId: string, id: string, kind: OpeningKind
 export function recentRoomsFirst<T extends { id: string }>(rooms: readonly T[], openings: Openings): T[] {
   const recent = rooms.filter(room => openings[room.id] !== undefined).sort((a, b) => openings[b.id] - openings[a.id]).slice(0, 3);
   return [...recent, ...rooms.filter(room => !recent.includes(room))];
+}
+
+/** Accès rapide : les salons marqués d’une étoile, puis les autres, chacun dans son ordre. */
+export function favoriteRoomsFirst<T extends { favorite?: boolean }>(rooms: readonly T[]): T[] {
+  return [...rooms.filter(room => room.favorite), ...rooms.filter(room => !room.favorite)];
 }
 
 export function openedBoards(boards: readonly BoardSummary[], openings: Openings): BoardSummary[] {

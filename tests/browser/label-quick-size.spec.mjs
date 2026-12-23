@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';

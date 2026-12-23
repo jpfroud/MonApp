@@ -106,3 +106,15 @@ test('the frame shown on screen commands the scale, even larger than the objects
   const places = scaledSelection([note('a', 20, 20)], 'se', { x: 400, y: 400 }, { x: 0, y: 0, w: 200, h: 200 });
   assert.deepEqual(places.get('a'), { x: 40, y: 40, w: 320, h: 320 });
 });
+
+test('a hand-shaped connector keeps its drawing: shares stay, distances follow the scale', () => {
+  const [from, to] = [note('a', 0, 0), note('b', 400, 300)];
+  const line = { id: 'line', type: 'connector', x: 160, y: 80, w: 240, h: 300, fromId: 'a', toId: 'b', lineRoute: 'elbow',
+    points: [{ x: 0, y: 0 }, { x: 240, y: 300 }], handRoute: { axis: 'x', turns: [[.3, 0], [0, -40], [1, 60]], quarters: [0, 0] } };
+  const scaled = objects => scaledFromMiddle(objects, 2).get('line').handRoute;
+  assert.deepEqual(scaled([from, to, line]), { axis: 'x', turns: [[.3, 0], [0, -80], [1, 120]], quarters: [0, 0] });
+  // Un bout tenu par un objet resté en place : le chemin n’a pas changé d’échelle.
+  assert.equal(scaled([from, line]), undefined);
+  assert.deepEqual(scaled([from, { ...line, fromId: undefined, toId: undefined }]).turns[2], [1, 120]);
+  assert.equal(scaled([from, to, { ...line, handRoute: { from: .2 } }]), undefined);
+});

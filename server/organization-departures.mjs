@@ -14,7 +14,7 @@ const stagedBoards = boards => {
 
 /** Renommer, quitter ou supprimer un salon ; quitter un espace de travail. Aucun de ces gestes n’efface un tableau. */
 export function createOrganizationDepartures(db, {
-  transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts, audit, accountActive, requireCurrentSession, now,
+  transaction, organizations, roomNotes, roleLevels, spaceGroupGrants, frameStages, receipts, audit, accountActive, requireCurrentSession, now,
   boardMoved, transferBoard,
 }) {
   const statement = Object.fromEntries(Object.entries({
@@ -127,15 +127,18 @@ export function createOrganizationDepartures(db, {
   }
 
   return {
-    renameSpace(spaceId, userId, name, principal) {
+    /** Nom et description. Sans `description`, elle ne change pas. */
+    renameSpace(spaceId, userId, { name, description }, principal) {
       return transaction(() => {
         const space = organizations.requireAdministeredSpace(spaceId, userId, principal);
-        const isChanged = space.name !== name;
-        if (isChanged) {
+        const isRenamed = space.name !== name;
+        const isDescribed = description !== undefined && roomNotes.describe(spaceId, userId, description);
+        if (isRenamed) {
           statement.rename.run(name, spaceId);
           audit.record(space.organization_id, { type: 'space.renamed', actorId: userId, spaceId });
         }
-        return { space: { id: spaceId, organizationId: space.organization_id, name, role: space.role }, changed: isChanged,
+        if (isDescribed) audit.record(space.organization_id, { type: 'space.described', actorId: userId, spaceId });
+        return { space: { id: spaceId, organizationId: space.organization_id, name, role: space.role }, changed: isRenamed || isDescribed,
           people: spaceGroupGrants.roster(spaceId).map(member => member.userId) };
       });
     },
@@ -165,6 +168,7 @@ export function createOrganizationDepartures(db, {
         statement.placeRemaining.run(destination?.id ?? null, spaceId);
         statement.clearMembers.run(spaceId);
         statement.clearGroups.run(spaceId);
+        roomNotes.forgetRoom(spaceId);
         statement.removeSpace.run(spaceId);
         audit.record(space.organization_id, { type: 'space.deleted', actorId: userId, spaceId, createdAt });
         return { organizationId: space.organization_id, spaceId: destination?.id, moved, people: members.map(member => member.userId) };

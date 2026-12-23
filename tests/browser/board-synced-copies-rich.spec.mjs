@@ -304,7 +304,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
     const plainInk = paint(labels, '#283057');
     await expect.poll(ink).toEqual(plainInk);
     expect(await initial.request().headerValue('x-monapp-synced-text-formats')).toBe('1');
-    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('10');
+    expect(await initial.request().headerValue('x-monapp-frame-projection')).toBe('11');
     expect(initial.headers()['x-monapp-synced-text-formats']).toBe('1');
 
     const session = (await owner.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
@@ -443,7 +443,7 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
     const projection = waitForProjection(reader, copiesPath);
     await reader.goto(`/?board=${target}`);
     const delivered = await projection;
-    expect(await delivered.request().headerValue('x-monapp-frame-projection')).toBe('10');
+    expect(await delivered.request().headerValue('x-monapp-frame-projection')).toBe('11');
     const data = await delivered.json();
     expect(JSON.stringify(data)).toContain(destinations[0]);
     expect(JSON.stringify(data)).toContain(destinations[1]);

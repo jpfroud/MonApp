@@ -472,7 +472,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | ID | Choix retenu | Écarté |
 |---|---|---|
 | A-35.1 | « Tout le tableau » d’office | Une page par zone |
-| A-35.2 | 8 192 points au lieu de 14 000 | 14 000, soit près de 800 Mo de mémoire |
+| A-35.2 | Remplacée au lot 62 : 14 000 points si le navigateur annonce 8 Go de mémoire, 8 192 sinon | 14 000 partout, soit près de 800 Mo |
 | A-35.3 | Récupérer pose une copie | Remplacer l’objet actuel, ce qui effacerait le travail fait depuis |
 | A-35.4 | Pas d’archive HTML | La livrer |
 | A-35.5 | PowerPoint modifiable : il reste par zone, il ne sait pas porter tous les objets | Le retirer |
