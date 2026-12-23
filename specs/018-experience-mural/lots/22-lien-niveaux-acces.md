@@ -36,3 +36,9 @@
 - **Limite** : 60 entrées par compte et 1 000 par adresse réseau toutes les cinq minutes.
 
 **Résultat.** Livré le 23 décembre 2026. `server/general-access.mjs` garde la règle ; `src/sharing/` la montre (`GeneralAccess`, `use-general-access`, `enter-board`, `board-sign-in`, `ArrivalNotice`).
+
+- **Contrôles, sur la branche fusionnée.** `pnpm check`, `pnpm build`. 12 essais serveur du lot (`tests/product/general-access.test.mjs`), dont un refus par rôle. Suite produit : 2 594 réussis, 63 ignorés, 1 échec, `icon-library` (« une image piégée »), qui mesure un temps pendant que trois navigateurs tournaient ; rejoué seul, trois fois vert. 26 scénarios navigateur, verts sous chacun des trois moteurs. Écrans regardés à 1440 et 390 px.
+- **Relecture de sécurité** (`enterprise-security-reviewer`) : aucun bloquant, trois points importants, corrigés : phrase fausse de l’accueil à la copie du lien ; limiteur par adresse réseau consommé par un seul compte ; droit baissé qui remontait sans avertir. Les corrections n’ont pas été relues une seconde fois. Relecture par `enterprise-reviewer` non faite : la consigne commune n’en demande plus qu’une par lot.
+- **Non essayé.** Rôle baissé par un salon ou un groupe pendant le travail ; suppression d’un salon et départ avec un accès général ouvert ; retour vers l’image `856a63a` (seul l’essai du 22 décembre, sur base jetable) ; retour de connexion d’entreprise d’une personne pas encore membre ; charge de nombreuses arrivées ensemble.
+- **Écarts et risques acceptés.** Un membre couvert sans preuve SSO reçoit une demande d’identité, qui révèle que le tableau existe, comme le veut la fiche. Les tableaux personnels n’ont pas de journal. Les droits exceptionnels d’une personne ne se distinguent pas d’une entrée par le lien.
+- **Au propriétaire** : allumer ou non « Toute personne ayant un compte » ; admettre des personnes extérieures dans un espace de travail.
