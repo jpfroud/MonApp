@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createBoardByApi, registerByApi } from './support.mjs';
-import { showHome } from './home-support.mjs';
+import { chooseAccountCommand, showHome } from './home-support.mjs';
 
 const names = ['Atelier A1', 'Atelier A2', 'Atelier A10', 'Atelier B', 'Atelier C'];
 const [first, anchor, numeric, fourth, last] = names;
@@ -55,11 +55,11 @@ test('library modifiers use the visible order and Escape restores the appropriat
   await modifiedClick(last, 'Shift');
   await select(last);
 
-  await page.getByRole('button', { name: 'Aide', exact: true }).click();
-  const help = page.getByRole('dialog', { name: 'Aide', exact: true });
-  await expect(help).toBeVisible();
+  await chooseAccountCommand(page, 'Gérer mes sessions');
+  const sessions = page.getByRole('dialog', { name: 'Sessions du compte', exact: true });
+  await expect(sessions).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(help).toHaveCount(0);
+  await expect(sessions).toHaveCount(0);
   await expect(mode).toHaveAttribute('aria-pressed', 'true');
   await select(last);
 

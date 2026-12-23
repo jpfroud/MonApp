@@ -49,6 +49,8 @@ test('the miniature covers the content, and the edges of a bounded board', () =>
   assert.deepEqual(miniatureArea([note('a', -100, 20), note('b', 400, 300)]), { x: -100, y: 20, width: 660, height: 440 });
   assert.deepEqual(miniatureArea([], { x: -500, y: -300, w: 1000, h: 600 }), { x: -500, y: -300, width: 1000, height: 600 });
   assert.deepEqual(miniatureArea([note('a', 480, 0)], { x: -500, y: -300, w: 1000, h: 600 }), { x: -500, y: -300, width: 1140, height: 600 });
+  // Rien ne se voit au-delà des bords : ils sont toute l’étendue.
+  assert.deepEqual(miniatureArea([note('a', 480, 0)], { x: -500, y: -300, w: 1000, h: 600 }, true), { x: -500, y: -300, width: 1000, height: 600 });
   // Une flèche tracée vers la gauche a une largeur négative.
   assert.deepEqual(miniatureArea([{ id: 'f', type: 'arrow', x: 100, y: 100, w: -300, h: 0 }]), { x: -200, y: 100, width: 300, height: 1 });
   // Une liaison attachée suit ses objets : sa propre position ne compte pas.
@@ -97,6 +99,12 @@ test('links, drawings and words become thin lines that never vanish', () => {
   assert.ok(stroke.path.length <= 26, `${stroke.path.length} points`);
   assert.deepEqual([stroke.path[0], stroke.path.at(-1)[0]], [[0, 500], 4999]);
   for (const line of [link, stroke]) assert.ok(line.width * scale >= 0.74, `${line.width * scale} px`);
+  // Un objet absent de la carte garde ses liaisons : elles visent l’endroit où il se trouve.
+  const { context, painted: linked } = recorder();
+  const ends = [note('a', 0, 0, '#fff1a8'), note('loin', 1000, 0, '#cfeee0')];
+  const wire = { id: 'lien', type: 'connector', x: 0, y: 0, w: 0, h: 0, fromId: 'a', toId: 'loin', stroke: '#d9413b', strokeWidth: 2 };
+  drawMiniature(context, [ends[0], wire], scale, undefined, [...ends, wire]);
+  assert.deepEqual(linked.find(({ kind }) => kind === 'stroke').path, [[80, 80], [1080, 80]]);
   const bars = painted.filter(({ kind }) => kind === 'bar');
   assert.ok(bars.length >= 3 && bars.every(({ color, box }) => color === '#8a1c1c' && box.w <= 800), JSON.stringify(bars));
   assert.ok(bars.every(({ box }) => box.h * scale >= 0.74));
@@ -119,19 +127,23 @@ test('text without a chosen colour follows the ink of a dark board', () => {
   assert.equal(paint(words, 0.1).find(({ kind }) => kind === 'bar').color, '#29263d');
 });
 
-test('2,000 objects are measured and drawn far below the time of a visible pause', () => {
-  const objects = Array.from({ length: 2000 }, (_, index) => {
+test('the cost of the map grows like the number of objects, not faster', () => {
+  const scene = count => Array.from({ length: count }, (_, index) => {
     const x = (index % 50) * 200;
     const y = Math.floor(index / 50) * 200;
     if (index % 10 === 9) return { id: `l${index}`, type: 'connector', x, y, w: 0, h: 0, fromId: `n${index - 1}`, toId: `n${index - 2}`, stroke: '#33404b' };
     return note(`n${index}`, x, y, '#fff1a8');
   });
-  drawMiniature(recorder().context, objects, 0.02);
-  const start = performance.now();
-  for (let turn = 0; turn < 5; turn++) {
-    miniatureArea(objects);
-    drawMiniature(recorder().context, objects, 0.02);
+  /** Lectures faites sur les objets : contrairement à un chronomètre, leur nombre ne dépend pas de la machine. */
+  function reads(objects) {
+    let count = 0;
+    const watched = objects.map(object => new Proxy(object, { get: (target, key) => { count++; return target[key]; } }));
+    miniatureArea(watched);
+    drawMiniature(recorder().context, watched, 0.02);
+    return count;
   }
-  const mean = (performance.now() - start) / 5;
-  assert.ok(mean < 100, `${mean.toFixed(1)} ms`);
+  const [small, large] = [reads(scene(1000)), reads(scene(8000))];
+  assert.ok(small > 1000);
+  // Huit fois plus d’objets : 8 en proportion, 64 si chacun parcourait tous les autres.
+  assert.ok(large < 10 * small, `${small} lectures, puis ${large}`);
 });

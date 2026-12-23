@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree } from 'lucide-react';
@@ -200,7 +200,8 @@ import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
-import HomeHelp from './home/HomeHelp';
+import { helpAddress, openHelp } from './help/help-address';
+import { isBackToBoard } from './keyboard/back-to-board';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -1172,7 +1173,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [refusedSpace, setRefusedSpace] = useState('');
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
-  const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importChoicesOpen, setImportChoicesOpen] = useState(false);
   const importButton = useRef<HTMLButtonElement | null>(null);
@@ -1615,7 +1615,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
       : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
     { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
-    ...(compact ? [{ label: 'Aide', icon: <CircleQuestionMark size={16}/>, run: () => setHelpTrigger(homeMenu.trigger) }] : []),
+    ...(compact ? [{ label: 'Aide (nouvel onglet)', icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
       void logout().catch(error => setError(errorText(error)));
@@ -1659,8 +1659,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (!value && place.view === 'search') go('home');
     }} boards={boards ?? []} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text })}/>}
     actions={<>
-      {!compact && <button type="button" className="home-icon" aria-label="Aide" title="Aide" aria-haspopup="dialog" onClick={event => setHelpTrigger(event.currentTarget)}>
-        <CircleQuestionMark size={20} aria-hidden="true"/></button>}
+      {!compact && <a className="home-icon" href={helpAddress()} target="_blank" rel="noopener" aria-label="Aide" title="Aide, dans un nouvel onglet">
+        <CircleQuestionMark size={20} aria-hidden="true"/></a>}
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/>
       <button type="button" className="home-account" aria-label="Mon compte" title={user.name} aria-haspopup="menu" aria-expanded={homeMenu?.kind === 'account'}
         onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
@@ -1774,7 +1774,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
     <div role="status" className={notice ? 'toast board-link-feedback' : 'sr-only'}>{notice}</div>
     {invitation && <InviteDialog organization={invitation.organization} accountId={user.id} restoreFocus={invitation.trigger} close={() => setInvitation(null)}/>}
-    {helpTrigger && <HomeHelp restoreFocus={helpTrigger} close={() => setHelpTrigger(null)}/>}
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} organizations={organizations.items} organizationId={place.organizationId}
       restoreFocus={creation.trigger} close={() => setCreation(null)} created={room => { addRoom(room); go('room', { organizationId: place.organizationId && room.organizationId, roomId: room.id }); }}/>}
     {creation?.kind === 'organization' && <CreateOrganizationDialog accountId={user.id} restoreFocus={creation.trigger} close={() => setCreation(null)} created={created => {
@@ -2623,11 +2622,6 @@ function SelectionMenuButton({ label, expanded, large, onActivate, icon = 'more'
       }
       if (!disabled && (event.detail === 0 || !press?.opened)) onActivate(event.currentTarget);
     }}><Icon name={icon} size={18}/></button>;
-}
-
-function isCanvasFocusShortcut(event: KeyboardEvent) {
-  return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.isComposing
-    && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
 function mergeComment(comments: Comment[], comment: Comment) {
@@ -8286,6 +8280,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canvasOnlyAvailable = contentReady && status === 'live' && !presenting && !presentationOpen
     && !boardCallOpen && !recordingOpen && !privateRoundActive && !navigationFrame;
   const canvasOnlyActive = canvasOnly && canvasOnlyAvailable;
+  // Ce que le clavier peut faire sur le tableau ; la liste des raccourcis s’y fie aussi.
+  const boardKeys = !presenting && !sharedCanvas && !coverPicking && !accessLost && !loggingOut;
+  const lockKeys = boardKeys && canEdit && status === 'live' && !privateRoundActive && !navigationFrame && !breakoutSession;
   const drawing = canEdit && !presenting && (tool === 'pen' || tool === 'highlight' || tool === 'eraser');
   const viewIsHeld = Boolean(following && followControls.heldBy === following.userId
     && !voting.joined && !presenting && !navigationFrame && !privateRoundActive);
@@ -12096,7 +12093,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (event.target instanceof Element && event.target.closest('dialog[open], .board-call-panel, .board-call-loading, .board-call-trigger')) return;
       if (dialog || presenting || coverPicking || event.defaultPrevented || (event.target instanceof HTMLElement && !searchesFromBoardText(event) && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))) return;
-      if (!sharedCanvas && !accessLost && !loggingOut && isCanvasFocusShortcut(event)
+      if (!sharedCanvas && !accessLost && !loggingOut && isBackToBoard(event)
         && !(event.target instanceof Element && event.target.closest('form, dialog, [role="dialog"]'))) {
         event.preventDefault();
         if (!event.repeat) focusBoardSurface();
@@ -16919,6 +16916,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
     ...(canEdit ? [{ label: 'Guide de démarrage', icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
+    { label: 'Documentation (nouvel onglet)', icon: <BookOpen size={16}/>, run: () => openHelp() },
     { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: openShortcuts },
     { label: 'Trouver une action', icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
     ...(contentReady ? [{ label: 'Vérifier l’accessibilité', icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),
@@ -17219,7 +17217,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </header>
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} panel={toolPanel} minimap={showMinimap}
-        owner={boardOwner} grants={initialSnapshot.directGrants ?? true} shapes={workshopShapesAllowed} images={workshopImagesAllowed} icons={offered('icons')}/>}
+        owner={boardOwner} shapes={workshopShapesAllowed} images={workshopImagesAllowed} icons={offered('icons')}/>}
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {
           if (!(event.target instanceof HTMLCanvasElement)) return;
@@ -17330,13 +17328,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
           wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
-          keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardPan={boardKeys && !dialog}
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
           onTemporaryLaser={setTemporaryLaser}
           prepareConnectorDrop={prepareConnectorDrop}
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
-          keyboardCreation={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}
+          keyboardCreation={boardKeys && !dialog}
           onCreationShortcut={runCanvasCreationShortcut}
           onPlaceText={insertCanvasObject}
           toolPanel={toolPanel === 'sticky' || toolPanel === 'text' ? toolPanel : undefined} toolPanelHost={toolPanelHost} onToolPanelClose={closeToolPanel}
@@ -17529,14 +17527,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
         closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
-        {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading}
+        {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (canEdit && (!privateRoundActive || id === 'sticky')
             && canvasToolAllowed(hiddenFromMe, id)))}
-          can={{ edit: canEdit, notesOnly: privateRoundActive, copy: canReplicateContent, style: canReplicateSelection && !privateRoundActive,
-            clearNotes: canReplicateSelection && !privateRoundActive && sync.stickyClearBatches, lock: status === 'live' && !privateRoundActive,
+          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent,
+            style: canReplicateSelection && !privateRoundActive, lock: lockKeys, animatorLock: lockKeys && ownerLocks,
+            clearNotes: lockKeys && canReplicateSelection && sync.stickyClearBatches && !sharedPresentation && !presentationOffer,
             notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
-            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat,
-            animatorLock: ownerLocks && !privateRoundActive }}/>
+            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat }}/>
           : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
