@@ -159,6 +159,7 @@ import StickyNoteReactions, { StickyReactionPicker } from './StickyNoteReactions
 import StickyReactionNames, { type StickyReactionNamesHandle } from './StickyReactionNames';
 import { growText } from './text-resize';
 import { useStickyReactionCounts } from './use-sticky-reaction-counts';
+import { dropLive } from './live-drop';
 import { SyncedCopyForm, supportsSyncedCopy, syncedCopyClipboardText, syncedCopyLinkFromClipboard, useSyncedBoardCopies, type SyncedCopyAttempt } from './BoardSyncedCopies';
 import type { BoardClassificationView, BoardDiscoveryResult, ClassificationChange, ScheduledBoardDiscovery } from './BoardClassificationDialog';
 import type { CoverDraft } from './BoardCoverDialog';
@@ -752,6 +753,7 @@ export default function App() {
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
   /** La session a pris fin sans que cette page l’ait demandé : la connexion le dit. */
   const [sessionLost, setSessionLost] = useState(false);
+  useEffect(() => { if (user) setSessionLost(false); }, [user]);
   const [automaticLogin, setAutomaticLogin] = useState<'pending' | 'start'>();
   const [association, setAssociation] = useState<Association>();
   const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
@@ -1227,7 +1229,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setSessionLost(false); setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+    sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -6050,6 +6052,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     let alive = true;
     let retryTimer: number | undefined;
+    let waitingRetry = false;
     let recoveryTimer: number | undefined;
     let organizationProofTimer: number | undefined;
     let renewalRequest: AbortController | undefined;
@@ -6296,6 +6299,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     function connect(renewed = false) {
+      waitingRetry = false;
       if (!alive || !proofCurrent()) return;
       setWorkshopTimer(null);
       state.ready = false;
@@ -6708,6 +6712,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           return;
         }
         retryTimer = window.setTimeout(connect, delay);
+        waitingRetry = true;
         delay = Math.min(delay * 2, 8000);
       }
 
@@ -7815,10 +7820,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       connection.addEventListener('close', leave, { once: true });
     }
 
+    function networkLost() {
+      if (socket.current) dropLive(socket.current);
+    }
+
+    /** Le réseau revient : ne pas attendre la fin du délai entre deux essais. */
+    function networkBack() {
+      if (!waitingRetry) return;
+      window.clearTimeout(retryTimer);
+      delay = 500;
+      connect();
+    }
+
     checkOrganizationProof.current = proofCurrent;
     window.addEventListener('focus', scheduleProofCheck);
     window.addEventListener('pageshow', scheduleProofCheck);
     window.addEventListener('online', scheduleProofCheck);
+    window.addEventListener('offline', networkLost);
+    window.addEventListener('online', networkBack);
     document.addEventListener('visibilitychange', scheduleProofCheck);
     scheduleProofCheck();
     setPeers(state.peers);
@@ -7831,6 +7850,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       window.removeEventListener('focus', scheduleProofCheck);
       window.removeEventListener('pageshow', scheduleProofCheck);
       window.removeEventListener('online', scheduleProofCheck);
+      window.removeEventListener('offline', networkLost);
+      window.removeEventListener('online', networkBack);
       document.removeEventListener('visibilitychange', scheduleProofCheck);
       window.clearTimeout(organizationProofTimer);
       window.clearTimeout(retryTimer);

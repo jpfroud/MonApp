@@ -77,8 +77,9 @@ test('a session ended elsewhere says so before asking to sign in again', async (
 
 test('after an outage a visitor puts an unsaved text back in its note, unless someone changed it', async ({ browser }) => {
   test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
-  const [first, second] = [-300, 100].map(x => ({ id: newId(), type: 'sticky', text: 'Avant', x, y: -80, w: 160, h: 160, color: '#fff1a5' }));
-  const board = await visitorBoard(browser, { objects: [first, second] });
+  const [first, second, marked] = [-300, 100, 300].map(x => ({ id: newId(), type: 'sticky', text: 'Avant', x, y: -80, w: 160, h: 160, color: '#fff1a5' }));
+  const board = await visitorBoard(browser, { objects: [first, second, marked],
+    textFormats: [{ objectId: marked.id, format: { version: 1, label: { basis: 'Avant', runs: [{ start: 0, end: 2, highlight: '#fff1a5' }] } } }] });
   try {
     const { address } = await board.link();
     const guest = await board.open();
@@ -115,5 +116,37 @@ test('after an outage a visitor puts an unsaved text back in its note, unless so
     await expect(guest.getByLabel('Texte non enregistré')).toHaveValue('Arrivé trop tard');
     await expect(restore).toHaveCount(0);
     expect(await text(second.id)).toBe('Version de Lou');
+
+    // Un passage surligné par un membre se perdrait : le texte se copie, l’objet reste entier.
+    await button(guest, 'Fermer le brouillon').click();
+    await interrupted(380, 'Sur un passage surligné');
+    await guest.context().setOffline(false);
+    await expect(connected).toBeAttached({ timeout: 20_000 });
+    await expect(button(guest, 'Post-it (N)')).toBeEnabled();
+    await expect(restore).toHaveCount(0);
+    expect(await text(marked.id)).toBe('Avant');
+  } finally { await board.close(); }
+});
+
+test('losing the network shows at once and the work resumes as soon as it returns', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+  const board = await visitorBoard(browser);
+  try {
+    const { address } = await board.link();
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    const { owner } = board;
+    await owner.goto(`${board.origin}/?board=${board.boardId}`);
+    for (const page of [owner, guest]) await expect(live(page)).toBeAttached();
+    // La liaison reste ouverte, comme sur un réseau perdu : seul le navigateur sait qu’il n’y en a plus.
+    await Promise.all([owner, guest].map(page => page.context().setOffline(true)));
+    await Promise.all([owner, guest].map(page => expect(live(page)).toHaveCount(0, { timeout: 3_000 })));
+    await Promise.all([owner, guest].map(page => expect(page.locator('#connection-status')).toHaveText(/Hors ligne|Connexion…|Reconnexion…/u)));
+    await owner.getByTestId('board-canvas').dblclick({ position: { x: 500, y: 300 } });
+    await owner.keyboard.type('Écrit sans réseau');
+    await owner.keyboard.press('Escape');
+    await Promise.all([owner, guest].map(page => page.context().setOffline(false)));
+    await Promise.all([owner, guest].map(page => expect(live(page)).toBeAttached({ timeout: 15_000 })));
+    await expect.poll(async () => (await board.scene()).objects.map(({ text }) => text)).toEqual(['Écrit sans réseau']);
   } finally { await board.close(); }
 });

@@ -450,7 +450,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   /** L’objet du brouillon, tant qu’il porte encore le texte d’avant la coupure : y remettre le brouillon n’efface le travail de personne. */
   const draftTarget = (text: string) => {
     const origin = draftOrigins.current.get(text);
-    if (!origin || scope === null || !editable.has(origin.objectId) || linkedTexts.has(origin.objectId) || scene.formats.has(origin.objectId)) return;
+    if (!origin || scope === null || !editable.has(origin.objectId) || linkedTexts.has(origin.objectId) || shownFormats.has(origin.objectId)) return;
     return scene.objects.find(object => object.id === origin.objectId && !object.locked && (object.type === 'sticky' || object.type === 'text')
       && (object.text ?? '') === origin.base);
   };
