@@ -123,10 +123,12 @@ export function auditChangesQuery(params) {
   };
 }
 
-const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id }) => ({
+const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id }) => ({
   id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
   previousRole: previous_role, role, createdAt: created_at,
   ...(classification !== null && classification !== undefined && { classification: JSON.parse(classification) }),
+  // Un transfert ordinaire vient de l’ancien propriétaire : le nommer n’est utile que si quelqu’un d’autre a décidé.
+  ...(previous_owner_id && previous_owner_id !== actor_id && { previousOwnerId: previous_owner_id }),
   ...(previous_space_id && { placement: { previousSpaceId: previous_space_id, spaceId: space_id } }),
 });
 
@@ -153,7 +155,9 @@ function auditCsv(rows, withClassification) {
 
 const retainedEvents = `SELECT ${auditColumns.join(', ')},
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
-  (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id
+  (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id,
+  CASE WHEN type = 'board.ownership.transferred' THEN (SELECT t.actor_id FROM board_ownership_transfers t WHERE t.board_id = organization_audit.board_id
+    AND t.target_id = organization_audit.subject_id AND t.created_at = organization_audit.created_at ORDER BY t.id DESC LIMIT 1) END AS previous_owner_id
   FROM organization_audit
   WHERE organization_id = @organizationId
   AND ordinal >= @firstRetained`;

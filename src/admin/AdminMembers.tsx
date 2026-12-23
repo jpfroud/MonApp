@@ -158,7 +158,7 @@ export default function AdminMembers({ visible, organization, accountId, members
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
-    {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
+    {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       removed={() => {
         // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.
         flushSync(() => {

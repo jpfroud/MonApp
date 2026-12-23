@@ -4002,7 +4002,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       recordBoardEvent(board.id, 'board.moved', actorId, { previousSpaceId, createdAt });
     },
     /** Départ d’un propriétaire : le tableau change de mains, sans rien lui laisser, et tout lien vers l’extérieur s’arrête. */
-    transferBoard(boardId, fromId, toId, time) {
+    transferBoard(boardId, fromId, toId, time, actorId = fromId) {
       const { role: previousRole = null } = statement.memberRole.get(boardId, toId) ?? {};
       statement.demoteOwner.run(boardId, fromId);
       projectMember(boardId, fromId, null);
@@ -4017,7 +4017,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorLinks.revokeBoard(boardId);
       activityAudience.revokeBoard(boardId);
       accessRequests.discardBoard(boardId);
-      recordBoardEvent(boardId, 'board.ownership.transferred', fromId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
+      recordBoardEvent(boardId, 'board.ownership.transferred', actorId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
     },
   });
   const boardSyncedCopies = createBoardSyncedCopies(db);

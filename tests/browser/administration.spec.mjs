@@ -165,31 +165,49 @@ test('the owner finds members, changes their rooms and removes one with its cons
     const { members: room } = await json(await page.request.get(`/api/spaces/${s.recherche.id}/members`));
     expect(room).toEqual([expect.objectContaining({ userId: s.people.lina.id, role: 'editor' })]);
 
-    // Tant qu’un tableau actif lui appartient, le retrait explique quoi faire et ne propose pas d’aller plus loin.
+    // Le retrait demande qui reçoit les tableaux : un nombre, jamais un titre que le propriétaire de l’espace ne peut pas lire.
     const remove = async () => {
       await button(page, 'Actions pour Malo Lefèvre').click();
       await page.getByRole('menuitem', { name: 'Retirer de l’espace', exact: true }).click();
     };
     const removal = page.getByRole('dialog', { name: 'Retirer Malo Lefèvre de l’espace ?' });
+    const heir = removal.getByRole('combobox', { name: 'Qui reçoit ses tableaux ?', exact: true });
+    const boardPath = `/api/boards/${s.board.id}`;
     await remove();
     await expect(removal).toContainText(s.people.malo.email);
-    await expect(removal).toContainText('Malo Lefèvre possède encore un tableau actif');
+    await expect(removal).toContainText('Malo Lefèvre possède 1 tableau dans « Studio Horizon ». Aucun ne sera effacé.');
     await expect(removal).not.toContainText('Dossier confidentiel');
-    await expect(button(removal, 'Retirer de l’espace')).toHaveCount(0);
-    await removal.getByRole('button', { name: 'Fermer', exact: true }).last().click();
-    await expect(button(page, 'Actions pour Malo Lefèvre')).toBeFocused();
-    expect((await page.request.delete(`${s.path}/members/${s.people.malo.id}`)).status()).toBe(409);
-
-    await json(await s.malo.request.delete(`/api/boards/${s.board.id}`));
-    await remove();
-    await expect(removal).toContainText('Son tableau archivé reste dans l’espace.');
+    await expect(heir).toHaveValue(/.+/u);
+    await expect(heir.locator('option')).toHaveText(['Moi', `Lina Moreau · ${s.people.lina.email}`]);
+    await expect(removal).toContainText('Vous en devenez propriétaire et pourrez l’ouvrir');
     await expect(button(removal, 'Annuler')).toBeFocused();
-    await button(removal, 'Retirer de l’espace').click();
+    await button(removal, 'Annuler').click();
+    await expect(button(page, 'Actions pour Malo Lefèvre')).toBeFocused();
+    expect((await page.request.delete(`${s.path}/members/${s.people.malo.id}`)).status(), 'sans choix, rien n’est transmis').toBe(409);
+    expect((await s.malo.request.get(boardPath)).status()).toBe(200);
+
+    // Un tableau créé pendant que la boîte est ouverte : elle le dit et relit, sans rien transmettre.
+    await remove();
+    await heir.selectOption({ index: 1 });
+    await expect(button(removal, 'Retirer et transmettre')).toBeEnabled();
+    await json(await s.malo.request.post('/api/boards', { data: { name: 'Second dossier', spaceId: s.produit.id } }), 201);
+    await button(removal, 'Retirer et transmettre').click();
+    await expect(removal.getByRole('alert')).toContainText('La situation a changé depuis cet aperçu.');
+    await expect(removal).toContainText('possède 2 tableaux');
+    await expect(removal).toContainText('La personne choisie en devient propriétaire et pourra les ouvrir');
+    await button(removal, 'Retirer et transmettre').click();
     await expect(memberNames(page)).toHaveText(['Lina Moreau', 'Camille Martin']);
     // La ligne et son bouton ont disparu : le clavier reprend au résumé de la liste.
     await expect(page.getByRole('status').filter({ hasText: 'Malo Lefèvre n’a plus accès à l’espace.' })).toBeFocused();
     expect((await json(await s.malo.request.get('/api/organizations'))).organizations).toEqual([]);
     expect((await s.malo.request.get(`/api/spaces/${s.produit.id}/members`)).status()).toBe(404);
+    expect((await json(await s.lina.request.get(boardPath))).board.role).toBe('owner');
+    for (const person of [page, s.malo]) expect((await person.request.get(boardPath)).status()).toBe(404);
+    await openAdminSection(page, 'Journal d’audit');
+    const transfer = page.getByRole('list', { name: 'Actions de l’organisation', exact: true }).getByRole('listitem').filter({ hasText: 'Propriété du tableau transférée' });
+    await expect(transfer).toHaveCount(2);
+    await expect(transfer.first()).toContainText(s.people.malo.id);
+    await openAdminSection(page, 'Membres');
 
     await button(page, 'Inviter').click();
     const invite = page.getByRole('dialog', { name: 'Inviter dans Studio Horizon', exact: true });
@@ -338,10 +356,11 @@ test.describe('server answers', () => {
       await expect(button(page, 'Modifier les accès de Lina Moreau')).toHaveCount(0);
       await expect(page.getByRole('combobox', { name: 'Statut', exact: true })).toHaveCount(0);
 
-      // Salons illisibles : la boîte le dit au lieu d’annoncer un espace sans salon. Personne suspendue : elle ne peut plus agir elle-même.
+      // Salons illisibles : la boîte le dit au lieu d’annoncer un espace sans salon. Personne suspendue : le retrait transmet ses tableaux sans attendre son retour.
       replies.members = [200, { members: [{ ...plain[0], rooms: [] }, { ...plain[1], directory: true, suspended: true, boards: { active: 2, archived: 0 },
         rooms: [{ id: s.produit.id, role: 'editor', direct: 'editor' }] }] }];
       replies.spaces = [503, {}];
+      replies.b = [200, { active: 2, archived: 1, prepared: 1, notes: 0, token: 'jeton' }];
       await page.reload();
       await button(page, 'Modifier les accès de Lina Moreau').click();
       const access = page.getByRole('dialog', { name: 'Accès de Lina Moreau', exact: true });
@@ -352,7 +371,10 @@ test.describe('server answers', () => {
       await page.keyboard.press('Escape');
       await button(page, 'Actions pour Lina Moreau').click();
       await page.getByRole('menuitem', { name: 'Retirer de l’espace', exact: true }).click();
-      await expect(page.getByRole('dialog')).toContainText('réactivez-le dans l’annuaire');
+      const removal = page.getByRole('dialog');
+      await expect(removal).toContainText('possède 2 tableaux et 1 tableau archivé');
+      await expect(removal).toContainText('Les notes préparées en privé dans un tableau seront effacées.');
+      await expect(button(removal, 'Retirer et transmettre')).toBeEnabled();
       await page.keyboard.press('Escape');
 
       const proof = 'Vérifiez votre identité d’organisation pour accéder à cette ressource.';
