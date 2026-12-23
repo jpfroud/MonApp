@@ -7549,14 +7549,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const [mindMapBranchRequest, setMindMapBranchRequest] = useState<{ id: string; sequence: number }>();
   const mindMapBranchRequestSequence = useRef(0);
-  const onSelection = useCallback((ids: string[]) => {
+  const showSelection = useCallback((ids: string[]) => {
     setMindMapBranchRequest(undefined);
-    // Échap, ou un clic dans le vide : ce qui est encore en route ne se choisira pas à son arrivée.
-    if (!ids.length && !selectionContext.current.selectedIds.length) commands.chooseNothing();
     setSelectedIds(ids);
     // Choisir un objet n’ouvre jamais de volet ; celui des propriétés n’a plus d’objet à montrer sans sélection.
     if (!ids.length) setPanel(current => current === 'properties' ? null : current);
-  }, [commands]);
+  }, []);
+  const onSelection = useCallback((ids: string[]) => {
+    // Échap, ou un clic dans le vide : ce qui est encore en route ne se choisira pas à son arrivée.
+    if (!ids.length && !selectionContext.current.selectedIds.length) commands.chooseNothing();
+    showSelection(ids);
+  }, [commands, showSelection]);
   /** Commande qui dépend de ce que la personne voyait : elle ne part plus si quelqu’un d’autre a touché ces objets pendant l’attente. */
   const untouchedRule = (once?: string): Omit<QueuedCommand, 'run'> => {
     const { selectedIds } = selectionContext.current, revision = shownRevision();
@@ -7565,8 +7568,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une commande remplace elle-même la sélection : celles demandées après elle visent son résultat. */
   const replaceSelection = useCallback((ids: string[], origin?: Origin) => {
     commands.follow(ids.join(), origin);
-    onSelection(ids);
-  }, [commands, onSelection]);
+    showSelection(ids);
+  }, [commands, showSelection]);
   /** Une commande vient de faire disparaître ces objets : la sélection garde les autres. */
   const leaveSelection = useCallback((removed: ReadonlySet<string>, origin: Origin) => {
     const { selectedIds } = selectionContext.current;
