@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, drag, expectTip, field, message, objectActions, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { chooseContextCommand, commentOption, contextCommand, openFacilitation } from './support.mjs';
+import { acknowledgePrivateMode, chooseContextCommand, commentOption, contextCommand, openFacilitation } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
@@ -279,6 +279,7 @@ test('un commentateur déplace et résout ses fils, pas ceux des autres ; un lec
 
 test('le mode privé retire les repères, ferme la carte ouverte et garde sa réponse en brouillon', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  await acknowledgePrivateMode(context);
   try {
     const other = await context.newPage();
     const { post, open } = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
