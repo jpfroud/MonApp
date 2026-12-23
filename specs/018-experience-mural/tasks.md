@@ -113,7 +113,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T48 Fenêtre Actions
 - [x] T49 Téléphone et tablette
 - [x] T50 Coller et déposer images et textes
-- [ ] T51 Cartes mentales au clavier et à la souris
+- [x] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles
 - [x] T54 Inviter, être prévenu, compte
@@ -122,7 +122,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
 - [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
-- [ ] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
+- [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 
 ## Clôture

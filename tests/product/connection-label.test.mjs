@@ -77,13 +77,13 @@ async function fixture(t, objects = [root, child, leaf, other, line({ id: 'link'
   const peers = [];
   t.after(async () => { await Promise.all(peers.map(peer => peer.close())); await app.close(); });
   const owner = await account(app.url, 'Lien propriétaire'), reader = await account(app.url, 'Lien lecture'), editor = await account(app.url, 'Lien édition');
-  const call = (actor, path, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
+  const call = (actor, path, method = 'GET', body, headers = {}) => request(app.url, path, { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...headers } });
   const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Liaisons', objects });
   assert.equal(imported.status, 201);
   const boardId = imported.data.board.id, path = `/api/boards/${boardId}`;
   for (const [actor, role] of [[reader, 'viewer'], [editor, 'editor']]) assert.equal((await call(owner, `${path}/share`, 'POST', { email: actor.email, role })).status, 200);
-  async function connect(actor) {
-    const peer = connectBoard(app.url, boardId, actor.cookie, [['account', actor.id]]);
+  async function connect(actor, id = boardId) {
+    const peer = connectBoard(app.url, id, actor.cookie, [['account', actor.id]]);
     peers.push(peer);
     await peer.open;
     const snapshot = await peer.next(message => message.type === 'snapshot');
@@ -169,6 +169,54 @@ test('pendant une manche privée, une étiquette attend et une branche reste en 
   const create = { kind: 'create', object: node('neuf', 'root', 40, { text: '', mindMapBranchLabel: { text: 'secret' } }) };
   assert.equal((await owner.send(create)).code, 'text_private_workshop');
   assert.doesNotMatch(JSON.stringify(await f.scene()), /secret/u);
+});
+
+test('détacher ne retire pas une étiquette écrite entre-temps', async t => {
+  const f = await fixture(t);
+  const [owner, editor] = [await f.connect(f.owner), await f.connect(f.editor)];
+  const revision = async () => (await f.scene()).revision;
+  const attach = attachMindMapNode(other, 'root', await revision());
+  assert.equal((await owner.send(attach)).type, 'op');
+  assert.equal((await editor.send(labelMindMapBranch({ ...other, mindMapParentId: 'root' }, { text: 'mienne' }, await revision()))).type, 'op');
+  assert.equal((await owner.send(invertMindMapLink(attach))).code, 'frame_layout_changed');
+  assert.deepEqual((await f.read('other')).mindMapBranchLabel, { text: 'mienne' });
+});
+
+test('une branche se rattache à deux cents niveaux au plus, et une très longue chaîne ne se remonte pas', async t => {
+  const f = await fixture(t);
+  const chain = Array.from({ length: 2000 }, (_, index) => node(`n${index}`, index ? `n${index - 1}` : null, index));
+  const { data: { board: { id } } } = await f.call(f.owner, '/api/boards/import', 'POST', { name: 'Chaîne', objects: [...chain, node('libre', null, -50)] });
+  const owner = await f.connect(f.owner, id);
+  const { objects, revision } = (await f.call(f.owner, `/api/boards/${id}`)).data;
+  const free = objects.find(({ text }) => text === 'libre') ?? objects.find(object => object.id === 'libre');
+  const named = index => objects.find(object => object.y === chain[index].y && object.x === chain[index].x).id;
+  assert.equal((await owner.send(attachMindMapNode(free, named(1999), revision))).code, 'mind_map_depth');
+  assert.equal((await owner.send(attachMindMapNode(free, named(200), revision))).code, 'mind_map_depth');
+  assert.equal((await owner.send(attachMindMapNode(free, named(199), revision))).type, 'op');
+});
+
+test('changer de parent ne découvre ni ne cache l’étiquette d’une branche à un lecteur sans compte', async t => {
+  const f = await fixture(t);
+  const [owner, editor] = [await f.connect(f.owner), await f.connect(f.editor)];
+  const revision = async () => (await f.scene()).revision;
+  assert.equal((await owner.send(labelMindMapBranch(child, { text: 'confidentiel' }, await revision()))).type, 'op');
+  // Le parent passe sous une étape masquée ; l’enfant reste visible.
+  const step = { id: 'step', type: 'frame', text: 'Étape', x: 5000, y: 5000, w: 400, h: 300 };
+  assert.equal((await owner.send({ kind: 'create', object: step })).type, 'op');
+  assert.equal((await owner.send({ kind: 'update', objectId: 'root', patch: { x: 5050, y: 5100 } })).type, 'op');
+  const headers = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+  const outlinePath = `${f.path}/presentation-outline`;
+  const outline = async () => (await f.call(f.owner, outlinePath, 'GET', undefined, headers)).data.outline;
+  const scene = await f.scene();
+  assert.equal((await f.call(f.owner, outlinePath, 'PATCH', { action: 'add', objectId: 'step', kind: 'frame', observedRevision: scene.revision,
+    expectedVersion: (await outline()).version, draftScope: scene.draftScope }, headers)).status, 200);
+  const { generation } = (await outline()).steps.find(({ id }) => id === 'step');
+  assert.equal((await f.call(f.owner, `${outlinePath}/covers`, 'PATCH', { action: 'hide', objectId: 'step', generation, draftScope: scene.draftScope })).status, 200);
+  const labelled = await f.read('child');
+  assert.equal((await editor.send(attachMindMapNode(labelled, 'other', await revision()))).code, 'presentation_outline_step_hidden');
+  assert.equal((await f.read('child')).mindMapParentId, 'root');
+  assert.equal((await owner.send(attachMindMapNode(labelled, 'other', await revision()))).type, 'op');
+  assert.equal((await editor.send(attachMindMapNode(await f.read('child'), 'root', await revision()))).code, 'presentation_outline_step_hidden');
 });
 
 const previousServer = process.env.MONAPP_CONNECTION_LABEL_PREVIOUS_SERVER;
