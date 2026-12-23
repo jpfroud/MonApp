@@ -49,8 +49,12 @@ for (const [change, write, left] of [
   const area = zone(), content = inside(area);
   const { at, canvas, noted, receipts, theirs } = await open([area, content]);
   const title = async () => (await noted(undefined, area.id))?.text;
+  // Bruno écrit avant Anne : la confirmation qu’elle attend arrive après ce changement. Dans l’autre ordre, son titre pourrait partir entre
+  // les deux messages, et le dernier écrit l’emporterait.
+  const first = change === 'réécrit';
   await page.mouse.click(...at(area.x + 380, area.y + 200));
   receipts.hold();
+  if (first) await write(theirs, area.id, content.id);
   await canvas.press('Shift+ArrowRight');
   await expect.poll(async () => (await noted(undefined, area.id)).x).toBe(area.x + 10);
   await page.mouse.dblclick(...at(area.x + 40, area.y - 14));
@@ -59,7 +63,7 @@ for (const [change, write, left] of [
   await page.keyboard.type('Décisions');
   await page.mouse.click(...at(420, 300));
   await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
-  await write(theirs, area.id, content.id);
+  if (!first) await write(theirs, area.id, content.id);
   await expect.poll(title).toBe(left);
   receipts.resume();
   const returned = page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });

@@ -80,6 +80,8 @@ export type Origin = { at: number; choice: number; tool: string };
 export type CommandEnvironment = {
   /** L’écran et l’historique affichés contiennent toutes les écritures de la personne. */
   fresh: () => boolean;
+  /** Si l’écran n’est en retard que sur les changements de la personne elle-même, les montre aussitôt. */
+  catchUp?: () => void;
   /** La connexion permet d’écrire ; une commande retenue n’est jamais tentée hors ligne. */
   online: () => boolean;
   selection: () => string;
@@ -200,7 +202,13 @@ export class CommandQueue {
     } else (view ? this.#views : this.#held).push(held);
     if (this.#poll === undefined) this.#watch();
     this.#changed();
+    this.catchUp();
     return () => this.#withdraw(held);
+  }
+
+  /** Une commande donnée juste après une autre part de ce que celle-ci vient de changer, même si l’image suivante n’est pas encore venue. */
+  catchUp() {
+    if (!this.environment.fresh()) this.environment.catchUp?.();
   }
 
   /** Le serveur a refusé l’action de ce numéro : une annulation demandée ensuite visera la précédente. */
@@ -439,8 +447,13 @@ export class CommandQueue {
       this.#rest();
       if (this.waiting) this.#drop([...this.#held, ...this.#views], 'late');
     }, commandPatience);
-    // La fin d’une requête ne provoque pas toujours un rendu.
-    this.#poll = setInterval(() => this.advance(), 50);
+    // La fin d’une requête ne provoque pas toujours un rendu. L’image, elle, vient en quelques millisecondes, sauf si le navigateur la retient.
+    let late = 0;
+    this.#poll = setInterval(() => {
+      late = this.environment.fresh() ? 0 : late + 1;
+      if (late > 2) this.catchUp();
+      this.advance();
+    }, 50);
   }
 
   #rest() {

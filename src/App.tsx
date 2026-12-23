@@ -6947,9 +6947,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canSendNow = () => sync.ready && sync.writeAllowed && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   /** Une réponse HTTP peut devancer le message du direct : l’écran montre encore l’état d’avant. */
   const receiptAhead = () => canSendNow() && [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > sync.revision);
+  const sceneShown = () => scene === latestScene.current && !sync.objectsDirty && !formatsUnpublished(sync) && revision === sync.revision;
   const commands = useCommandQueue({
-    fresh: () => scene === latestScene.current && !sync.objectsDirty && !formatsUnpublished(sync) && revision === sync.revision
-      && (scene.observedRevision ?? revision) === revision && !connectedShapeSelection.current && undoHistoryShown() && redoHistoryShown() && !receiptAhead(),
+    fresh: () => sceneShown() && (scene.observedRevision ?? revision) === revision && !connectedShapeSelection.current && undoHistoryShown() && redoHistoryShown()
+      && !receiptAhead(),
+    // Le changement d’une autre personne doit d’abord être vu : la commande agirait sur autre chose que ce que l’on regarde.
+    catchUp: () => {
+      if (sceneShown() || sync.others.any(shownRevision())) return;
+      flushSync(() => {
+        publishScene();
+        // Déjà transmise, mais pas encore rendue.
+        setScene(latestScene.current);
+        setRevision(sync.revision);
+      });
+    },
     online: canSendNow,
     selection: () => selectionContext.current.selectedIds.join(),
     tool: () => selectionContext.current.tool,
@@ -7003,6 +7014,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     revision: shownRevision,
     changedByOthers: (id, since) => sync.others.since([id], since),
     apply: ({ ids, covers, confirmed = false, grid = false, alone = false, typed = false, ...gesture }) => {
+      commands.catchUp();
       // Relus à chaque passage : une zone peut gagner un objet pendant l’attente.
       const touched = () => [...alone ? ids : wholeObjects(ids).map(({ id }) => id), ...covers?.() ?? []];
       const ready = () => {

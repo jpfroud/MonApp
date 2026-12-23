@@ -770,12 +770,46 @@ for (const [title, kinds, refusals] of [
   });
 }
 
+test('une commande n’attend pas l’image suivante quand l’écran peut montrer tout de suite ce que la personne vient de faire', () => {
+  const [log, state] = [[], { fresh: false, own: true }];
+  const queue = new CommandQueue({
+    fresh: () => state.fresh, online: () => true, selection: () => 'a', tool: () => 'select', context: () => 'édition', calm: () => true,
+    lastOrder: () => 0, steps: () => [], undone: () => undefined, report: reason => log.push(reason),
+    // Comme un rendu immédiat : la file avance ensuite, une fois ses effets passés.
+    catchUp: () => { if (state.own) state.fresh = true; },
+  });
+  const ask = name => queue.request({ target: 'a', ready: () => true, run: () => { log.push(name); state.fresh = false; } });
+  ask('première');
+  assert.deepEqual([log, state.fresh], [[], true], 'elle prend rang avant que l’écran change');
+  queue.advance();
+  ask('deuxième');
+  ask('troisième');
+  assert.deepEqual(log, ['première']);
+  queue.advance();
+  assert.deepEqual([log.at(-1), state.fresh], ['deuxième', false]);
+  // Déjà retenue, la suivante laisse à l’image normale le temps de venir.
+  pass(100);
+  assert.deepEqual([log.at(-1), state.fresh], ['deuxième', false]);
+  pass(100);
+  assert.equal(log.at(-1), 'troisième');
+  // Le changement d’une autre personne attend d’être vu.
+  state.own = false;
+  ask('quatrième');
+  pass(500);
+  assert.deepEqual([log.at(-1), queue.size], ['troisième', 1]);
+  state.fresh = true;
+  queue.advance();
+  assert.equal(log.at(-1), 'quatrième');
+  queue.dispose();
+});
+
 test('seules les écritures des autres, ou un auteur inconnu, retiennent un geste', () => {
   const changes = new ForeignChanges(10);
   changes.touch('a', 12);
   assert.equal(changes.since(['b', 'c'], 10), false);
   assert.equal(changes.since(['b', 'a'], 11), true);
   assert.equal(changes.since(['a'], 12), false);
+  assert.deepEqual([changes.any(11), changes.any(12)], [true, false]);
   changes.reset(20);
   assert.equal(changes.since(['b'], 12), true);
   assert.equal(changes.since(['a'], 20), false);
