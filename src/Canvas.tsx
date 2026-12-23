@@ -8387,9 +8387,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       && !editing.current && selectedIds.length === 1 && selectedIds[0] === id;
   }
 
+  /** Un texte en cours n’empêche pas de relier son objet, sauf s’il ne peut plus s’enregistrer : tirer le fermerait. */
+  function writingAllowsConnector(object: BoardObject) {
+    const active = editing.current;
+    return !active || active.object.id === object.id && !active.connectorLabel && !active.rich?.conflicted;
+  }
+
   function canStartConnector(object: BoardObject) {
     const { connectionPoints: enabled, canEdit, tool, selectedIds, prototypeLink, notePlacement, notePermissions, selectedMindMapBranchId, workshopCreation } = current.current;
-    return enabled !== false && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current && !selectedMindMapBranchId
+    return enabled !== false && canEdit && tool === 'select' && !prototypeLink && !notePlacement && writingAllowsConnector(object) && !selectedMindMapBranchId
       && selectedIds.length === 1 && selectedIds[0] === object.id && !object.locked && !lineObject(object) && !isMindMapNode(object)
       && workshopCreation?.allows('connector') !== false && (!notePermissions || Boolean(notePermissions.connector?.anchor(object.id)));
   }
@@ -8949,6 +8955,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const connection = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? connectionGripAt(screen) : undefined;
     if (connection) {
+      // Au doigt, le champ garde le focus : son texte s’enregistre ici. La liaison attend derrière lui.
+      if (editing.current) stopEditing(true, { explicit: true });
       const guest = current.current.notePermissions;
       const { object, side } = connection;
       const from = guest?.connector?.anchor(object.id);
