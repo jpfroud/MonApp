@@ -705,6 +705,8 @@ export interface CanvasProps {
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;
+  /** Retrait envoyé au serveur, pas encore confirmé : cet objet ne reçoit plus la frappe. */
+  awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
