@@ -125,3 +125,44 @@ test('« Tout déverrouiller » libère tous les types ; un membre laisse les ve
   await page.getByRole('button', { name: 'Options de verrouillage', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' })).toHaveAttribute('aria-checked', 'true');
 });
+
+test('à 390 px, le geste refusé s’explique ; un lecteur ne voit ni cadenas ni message', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Camille');
+  const id = await board(page, [shape('rect', 'Décor', -60, { locked: true })]);
+  const drag = async view => {
+    // Le milieu du canevas tombe dans l’objet, barres comprises.
+    const at = await middle(view);
+    await view.mouse.move(...at(0, 0));
+    await view.mouse.down();
+    await view.mouse.move(...at(30, 30), { steps: 6 });
+    await view.mouse.up();
+  };
+  const locksShown = view => view.getByTestId('board-canvas').evaluate(canvas => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    for (let index = 0; index < data.length; index += 4) if (data[index] === 107 && data[index + 1] === 119 && data[index + 2] === 133) return true;
+    return false;
+  });
+  await expect.poll(() => locksShown(page)).toBe(true);
+  await drag(page);
+  const unlock = toast(page).getByRole('button', { name: 'Déverrouiller', exact: true });
+  await expect(unlock).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('telephone.png') });
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  try {
+    const reader = await context.newPage();
+    const email = await registerByApi(reader, 'Lecture');
+    await grantByApi(page, id, email, 'viewer');
+    await reader.goto(`/?board=${id}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await reader.waitForFunction(() => {
+      const canvas = document.querySelector('[data-testid="board-canvas"]');
+      const { data } = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1);
+      return data[0] === 255 && data[1] === 255 && data[2] === 255;
+    });
+    expect(await locksShown(reader)).toBe(false);
+    await drag(reader);
+    await expect(toast(reader)).toHaveCount(0);
+  } finally { await context.close(); }
+});
