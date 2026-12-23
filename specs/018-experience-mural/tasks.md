@@ -25,7 +25,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
 | [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | livré ; premier essai réel par le propriétaire |
 | [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
-| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | à faire, première place libre |
+| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | en cours |
 | [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | en cours |
 | [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | à faire, après le 47 |
@@ -39,7 +39,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, écarts dans la fiche |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | livré, limites dans la fiche |
-| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré ; images et tableaux privés en cours |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré ; images et tableaux refusés pendant la manche, création privée après la recette (44) |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
 | [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | livré, écarts dans la fiche |
@@ -49,7 +49,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | livré, écarts dans la fiche |
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | livré, limites dans la fiche |
-| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | dessin, gomme, recherche et rotation livrés ; liaisons et bulles en cours |
+| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | livré |
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | deux tranches livrées ; fin en cours |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
