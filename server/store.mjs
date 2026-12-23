@@ -1537,12 +1537,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return row && !row.deleted ? JSON.parse(row.payload) : undefined;
   }
 
-  /** Un objet verrouillé ne change de zone que si celle qui le prend s’agrandit sur lui, ou si celle qui le tient se réduit, dans le même lot. */
+  /** Un objet verrouillé ne change de zone que si celle qui le prend s’agrandit sur lui, ou si un bord de celle qui le tient recule, dans le même lot. */
   function followsAreaResize(object, patch, batch, readObject) {
     if (Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'frameParentId')) return false;
     const left = object.frameParentId ? readObject(object.frameParentId) : undefined;
     if (left?.locked) return false;
-    const box = rotatedShapeBounds(object);
     const resized = id => {
       const change = id && batch.get(id)?.patch;
       const area = change && readObject(id);
@@ -1550,9 +1549,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const next = { ...area, ...change };
       return next.w === area.w && next.h === area.h ? undefined : next;
     };
-    const holds = area => area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
+    const holds = (area, box) => area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
     const [from, to] = [resized(object.frameParentId), resized(patch.frameParentId)];
-    return Boolean(to && holds(to) || from && !holds(from));
+    // Annulé, un agrandissement rend aussi l’objet que la zone recouvrait déjà sans le tenir.
+    return Boolean(to && holds(to, rotatedShapeBounds(object)) || from && !holds(from, left));
   }
 
   function checkFrameBatch(board, operations, stickyFormat, areaBatch, followers) {
