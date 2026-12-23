@@ -225,10 +225,14 @@ function RequestRow({ item, busy, decide }: { item: PendingRequest; busy: boolea
   </li>;
 }
 
-function OwnerRequestsPanel({ boardId, accountId, revision }: { boardId: string; accountId: string; revision: number }) {
+interface OwnerRequestsProps { boardId: string; accountId: string; revision: number; /** Nombre de demandes en attente, pour l’annoncer ailleurs. */ onPending?: (count: number) => void }
+
+function OwnerRequestsPanel({ boardId, accountId, revision, onPending }: OwnerRequestsProps) {
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const { pending, busy, loadError, decisionError, notice, decide, refresh } = useOwnerRequests(boardId, accountId, revision);
+  const count = pending?.length ?? 0;
+  useEffect(() => { onPending?.(count); }, [count, onPending]);
   async function decideAndFocus(id: string, decision: Decision) {
     if (await decide(id, decision)) heading.current?.focus({ preventScroll: true });
   }
@@ -245,6 +249,6 @@ function OwnerRequestsPanel({ boardId, accountId, revision }: { boardId: string;
 }
 
 /** Dans la fenêtre Partager, la zone n’apparaît que s’il y a une demande, un retour ou un échec à montrer. */
-export function OwnerAccessRequests({ boardId, accountId, revision }: { boardId: string; accountId: string; revision: number }) {
-  return <OwnerRequestsPanel key={`${accountId}:${boardId}`} boardId={boardId} accountId={accountId} revision={revision}/>;
+export function OwnerAccessRequests(props: OwnerRequestsProps) {
+  return <OwnerRequestsPanel key={`${props.accountId}:${props.boardId}`} {...props}/>;
 }

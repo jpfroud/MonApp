@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ApiRequest, BoardSummary, Member, Snapshot } from '../model';
 import { OwnerAccessRequests, RequestBoardAccess } from '../AccessRequests';
 import BoardOwnership from '../BoardOwnership';
-import { Dialog, Icon } from '../ui';
+import { Avatar, Dialog, Icon } from '../ui';
 import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
 import { GeneralAccessRow } from './GeneralAccess';
@@ -13,7 +14,7 @@ import { PeopleList } from './PeopleList';
 import { SingleUseInvitation } from './SingleUseInvitation';
 import { linkEffect, useGeneralAccess } from './use-general-access';
 import { useVisitorLink } from './use-visitor-link';
-import { VisitorAccessRow, VisitorLinkSettings } from './VisitorAccess';
+import { LinkAddress, LostLinkPrompt, VisitorAccessRow, VisitorLinkSettings } from './VisitorAccess';
 import './sharing.css';
 
 const loadBoardGroupGrants = () => import('../BoardGroupGrants');
@@ -44,12 +45,13 @@ export interface ShareDialogProps {
   /** Le propriétaire peut désigner des animateurs sur ce serveur. */
   canDesignate: boolean;
   accessRequestRevision: number;
+  /** S’ouvre sur les personnes qui ont accès. */
+  people?: boolean;
   close: () => void;
   onMembers: (members: Member[]) => void;
   onBoard: (board: BoardSummary) => void;
+  /** Pour ce qui ferme la fenêtre ; le reste s’affiche dedans. */
   notify: (message: string) => void;
-  /** Retour affiché dans la fenêtre, quand rien d’autre ne le montre. */
-  message?: string;
 }
 
 /** Dans une organisation, la politique de liens se relit à chaque ouverture : l’instantané du tableau peut dater. */
@@ -68,26 +70,40 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
   }, [accountId, board.id, organization, request, scope]);
   if (!board.organizationId) return { links: canShare && allowVisitorLinks, contribution: allowVisitorContribution,
     unavailable: allowVisitorLinks ? undefined : 'Les liens sans compte sont désactivés sur cette instance.' };
-  if (policy?.scope !== scope) return { links: false, contribution: false, unavailable: 'Vérification de l’accès sans compte…' };
+  if (policy?.scope !== scope) return { links: false, contribution: false, checking: true, unavailable: 'Vérification de l’accès sans compte…' };
   if ('failed' in policy) return { links: false, contribution: false, unavailable: 'Impossible de vérifier l’accès sans compte.' };
   return { links: canShare && policy.links, contribution: policy.contribution,
     unavailable: policy.links ? undefined : 'Les liens sans compte sont indisponibles pour ce tableau d’organisation.' };
 }
 
-/** Partager : inviter avec un droit, revoir les accès, ouvrir le tableau à « toute autre personne avec le lien », copier le lien. */
+type View = 'share' | 'people' | 'advanced';
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** Partager, d’un coup d’œil : inviter, deux droits à choisir, un lien à copier. Les personnes et les réglages ont chacun leur vue, derrière. */
 export default function ShareDialog(props: ShareDialogProps) {
-  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
+  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify } = props;
+  const [view, setView] = useState<View>(props.people ? 'people' : 'share');
+  const showSettings = useCallback(() => setView('advanced'), []);
   const policy = useVisitorPolicy(props);
-  const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution });
+  const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution, showSettings });
   const general = useGeneralAccess({ boardId: board.id, accountId, request, supported: generalAccess });
   const openEntry = general.state?.general?.active ? general.state.general.audience : undefined;
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
   const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations });
-  const [copied, setCopied] = useState<'board' | 'visitor' | null>(null);
-  const [copyError, setCopyError] = useState('');
+  const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set());
+  const [requests, setRequests] = useState(0);
+  const [feedback, setFeedback] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [refused, setRefused] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const openedAsOwner = useRef(canShare);
+  const origin = useRef<HTMLElement | null>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const peopleHint = useId();
+  const visitorHint = useId();
 
   useEffect(() => {
     if (canShare) { openedAsOwner.current = true; return; }
@@ -97,35 +113,104 @@ export default function ShareDialog(props: ShareDialogProps) {
     close();
   }, [canShare, close, notify]);
 
-  useEffect(() => { setCopied(current => current === 'visitor' ? null : current); }, [visitor.address]);
+  function show(next: View) {
+    if (next !== 'share') origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFeedback('');
+    setChoosing(false);
+    setView(next);
+  }
+  const shownView = useRef(view);
+  useLayoutEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    (view === 'share' ? origin.current : back.current)?.focus();
+  }, [view]);
 
-  async function copy(kind: 'board' | 'visitor') {
-    setCopyError('');
-    try { await navigator.clipboard.writeText(kind === 'visitor' ? visitor.address : boardUrl); setCopied(kind); }
-    catch {
-      setCopied(null);
-      setCopyError(kind === 'visitor' ? 'Sélectionnez et copiez le lien visiteur affiché.' : 'Le lien est disponible dans la barre d’adresse.');
-    }
+  // Un lien visiteur en service est celui qu’on copie. S’il n’est plus connu ici, la fenêtre demande : elle ne donne jamais l’autre en silence.
+  const visitorOpen = visitor.access === 'read' || visitor.access === 'contribute' && policy.contribution;
+  const lost = visitorOpen && !visitor.address;
+  const checking = canShare && (policy.checking || visitor.loading || visitor.busy);
+  const address = visitorOpen ? visitor.address : boardUrl;
+
+  // Le nouveau lien créé à la demande de copie : il ne reste qu’à le copier.
+  useEffect(() => {
+    if (!choosing || !visitor.address) return;
+    setChoosing(false);
+    copyButton.current?.focus();
+  }, [choosing, visitor.address]);
+
+  useEffect(() => { setCopied(false); setRefused(''); }, [address]);
+
+  async function copy(url: string) {
+    setChoosing(false);
+    setRefused('');
+    setCopied(false);
+    try {
+      await navigator.clipboard.writeText(url);
+      if (url === address) setCopied(true);
+      else setFeedback('Lien des membres copié : il n’ouvre rien sans compte.');
+    } catch { setRefused(url); }
+  }
+  function askToCopy() {
+    if (checking) return;
+    if (!lost) { void copy(address); return; }
+    visitor.cancel();
+    setChoosing(true);
   }
 
-  const copyButton = (kind: 'board' | 'visitor', label: string, primary: boolean) => <button type="button" aria-describedby={kind === 'board' ? 'share-board-link-hint' : undefined}
-    className={`button ${primary ? 'button-primary' : 'button-secondary'}`} onClick={() => void copy(kind)}>
-    <Icon name={copied === kind ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied === kind ? kind === 'visitor' ? 'Lien visiteur copié' : 'Lien copié' : label}</span></button>;
+  const place = general.state?.organizationName ?? (board.organizationId ? 'l’espace de travail' : undefined);
+  const waiting = [requests > 0 && plural(requests, 'demande d’accès', 'demandes d’accès'),
+    invitations.invitations.length > 0 && plural(invitations.invitations.length, 'invitation en attente', 'invitations en attente')].filter(Boolean).join(' · ');
+  const feedbackLine = feedback && <p className="field-hint" role="status">{feedback}</p>;
+  const heading = (title?: string) => <div className="share-view-heading">
+    <button ref={back} type="button" className="text-button share-back" onClick={() => show('share')}><ArrowLeft size={16} aria-hidden="true"/> Retour</button>
+    {title && <h3>{title}</h3>}
+  </div>;
 
-  return <Dialog title="Partager le tableau" icon="share" onClose={close}><div className="share-dialog">
-    <p className="dialog-subtitle">{board.name}</p>
-    {canShare && generalAccess && <GeneralAccessRow access={general} classification={board.classification}/>}
-    {canShare ? <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={memberInvitations && Boolean(board.organizationId)} members={members} invitations={invitations} onMembers={onMembers} notify={notify}/>
-      : <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
-    {canShare && <PendingInvitations state={invitations} boardName={board.name} notify={notify}/>}
-    {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
-    {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
-    <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={general.refresh} onEntryClosed={general.closed} onMembers={onMembers} notify={notify}/>
-    {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable} openEntry={openEntry}/>}
-    {canShare && <details className="share-advanced">
-      <summary>Réglages avancés</summary>
+  return <Dialog title={`Partager « ${board.name} »`} onClose={close}><div className="share-dialog">
+    <div className="share-view" hidden={view !== 'share'}>
+      {canShare && <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={memberInvitations && Boolean(board.organizationId)} members={members} invitations={invitations} onMembers={onMembers}
+        onPrepared={id => setPrepared(current => new Set(current).add(id))} notify={setFeedback}/>}
+      {view === 'share' && feedbackLine}
+      {canShare && <PendingInvitations state={invitations} only={prepared} boardName={board.name} notify={setFeedback}/>}
+      <button type="button" className="share-who" onClick={() => show('people')}>
+        <span className="share-faces" aria-hidden="true">{members?.slice(0, 4).map(member => <Avatar key={member.userId} name={member.name} small decorative/>)}</span>
+        <span><strong>{members ? plural(members.length, 'personne a accès', 'personnes ont accès') : memberReadFailed ? 'Liste des accès indisponible' : 'Personnes ayant accès'}</strong>
+          <small>{place ? `Tableau de ${place}` : 'Tableau personnel'}</small>
+          {waiting && <small className="share-waiting">{waiting}</small>}</span>
+        <ChevronRight size={17} aria-hidden="true"/>
+      </button>
+      {!canShare && <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
+      {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
+      <section className="share-link" aria-labelledby={`${peopleHint}-title`}>
+        <h3 id={`${peopleHint}-title`}>Accès par le lien</h3>
+        <div className="share-link-card">
+          {canShare && generalAccess ? <GeneralAccessRow access={general} classification={board.classification} hintId={peopleHint}/>
+            : <p id={peopleHint} className="field-hint">{linkEffect(general)}</p>}
+          {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable} openEntry={openEntry} hintId={visitorHint}/>}
+        </div>
+      </section>
+      {choosing && lost && !visitor.replacement && <LostLinkPrompt visitor={visitor} copyBoardLink={() => { void copy(boardUrl); copyButton.current?.focus(); }} cancel={() => { setChoosing(false); copyButton.current?.focus(); }}/>}
+      {refused && <div role="alert"><LinkAddress label="La copie a été refusée par le navigateur. Sélectionnez ce lien :" address={refused}/></div>}
+      <div className="share-actions">
+        {canShare && <button type="button" className="text-button" onClick={() => show('advanced')}><SlidersHorizontal size={16} aria-hidden="true"/> Réglages avancés</button>}
+        <button ref={copyButton} type="button" className="button button-primary" aria-disabled={checking || undefined}
+          aria-describedby={visitorOpen ? `${peopleHint} ${visitorHint}` : peopleHint} onClick={askToCopy}>
+          <Icon name={copied ? 'check' : 'link'} size={16}/><span aria-live="polite">{copied ? 'Lien copié' : 'Copier le lien'}</span></button>
+      </div>
+    </div>
+    <div className="share-view" hidden={view !== 'people'}>
+      {view === 'people' && heading()}
+      {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision} onPending={setRequests}/>}
+      {canShare && <PendingInvitations state={invitations} boardName={board.name} notify={setFeedback}/>}
+      {view === 'people' && feedbackLine}
+      <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={general.refresh} onEntryClosed={general.closed} onMembers={onMembers}/>
+    </div>
+    {canShare && <div className="share-view" hidden={view !== 'advanced'}>
+      {view === 'advanced' && heading('Réglages avancés')}
       <div className="share-advanced-content">
-        {policy.links && <VisitorLinkSettings visitor={visitor}/>}
+        {policy.links ? <VisitorLinkSettings visitor={visitor}/>
+          : <section className="share-link-settings"><h3>Réglages du lien visiteur</h3><p className="field-hint">{policy.unavailable}</p></section>}
         <SingleUseInvitation invitations={invitations}/>
         {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
           <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
@@ -140,14 +225,6 @@ export default function ShareDialog(props: ShareDialogProps) {
           close();
         }}/>
       </div>
-    </details>}
-    {message !== undefined && <p className="field-hint" role="status">{message}</p>}
-    {copyError && <p className="form-error" role="alert">{copyError}</p>}
-    <p id="share-board-link-hint" className="field-hint share-link-hint">{visitor.address ? `Le lien visiteur ouvre le tableau à toute personne qui l’a. ${openEntry ? `Lien du tableau : ${linkEffect(general)}` : 'Le lien privé est réservé aux personnes ayant accès.'}` : linkEffect(general)}</p>
-    <div className="share-actions">
-      {visitor.address && copyButton('visitor', 'Copier le lien visiteur', true)}
-      {copyButton('board', visitor.address ? openEntry ? 'Copier le lien du tableau' : 'Copier le lien privé' : 'Copier le lien', false)}
-      <button type="button" className={`button ${visitor.address ? 'button-secondary' : 'button-primary'} share-done`} onClick={close}>Terminé</button>
-    </div>
+    </div>}
   </div></Dialog>;
 }

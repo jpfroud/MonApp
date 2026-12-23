@@ -8,7 +8,7 @@ import { outlineObjectKinds, type OutlineObjectKind } from '../server/outline-st
 import { readableText } from './object-text';
 import OutlineInstruction, { type OutlineInstructionAccess, type OutlineInstructionTarget } from './OutlineInstruction';
 import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEditor';
-import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
+import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { stickyTextLayout } from './sticky-text-layout';
 import { visibleBranches, type OutlineRow } from './outline-branches';
 import { useOutlineMove } from './use-outline-move';
@@ -122,8 +122,8 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
   }}>
     {sketch.length > 0 && <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {sketch.map((stroke, index) => stroke.length === 1
-        ? <circle key={index} cx={stroke[0].x} cy={stroke[0].y} r={strokeWidth / 2} fill={stickySketchInk}/>
-        : <polyline key={index} points={stroke.map(({ x, y }) => `${x},${y}`).join(' ')} fill="none" stroke={stickySketchInk}
+        ? <circle key={index} cx={stroke[0].x} cy={stroke[0].y} r={strokeWidth / 2} fill={sketchInk(note)}/>
+        : <polyline key={index} points={stroke.map(({ x, y }) => `${x},${y}`).join(' ')} fill="none" stroke={sketchInk(note)}
           strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"/>)}
     </svg>}
     <span className="presentation-outline-note-label">{excerpt}</span>

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { certificates, secureApp } from './secure-app.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, sharingView } from './support.mjs';
 
 test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
 
@@ -38,7 +38,7 @@ test('a workspace member is proposed by name and enters at once, with the keyboa
     await owner.goto(`/?board=${board.id}`);
     await live(owner);
     await owner.locator('#share-board').click();
-    const dialog = owner.getByRole('dialog', { name: 'Partager le tableau' });
+    const dialog = owner.getByRole('dialog', { name: /^Partager « /u });
     const field = dialog.getByRole('combobox', { name: 'Nom ou adresse e-mail', exact: true });
     const choices = dialog.getByRole('listbox', { name: 'Membres de l’espace' });
 
@@ -50,9 +50,12 @@ test('a workspace member is proposed by name and enters at once, with the keyboa
     await field.fill('zoé');
     await expect(choices.getByRole('option')).toHaveCount(1);
     await field.press('Enter');
-    await expect(dialog.getByRole('combobox', { name: 'Droit de Zoé Lambert', exact: true })).toHaveValue('editor');
+    await expect(dialog.getByText('Zoé Lambert a maintenant accès au tableau.', { exact: true })).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
+    await sharingView(dialog, 'people');
+    await expect(dialog.getByRole('combobox', { name: 'Droit de Zoé Lambert', exact: true })).toHaveValue('editor');
+    await sharingView(dialog, 'share');
     await zoe.goto(`/?board=${board.id}`);
     await live(zoe);
 
@@ -60,8 +63,10 @@ test('a workspace member is proposed by name and enters at once, with the keyboa
     await field.fill(lucEmail);
     await expect(choices.getByRole('option')).toHaveCount(1);
     await choices.getByRole('option').click();
+    await sharingView(dialog, 'people');
     await expect(dialog.getByRole('combobox', { name: 'Droit de Luc Petit', exact: true })).toBeVisible();
     await expect(dialog.getByRole('group', { name: 'Invitations en attente' })).toHaveCount(0);
+    await sharingView(dialog, 'share');
 
     // Une adresse contenue dans celle d’un membre reste celle d’une autre personne : Entrée l’invite, elle.
     const nearly = lucEmail.slice(1);

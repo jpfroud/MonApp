@@ -177,7 +177,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, createWritingVisibility, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -1807,6 +1807,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const saved = removal === undefined ? undefined : deletedObjects.find(boardId, removal);
     const removed = saved && JSON.parse(saved.payload);
     // Un identifiant retiré ne sert pas à montrer une autre forme ou un autre tracé.
+    // Une image retirée revient telle qu’elle était ; toute autre serait neuve.
+    if ((object.type === 'image' || object.url) && (removed?.type !== object.type || object.url !== removed.url)) throw imagePrivateWorkshop();
+    // Sans trace du dessin retiré, rien ne dit que c’est le même.
+    if (!removed && object.type === 'pen') throw drawnPrivateWorkshop();
     if (removed && bornPrivate(object) && (object.type !== removed.type || JSON.stringify(object.points) !== JSON.stringify(removed.points))) throw textPrivateWorkshop();
     if (writtenByCreation(object, removed).some(([field, value]) => !statement.sharedText.get(boardId, `$.${field}`, value))
       || addedSketch(object, removed)) throw textPrivateWorkshop();
@@ -1839,6 +1843,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
       if (!previous && !revealed && bornPrivate(object) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      if (!previous && (object.type === 'image' || object.url) && !revealed && !writingVisibility.open(boardId)) throw imagePrivateWorkshop();
       if (!revealed && !verifiedRecovery && !writingVisibility.open(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActive(boardId, object.attachmentId)) {
@@ -1931,6 +1936,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const object = JSON.parse(current.payload);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
       if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      if (operation.kind === 'update' && picturedByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) {
+        throw operation.patch.url ? imagePrivateWorkshop() : drawnPrivateWorkshop();
+      }
       const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
       if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
         throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
@@ -5306,7 +5314,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const attachmentAccess = { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, requireReplication, transaction };
   const attachmentPreviewStore = createAttachmentPreviewStore(db);
   const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore, blockedFor: organizationFilePolicy.blockedFor,
-    requireUpload: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'import') });
+    requireUpload: (boardId, userId) => {
+      workshopTools.requireTool(boardId, userId, 'import');
+      if (privateWorkshop.isActive(boardId)) throw filePrivateWorkshop();
+    } });
   function requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal) {
     const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
     requireReplication(board);
@@ -5314,7 +5325,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
   const attachmentPreviews = createAttachmentPreviews(attachmentPreviewStore, { ...attachmentAccess,
-    requirePdf: boardAttachments.requirePdf, requireActive: boardAttachments.requireActive });
+    requirePdf: boardAttachments.requirePdf, requireActive: boardAttachments.requireActive,
+    requireOpenRound: boardId => { if (privateWorkshop.isActive(boardId)) throw filePrivateWorkshop(); } });
   const attachmentTranscripts = createAttachmentTranscripts(db, {
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
   });
@@ -7898,6 +7910,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
         if (board.role !== 'owner') throw forbidden();
+        if (bytes !== null && privateWorkshop.isActive(boardId)) throw coverPrivateWorkshop();
         const result = bytes === null ? boardCovers.clear(boardId, expectedTag) : boardCovers.set(boardId, expectedTag, bytes);
         if (result.changed) recordBoardEvent(boardId, 'board.details_changed', userId, { createdAt: now() });
         return result;

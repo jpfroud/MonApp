@@ -68,7 +68,7 @@ for (const width of [390, 1280]) {
       expect(readerHeader && readerShare).toBeTruthy();
       expect(readerShare.x + readerShare.width).toBeLessThanOrEqual(readerHeader.x + readerHeader.width);
       await reader.locator('#share-board').click();
-      const permissions = reader.getByRole('dialog', { name: 'Partager le tableau' });
+      const permissions = reader.getByRole('dialog', { name: /^Partager « /u });
       await expect(permissions.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
       await expect(permissions.getByRole('button', { name: 'Inviter', exact: true })).toHaveCount(0);
       const readerTools = reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button');

@@ -380,13 +380,26 @@ export async function makeBoard(page, name) {
 
 export async function share(page, email, role) {
   await page.locator('#share-board').click();
-  const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+  const dialog = page.getByRole('dialog', { name: /^Partager « /u });
   await dialog.getByLabel('Adresse e-mail').fill(email);
   await dialog.locator('select[name="role"]').selectOption(role);
   await dialog.getByRole('button', { name: 'Inviter', exact: true }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: /a maintenant accès/u })).toBeVisible();
+  await sharingView(dialog, 'people');
   await expect(dialog.getByText(email)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
 }
+
+/** Fenêtre « Partager » : `share` est la vue du départ, `people` la liste des accès, `advanced` les réglages. */
+export async function sharingView(dialog, view) {
+  const back = dialog.getByRole('button', { name: 'Retour', exact: true });
+  if (await back.isVisible()) await back.click();
+  if (view === 'people') await dialog.getByRole('button', { name: /^(\d+ personnes? (a|ont) accès|Personnes ayant accès|Liste des accès)/u }).click();
+  if (view === 'advanced') await dialog.getByRole('button', { name: 'Réglages avancés', exact: true }).click();
+}
+
+/** Adresse du lien visiteur, rangée dans les réglages avancés : elle se lit sans quitter la vue ouverte. */
+export const visitorAddress = (dialog, name = 'Lien de lecture seule') => dialog.getByRole('textbox', { name, exact: true, includeHidden: true });
 
 /**
  * Fixe la vue de départ, ouvre le tableau et attend que le canevas l’ait prise : les positions calculées ensuite sont justes.

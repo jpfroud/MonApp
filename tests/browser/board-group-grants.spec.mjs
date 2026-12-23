@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { registerByApi, sharingView } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -52,8 +52,8 @@ test('an owner assigns a group role, reviews concurrent changes and confirms rem
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.locator('#share-board').click();
-  const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-  await share.getByText('Réglages avancés', { exact: true }).click();
+  const share = page.getByRole('dialog', { name: /^Partager « /u });
+  await sharingView(share, 'advanced');
   const opener = share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u });
   const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
   await expect(opener).toBeVisible();

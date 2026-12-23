@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
 
@@ -46,8 +47,10 @@ export function acceptsPassphrase(value: string) {
 }
 
 /** Lien « toute autre personne » : un seul par tableau, créé avec ses réglages. Les changer en crée un nouveau. */
-export function useVisitorLink({ boardId, accountId, request, enabled, canContribute }: {
+export function useVisitorLink({ boardId, accountId, request, enabled, canContribute, showSettings }: {
   boardId: string; accountId: string; request: ApiRequest; enabled: boolean; canContribute: boolean;
+  /** Montre les réglages avant d’y placer le curseur. */
+  showSettings: () => void;
 }) {
   const path = `/boards/${encodeURIComponent(boardId)}/visitor-link`;
   const [link, setLink] = useState<VisitorLink | null>();
@@ -120,8 +123,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     setNotice('');
     if (secret !== null && !acceptsPassphrase(secret)) {
       setFailure(link ? 'La phrase secrète doit compter au moins 12 caractères visibles.' : 'Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.');
-      const advanced = passphrase.current?.closest('details');
-      if (advanced) advanced.open = true;
+      if (!passphrase.current?.checkVisibility()) flushSync(showSettings);
       passphrase.current?.focus();
       return;
     }
@@ -157,7 +159,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         return;
       }
       const destination = new URL('/visiteur', window.location.origin);
-      destination.hash = new URLSearchParams({ visiteur: result.token, ...(granted === 'contribute' && { contribution: '1' }) }).toString();
+      // Le tableau, pour qu’une personne qui y a déjà accès entre avec son compte plutôt qu’en visiteur.
+      destination.hash = new URLSearchParams({ visiteur: result.token, ...(granted === 'contribute' && { contribution: '1' }), tableau: boardId }).toString();
       rememberAddress(accountId, result.link.id, destination.href);
       report(() => { setLink(result.link); setAddress(destination.href); setNotice('Lien visiteur créé.'); });
     } catch (error) {
@@ -219,6 +222,8 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     },
     renew: () => { setNotice(''); setReplacement({ access, from: 'settings' }); },
     confirm: () => { if (replacement) void apply(replacement.access); },
+    /** Remplace le lien par un autre, de même droit et de mêmes réglages. */
+    recreate: () => { setNotice(''); void apply(access); },
     cancel: () => setReplacement(null),
     reload: () => { setNotice(''); setRefresh(value => value + 1); },
   };

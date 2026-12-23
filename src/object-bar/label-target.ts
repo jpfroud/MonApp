@@ -1,4 +1,4 @@
-import { canvasInk } from '../canvas-object-style';
+import { canvasInk, ownInk } from '../canvas-object-style';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { toggleBoardRichTextList } from '../board-rich-text-list-edit';
 import type { FormatControl, TextInkAppearance } from '../board-rich-text-marks';
@@ -25,7 +25,7 @@ export type LabelSource = {
 const styleFields: Partial<Record<FormatControl, (value: BoardRichTextSelectionPatch) => LabelStyle>> = {
   bold: ({ bold }) => ({ fontWeight: bold ? 'bold' : 'normal' }),
   italic: ({ italic }) => ({ fontStyle: italic ? 'italic' : 'normal' }),
-  color: ({ color }) => color ? { textColor: color } : {},
+  color: ({ color }) => color === undefined ? {} : { textColor: color ?? canvasInk },
 };
 
 export function labelStylePatch(patch: BoardRichTextSelectionPatch): LabelStyle {
@@ -37,7 +37,8 @@ const refusal = 'Ce changement ne peut pas conserver la mise en forme du texte.'
 /** Libellé entier : un style simple reste sur l’objet tant qu’aucun passage ne porte le même réglage. */
 export function labelTextTarget({ object, text, format, ink, lists, links, unavailable, report, edit }: LabelSource,
   update: (patch: LabelStyle) => void): TextTarget {
-  const base = { bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor?.toLowerCase() };
+  const own = ownInk(object);
+  const base = { bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: own?.toLowerCase() };
   const whole = { start: 0, end: text.length };
   const shown = richTextTarget({ text, format, selection: whole, base, disabled: unavailable, ink, change: () => {}, report,
     toggleList: lists && text ? () => {} : undefined, changeLink: links && text ? () => false : undefined });
@@ -50,10 +51,10 @@ export function labelTextTarget({ object, text, format, ink, lists, links, unava
       if (unavailable) return;
       const controls = Object.keys(patch) as FormatControl[];
       if (patch.color === null) {
-        // L’encre d’origine s’écrit en clair : le serveur ne sait pas effacer celle de l’objet.
+        // L’encre automatique s’écrit en clair : le serveur ne sait pas effacer celle de l’objet.
         // Avec des passages colorés, elle s’écrit sur le texte entier : une seule écriture, donc une seule annulation.
-        if (object.textColor && marked('color')) patch = { ...patch, color: canvasInk };
-        else if (object.textColor) update({ textColor: canvasInk });
+        if (own && marked('color')) patch = { ...patch, color: canvasInk };
+        else if (own) update({ textColor: canvasInk });
         if (controls.length === 1 && !marked('color')) return;
       }
       if (controls.every(control => control in styleFields && !marked(control))) { update(labelStylePatch(patch)); return; }

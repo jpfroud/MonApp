@@ -26,11 +26,11 @@ export function DurationSelect({ value, disabled, onChange }: { value: Invitatio
  * Un membre de l’espace entre aussitôt. Pour toute autre adresse, une invitation à usage unique, à transmettre soi-même :
  * une adresse n’est jamais vérifiée à l’inscription, elle ne donne donc pas d’accès. En HTTP, l’ajout direct par adresse reste possible.
  */
-export function InviteForm({ boardId, accountId, request, directGrants, workspace, members, invitations: state, onMembers, notify }: {
+export function InviteForm({ boardId, accountId, request, directGrants, workspace, members, invitations: state, onMembers, onPrepared, notify }: {
   boardId: string; accountId: string; request: ApiRequest; directGrants: boolean;
   /** Le tableau est dans un espace de travail : ses membres sont proposés. */
   workspace: boolean; members?: Member[]; invitations: InvitationsState;
-  onMembers: (members: Member[]) => void; notify: (message: string) => void;
+  onMembers: (members: Member[]) => void; onPrepared: (invitationId: string) => void; notify: (message: string) => void;
 }) {
   const hint = useId();
   const list = useId();
@@ -49,6 +49,11 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
   const query = workspace ? addresses.slice(addresses.lastIndexOf(',') + 1).trim() : '';
   const shown = query && people.query === query ? people.found : [];
   const current = Math.min(active, shown.length - 1);
+  /** Les options n’apparaissent qu’avec une adresse : la fenêtre s’ouvre sur un seul champ. */
+  const composing = addresses.trim() !== '' || busy;
+
+  // Au doigt, le clavier de l’écran couvrirait la fenêtre avant qu’on l’ait lue.
+  useEffect(() => { if (!window.matchMedia('(pointer: coarse)').matches) field.current?.focus({ preventScroll: true }); }, []);
 
   useEffect(() => {
     if (query.length < 2) return;
@@ -116,17 +121,20 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     const used: string[] = [];
     let reason = '';
     let links = 0;
+    let entered = '';
     for (const email of emails) {
       try {
         const person = directGrants ? undefined : await workspaceMember(email);
         if (directGrants) {
-          onMembers((await request<{ members: Member[] }>(`${path}/share`, 'POST', { email, role }, undefined, headers)).members);
-        } else if (person) await join(person);
+          const { members: present } = await request<{ members: Member[] }>(`${path}/share`, 'POST', { email, role }, undefined, headers);
+          onMembers(present);
+          entered = present.find(member => member.email.toLowerCase() === email.toLowerCase())?.name ?? email;
+        } else if (person) { await join(person); entered = person.name; }
         else {
           // Inviter de nouveau remplace : l’ancien lien, peut-être plus permissif, ne reste pas valable à côté du nouveau.
           const former = state.invitations.find(item => item.email?.toLowerCase() === email.toLowerCase());
           if (former && !await state.cancel(former)) used.push(email);
-          await state.create({ role, hours, email, message: message ?? '' });
+          onPrepared((await state.create({ role, hours, email, message: message ?? '' })).id);
           links++;
         }
         left.splice(left.indexOf(email), 1);
@@ -140,7 +148,8 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     setAddresses(left.join(', '));
     setError(refused.length ? emails.length > 1 ? `Non ajoutée : ${refused.join(', ')}. ${reason}` : reason : '');
     setJoined(used);
-    if (left.length < emails.length) notify(links ? 'Invitation prête à envoyer.' : 'Accès mis à jour.');
+    if (!left.length) setMessage(null);
+    if (left.length < emails.length) notify(links ? 'Invitation prête : envoyez-la vous-même.' : emails.length === 1 ? `${entered} a maintenant accès au tableau.` : 'Accès mis à jour.');
     setBusy(false);
   }
 
@@ -151,7 +160,7 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
           aria-label={workspace ? 'Nom ou adresse e-mail' : 'Adresse e-mail'} aria-describedby={hint} readOnly={busy}
           {...(workspace && { role: 'combobox', 'aria-expanded': shown.length > 0, 'aria-controls': list, 'aria-autocomplete': 'list' as const,
             'aria-activedescendant': shown.length ? `${list}-${current}` : undefined })}
-          placeholder={workspace ? 'Nom, ou adresses séparées par des virgules' : 'Adresses séparées par des virgules'} value={addresses} onKeyDown={move}
+          enterKeyHint="send" placeholder={workspace ? 'Nom ou e-mail à inviter' : 'Adresse e-mail à inviter'} value={addresses} onKeyDown={move}
           onChange={event => setAddresses(event.currentTarget.value)}/>
         {workspace && <ul id={list} role="listbox" aria-label="Membres de l’espace" hidden={!shown.length}>{shown.map((person, index) =>
           <li key={person.userId} id={`${list}-${index}`} role="option" aria-selected={index === current}
@@ -159,18 +168,17 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
         {workspace && <span className="sr-only" role="status">{shown.length ? `${shown.length} ${shown.length === 1 ? 'personne proposée' : 'personnes proposées'}. Entrée donne accès.` : ''}</span>}
       </span>
       <RoleSelect name="role" aria-label="Rôle" value={role} onChange={setRole} disabled={busy}/>
-      <button className="button button-primary" aria-disabled={busy || undefined}>Inviter</button>
+      {composing && <div className="share-invite-options">
+        {!directGrants && <label>Durée du lien <DurationSelect value={hours} onChange={setHours} disabled={busy}/></label>}
+        {!directGrants && message === null && <button type="button" className="text-button" onClick={() => setMessage('')}>Ajouter un message</button>}
+        <button className="button button-secondary" aria-disabled={busy || undefined}>Inviter</button>
+      </div>}
     </form>
-    {directGrants ? <p id={hint} className="field-hint">Chaque personne doit avoir un compte Canevif.</p> : <>
-      <p id={hint} className="field-hint">{workspace ? 'Un membre de l’espace entre aussitôt. Pour toute autre adresse, Canevif' : 'Canevif'} prépare un lien à envoyer vous-même : aucun courriel ne part d’ici.</p>
-      <div className="share-invite-options">
-        <label>Durée du lien <DurationSelect value={hours} onChange={setHours} disabled={busy}/></label>
-        {message === null && <button type="button" className="text-button" onClick={() => setMessage('')}>Ajouter un message</button>}
-      </div>
-      {message !== null && <textarea aria-label="Message de l’invitation" rows={2} maxLength={500} placeholder="Message de l’invitation (facultatif)" value={message} autoFocus onChange={event => setMessage(event.currentTarget.value)}/>}
-    </>}
+    {composing && !directGrants && message !== null && <textarea aria-label="Message de l’invitation" rows={2} maxLength={500} placeholder="Message de l’invitation (facultatif)" value={message} autoFocus onChange={event => setMessage(event.currentTarget.value)}/>}
+    <p id={hint} className={composing ? 'field-hint' : 'sr-only'}>{directGrants ? 'Chaque personne doit avoir un compte Canevif.'
+      : `${workspace ? 'Un membre de l’espace entre aussitôt. Pour toute autre adresse, Canevif' : 'Canevif'} prépare un lien à envoyer vous-même : aucun courriel ne part d’ici.`}<span className="sr-only"> Séparez plusieurs adresses par des virgules.</span></p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {joined.length > 0 && <p className="field-hint" role="status">L’invitation précédente de {joined.join(', ')} avait déjà servi ou expiré.
-      Si cette personne est déjà dans la liste, changez son droit ci-dessous.</p>}
+      Si cette personne a déjà accès, changez son droit dans la liste.</p>}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { textStyle } from '../canvas-object-style.ts';
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
 import { readTagColors, type TagColors } from '../board-tags.ts';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
@@ -45,11 +46,12 @@ function endTurn() {
 }
 
 /** Un texte illisible se devine : un trait léger par ligne, quatre au plus. */
-function scribbles({ id, type, x, y, w, h, layer, color, textColor, textAlign, fontSize = 17 }: BoardObject, lines: number): BoardObject[] {
+function scribbles(object: BoardObject, lines: number): BoardObject[] {
+  const { id, type, x, y, w, h, layer, textAlign, fontSize = 17 } = object;
   const count = Math.min(4, Math.ceil(lines));
   const spacing = Math.max(1, lines / count) * fontSize * 1.3;
   const align = textAlign ?? (type === 'text' ? 'left' : 'center');
-  const stroke = textColor ?? (type === 'text' ? color : undefined) ?? '#29263d';
+  const stroke = textStyle(object).textColor;
   return Array.from({ length: count }, (_, line) => {
     const width = w * (type === 'sticky' || type === 'rect' ? 0.66 : 0.85) * (line < count - 1 ? 1 : 0.4 + 0.6 * Math.min(1, lines - line));
     const left = align === 'left' ? 0 : align === 'right' ? w - width : (w - width) / 2;
