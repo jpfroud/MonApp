@@ -58,6 +58,20 @@ export function RouteControl({ value, busy, disabled, change }: { value: LineRou
       run: () => { if (route !== value) change(route); } }))}/>;
 }
 
+const labelPlaces = [{ label: 'Près du départ', position: 0.2 }, { label: 'Au milieu', position: null }, { label: 'Près de l’arrivée', position: 0.8 }] as const;
+
+const LabelPlaceIcon = ({ position }: { position: number | null }) => <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor" aria-hidden="true">
+  <path d="M1 9h16" strokeWidth={1.6} strokeLinecap="round"/><rect x={1 + (position ?? 0.5) * 9} y={5.5} width={7} height={7} rx={1.5} fill="currentColor" stroke="none"/>
+</svg>;
+
+/** Même réglage que le libellé glissé le long du trait, sans glisser. */
+export function LabelPlaceControl({ value, busy, change }: { value: number | undefined; busy?: boolean; change: (position: number | null) => void }) {
+  const current = value ?? null;
+  return <BarMenu id="label-place" label="Place du libellé" inline icon={<LabelPlaceIcon position={current}/>} busy={busy}
+    choices={labelPlaces.map(({ label, position }) => ({ label, checked: position === current, icon: <LabelPlaceIcon position={position}/>,
+      run: () => { if (position !== current) change(position); } }))}/>;
+}
+
 export function EndControl({ end, value, busy, disabled, change }: {
   end: 'start' | 'finish'; value: LineArrow; busy?: boolean; disabled?: boolean; change: (arrow: LineArrow) => void;
 }) {

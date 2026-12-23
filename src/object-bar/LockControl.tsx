@@ -35,17 +35,19 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
 }
 
 /** Verrou de la sélection ; l’animateur choisit en plus qui pourra le lever. */
-export default function LockControl({ locked, label, busy, description, toggle, levels }: {
+export default function LockControl<Seen>({ locked, label, busy, description, seen, toggle, levels }: {
   locked: boolean;
   label: string;
   busy?: boolean;
   description?: string;
-  toggle: () => void;
+  /** Verrous que la personne a sous les yeux : un clic les change, jamais ceux posés pendant l’appui. */
+  seen?: Seen;
+  toggle: (seen?: Seen) => void;
   levels?: LockLevels;
 }) {
   return <>
     <BarAction label={label} icon={<Lock size={17} aria-hidden="true"/>} className={locked ? 'object-bar__button--on' : ''}
-      endsText toggles busy={busy} description={description} run={toggle}/>
+      endsText busy={busy} description={description} seen={seen} run={toggle}/>
     {levels && <LockMenu locked={locked} busy={busy} levels={levels}/>}
   </>;
 }

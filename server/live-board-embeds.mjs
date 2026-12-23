@@ -16,7 +16,7 @@ const digestFormat = /^[0-9a-f]{64}$/u;
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);
 const renderFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text', 'color', 'fill', 'stroke', 'shape', 'strokeWidth',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'opacity', 'fontSize', 'textColor',
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'opacity', 'fontSize', 'textColor',
   'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'layer', 'points', 'frameTitleHidden'];
 
 export const liveBoardEmbedSchema = `
@@ -113,13 +113,16 @@ function publicObjects(rows) {
     const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(shown, key)).map(key => [key, shown[key]]));
     if (fields.frameTitleHidden) delete fields.text;
     const { frameParentId, fromId, toId, mindMapParentId } = source;
-    candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId });
+    candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId, branchLabel: source.mindMapBranchLabel });
   }
-  const objects = [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId }) => {
+  const objects = [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId, branchLabel }) => {
     if (candidates.get(frameParentId)?.fields.type === 'frame') fields.frameParentId = frameParentId;
     if (candidates.has(fromId)) fields.fromId = fromId;
     if (candidates.has(toId)) fields.toId = toId;
-    if (candidates.has(mindMapParentId)) fields.mindMapParentId = mindMapParentId;
+    if (candidates.has(mindMapParentId)) {
+      fields.mindMapParentId = mindMapParentId;
+      if (branchLabel) fields.mindMapBranchLabel = branchLabel;
+    }
     return boardObjectInput(fields);
   });
   return { objects, scene };
