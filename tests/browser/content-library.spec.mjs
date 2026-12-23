@@ -200,6 +200,10 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   const name = await addFrom(page, at(0, 0));
   await expect(name).toBeFocused();
   await expect(name).toHaveValue('Parcours client');
+  // La fenêtre montre ce que l’on garde avant de l’enregistrer.
+  const preview = naming(page).getByRole('img', { name: 'Aperçu du contenu', exact: true });
+  await expect(preview).toBeVisible();
+  expect(await share(preview, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
   await page.keyboard.press('Enter');
   await expect(naming(page)).toHaveCount(0);
   await expect(page.getByText('« Parcours client » est dans votre bibliothèque.', { exact: true })).toBeVisible();

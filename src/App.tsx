@@ -17833,7 +17833,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (canPlaceFromPanel) placeTemplate(chosenTemplate);
     else setNotice('Le tableau n’est pas modifiable pour l’instant. Choisissez de nouveau le modèle ensuite.');
   });
-  const placeContent = (choice: { id: string; w: number; h: number }, position: Parameters<PlaceChoice<LibraryItem>>[1], commit: boolean, read: () => Promise<LibraryScene>, apart = false) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
+  const placeContent = (choice: { id: string; w: number; h: number }, position: Parameters<PlaceChoice<LibraryItem>>[1], commit: boolean, read: () => Promise<LibraryScene>, apart = false) => canvasPlacement.current?.place({ w: choice.w, h: choice.h, whole: true,
     refusal: apart ? 'Ce modèle ne tient pas ici dans les limites du canevas.' : 'Déposez le contenu à l’intérieur du canevas.',
     create: ({ x, y }) => {
       if (!canPlaceFromPanel || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current) return false;

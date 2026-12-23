@@ -22,6 +22,7 @@
 .library-panel__error { display: grid; justify-items: center; gap: 12px; padding-block: 16px; color: #566a7b; font-size: 13px; text-align: center; }
 .library-panel__note { margin-block-start: 14px; color: #566a7b; font-size: 12px; line-height: 1.4; }
 .library-preview { background: #fff; }
+.library-save__preview { height: 150px; aspect-ratio: auto; }
 @media (pointer: coarse) {
   .library-panel__mouse { display: none; }
   .library-panel__touch { display: inline; }

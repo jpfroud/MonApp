@@ -6153,7 +6153,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, whole, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6181,7 +6181,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h }, corner !== aligned);
+      approachPlaced({ ...corner, w, h }, corner !== aligned || Boolean(whole && !position));
     } else initialViewEstablished.current = viewed;
   }
 

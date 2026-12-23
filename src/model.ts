@@ -752,6 +752,8 @@ export type CanvasPlacement = {
   contained?: boolean;
   /** Les post-it qu’il recouvre y entrent : il ne les évite pas. */
   gathers?: boolean;
+  /** Un ensemble plus grand que la vue se montre en entier quand il arrive sans être visé. */
+  whole?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };

@@ -12,6 +12,7 @@ const backdropScale = 4;
 
 /**
  * Coin où poser un contenu ajouté sans viser : à côté de ce qui est déjà là. Une zone libre se remplit, une grande image de fond aussi ;
+ * une zone trop petite pour ce que l’on pose serait cachée dessous, on l’évite ;
  * une liaison ne retient pas la place que son cadre entoure. `zones` : ce que l’on pose est une zone, qui n’en recouvre pas une autre.
  * `gathers` : une zone ou une grille prend les post-it qu’elle recouvre, elle ne les évite pas. La zone d’atelier imposée contient forcément l’ajout.
  * `apart` : un fichier importé n’entre dans aucune zone ni aucun tableau, même plus grands que la vue.
@@ -26,7 +27,8 @@ export function unaimedPlace(objects: readonly BoardObject[], box: Place, { view
     const raw = shownPlace(object);
     const place = { x: Math.min(raw.x, raw.x + raw.w), y: Math.min(raw.y, raw.y + raw.h), w: Math.abs(raw.w), h: Math.abs(raw.h) };
     const open = object.type === 'frame' && !isGridArea(object);
-    if (open && !zones && !apart) {
+    const cramped = (place.w < box.w || place.h < box.h) && !(limit && holds(place, limit));
+    if (open && !zones && !apart && !cramped) {
       if (!object.locked && holds(place, middle) && (!zone || place.w * place.h < zone.w * zone.h)) zone = place;
       continue;
     }

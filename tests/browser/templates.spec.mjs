@@ -182,4 +182,6 @@ test('à 390 px, les rayons défilent et le choix reste entier', async ({ page }
   expect(await templates(page).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await card(page, 'Semaine de l’équipe').locator('[data-template]').click();
   await expect.poll(async () => (await objectsOf(page, id)).length).toBeGreaterThan(5);
+  // Plus large que l’écran, il arrive en entier : la vue s’éloigne d’elle-même.
+  await expect.poll(async () => Number.parseInt(await page.getByRole('button', { name: /^Niveau de zoom/ }).textContent(), 10)).toBeLessThan(60);
 });

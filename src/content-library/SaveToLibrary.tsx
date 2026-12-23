@@ -1,8 +1,33 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LibraryBig } from 'lucide-react';
 import { Dialog } from '../ui';
 import { ApiError } from '../home/workspace-api';
-import { libraryMessage, renameLibraryItem, saveLibraryItem, withdrawLibraryItem, type LibraryItem } from './library-data';
+import { drawScene, libraryMessage, renameLibraryItem, saveLibraryItem, withdrawLibraryItem, type LibraryItem } from './library-data';
 import { librarySceneLimits, type LibraryScene } from './library-scene';
+import './content-library.css';
+
+/** Ce que l’on s’apprête à garder, dessiné comme dans la bibliothèque. L’enregistrement relit la sélection : ce dessin n’est qu’un aperçu. */
+function Preview({ capture }: { capture: (signal: AbortSignal) => Promise<LibraryScene> }) {
+  const read = useRef(capture);
+  /** Absent : en cours ; vide : pas de dessin. */
+  const [image, setImage] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let address = '';
+    read.current(controller.signal).then(drawScene).then(({ picture }) => {
+      if (controller.signal.aborted) return;
+      address = picture ? URL.createObjectURL(picture) : '';
+      setImage(address);
+    }).catch(() => { if (!controller.signal.aborted) setImage(''); });
+    return () => {
+      controller.abort();
+      if (address) URL.revokeObjectURL(address);
+    };
+  }, []);
+  return <span className="library-tile__art library-save__preview" data-loading={image === undefined || undefined}>
+    {image ? <img alt="Aperçu du contenu" src={image} draggable={false}/> : image === '' && <LibraryBig size={26} aria-hidden="true"/>}
+  </span>;
+}
 
 /** Donne un nom au contenu choisi et l’enregistre dans la bibliothèque de la personne connectée. */
 export default function SaveToLibrary({ accountId, boardId, suggestion, omitted, covered, capture, saved, close }: {
@@ -73,6 +98,7 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
   // Un clic à côté, pendant l’envoi, jetterait le contenu sans que la personne l’ait voulu.
   return <Dialog title="Ajouter à la bibliothèque" initialFocus={field} onClose={cancel} guarded={busy}>
     <form className="stack-form" onSubmit={save}>
+      <Preview capture={capture}/>
       <label>Nom du contenu<input ref={field} name="name" required maxLength={librarySceneLimits.name} defaultValue={suggestion} placeholder="Fiche persona"
         autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
       <p className="field-hint">Votre bibliothèque est personnelle : vous y retrouverez ce contenu depuis tous vos tableaux. Commentaires, votes, réactions et personnes chargées d’une carte n’en font pas partie.</p>
