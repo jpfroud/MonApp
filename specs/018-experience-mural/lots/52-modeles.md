@@ -24,6 +24,7 @@
 | Pas de nom d’auteur sur un modèle ; le journal garde le geste | Auteur affiché | « Ni nom de participant » | Ajouter le nom à `summary` |
 | Les limites de la pose : 200 objets et 6 Mo ; 50 modèles par personne, 200 par espace | Limite propre aux modèles | Un modèle publié doit toujours pouvoir se poser | `templateLimits` |
 | Outil « Modèles » soumis au réglage de l’outil « Bibliothèque de contenu » | Un réglage d’animation de plus | Même effet : poser un contenu tout fait | Ajouter un outil au réglage |
+| Au téléphone, « Modèles » est dans « Plus d’outils » | En tête de la barre du bas | En tête, il chassait « Photo » et « Commentaire » de la barre | `templateTools` dans `src/App.tsx` |
 | Vue inchangée après la pose, même si le modèle la dépasse | Zoom automatique | « Au centre de la vue », comme la bibliothèque | Appeler l’ajustement de la vue |
 
 **Limites.** Un nom ou une information confidentielle écrits dans un texte ou une image sont repris : la fenêtre le dit. Le plan, les notes, les vidéos et les copies liées ne suivent pas. Le contenu d’un modèle ne se met pas à jour : on publie de nouveau. À accepter par le responsable de la sécurité (TM-076) : un modèle personnel survit au retrait d’accès, et le niveau de classification d’un tableau non réservé ne le suit pas.

@@ -370,7 +370,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Partir d’un modèle', lines: [
           'À l’accueil, ouvrez « Modèles », ou « Partir d’un modèle » dans la fenêtre « Nouveau tableau » : le modèle devient un nouveau tableau.',
-          'Sur un tableau, ouvrez « Modèles », le premier outil : le modèle choisi se pose au centre de la vue. « Annuler » le retire en une fois.',
+          'Sur un tableau, ouvrez « Modèles » : premier outil de la barre, ou « Plus d’outils » sur un téléphone. Le modèle choisi se pose au centre de la vue. « Annuler » le retire en une fois.',
           'L’étoile d’un modèle le garde en tête, dans « Favoris ».',
         ] },
         { title: 'Publier le vôtre', lines: [

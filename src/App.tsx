@@ -20206,9 +20206,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
     ...drawTools,
   ] : [])];
+  /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
+  const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
+      run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
-    ...(sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
-      run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : []),
+    ...(compactBoard ? [] : templateTools),
     ...stickyTools,
     ...(compactBoard ? [...drawTools, ...photoTools] : []),
     ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
@@ -20223,6 +20225,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),
     ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
+    ...(compactBoard ? templateTools : []),
     ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
   ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 
