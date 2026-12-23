@@ -5871,7 +5871,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (clusterObjectsReferenced(boardId, removed) || outlinedObject.get(boardId, JSON.stringify(removed))
       || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify(removed), protectReactions: 1 })
-      || voting.concerns(boardId, removed)) throw pasteFormChanged();
+      || voting.covers(boardId, removed)) throw pasteFormChanged();
   }
 
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
