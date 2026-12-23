@@ -125,7 +125,7 @@ test('trois post-it collés tiennent dans une zone libre neuve, posée depuis le
   await page.mouse.down();
   await page.mouse.move(...await at(page, { x: -500, y: 0 }, 0.5), { steps: 8 });
   await page.mouse.up();
-  await expect.poll(async () => (await scene(page)).find(({ type }) => type === 'frame')).toMatchObject({ w: 720, h: 608 });
+  await expect.poll(async () => (await scene(page)).find(({ type }) => type === 'frame')).toMatchObject({ w: 750, h: 635 });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await undoReady(page);
@@ -208,4 +208,22 @@ test('pris par une zone sans fond, un texte se teinte en restant lisible', async
   // Un voile clair, pas un pavé : le fond reste bien plus clair que le bleu du contour.
   expect((await tone(page, { x: 212, y: 14 }, 1))[0]).toBeGreaterThan(150);
   await page.mouse.up();
+});
+
+test('un post-it tenu au-dessus d’une grille écarte les autres, montre sa place et cerne la grille', async ({ page }, info) => {
+  const { area, objects } = gridOf('Grille', -400, -200, 420, ['A', 'B']);
+  await areaBoard(page, { objects: [...objects, note('C', 200, -180)], gridAreas: [area] }, { x: 0, y: 0, zoom: 1 });
+  const grid = await named(page, 'Grille');
+  const yellow = ([red, , blue]) => red > blue + 40;
+  // Sous « A » : la deuxième rangée n’existe pas encore.
+  const second = { x: -372, y: grid.y + 20 + 184 + 8 };
+  expect(yellow(await tone(page, second, 1))).toBe(false);
+  await press(page, { x: 280, y: -100 }, { x: -340, y: -100 }, 1);
+  await expect.poll(async () => yellow(await tone(page, second, 1))).toBe(true);
+  expect(bluish(await tone(page, { x: grid.x + 415 + 5, y: grid.y + 300 }, 1))).toBe(true);
+  await info.attach('grille pendant le geste', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.mouse.up();
+  await expect.poll(async () => (await named(page, 'Grille')).gridArea.noteIds.length).toBe(3);
+  const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(text => named(page, text)));
+  expect([c.x, a.x, b.x, b.y - a.y]).toEqual([a.x - 184, c.x + 184, c.x, 184]);
 });

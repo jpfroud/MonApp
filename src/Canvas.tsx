@@ -1679,7 +1679,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const box = dragBox(start, end);
   const dimensions: Record<DrawableObjectType, [number, number]> = {
     sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 36], pen: [1, 1],
-    line: [162, 0], arrow: [162, 0], frame: [720, 608], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
+    line: [162, 0], arrow: [162, 0], frame: [750, 635], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
@@ -1796,7 +1796,9 @@ type GridDrag = {
   candidates: string[];
   /** Tableau au début du geste d’une grille, pour les post-it qu’elle recouvre. */
   areas?: AreaScene;
-  preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box };
+  preview?: { areaId: string; index: number; expectedArea: ReturnType<typeof gridAreaSnapshot>; box: Box;
+    /** La grille et son contenu tels qu’ils seront si le post-it se pose là. */
+    size: Pick<BoardObject, 'w' | 'h'>; places: { id: string; x: number; y: number }[] };
 };
 type StickySketchGesture = { pointerId: number; before: StickySketch; camera: Viewport }
   & ({ outside: Vector; moved: boolean } | { pencil: SketchPoint[] } | { eraser: true });
@@ -2706,6 +2708,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           positions.set(id, { ...object, x: x + dx, y: y + dy });
         }
       }
+      // Les autres post-it s’écartent autour de la place visée.
+      const { preview } = action.gridDrag ?? {};
+      const area = preview && positions.get(preview.areaId);
+      if (area) {
+        positions.set(area.id, { ...area, ...preview.size });
+        for (const { id, x, y } of preview.places) {
+          const object = positions.get(id);
+          if (object) positions.set(id, { ...object, x, y });
+        }
+      }
     } else if (action?.kind === 'resize' && action.selection) {
       const { objects, frame, handle } = action.selection;
       const places = scaledSelection(objects, handle, action.end, frame);
@@ -3059,8 +3071,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.restore();
     }
     if (action?.kind === 'move' && action.gridDrag?.preview) {
-      const { box } = action.gridDrag.preview;
+      const { box, areaId } = action.gridDrag.preview;
       context.save();
+      const target = objects.get(areaId);
+      if (target) {
+        context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
+        context.lineWidth = 3 / camera.zoom;
+        const { x, y, w, h } = frameBox(target);
+        roundedRect(context, { x, y, width: w, height: h }, 7);
+        context.stroke();
+      }
       context.fillStyle = '#2f66e820';
       context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
       context.lineWidth = 2 / camera.zoom;
@@ -6230,8 +6250,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const notes = gridAreaNotes(area, source.id);
     const index = gridAreaInsertionIndex(notes, target);
     notes.splice(index, 0, source);
-    const position = layoutGridArea(area, notes).placements[index];
-    return { areaId: area.id, index, expectedArea: gridAreaSnapshot(area), box: { x: position.x, y: position.y, width: source.w, height: source.h } };
+    const others = othersOf(objectsById.current.values(), area.id);
+    const carried = carriedOthers(others, { x: area.x, below: layoutGridArea(area, gridAreaNotes(area)).below },
+      { x: area.x, below: layoutGridArea(area, notes).below });
+    const { w, h, placements } = layoutGridArea(area, notes, carried);
+    const position = placements[index];
+    return { areaId: area.id, index, expectedArea: gridAreaSnapshot(area), box: { x: position.x, y: position.y, width: source.w, height: source.h },
+      size: { w, h }, places: [...placements.filter(({ id }) => id !== source.id), ...carried.map(({ id, x, y }) => ({ id, x, y }))] };
   }
 
   function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean, since?: number) {
