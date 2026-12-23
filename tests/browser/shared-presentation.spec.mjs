@@ -302,6 +302,8 @@ test('a shared projection stays veiled while navigating and handing off, and the
       expect(uncovered).toBe(0);
     }
 
+    // Qui présente est en plein écran : là, la première touche Échap appartient au navigateur.
+    await button(page, 'Quitter le plein écran').press('Enter');
     await controls(page).press('Escape');
     await expect(controls(page)).toHaveCount(0);
     await expect(page.getByTestId('board-canvas')).toBeVisible();
