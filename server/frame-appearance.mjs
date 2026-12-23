@@ -58,6 +58,13 @@ export function shownFrame(object) {
   return { ...frame, ...frameBox(object) };
 }
 
+/** Haut de la place libre d’une zone : sous son titre s’il est à l’intérieur. Un titre masqué ne prend aucune place. */
+export function frameContentTop(object) {
+  if (!frameTitleInside(object) || object.frameTitleHidden) return object.y;
+  const { y, height } = frameTitleBox(object, object.fontSize ?? 14);
+  return Math.max(object.y, y + height);
+}
+
 export function frameTitleBox(object, fontSize) {
   const height = titleHeight(fontSize);
   if (!frameTitleInside(object)) return { x: object.x + 8, y: object.y - height - 4, width: Math.max(0, object.w - 16), height };

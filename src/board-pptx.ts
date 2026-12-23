@@ -32,6 +32,8 @@ export interface EditableBoardPresentationSlide {
   title: string;
   width: number;
   height: number;
+  /** Titre à l’intérieur de la zone : il appartient à la zone et ne compte pas comme un objet de plus. */
+  heading?: EditableBoardPresentationShape;
   shapes: readonly EditableBoardPresentationShape[];
 }
 
@@ -402,7 +404,8 @@ export async function renderEditableBoardPresentationPptx(
       if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('La zone est trop étroite à l’échelle de la diapositive.');
       const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
       const links = new Map<string, string>();
-      const shapes = slide.shapes.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));
+      const shapes = (slide.heading ? [slide.heading, ...slide.shapes] : slide.shapes)
+        .map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));
       const close = countXml(`</p:spTree></p:cSld>${colorMapOverride}</p:sld>`);
       const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links);
       if (links.size) addXmlBytes(relationshipBytes);

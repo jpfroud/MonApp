@@ -424,7 +424,6 @@ function center(object: BoardObject): Vector {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
 }
 
-
 function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zoom = 1) {
   return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : rotatedShapeBounds(shownFrame(object)));
 }

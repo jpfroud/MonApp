@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, t
 import { createPortal } from 'react-dom';
 import { Eye, EyeOff, LayoutGrid, List, Play } from 'lucide-react';
 import { objectBodyFill, textStyle } from './canvas-object-style';
-import { frameAppearance } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox } from '../server/frame-appearance.mjs';
 import type { BoardObject } from './model';
 import { outlineObjectKinds, type OutlineObjectKind } from '../server/outline-step-kinds.mjs';
 import { readableText } from './object-text';
@@ -81,8 +81,9 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
   const angle = rotation * Math.PI / 180;
   const horizontal = Math.abs(Math.cos(angle));
   const vertical = Math.abs(Math.sin(angle));
-  const width = Math.max(1, note.w);
-  const height = Math.max(1, note.h);
+  const { x: left, y: top, w, h } = note.type === 'frame' ? frameBox(note) : note;
+  const width = Math.max(1, w);
+  const height = Math.max(1, h);
   const scale = Math.min(widthLimit / (width * horizontal + height * vertical), 86 / (width * vertical + height * horizontal));
   if (note.type === 'frame') {
     const { fill, stroke, strokeWidth, linePattern } = frameAppearance(note);
@@ -92,8 +93,8 @@ function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardOb
     }}>
       <svg viewBox={`0 0 ${width} ${height}`} width="100%" height="100%">
         {members?.map(member => {
-          const x = member.x - note.x;
-          const y = member.y - note.y;
+          const x = member.x - left;
+          const y = member.y - top;
           const angle = member.rotationActive ? member.rotation ?? 0 : 0;
           const rounded = member.type === 'ellipse' || member.shape === 'ellipse';
           return <rect key={member.id} x={x} y={y} width={member.w} height={member.h}
