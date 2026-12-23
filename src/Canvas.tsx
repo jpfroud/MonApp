@@ -52,6 +52,7 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import type { PageIcon } from './icon-library/pdf-icons';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
@@ -2332,11 +2333,34 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 }
 
 /** Finesse et fond d’une image : pixels par unité au plus, couleur unie ou `null` pour la transparence, encre des textes sur un fond sombre. */
-export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string };
+export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string;
+  /** Rend à part les icônes que rien ne recouvre, pour un format qui sait les tracer. */
+  iconsApart?: boolean };
+
+/** Au-delà, les icônes suivantes restent dans l’image de la page. */
+const mostIconsApart = 1_000;
+
+function iconsApart(scene: readonly BoardObject[], indexed: Map<string, BoardObject>) {
+  const ordered = orderObjects([...scene]);
+  const apart = new Map<string, PageIcon>();
+  for (const [index, object] of ordered.entries()) {
+    const { id, x, y, w, h } = object;
+    const icon = object.type === 'image' && w > 0 && h > 0 && apart.size < mostIconsApart ? placedIcon(object.url) : undefined;
+    // Une légende, un fond, un contour ou une transparence se dessine avec l’icône, dans l’image.
+    if (!icon || (object.opacity ?? 1) < 1 || object.text?.trim() || object.fill && !/^#[\da-f]{6}00$/iu.test(object.fill)
+      || object.stroke && object.strokeWidth !== 0) continue;
+    const outline = rotatedShapeBounds(object);
+    const zone = { x: outline.x - 24, y: outline.y - 24, width: outline.w + 48, height: outline.h + 48 };
+    if (ordered.slice(index + 1).some(other => other.opacity !== 0 && rasterObjectVisible(other, zone, indexed))) continue;
+    const side = Math.min(w, h);
+    apart.set(id, { id, d: icon.tracing.d, color: icon.color, x: x + (w - side) / 2, y: y + (h - side) / 2, side, angle: shapeRotationDegrees(object) });
+  }
+  return apart;
+}
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink }: BoardImageLook = {}) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, iconsApart: separate }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -2375,14 +2399,16 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.clip();
   }
   const areas = paintedAreas(referenceScene);
+  const apart = separate ? iconsApart(scene, indexed) : undefined;
   for (const object of orderObjects(visible)) {
+    if (apart?.has(object.id)) continue;
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
   canvas.width = canvas.height = 0;
   if (image?.type !== type) throw new Error('L’export d’image a échoué.');
-  return { image, width, height };
+  return { image, width, height, ...(apart?.size && { icons: visible.flatMap(({ id }) => apart.get(id) ?? []) }) };
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
@@ -2393,7 +2419,7 @@ export async function renderBoardImage(objects: BoardObject[], formats?: Readonl
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number }> {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number; icons?: readonly PageIcon[] }> {
   return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look);
 }
 

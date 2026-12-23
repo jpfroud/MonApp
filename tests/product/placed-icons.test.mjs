@@ -9,7 +9,9 @@ import { iconDrawing } from '../../server/icons/png.mjs';
 import { pictogramIdsByMask } from '../../server/pictogram-masks.mjs';
 import { drawingFingerprint, firstIcons } from '../../src/icon-library/first-icons.ts';
 import { loadPlacedIcons, placedIcon, placedIconMarkup, sharpSource } from '../../src/icon-library/placed-icons.ts';
+import { drawPdfIcons, iconSteps } from '../../src/icon-library/pdf-icons.ts';
 import { recognizeIcon, sameDrawing } from '../../src/icon-library/recognize-icon.ts';
+import { renderBoardPdf } from '../../src/board-pdf.ts';
 import { firstIcon, firstIds, libraryIcon } from '../support/icons.mjs';
 
 const drawingOf = url => url.slice(drawingOffset);
@@ -110,4 +112,29 @@ test('sans réponse, l’image reste, puis un export redemande le tracé', async
     await loadPlacedIcons([image(url)]);
     assert.ok(placedIcon(url));
   });
+});
+
+test('le PDF suit chaque tracé de la bibliothèque, au pixel près', () => {
+  for (const [id, path] of iconPaths) {
+    const absolute = iconSteps(path).map(([kind, ...values]) => kind + values.map(value => value.toFixed(2)).join(' ')).join('');
+    assert.deepEqual(iconRows(absolute), iconRows(path), id);
+  }
+  for (const wrong of ['M0', 'A1 2 3', 'zz', 'zM0 0z1']) assert.throws(() => iconSteps(wrong), /illisible/u, wrong);
+});
+
+test('une icône se trace sur la page du PDF, tournée autour de son centre et à la bonne échelle', () => {
+  const calls = [];
+  const pdf = new Proxy({}, { get: (_, name) => (...values) => { calls.push([name, ...values.map(value => typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value)]); } });
+  drawPdfIcons(pdf, [{ id: 'a', d: 'M12 0h12', color: '#243e52', x: 100, y: 200, side: 48, angle: 90 }], { x: 40, y: 80 }, .5);
+  assert.deepEqual(calls, [['setLineWidth', 2], ['setLineCap', 'round'], ['setLineJoin', 'round'], ['setDrawColor', '#243e52'],
+    ['moveTo', 54, 72], ['lineTo', 54, 84], ['stroke']]);
+});
+
+test('le PDF exporté trace l’icône devant l’image de la page', async () => {
+  const jpeg = new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 5, 0, 8, 1, 1, 0x11, 0, 0xff, 0xd9])], { type: 'image/jpeg' });
+  const pdf = await renderBoardPdf([], { x: 0, y: 0, w: 480, h: 300 }, async () => ({ image: jpeg, width: 8, height: 5,
+    icons: [{ id: 'a', d: 'M0 0L24 24', color: '#243e52', x: 0, y: 0, side: 240, angle: 0 }] }));
+  const text = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
+  assert.match(text, /\bDo\b[^]*\bS\b/u, 'le tracé passe devant l’image de la page');
+  assert.equal(text.match(/^S$/gmu)?.length, 1);
 });
