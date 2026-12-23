@@ -68,6 +68,13 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
   // Un rang visé ne se rejoue pas si les colonnes ont changé entre-temps.
   const same = (next: (table: BoardObject) => TableContentChange | string) => edit((current, now) =>
     JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? next(current) : 'Le tableau vient de changer. Réessayez.');
+  // La frappe qui suit le choix va dans le tableau : première tâche à écrire, ou première colonne à nommer.
+  async function begin(start: TableStart) {
+    select(table.id);
+    await control?.edit(table.id, (current, now) => startDynamicTable(current, now, start));
+    const cell = { row: start === 'skip' || start === 'blank' ? 0 : 1, column: 0 };
+    control?.change({ id: table.id, anchor: cell, focus: cell, chosen: true });
+  }
   const stuck = (column: number) => ({ transform: `translate(${column < frozen.columns ? 'var(--stuck-x, 0px)' : '0px'}, ${frozen.rows ? 'var(--stuck-y, 0px)' : '0px'})` });
   const title = dynamic.name || 'Tableau';
   const selection = control?.selection?.id === table.id && !lanes ? control.selection : undefined;
@@ -111,7 +118,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
         onClick={event => { control?.change(null); menu(table.id, event.currentTarget); }}><Ellipsis aria-hidden="true"/></button>}
     </div>
 
-    {dynamic.asking && control ? <StartQuestion choose={start => { select(table.id); edit((current, now) => startDynamicTable(current, now, start)); }}/>
+    {dynamic.asking && control ? <StartQuestion choose={start => { void begin(start); }}/>
       : lanes ? <TableLanes text={table.text} rows={rows} style={style} group={group} editable={Boolean(control)} scale={zoom} tab={tab}
         move={(row, value, seen) => { select(table.id); edit((_, now, fields) => chooseValue(now, seen, { row, column: group }, value, undefined, fields)); }}
         add={value => {

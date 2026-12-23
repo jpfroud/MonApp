@@ -227,3 +227,21 @@ test('Annuler, sans avoir rien écrit, retire la zone ou la note à peine posée
   await expect(title(page)).not.toHaveValue('Idée');
   await expect.poll(async () => (await texts()).length).toBe(1);
 });
+
+test('Tableau dynamique : la frappe suit le choix de départ, dans la première tâche ou la première colonne', async ({ page }) => {
+  const { texts } = await open(page);
+  const cells = async () => (await texts()).map(text => JSON.parse(text.slice(text.indexOf('\n'))));
+  for (const [choice, row] of [['Suivre des tâches', 1], ['Partir de zéro', 0]]) {
+    await button(page, 'Tableaux et zones').click();
+    await panel(page).getByRole('button', { name: /^Tableau dynamique/ }).click();
+    await page.getByRole('group', { name: 'Commencer le tableau', exact: true }).getByRole('button', { name: new RegExp(`^${choice}`) }).click();
+    await expect(cell(page)).toBeFocused();
+    // « b », « t » et « n » sont aussi des raccourcis d’outil.
+    await page.keyboard.type('bilan net');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await cells()).at(-1)[row][0]).toBe('bilan net');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+  }
+});

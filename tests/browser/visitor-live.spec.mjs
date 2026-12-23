@@ -220,7 +220,7 @@ test('everyone sees a guest’s gesture where it lands, and a read-only guest ca
     expect(writes).toEqual([]);
     expect((await board.scene()).revision).toBe(before.revision);
 
-    // En lecture seule aussi, un déplacement arrive en direct, sans relire le tableau ; une suppression coûte une lecture.
+    // En lecture seule aussi, un déplacement et une suppression arrivent en direct, sans relire le tableau.
     const member = await board.member();
     await expect.poll(() => reads).toBe(2);
     await member.write(box.id, { x: -500, y: -80 });
@@ -228,7 +228,7 @@ test('everyone sees a guest’s gesture where it lands, and a read-only guest ca
     expect(reads).toBe(2);
     await member.erase(distant.id);
     await expect.poll(() => looks.painted(-286, 174)).toBe(empty);
-    expect(reads).toBe(3);
+    expect(reads).toBe(2);
 
     // Retirer le lien ferme la page aussitôt.
     expect((await board.revoke(reading.id)).status()).toBe(200);

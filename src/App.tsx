@@ -225,7 +225,7 @@ import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { useTimerInUse, workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
-import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice } from './board-files';
+import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice, wideImage } from './board-files';
 import { localImageAccept, localImageType, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
@@ -273,6 +273,7 @@ import type { BoardClassification, ClassificationLabel } from './board-classific
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
+import { fitsShapeText } from './shape-text-size.ts';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { accountSections, type AccountSection } from './account/account-place';
@@ -334,11 +335,11 @@ import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyC
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { clipboardCode, clipboardImages, clipboardTags, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
-import { largestImage } from './board-export/largest-image';
+import { fullPictureSides, largestImage } from './board-export/largest-image';
 import ExportAreaPicker from './board-export/ExportAreaPicker';
 import ExportDialog from './board-export/ExportDialog';
 import type { BoardImageLook } from './Canvas';
-import { imageSizes, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
+import { imageSize, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { connectorCells, followedCells } from './connector-cells';
@@ -2352,7 +2353,8 @@ type StickyInformation = { revision: number; note: { id: string; type: 'sticky' 
 type NativeObjectInformation = { scope: 'native-object-information-v1'; revision: number; object: { id: string; type: NativeInformationType; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
 type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController };
-type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null };
+type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null;
+  /** Dessin gardé plus grand que ce que le serveur sait recadrer en conservant l’original. */ wide?: true };
 type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
@@ -2708,7 +2710,7 @@ interface SyncState {
   pasteChanges: boolean;
   strokeCuts: boolean;
   objectHolds: boolean;
-  turnBatches: boolean;
+  turnBatches: boolean; scaleBatches: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -3926,7 +3928,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   };
   const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
   for (const key of Object.keys(operation.patch) as Array<keyof BoardObject & keyof typeof patch>) {
-    if (key === 'fontSize' && previous.type === 'sticky') {
+    if (key === 'fontSize' && (previous.type === 'sticky' || fitsShapeText({ ...previous, fontSize: undefined }))) {
       patch.fontSize = previous.fontSize ?? null;
       continue;
     }
@@ -5001,7 +5003,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false, handRoutes: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, objectHolds: false, turnBatches: false, scaleBatches: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
@@ -6671,7 +6673,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.pasteChanges = false;
         state.strokeCuts = false;
         state.objectHolds = false;
-        state.turnBatches = false;
+        state.turnBatches = false; state.scaleBatches = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -7086,7 +7088,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectHolds = data.objectHolds === true;
             // Un effacement de vote a pu passer pendant la coupure.
             votingChanged.current?.();
-            state.turnBatches = data.turnBatches === true;
+            state.turnBatches = data.turnBatches === true; state.scaleBatches = data.scaleBatches === true;
             if (!state.pasteChanges) {
               setUndoHistory(entries => withoutLostForms(entries, 'undo'));
               setRedoHistory(entries => withoutLostForms(entries, 'redo'));
@@ -15108,7 +15110,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function exportImage(subject = wholeBoard(), size: ImageSize = 'normal', fill: ImageFill = 'white') {
     setMenu(false);
-    const { side, scale } = imageSizes[size];
+    const { side, scale } = imageSize(size);
     if (size === 'high' && exporting) return;
     const high = size === 'high' ? beginPictureExport('Préparation de l’image') : undefined;
     try {
@@ -15122,7 +15124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return canvasModule.renderBoardImage(subject.objects, scene.richTextFormats, objects, subject.area,
           output.textBackgroundsFor(subject.objects, subject.area), tagColors, { scale, ...exportLook(fill), lanes: canvasPlacement.current?.shownLanes() }, maxSide);
       };
-      const image = await (high ? largestImage(render) : render(side));
+      const image = await (high ? largestImage(render, fullPictureSides()) : render(side));
       high?.signal.throwIfAborted();
       output.download(image, 'png');
       if (drawn < side) setNotice(`Ce navigateur manque de mémoire : l’image est réduite à ${drawn.toLocaleString('fr')} pixels de côté.`);
@@ -18838,6 +18840,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setImageCropError('');
     setDialog('image-crop');
     try {
+      const wide = await wideImage(object.url);
+      if (!currentCropTarget(target)) return;
+      if (wide) { setImageCropSource({ originalUrl: object.url, ...wide, crop: { left: 0, top: 0, width: wide.pixelWidth, height: wide.pixelHeight }, proof: '', version: null, wide: true }); return; }
       const source = await request<ImageCropSource>(imageCropPath(object.id), 'GET', undefined,
         AbortSignal.any([target.controller.signal, AbortSignal.timeout(8_000)]), imageCropHeaders(lease));
       if (!currentCropTarget(target)) return;
@@ -18858,6 +18863,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const outputUrl = await encodeImageCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
     if (!currentCropTarget(target) || sync.pendingByObject.has(target.object.id) || sync.objects.get(target.object.id) !== target.object) {
       throw new Error('L’image a changé pendant le recadrage.');
+    }
+    if (source.wide) {
+      // Le registre des originaux s’arrête à 1 400 pixels : l’image recadrée remplace l’autre, et l’annulation la rend.
+      const { x, y, w, h } = target.object;
+      enqueue(newOperation({ kind: 'update', objectId: target.object.id, patch: { url: outputUrl,
+        x: x + w * crop.left / source.pixelWidth, y: y + h * crop.top / source.pixelHeight, w: w * crop.width / source.pixelWidth, h: h * crop.height / source.pixelHeight },
+        expectedFrameLayout: frameLayoutGuard(target.object) }));
+      return;
     }
     const order = ++sync.historyOrder;
     const receipt = await writeImageCrop(target.lease, target.object.id, { proof: source.proof, crop, outputUrl },
@@ -19221,7 +19234,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
+        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, lineRoute: 'curve' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
@@ -20984,7 +20997,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           areaGrids={sync.areaGrids}
           gridOthers={sync.gridAreaOthers}
           areaLockedContent={sync.areaLockedContent}
-          tableContents={sync.tableContents}
+          scaleBatches={sync.scaleBatches} tableContents={sync.tableContents}
           gridAreaControls={gridAreaAvailable && scene.observedRevision !== undefined
             ? { observedRevision: scene.observedRevision, edit: editGridArea, busy: gridAreaSettling,
               createNote: sync.gridAreaNoteCreation, roundNotes: sync.gridAreaRoundNotes, noteAppearance: sync.gridAreaNoteAppearance } : undefined}

@@ -208,7 +208,7 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
   const id = await makeBoard(page, 'Espace de revue');
   await page.locator('#share-board').click();
   const shareDialog = page.getByRole('dialog', { name: /^Partager « /u });
-  await sharingView(shareDialog, 'advanced');
+  await sharingView(shareDialog, 'invitations');
   await shareDialog.getByLabel('Rôle de l’invitation').selectOption('viewer');
   await shareDialog.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
   const output = page.getByTestId('invite-link-output');

@@ -247,7 +247,8 @@ test('a reader keeps the board through an outage and a busy server, then catches
       response.end('{"code":"rate_limited"}');
       return true;
     };
-    await owner.create(note('', 300, -80, { color: '#cbdcfa' }));
+    // Une étiquette demande de relire le tableau ; les autres créations arrivent en direct.
+    await owner.create(note('', 300, -80, { color: '#cbdcfa', tags: ['Suivi'] }));
     await expect(waiting).toBeVisible();
     await expect(canvas).toBeVisible();
     expect(await stage.painted(-66, -66)).toBe('#fff1a5');
