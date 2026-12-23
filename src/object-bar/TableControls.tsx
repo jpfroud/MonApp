@@ -1,22 +1,17 @@
 import { useState } from 'react';
-import { Columns3, TableCellsMerge, TableCellsSplit } from 'lucide-react';
+import { Columns3, Scaling, TableCellsMerge, TableCellsSplit } from 'lucide-react';
 import { canonicalFillColor } from '../canvas-object-style';
 import type { BoardObject } from '../model';
-import { tableColumnLimit, tableRowLimit } from '../table';
 import type { TableCellSelection } from '../table-cells/table-cells-model';
-import { commonFill, fillCells, insertIndex, layoutTable, mergeCells, keepMergedContent, mergedRows, rangesMeet, removeIndex, reorderTableStyle, splitCells, tableRange,
-  type TableOrder, type TableRange, type TableStyle } from '../table-style';
-import type { TableRows } from '../table';
+import { insertTableLine, removeTableLines, tableAxisFull, type TableAxis, type TableContentChange } from '../table-structure';
+import { commonFill, fillCells, layoutTable, mergeCells, mergedRows, rangesMeet, splitCells, tableRange, type TableRange } from '../table-style';
 import ColorControl from './ColorControl';
 import { transparentColor } from './ColorPanel';
 import { WidthControl } from './LineControls';
 import { BarAction, BarGroup, BarMenu, type BarChoice } from './ObjectBar';
 
-export interface TableContentChange { rows?: TableRows; style?: TableStyle; order?: TableOrder }
-
 const scopes = [['cells', 'Cellules'], ['row', 'Ligne'], ['column', 'Colonne'], ['table', 'Tableau']] as const;
 type Scope = typeof scopes[number][0];
-const identity = (length: number) => Array.from({ length }, (_, index) => index);
 
 /** Bordures, fonds, fusion, lignes et colonnes d’un tableau. */
 export default function TableControls({ table, selection, busy, update, change }: {
@@ -47,25 +42,20 @@ export default function TableControls({ table, selection, busy, update, change }
     } else change({ style: next });
   }
 
-  function reorder(order: TableOrder) {
-    const kept = keepMergedContent(rows, style, order);
-    change({ order, style: reorderTableStyle(kept.style, order),
-      rows: order.rows.map(from => order.columns.map(source => from === null || source === null ? '' : kept.rows[from][source])) });
-  }
-  const changeRows = (order: (number | null)[]) => reorder({ rows: order, columns: identity(whole.columns) });
-  const changeColumns = (order: (number | null)[]) => reorder({ rows: identity(whole.rows), columns: order });
+  const insert = (axis: TableAxis, index: number) => change(insertTableLine(table, axis, index));
+  const remove = (axis: TableAxis, index: number) => change(removeTableLines(table, axis, index));
   const last = range ?? { row: whole.rows - 1, column: whole.columns - 1, rows: 1, columns: 1 };
-  const full = whole.rows >= tableRowLimit, wide = whole.columns >= tableColumnLimit;
+  const full = tableAxisFull(table, 'row'), wide = tableAxisFull(table, 'column');
   const structure: BarChoice[] = [
-    ...(range ? [{ label: 'Insérer une ligne au-dessus', group: 'Lignes', disabled: full, run: () => changeRows(insertIndex(whole.rows, last.row)) }] : []),
-    { label: range ? 'Insérer une ligne au-dessous' : 'Ajouter une ligne', group: 'Lignes', disabled: full, run: () => changeRows(insertIndex(whole.rows, last.row + last.rows)) },
+    ...(range ? [{ label: 'Insérer une ligne au-dessus', group: 'Lignes', disabled: full, run: () => insert('row', last.row) }] : []),
+    { label: range ? 'Insérer une ligne au-dessous' : 'Ajouter une ligne', group: 'Lignes', disabled: full, run: () => insert('row', last.row + last.rows) },
     ...(range ? [{ label: 'Supprimer la ligne', group: 'Lignes', disabled: whole.rows <= last.rows || last.rows > 1,
-      run: () => changeRows(removeIndex(whole.rows, last.row)) }] : []),
-    ...(range ? [{ label: 'Insérer une colonne à gauche', group: 'Colonnes', disabled: wide, run: () => changeColumns(insertIndex(whole.columns, last.column)) }] : []),
+      run: () => remove('row', last.row) }] : []),
+    ...(range ? [{ label: 'Insérer une colonne à gauche', group: 'Colonnes', disabled: wide, run: () => insert('column', last.column) }] : []),
     { label: range ? 'Insérer une colonne à droite' : 'Ajouter une colonne', group: 'Colonnes', disabled: wide,
-      run: () => changeColumns(insertIndex(whole.columns, last.column + last.columns)) },
+      run: () => insert('column', last.column + last.columns) },
     ...(range ? [{ label: 'Supprimer la colonne', group: 'Colonnes', disabled: whole.columns <= last.columns || last.columns > 1,
-      run: () => changeColumns(removeIndex(whole.columns, last.column)) }] : []),
+      run: () => remove('column', last.column) }] : []),
   ];
 
   return <>
@@ -85,6 +75,8 @@ export default function TableControls({ table, selection, busy, update, change }
       {range && merged && <BarAction label="Défusionner les cellules" busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}
         run={() => change({ style: splitCells(style, range) })}/>}
       <BarMenu id="table-structure" label="Lignes et colonnes" icon={<Columns3 size={17} aria-hidden="true"/>} chevron busy={busy} choices={structure}/>
+      <BarAction label="Taille automatique" pressed={!style.fixed} busy={busy} icon={<Scaling size={17} aria-hidden="true"/>}
+        run={() => { const { fixed, ...free } = style; change(fixed ? { style: free, fit: true } : { style: { ...style, fixed: true } }); }}/>
     </BarGroup>
   </>;
 }

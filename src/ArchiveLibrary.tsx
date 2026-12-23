@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from './model';
 
-type ArchivedBoard = { id: string; name: string; archivedAt: string; /** Salon où il reviendra ; absent, il revient pour son propriétaire seul. */ space?: { id: string; name: string } };
+export type ArchivedBoard = { id: string; name: string; archivedAt: string; /** Salon où il reviendra ; absent, il revient pour son propriétaire seul. */ space?: { id: string; name: string } };
 type ArchivePage = { boards: ArchivedBoard[]; nextCursor: string | null };
 const shortDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
 
@@ -74,12 +74,13 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
     {page?.boards.length === 0 && <p className="dialog-subtitle">Aucun tableau récupérable.</p>}
     {!!page?.boards.length && <ul className="archive-library-list" aria-label="Tableaux récupérables">{page.boards.map(board => <li key={board.id}>
       <span><strong>{board.name}</strong><small>Archivé le <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time>{board.space && ` · ${board.space.name}`}</small></span>
+      <div><button type="button" className="text-button" aria-label={`Ouvrir ${board.name} en lecture seule`} disabled={busy} onClick={() => openBoard(board.id)}>Ouvrir</button>
       <button type="button" className="text-button" aria-label={`Sélectionner ${board.name} pour restauration`} disabled={busy || picked !== null}
-        onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>Restaurer</button>
+        onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>Restaurer</button></div>
     </li>)}</ul>}
     {picked && <form className="archive-library-confirm" onSubmit={restore}>
-      <p>{picked.space ? `Remettre « ${picked.name} » dans le salon « ${picked.space.name} » ? Les membres du salon y auront accès. Les autres personnes invitées ne reviennent pas.`
-        : `Récupérer « ${picked.name} » comme tableau privé, hors de tout salon ? Vous pourrez ensuite choisir avec qui le partager.`}</p>
+      <p>{picked.space ? `Remettre « ${picked.name} » dans le salon « ${picked.space.name} » ? Les membres du salon y auront accès. Les autres personnes invitées ne reviennent pas.`
+        : `Récupérer « ${picked.name} » comme tableau privé, hors de tout salon ? Vous pourrez ensuite choisir avec qui le partager.`}</p>
       <div className="button-row">
         <button ref={cancel} className="button button-secondary" type="button" disabled={restoring} onClick={() => { setPicked(null); setReturnFocus(true); setError(''); }}>Annuler</button>
         <button className="button button-primary" type="submit" disabled={restoring}>{restoring ? 'Restauration…' : picked.space ? 'Restaurer dans le salon' : 'Restaurer en privé'}</button>

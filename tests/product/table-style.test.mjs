@@ -16,6 +16,8 @@ const hook = registerHooks({
   },
 });
 const style = await import('../../src/table-style.ts');
+const { settleTable, tableSizes, heldBox } = await import('../../src/table-size.ts');
+const { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } = await import('../../src/table-structure.ts');
 hook.deregister();
 
 const { axisOrder, cellKey, commonFill, emptyTableStyle, fillCells, followCell, insertIndex, keepMergedContent, layoutTable, mergeCells, mergedRows, neighbourCell, nextCell,
@@ -122,4 +124,58 @@ test('the server stores cell style beside the text and hands it back after a res
   const stored = data.objects.find(entry => entry.id === object.id);
   assert.deepEqual(stored.points, points);
   assert.equal(stored.text, next);
+});
+
+const applied = (object, settled) => ({ ...object, ...settled.box, ...(settled.rows && { text: text(settled.rows) }), ...(settled.style && { points: writeTableStyle(settled.style) }) });
+// Dix unités par signe : les tailles attendues se calculent de tête.
+const measure = (font, value) => Array.from(value).length * 10;
+
+test('sizes survive storage, follow their line, and an older version ignores them', () => {
+  const object = table([['a', 'b', 'c'], ['', '', '']]);
+  const wide = applied(object, settleTable(object, { sizes: { columns: [160, 100, 100], rows: [100, 40] } }, measure));
+  assert.deepEqual(boardObjectInput(wide).points, wide.points);
+  assert.deepEqual([wide.w, wide.h], [360, 140]);
+  assert.deepEqual(tableSizes(wide), { columns: [160, 100, 100], rows: [100, 40] });
+  assert.deepEqual([readTableStyle(wide.points).fills.size, readTableStyle(wide.points).merges.length], [0, 0]);
+  assert.ok(wide.points.every(({ x }) => Math.floor(x / 256 / 100) >= 24), 'une version plus ancienne lit une adresse hors de la grille');
+  const moved = applied(wide, settleTable(wide, moveTableLine(wide, 'column', 0, 3), measure));
+  assert.deepEqual(tableSizes(moved).columns, [100, 100, 160]);
+  const inserted = applied(wide, settleTable(wide, insertTableLine(wide, 'column', 1), measure));
+  assert.deepEqual(tableSizes(inserted).columns, [160, 160, 100, 100], 'une colonne neuve prend la taille de sa voisine');
+  assert.equal(inserted.w, 520);
+  const removed = applied(wide, settleTable(wide, removeTableLines(wide, 'column', 0), measure));
+  assert.equal(removed.w, 200);
+  assert.deepEqual(removed.points, [{ x: 9100 * 256 + 1, y: 100 }, { x: 9101 * 256 + 1, y: 40 }], 'des colonnes redevenues égales ne retiennent rien');
+});
+
+test('a cell grows with its text and shrinks back, unless its size is fixed', () => {
+  const object = { ...table([['a', 'b'], ['c', 'd']]), h: 160 };
+  const long = [['a', 'b'], ['c', 'un\ndeux\ntrois\nquatre\ncinq']];
+  const grown = applied(object, settleTable(object, { rows: long }, measure));
+  assert.deepEqual(tableSizes(grown), { columns: [150, 150], rows: [80, 118] });
+  assert.equal(applied(grown, settleTable(grown, { rows: [['a', 'b'], ['c', 'd']] }, measure)).h, 160);
+  const word = applied(object, settleTable(object, { rows: [['a', 'b'], ['c', 'anticonstitutionnellement']] }, measure));
+  assert.deepEqual(tableSizes(word).columns, [150, 267]);
+  const fixed = applied(object, settleTable(object, { style: { ...emptyTableStyle, fixed: true } }, measure));
+  assert.equal(fixed.h, 160);
+  assert.deepEqual(settleTable(fixed, { rows: long }, measure), { rows: long });
+  assert.deepEqual(settleTable(object, { rows: [['a', 'x'], ['c', 'd']] }, measure), { rows: [['a', 'x'], ['c', 'd']] }, 'rien à agrandir, rien à écrire');
+});
+
+test('resizing keeps the opposite side in place, even on a turned table', () => {
+  assert.deepEqual(heldBox(table([['a']]), 400, 200, { right: true }), { x: -100, y: 0, w: 400, h: 200 });
+  const turned = { ...table([['a']]), rotation: 90, rotationActive: true };
+  const { x, y } = heldBox(turned, 400, 200);
+  // Coin haut gauche tourné : (centre + demi-hauteur, centre − demi-largeur).
+  assert.deepEqual([Math.round(x + 200 + 100), Math.round(y + 100 - 200)], [150 + 100, 100 - 150]);
+});
+
+test('a duplicated line brings its text, its fills and its own merge, without merging with the original', () => {
+  const style = mergeCells(fillCells(emptyTableStyle, range(1, 2), '#ff0000'), range(1, 0, 1, 2));
+  const object = table([['A', 'B', 'C'], ['x', '', 'z'], ['1', '2', '3']], style);
+  const change = duplicateTableLine(object, 'row', 1);
+  assert.deepEqual(change.rows.map(row => row.join('|')), ['A|B|C', 'x||z', 'x||z', '1|2|3']);
+  assert.equal(change.style.fills.get('2:2'), '#ff0000');
+  assert.deepEqual(change.style.merges, [range(1, 0, 1, 2), range(2, 0, 1, 2)]);
+  assert.equal(moveTableLine(object, 'row', 1, 2), undefined, 'lâchée à sa place, une ligne ne bouge pas');
 });

@@ -14,11 +14,12 @@ export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   </div>;
 }
 
-export default function HomeSidebar({ create, view, room, rooms, counts, organizations, organizationId, chooseOrganization, createOrganization, invite, go, openRoom, canDrop, drop, openArchives }: {
+export default function HomeSidebar({ create, view, room, rooms, counts, organizations, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives }: {
   create: ReactNode; view: HomeView; room?: Room; rooms: readonly Room[] | null; counts: { favorites: number; boards: number };
   organizations: readonly Organization[] | null; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
   /** Ouvre l’invitation dans un espace dont ce compte est propriétaire. */
   invite: (organization: Organization, trigger: HTMLButtonElement) => void;
+  leave: (organization: Organization, trigger: HTMLButtonElement) => void;
   go: (view: HomeView, change?: { organizationId: string }) => void; openRoom: (room: Room) => void;
   /** Une tuile de tableau glissée peut être déposée sur ce salon. */ canDrop: (room: Room) => boolean; drop: (room: Room) => void; openArchives: (trigger: HTMLButtonElement) => void;
 }) {
@@ -35,7 +36,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} organization={organization} choose={chooseOrganization} create={createOrganization}
-        invite={invite} manage={item => go('organization', { organizationId: item.id })}/>
+        invite={invite} leave={leave} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
         {entry('rooms', 'Salons', DoorOpen, rooms?.length)}

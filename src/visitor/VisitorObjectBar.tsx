@@ -197,7 +197,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const { selection: cells } = gestures.tableCells!;
     return <>
       <TextControls whole={label(table)} ink={canonicalFillColor(ink(table).foreground)}
-        size={<FontSizeControl label="Taille du texte" value={table.fontSize ?? 15} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}
+        size={<FontSizeControl label="Taille du texte" value={table.fontSize ?? 15} change={fontSize => { if (fontSize !== null) gestures.changeTable(table.id, () => ({ look: { fontSize } })); }}/>}
         align={<AlignControl value={textStyle(table).textAlign} change={textAlign => update({ textAlign })}/>}/>
       <TableControls table={table} selection={cells} busy={false} update={update} change={change => {
         gestures.changeTable(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points)

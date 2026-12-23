@@ -54,7 +54,7 @@ test('bulk table drafts target visible source rows and persist as one guarded, u
   try {
     const reader = await context.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Noa Édition groupée'), registerByApi(reader, 'Ari Lecture groupée')]);
-    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 300, text: originalText };
+    const object = { id: randomUUID(), type: 'table', x: 20, y: 65, w: 500, h: 420, text: originalText };
     const imported = await page.request.post('/api/boards/import', { data: { name: 'Suivi des lignes en lot', objects: [object] } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();
@@ -81,7 +81,8 @@ test('bulk table drafts target visible source rows and persist as one guarded, u
       const { revision, objects } = await response.json();
       return { revision, objects };
     }
-    const scene = (revision, text) => ({ revision, objects: [{ ...object, text }] });
+    // Une ligne de plus agrandit le tableau de sa hauteur.
+    const scene = (revision, text) => ({ revision, objects: [{ ...object, text, ...(text === finalText && { h: 490 }) }] });
     const [edit, readOnly] = await Promise.all([openGrid(page, board.id, object.id), openGrid(reader, board.id, object.id)]);
     await expectCells(edit, initial);
     await expect(readOnly.getByRole('checkbox')).toHaveCount(0);
@@ -139,7 +140,7 @@ test('bulk table drafts target visible source rows and persist as one guarded, u
     await expect(grid(readOnly).getByText(newValue, { exact: true })).toHaveCount(4);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: 'update', objectId: object.id, expectedText: originalText });
-    expect(sent[0].patch).toEqual({ text: finalText });
+    expect(sent[0].patch).toEqual({ text: finalText, h: 490 });
 
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(snapshot).toEqual(scene(2, originalText));
