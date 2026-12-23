@@ -69,7 +69,9 @@
 - **Règle commune avec le lot 42** : `createWritingVisibility` (`server/private-writing.mjs`), exposée par `store.writingVisibility`.
 - **Verrouiller la sélection** depuis Animer : troisième choix de la fenêtre, pour verrouiller comme pour déverrouiller.
 - **Relecture de sécurité des points 2 à 7** : deux fuites du vote corrigées. Coller une modification disait quels objets avaient des voix ; rejouer son vote après une suppression faisait monter « votent encore ».
-- **Relecture de sécurité du point 8** : rien de bloquant. Corrigés : tracé publié sans auteur qui gardait le zoom de sa main ; relecture coûteuse de tous les tracés ; dessin perdu quand l’animation retire l’outil ; redessiner sans l’outil ; identifiant supprimé réemployé ; tailles de post-it exactes ; quota compté en octets ; texte anonyme signé à la première correction. Ces corrections ont leurs essais, mais n’ont pas été relues.
+- **Relecture de sécurité du point 8** : rien de bloquant. Corrigés : tracé publié sans auteur qui gardait le zoom de sa main ; relecture coûteuse de tous les tracés ; dessin perdu quand l’animation retire l’outil ; redessiner sans l’outil ; identifiant supprimé réemployé ; tailles de post-it exactes ; quota compté en octets ; texte anonyme signé à la première correction. Ces corrections n’ont pas été relues.
+
+- **Contrôles** : après fusion, `pnpm check` ; suite produit 2 794 réussis, 0 échec, 64 ignorés ; neuf parcours sous Chromium (78 essais). Juste avant la dernière fusion : seize parcours sous Chromium (134 essais), et les quatre fichiers touchés sous Firefox et WebKit ; un échec WebKit sur 28, non reproduit en quinze reprises, attribué à la fenêtre d’explication encore ouverte, que l’essai attend désormais. Base relue par `21e63d8` avant les corrections de la relecture, qui ne changent pas le format. Vu à 1440 et 390 px.
 
 **Décisions prises en autonomie, point 8.**
 - La description de l’objet tient dans la colonne de texte existante, en signes invisibles : aucun changement de schéma. Écarté : une colonne nouvelle.
