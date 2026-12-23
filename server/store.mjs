@@ -134,8 +134,8 @@ import { createDocumentSuggestions, documentSuggestionsSchema } from './document
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
-import { tableWriteOf } from './area-batch.mjs';
-import { followsTable } from './table-followers.mjs';
+import { relinksOf, tableWriteOf } from './area-batch.mjs';
+import { followsTable, relinksTo } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
 import { changesMindMapLink, requireMindMapLink, settleMindMapLink } from './mind-map-link.mjs';
@@ -6202,6 +6202,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = statement.objectById.get(boardId, table.objectId);
       if (!row || row.deleted) throw missingObject();
       if (JSON.parse(row.payload).type !== 'table') throw invalid('Une action de zone modifie seulement la position, la taille et le rattachement.');
+    }
+    for (const { objectId, patch } of relinksOf(operations)) {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted) throw missingObject();
+      if (!relinksTo(JSON.parse(row.payload), patch, table?.objectId)) throw invalid('Une liaison ne change de cellule qu’avec le tableau où elle est attachée.');
     }
     let areas = 0, present = 0;
     for (const { kind, objectId } of operations) {

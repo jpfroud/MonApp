@@ -326,6 +326,7 @@ import type { BoardImageLook } from './Canvas';
 import { imageSizes, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { followedCells } from './connector-cells';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
@@ -2628,6 +2629,7 @@ interface SyncState {
   areaLockedContent: boolean;
   areaLockedPicks: boolean;
   tableContents: boolean;
+  connectorCells: boolean;
   pasteChanges: boolean;
   strokeCuts: boolean;
   turnBatches: boolean;
@@ -4913,7 +4915,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, areaLockedPicks: false, tableContents: false, connectorCells: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6521,6 +6523,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaLockedContent = false;
         state.areaLockedPicks = false;
         state.tableContents = false;
+        state.connectorCells = false;
         state.pasteChanges = false;
         state.strokeCuts = false;
         state.turnBatches = false;
@@ -6925,6 +6928,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaLockedContent = data.areaLockedContent === true;
             state.areaLockedPicks = data.areaLockedPicks === true;
             state.tableContents = data.tableContents === true;
+            state.connectorCells = data.connectorCells === true;
             state.pasteChanges = data.pasteChanges === true;
             state.strokeCuts = data.strokeCuts === true;
             state.turnBatches = data.turnBatches === true;
@@ -12840,7 +12844,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Objets posés sur ce tableau, quand le serveur sait les faire suivre dans le même envoi. */
   const tableUnits = (id: string) => sync.tableContents && areaGestures.current ? tableContents(currentAreaScene()).get(id) ?? [] : [];
 
-  /** Ce qui part avec un tableau dont les rangs changent : la nouvelle place de ses objets, et le retrait de ceux qu’on supprime avec leur ligne. */
+  /** Liaisons à renvoyer quand les rangs de ce tableau changent : chacune garde sa cellule, ou le tableau entier si elle disparaît. */
+  const cellConnectors = (id: string, change: SettledTable) => sync.connectorCells && sync.tableContents && areaGestures.current && change.order
+    ? [...currentAreaScene().objects.values()].flatMap(object => {
+      const points = followedCells(object, id, change.order);
+      return points ? [{ object, points }] : [];
+    }) : [];
+
+  /** Ce qui part avec un tableau dont les rangs changent : la nouvelle place de ses objets et de ses liaisons, et le retrait de ceux qu’on supprime avec leur ligne. */
   function tableFollowers(table: BoardObject, change: SettledTable, units: readonly AreaUnit[], contents?: RemovalChoice, arrived?: ReadonlySet<AreaUnit>) {
     const { places, removed, masked } = followCells(table, change, units, arrived);
     if (masked) return 'Déplacez d’abord les objets posés à cet endroit : ils ne peuvent pas être masqués avec les cellules.';
@@ -12848,18 +12859,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const leaving = new Set(removed.flatMap(unit => unit.objects.map(object => object.id)));
     // Un objet arrivé depuis la question n’a pas été vu : elle se repose.
     if (removal && (!contents || contents.kind === 'remove' && [...leaving].some(id => !contents.seen.has(id)))) return { ask: { ...removal, seen: leaving }, operations: [] };
-    const links = [...currentAreaScene().objects.values()].filter(object => !leaving.has(object.id) && object.fromId && object.toId && leaving.has(object.fromId) && leaving.has(object.toId));
-    const gone = contents?.kind === 'remove' ? [...removed.flatMap(unit => unit.objects), ...links] : [];
+    const orphans = [...currentAreaScene().objects.values()].filter(object => !leaving.has(object.id) && object.fromId && object.toId && leaving.has(object.fromId) && leaving.has(object.toId));
+    const gone = contents?.kind === 'remove' ? [...removed.flatMap(unit => unit.objects), ...orphans] : [];
     if (gone.some(object => object.locked)) return 'Déverrouillez les objets de cette partie du tableau avant de les supprimer avec elle.';
     if (gone.some(object => sync.richTextFormats.has(object.id) || object.type === 'table')) {
       return 'Supprimez d’abord les textes mis en forme et les tableaux posés à cet endroit, pour pouvoir annuler.';
     }
     for (const { id } of gone) places.delete(id);
-    if (places.size + gone.length >= areaMemberLimit) return `Ce tableau porte plus de ${areaMemberLimit - 1} objets : ses lignes et ses colonnes ne peuvent plus changer d’un seul geste.`;
+    const relinked = cellConnectors(table.id, change).filter(({ object }) => !gone.includes(object));
+    if (places.size + gone.length + relinked.length >= areaMemberLimit) return `Ce tableau porte plus de ${areaMemberLimit - 1} objets : ses lignes et ses colonnes ne peuvent plus changer d’un seul geste.`;
     const scene = currentAreaScene();
     const updates = areaUpdates(scene.objects, followedParents(scene, places), places);
     if (!updates.ok) return updates.error.message;
-    return { operations: [...updates.operations.map(newOperation), ...gone.reverse().map(object => newOperation({ kind: 'delete', objectId: object.id }))] };
+    const together = new Map(relinked.map(({ object, points }) => [object.id, points]));
+    const moved = updates.operations.map(operation => {
+      const points = together.get(operation.objectId);
+      together.delete(operation.objectId);
+      return points ? { ...operation, patch: { ...operation.patch, points } } : operation;
+    });
+    const links = relinked.flatMap(({ object: { id, x, y, frameParentId }, points }) => together.has(id)
+      ? [{ kind: 'update' as const, objectId: id, patch: { x, y, points }, expectedFrameLayout: { x, y, parentId: frameParentId ?? null } }] : []);
+    return { operations: [...[...moved, ...links].map(newOperation), ...gone.reverse().map(object => newOperation({ kind: 'delete', objectId: object.id }))] };
   }
 
   /** Post-it lâchés sur un tableau dynamique : chacun laisse son texte dans une ligne, dans l’ordre de lecture, et s’annule avec le geste. */
@@ -12975,7 +12995,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (fields && !sync.tableLookEdits) after = restyle;
       }
       if (!operation && !arrived.size) return action.done(true);
-      if (units.length || absorbed) {
+      if (units.length || absorbed || cellConnectors(id, change).length) {
         const followers = tableFollowers(table, change, units, contents, arrived);
         if (typeof followers === 'string') return refuse(followers);
         if (followers.ask) {
@@ -20387,7 +20407,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
-          tableCells={tableCells} dynamicTables={dynamicTables}
+          tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
           stickyReactionCounts={stickyReactionCounts}

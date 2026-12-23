@@ -102,6 +102,10 @@ Après un retour à cette image : le service démarre, le tableau s’ouvre et r
 
 Pendant la bascule, une page ouverte avant la mise à jour montre le même texte brut et ne peut ni l’écrire ni le mettre en couleur : elle demande de recharger. Essai : `node --test tests/product/large-tables.test.mjs`, qui relance les deux préversions publiées depuis l’historique Git.
 
+### Liaisons vers une cellule
+
+Une liaison peut viser une cellule. Cela tient dans deux points de plus, `points[4]` et `points[5]` (colonne et ligne à partir de 1, zéro pour l’objet entier) : ni DDL, ni option. Les images `63cd2828` et `e45dd7c` ouvrent le tableau, relient la liaison au bord du tableau entier et gardent ces deux points quand on déplace, écrit ou colore. Elles les perdent si on y déplace un bout de la liaison. Elles ne les corrigent pas quand on y ajoute, déplace ou retire une ligne : au retour de la version récente, la liaison vise alors la cellule qui a pris cette place. Rien n’est effacé et le démarrage n’est jamais bloqué. Essai : `node --test tests/product/connector-cells.test.mjs`.
+
 ### Étapes masquées du plan de présentation
 
 Le masquage d'une étape est un champ `hidden` ajouté à l'entrée du plan, dans le JSON existant, sans DDL ni option. L'image `856a63a` lit ces entrées et ignore le champ. Elle ne le conserve pas : la première modification du plan faite par un ancien réplica (ajout, déplacement, retrait) enlève tous les caches de ce tableau, et ses clients voient le contenu. Pendant une bascule progressive ou un retour arrière, ne pas compter sur une étape masquée et remettre les caches après coup. Le contenu des objets n'est jamais modifié. Un cache est un rideau d'animation, pas un droit d'accès : les membres et les visiteurs qui contribuent reçoivent le contenu. Un lien visiteur en lecture, une publication en direct et les vignettes de l'accueil en sont privés par le serveur ; un ancien réplica l'y remet. Masquer et révéler ajoutent les types `board.outline_step.hidden` et `board.outline_step.revealed` à l'audit : une ancienne console les affiche sous ce nom technique.
