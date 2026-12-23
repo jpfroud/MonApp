@@ -9,6 +9,9 @@
   background: var(--board-surface, #f7f8fc);
 }
 
+/* Le repère suit la vue du tableau : une unité CSS vaut une unité du canevas. */
+.canvas-world { position: absolute; z-index: 1; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+
 .monapp-canvas__surface {
   position: absolute;
   inset: 0;
@@ -528,6 +531,11 @@
 
 .monapp-minimap:active {
   cursor: grabbing;
+}
+
+/* Un volet occupe ce coin : la carte se range à côté de lui. */
+@media (min-width: 840px) {
+  .has-panel .monapp-minimap { right: calc(var(--board-side-panel-width) + 24px); }
 }
 
 .monapp-minimap:focus-visible {

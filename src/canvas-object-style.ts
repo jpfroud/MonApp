@@ -97,7 +97,10 @@ export function canonicalFillColor(value: string) {
   return `#${expanded.length === 8 && expanded.endsWith('ff') ? expanded.slice(0, 6) : expanded}`;
 }
 
-/** Ordre de peinture : les zones d’abord, celle du dessus après celle qui la contient, puis le reste par calque. */
+/**
+ * Ordre de peinture : les zones d’abord, celle du dessus après celle qui la contient, puis le reste par calque. Une grille n’a pas
+ * de zone parente : elle vient après toutes les zones libres, sans quoi celle qui l’entoure cacherait son bord et son titre.
+ */
 export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
   const parents = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object.frameParentId] as const] : []));
   const levels = new Map<string, number>();
@@ -111,6 +114,6 @@ export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] 
     return depth;
   }
   return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
-    || (a.type === 'frame' && b.type === 'frame' ? level(a.id) - level(b.id) : 0)
+    || (a.type === 'frame' && b.type === 'frame' ? Number(Boolean(a.gridArea)) - Number(Boolean(b.gridArea)) || level(a.id) - level(b.id) : 0)
     || (a.layer ?? 0) - (b.layer ?? 0));
 }

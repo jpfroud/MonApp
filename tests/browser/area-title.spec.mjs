@@ -74,5 +74,32 @@ for (const { name, viewport, width } of [
       await expect(field(page)).toHaveCount(0);
       await expect.poll(board.titles).toEqual(['Dehors', 'Idées']);
     });
+
+    test('des lignes collées au milieu d’un titre laissent le curseur derrière elles', async ({ page }) => {
+      const board = await titledBoard(page, width);
+      await board.select(board.zone);
+      await page.keyboard.press('Enter');
+      await field(page).fill('Phase Découvrir');
+      await field(page).evaluate(node => node.setSelectionRange(6, 6));
+      await page.keyboard.insertText('un\net ');
+      await expect(field(page)).toHaveValue('Phase un et Découvrir');
+      await page.keyboard.type('deux ');
+      await page.keyboard.press('Enter');
+      await expect.poll(board.titles).toEqual(['Idées', 'Phase un et deux Découvrir']);
+    });
   });
 }
+
+test.describe('le dessin', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('un titre enregistré sur plusieurs lignes se dessine comme sur une seule', async ({ page }) => {
+    // Un multiple du pas des points du fond, qui passent ainsi au même endroit derrière chaque titre.
+    const zones = ['Phase 1\n\nDécouvrir\n', '\nPhase 1 Découvrir', 'Phase 1 Découvrir', 'Phase 2 Découvrir'].map((text, index) => item('frame', text, index * 240 - 480, -96, 180, 120));
+    const board = await areaBoard(page, { objects: zones }, { x: 0, y: 0, zoom: 1 });
+    await expect.poll(async () => {
+      const [lines, blank, single, other] = await Promise.all(zones.map(({ x, y }) => board.pixels({ x, y: y - 36, w: 180, h: 32 })));
+      return [lines === single, blank === single, other === single];
+    }).toEqual([true, true, false]);
+  });
+});

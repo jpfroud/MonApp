@@ -649,8 +649,11 @@ test('ordered items keep three levels, continuation and counters after live conf
     await expect(field).toBeFocused();
     await field.press('Tab');
     await expect(field).toBeFocused();
+    // Pas de quatrième niveau : Tab le dit et laisse le curseur dans le texte.
     await field.press('Tab');
-    await expect(field).not.toBeFocused();
+    await expect(page.getByText('La liste accepte jusqu’à trois niveaux.')).toBeVisible();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(initial);
 
     await setCaret(field, initial.length);
     await field.press('Shift+Enter');

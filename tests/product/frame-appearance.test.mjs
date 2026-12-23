@@ -99,4 +99,8 @@ test('a frame title stays on one line, without the breaks typed, pasted or alrea
     ['\nNouveau', 'Nouveau'], ['Phase 1\nDécouvrir', 'Phase 1 Découvrir'], ['Phase 1 \n\n  Découvrir\n', 'Phase 1 Découvrir'], ['\n \n', '']]) {
     assert.equal(frameTitleText(saved), shown, JSON.stringify(saved));
   }
+  // Un titre enregistré plein de lignes vides ne fige pas la page qui l’ouvre.
+  const start = performance.now();
+  assert.equal(frameTitleText(`a${'\n'.repeat(8190)}b`), 'a b');
+  assert.ok(performance.now() - start < 500);
 });

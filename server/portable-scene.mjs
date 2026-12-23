@@ -9,6 +9,7 @@ import { validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { normalizeMindMapArchive } from './mind-map.mjs';
 import { validatePrototypeArchive } from './prototype-targets.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
+import { isTextBackgroundColor } from './text-background.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
 /**
@@ -18,7 +19,6 @@ import { invalid, RequestError, requireRecord } from './validation.mjs';
 export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 6 * 1024 * 1024 });
 
 const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds']);
-const backgroundColor = /^#[0-9a-f]{6}$/u;
 
 function textBackgroundList(value, objects) {
   const texts = new Set(objects.flatMap(({ id, type }) => type === 'text' ? [id] : []));
@@ -26,7 +26,7 @@ function textBackgroundList(value, objects) {
   return value.map(entry => {
     const { objectId, color, ...rest } = requireRecord(entry);
     // Chaque texte n’a qu’un fond.
-    if (Object.keys(rest).length || !texts.delete(objectId) || !backgroundColor.test(color)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
+    if (Object.keys(rest).length || !texts.delete(objectId) || !isTextBackgroundColor(color)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
     return { objectId, color };
   });
 }

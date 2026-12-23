@@ -302,6 +302,13 @@ export function presentationOutlinePanel(page) {
   return page.getByRole(page.viewportSize().width < 840 ? 'dialog' : 'complementary', { name: 'Plan de présentation', exact: true });
 }
 
+/** Présente, puis quitte le plein écran ouvert d’office : le navigateur y garde Échap pour lui. */
+export async function presentInWindow(page, from = page) {
+  await from.getByRole('button', { name: 'Présenter', exact: true }).click();
+  await page.getByRole('button', { name: 'Quitter le plein écran', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Plein écran', exact: true })).toBeVisible();
+}
+
 export async function openOutlineActions(plan, label, input = 'click') {
   const trigger = outlineActionsTrigger(plan, label);
   if (input === 'keyboard') await trigger.press('Enter');
@@ -332,7 +339,7 @@ export async function share(page, email, role) {
   const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
   await dialog.getByLabel('Adresse e-mail').fill(email);
   await dialog.locator('select[name="role"]').selectOption(role);
-  await dialog.getByRole('button', { name: 'Donner accès' }).click();
+  await dialog.getByRole('button', { name: 'Inviter', exact: true }).click();
   await expect(dialog.getByText(email)).toBeVisible();
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
@@ -372,7 +379,51 @@ export async function redoReady(view) {
 }
 
 export async function openBoardHistory(page) {
-  await (await openBoardMenu(page)).getByRole('button', { name: 'Historique', exact: true }).click();
+  await (await openBoardMenu(page)).getByRole('button', { name: 'Journal d’activité', exact: true }).click();
+}
+
+/** Historique plein écran des versions, depuis le menu du titre s’il n’est pas déjà ouvert. */
+export async function openVersionHistory(page) {
+  const history = page.getByRole('dialog', { name: 'Historique des versions', exact: true });
+  if (!await history.isVisible()) await (await openBoardMenu(page)).getByRole('button', { name: 'Historique des versions', exact: true }).click();
+  await expect(history.getByRole('slider', { name: 'Version affichée' })).toBeVisible();
+  await expect(history.getByText('Chargement des versions…')).toHaveCount(0);
+  return history;
+}
+
+/** Amène la frise sur une version : par son drapeau, ou en remontant le temps pour une version automatique. */
+export async function showVersion(page, name) {
+  const history = await openVersionHistory(page);
+  const flag = history.getByRole('button', { name: `Afficher la version ${name}`, exact: true });
+  const slider = history.getByRole('slider', { name: 'Version affichée' });
+  if (await flag.count()) await flag.click();
+  else while (!(await slider.getAttribute('aria-valuetext')).startsWith(`${name},`)) await history.getByRole('button', { name: 'Version précédente', exact: true }).click();
+  await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},`));
+  return history;
+}
+
+export const versionActions = (page, name) => page.getByRole('dialog', { name: 'Historique des versions', exact: true })
+  .getByRole('button', { name: `Actions pour la version ${name}`, exact: true });
+
+export async function chooseVersionAction(page, name, action) {
+  await showVersion(page, name);
+  await versionActions(page, name).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+/** Détails, comparaison et partage d’une version. */
+export async function openVersionDetails(page, name) {
+  await chooseVersionAction(page, name, 'Détails et partage de la version');
+  const details = page.getByRole('dialog', { name, exact: true });
+  await expect(details).toBeVisible();
+  return details;
+}
+
+/** Ferme l’historique et rend la main au tableau. */
+export async function closeVersionHistory(page) {
+  const history = page.getByRole('dialog', { name: 'Historique des versions', exact: true });
+  await history.getByRole('button', { name: 'Revenir au tableau', exact: true }).click();
+  await expect(history).toHaveCount(0);
 }
 
 /** Surface que les barres et le volet laissent visible, et son centre : c’est là que la vue cadre un objet. En pixels, depuis le coin du canevas. */
@@ -397,7 +448,9 @@ export async function freeAreaCenter(page) {
 export async function slowReceipts(page) {
   const late = [];
   let slow = false;
+  let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    live = socket;
     const server = socket.connectToServer();
     server.onMessage(wire => {
       if (slow) late.push(() => socket.send(wire));
@@ -405,7 +458,19 @@ export async function slowReceipts(page) {
     });
   });
   const confirm = () => late.splice(0).forEach(deliver => deliver());
-  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
+}
+
+/** Range des notes déjà créées dans une zone en grille. */
+export async function gridAreaByApi(page, boardId, noteIds, area) {
+  const path = `/api/boards/${boardId}`;
+  const { board, draftScope, revision, objects } = await (await page.request.get(path)).json();
+  const response = await page.request.post(`${path}/grid-areas`, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+    id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { ...area, noteIds } }],
+    notes: objects.filter(({ id }) => noteIds.includes(id)).map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+  } });
+  expect(response.status()).toBe(200);
 }
 
 /** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */

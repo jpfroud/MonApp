@@ -40,13 +40,25 @@ function pointAt(event: PointerEvent<HTMLDivElement>, canvas: HTMLCanvasElement)
   return { x: Math.min(bounds.width, Math.max(0, event.clientX - bounds.x)), y: Math.min(bounds.height, Math.max(0, event.clientY - bounds.y)) };
 }
 
-type MinimapProps = { objects: BoardObject[]; background?: BoardBackground; /** Bords du tableau, s’il en a. */ limits?: Limits; onNavigate: (point: Point) => void };
+type MinimapProps = {
+  objects: BoardObject[];
+  /** Contenu des copies liées ; il peut changer sans que les objets changent. */
+  copies?: ReadonlyMap<string, object>;
+  /** Les objets tels qu’ils se voient, sans ceux que la vue ne peut pas atteindre. Lu au moment de dessiner. */
+  shown: () => BoardObject[];
+  background?: BoardBackground;
+  /** Bords du tableau ou de la zone d’un groupe, s’il y en a. */
+  limits?: Limits;
+  /** Rien ne se voit au-delà de ces bords. */
+  closed: boolean;
+  onNavigate: (point: Point) => void;
+};
 
-export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ objects, background = defaultBoardBackground, limits, onNavigate }, ref) {
+export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ objects, copies, shown, background = defaultBoardBackground, limits, closed, onNavigate }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<MinimapViewport | null>(null);
   const picture = useRef<Picture | null>(null);
-  const scene = useRef({ objects, background, limits });
+  const scene = useRef({ objects, shown, background, limits, closed });
   const refresh = useRef({ timer: 0, at: 0, cost: 0, stale: false });
   const dimensions = useRef({ width: 0, height: 0, ratio: 1 });
   const drag = useRef<Drag | null>(null);
@@ -61,22 +73,23 @@ export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ object
   /** Redessine le contenu, puis la carte. */
   function render() {
     const started = performance.now();
-    const { objects, background, limits } = scene.current;
+    const { objects, shown, background, limits, closed } = scene.current;
     const { ratio } = dimensions.current;
     window.clearTimeout(refresh.current.timer);
     refresh.current.timer = 0;
-    const area = miniatureArea(objects, limits);
+    const visible = shown();
+    const area = miniatureArea(visible, limits, closed);
     const projector = camera(area);
     if (!projector) return;
     const scale = projector.scale * ratio;
     let image: HTMLCanvasElement | undefined;
     if (area) {
-      image = document.createElement('canvas');
+      image = picture.current?.image ?? document.createElement('canvas');
       image.width = Math.ceil(area.width * scale) + 2 * BLEED;
       image.height = Math.ceil(area.height * scale) + 2 * BLEED;
       const context = image.getContext('2d');
       context?.setTransform(scale, 0, 0, scale, BLEED - area.x * scale, BLEED - area.y * scale);
-      if (context) drawMiniature(context, objects, projector.scale, background);
+      if (context) drawMiniature(context, visible, projector.scale, background, objects);
     }
     picture.current = { area, image, scale };
     const at = performance.now();
@@ -142,11 +155,11 @@ export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ object
   }), []);
 
   useEffect(() => {
-    scene.current = { objects, background, limits };
+    scene.current = { objects, shown, background, limits, closed };
     if (!picture.current) return;
     refresh.current.stale = true;
     scheduleRender();
-  }, [background, limits, objects]);
+  }, [background, closed, copies, limits, objects]);
   useEffect(() => () => window.clearTimeout(refresh.current.timer), []);
 
   useEffect(() => {
@@ -233,7 +246,7 @@ export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ object
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={event => finishPointer(event, true)}
       onPointerCancel={event => finishPointer(event, false)} onLostPointerCapture={event => finishPointer(event, false)} onKeyDown={keyDown}>
       <canvas ref={canvas} aria-hidden="true"/>
-      <span id={helpId} className="monapp-minimap__help">Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Début pour centrer le tableau.</span>
+      <span id={helpId} className="monapp-minimap__help">Utilisez les flèches pour déplacer la vue, Maj pour accélérer et Origine pour centrer le tableau.</span>
     </div>
   );
 });

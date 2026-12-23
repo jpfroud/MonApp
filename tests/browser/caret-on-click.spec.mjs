@@ -24,15 +24,12 @@ async function open(page, objects) {
     object: async id => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(object => object.id === id),
   };
 }
-/** Assez long pour que deux clics ne fassent pas un double-clic. */
-const pause = page => page.waitForTimeout(600);
 
 test('un clic sélectionne, le suivant place le curseur là où l’on clique', async ({ page }) => {
   const { at, text } = await open(page, [label('curseur')]);
   await page.mouse.click(...at(-290, -18));
   await expect(waiting(page)).toBeFocused();
   await expect(editor(page)).toHaveCount(0);
-  await pause(page);
   await page.mouse.click(...at(-296, -18));
   await expect(editor(page)).toBeFocused();
   expect(await caret(page)).toBe(0);
@@ -42,7 +39,6 @@ test('un clic sélectionne, le suivant place le curseur là où l’on clique', 
   await expect.poll(() => text('curseur')).toBe('À Ouvrir la porte\nensuite');
 
   // Au bout d’une ligne, à sa hauteur : la fin de cette ligne.
-  await pause(page);
   await page.mouse.click(...at(250, -18));
   await expect(editor(page)).toBeFocused();
   expect(await caret(page)).toBe('À Ouvrir la porte'.length);
@@ -64,11 +60,9 @@ test('deux clics prennent le mot, trois tout le texte, et taper remplace seuleme
   await expect.poll(() => text('mot')).toBe('Fermer la porte\nensuite');
 
   // Objet déjà choisi : le premier clic ouvre la saisie, le deuxième prend le mot.
-  await pause(page);
   await page.mouse.dblclick(...at(-280, 24));
   await expect.poll(() => picked(page)).toBe('ensuite');
   await page.keyboard.press('Escape');
-  await pause(page);
   await page.mouse.click(...at(-270, -18), { clickCount: 3 });
   await expect.poll(() => picked(page)).toBe('Fermer la porte\nensuite');
   await page.keyboard.press('Escape');
@@ -78,9 +72,7 @@ test('glisser par le texte déplace l’objet, un clic à côté des lignes n’
   const { at, object } = await open(page, [{ id: 'note', type: 'sticky', x: -80, y: -80, w: 160, h: 160, text: 'Idée', fontSize: 24, color: '#ffeb84' }]);
   await page.mouse.click(...at(0, 0));
   await expect(waiting(page)).toBeFocused();
-  await pause(page);
   await page.mouse.click(...at(0, 64));
-  await pause(page);
   await expect(editor(page)).toHaveCount(0);
   await page.mouse.move(...at(0, 0));
   await page.mouse.down();
@@ -106,18 +98,16 @@ test('un objet tourné, une forme et une note suivent le même geste ; verrouill
   for (const [x, y, value, expected] of [[-290, -118, 'Tourner', 0], [-290, 60, 'Tourner', 7], [-40, -5, 'Forme', 0], [100, -5, 'Forme', 5]]) {
     await page.mouse.click(...at(x, y));
     await expect(waiting(page)).toBeFocused();
-    await pause(page);
     await page.mouse.click(...at(x, y));
     await expect(editor(page)).toHaveValue(value);
     expect(await caret(page)).toBe(expected);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    await pause(page);
   }
   await page.mouse.click(...at(-280, 172));
-  await pause(page);
+  // La barre de l’objet montre qu’il est choisi : sinon, ne rien ouvrir ne prouverait rien.
+  await expect(page.locator('.monapp-canvas__selection-toolbar')).toBeVisible();
   await page.mouse.click(...at(-280, 172));
-  await pause(page);
   await expect(editor(page)).toHaveCount(0);
 
   const context = await browser.newContext({ baseURL });
@@ -126,10 +116,11 @@ test('un objet tourné, une forme et une note suivent le même geste ; verrouill
     await grantByApi(page, id, await registerByApi(reader, 'Lou Lecture'), 'viewer');
     await reader.goto(`/?board=${id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await reader.mouse.move(...at(30, -5));
+    const unselected = await surface(reader).screenshot();
     await reader.mouse.click(...at(30, -5));
-    await pause(reader);
+    await expect.poll(async () => unselected.equals(await surface(reader).screenshot())).toBe(false);
     await reader.mouse.click(...at(30, -5));
-    await pause(reader);
     await expect(editor(reader)).toHaveCount(0);
   } finally { await context.close(); }
 });

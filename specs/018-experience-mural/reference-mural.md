@@ -110,11 +110,11 @@ Volets blancs flottants à droite, un seul à la fois.
 - **Rechercher** : nombre de résultats, ‹ ›, remplacer, filtres par type, couleur, étiquette, dernier éditeur ; les autres objets s’estompent.
 - **Plan de présentation** : cartes numérotées avec consignes, œil pour masquer, ⋮, sous-étapes, bouton Présenter en bas. **Barre de présentation** : ‹ 1/5 ›, laser, minuteur, confettis, replier, plan, terminer.
 
-Pages : `follow-collaborators`, `summon-collaborators-in-a-mural`, `hide-cursors-on-the-canvas`, `comment-and-tag-collaborators`, `find-content-in-a-mural`, `about-mural-outlines`, `presentation-mode`.
+Pages : `follow-collaborators`, `summon-collaborators-in-a-mural`, `hide-cursors-on-the-canvas`, `comment-and-tag-collaborators`, `find-content-in-a-mural`, `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentation-mode`.
 
 ## 11. Partage et informations
 
-Fenêtre « Partager » : inviter par adresse avec un rôle · qui a accès · « toute autre personne avec le lien » (aucun accès, modifier, voir) · réglages avancés (mot de passe, expiration) · copier le lien. Pages : `share-a-link-to-your-mural`, `invite-a-visitor-to-your-mural`, `password-protect-visitor-links`, `visitor-link-expiration`, `version-history`, `use-the-activity-log-and-recover-content`.
+Fenêtre « Partager » : inviter par adresse avec un rôle · qui a accès · « toute autre personne avec le lien » (aucun accès, modifier, voir) · réglages avancés (mot de passe, expiration) · copier le lien. Pages : `share-a-link-to-your-mural`, `invite-a-visitor-to-your-mural`, `password-protect-visitor-links`, `visitor-link-expiration`, `Version-History`, `use-the-activity-log-and-recover-content`.
 
 ## 12. Accueil
 

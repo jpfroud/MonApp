@@ -14,7 +14,7 @@ const deepestBranch = 64;
 const visible = (object: BoardObject) => object.opacity !== 0;
 
 /** Espace occupé à l’écran, titre d’une zone et texte sorti d’une forme compris. */
-function shownBox(object: BoardObject, indexed: ReadonlyMap<string, BoardObject>): PageArea {
+export function shownBox(object: BoardObject, indexed: ReadonlyMap<string, BoardObject>): PageArea {
   if (isConnectionLine(object)) return connectionLineBounds(object, indexed);
   const box = withOutsideLabel(object, rotatedShapeBounds(shownFrame(object)));
   if (object.type !== 'frame' || object.frameTitleHidden || !object.text?.trim()) return box;

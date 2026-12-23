@@ -140,6 +140,9 @@ test('a leaving note never slips into another grid, and no other note enters a r
   // Un post-it d’une autre grille ne la quitte pas non plus par ce détour.
   assert.equal((await author.batch([back, attach(loose.byId.get('b1'), 'grille')])).code, 'grid_area_managed');
   assert.equal((await author.batch([back, attach({ id: 'absent', x: 0, y: 0 }, 'grille')])).code, 'object_not_found');
+  // Ni un post-it que le même geste rendrait impossible à ranger.
+  const flat = attach(loose.byId.get('n1'), 'grille');
+  assert.equal((await author.batch([back, { ...flat, patch: { ...flat.patch, w: 0 } }])).code, 'grid_area_managed');
   assert.deepEqual((await read()).byId, loose.byId);
 });
 
@@ -170,7 +173,7 @@ test('a grid deleted from the board comes back as a grid from the history', { ti
   const author = await open(owner);
   const before = await read();
   assert.equal((await author.batch([...ids(2).map(id => attach(before.byId.get(id), null)), remove('grille')])).code, undefined);
-  const { data } = await call(owner, `${path}/history?deleted=1`);
+  const { data } = await call(owner, `${path}/history?kind=deleted`);
   const entry = (data.history ?? data.entries ?? data).find(({ kind, objectId }) => kind === 'delete' && objectId === 'grille');
   assert.equal(entry.restorable, true);
   const restored = await call(owner, `${path}/history/${entry.revision}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
@@ -180,6 +183,50 @@ test('a grid deleted from the board comes back as a grid from the history', { ti
   const { gridArea: _order, h: _original, ...original } = before.byId.get('grille');
   assert.deepEqual([gridArea, grid], [{ version: 1, noteIds: [] }, original]);
   for (const id of ids(2)) assert.equal(byId.get(id).frameParentId ?? null, null);
+});
+
+test('a grid, then its notes, return from the history one after the other', { timeout: 15_000 }, async t => {
+  const { open, owner, read, call, path, expectOrder } = await gridBoard(t, ids(3).map(id => sticky(id)));
+  const author = await open(owner);
+  const before = await read();
+  const removal = await author.batch([...ids(3), 'grille'].map(remove));
+  assert.equal(removal.code, undefined);
+  const { data } = await call(owner, `${path}/history?kind=deleted`);
+  const deletions = new Map((data.history ?? data.entries ?? data).map(({ objectId, revision }) => [objectId, revision]));
+  const recover = async id => {
+    const { status, data } = await call(owner, `${path}/history/${deletions.get(id)}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
+    assert.equal(status, 200, JSON.stringify(data));
+  };
+  await recover('grille');
+  await expectOrder([]);
+  // Leur place n’est connue que de la page qui les a retirés : ils se rangent dans l’ordre des récupérations.
+  for (const id of ['n2', 'n1', 'n3']) await recover(id);
+  await expectOrder(['n2', 'n1', 'n3']);
+  assert.equal((await read()).byId.get('grille').h, before.byId.get('grille').h);
+});
+
+test('an area, then what it surrounds, return from the history one after the other', { timeout: 15_000 }, async t => {
+  const area = { id: 'libre', type: 'frame', text: 'Libre', x: 2000, y: 0, w: 400, h: 400 };
+  const text = { id: 'texte', type: 'text', text: 'Dedans', x: 2020, y: 40, w: 120, h: 40, frameParentId: area.id };
+  const { open, owner, read, call, path } = await gridBoard(t, [sticky('n1')], { others: [area, text] });
+  const author = await open(owner);
+  assert.equal((await author.batch([remove('texte'), remove('libre')])).code, undefined);
+  const { data } = await call(owner, `${path}/history?kind=deleted`);
+  const deletions = new Map((data.history ?? data.entries ?? data).map(({ objectId, revision }) => [objectId, revision]));
+  const recover = id => call(owner, `${path}/history/${deletions.get(id)}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
+  assert.equal((await recover('libre')).status, 200);
+  assert.equal((await recover('texte')).status, 200);
+  assert.equal((await read()).byId.get('texte').frameParentId, area.id);
+
+  // Déplacée depuis son retour, la zone n’entoure plus l’objet : il revient à sa place, sans elle.
+  assert.equal((await author.batch([remove('texte'), remove('libre')])).code, undefined);
+  const again = await call(owner, `${path}/history?kind=deleted`);
+  for (const { objectId, revision } of again.data.history ?? again.data.entries ?? again.data) deletions.set(objectId, revision);
+  assert.equal((await recover('libre')).status, 200);
+  assert.equal((await author.operate({ kind: 'update', objectId: 'libre', patch: { x: 5000 } })).code, undefined);
+  assert.equal((await recover('texte')).status, 200);
+  const { x, y, frameParentId } = (await read()).byId.get('texte');
+  assert.deepEqual([x, y, frameParentId], [text.x, text.y, undefined]);
 });
 
 test('a repeated removal or return is confirmed without a second effect', { timeout: 12_000 }, async t => {

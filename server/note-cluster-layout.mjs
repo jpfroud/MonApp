@@ -1,9 +1,10 @@
 import { newFrameStyle, newFrameTitleRoom } from './frame-appearance.mjs';
+import { outlineObjectKinds } from './outline-step-kinds.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
 
 export const maximumClusterNotes = 199;
 const frameMargin = 32;
-const parentAreaTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'image', 'frame']);
+const parentAreaTypes = new Set(['sticky', 'text', 'frame', ...outlineObjectKinds]);
 
 export function planNoteCluster(notes, options) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
@@ -22,8 +23,7 @@ export function planNoteCluster(notes, options) {
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (parentArea) {
-      if (!parentAreaTypes.has(note.type) || note.groupId != null
-        || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
+      if (!parentAreaTypes.has(note.type) || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
         || note.opacity === 0 || note.w <= 0 || note.h <= 0) {
         throw invalid('Sélectionnez des objets visibles et autonomes ou des zones libres.');
       }

@@ -1,6 +1,6 @@
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleText } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { frameTitleColor, orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
@@ -231,7 +231,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   if (!text) return '';
   if (object.type === 'sticky') return stickyLabel(scene, object, text);
   if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
-  return label(scene, object, text, labelBox, {
+  return label(scene, object, frame ? frameTitleText(text) : text, labelBox, {
     size,
     weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
     color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? frameTitleColor(object) : ink),

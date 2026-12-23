@@ -73,7 +73,6 @@ test('renaming a paragraph step updates both outline views without changing its 
 
     const title = '<b>Décision collective</b>';
     const input = editorPlan.getByRole('textbox', { name: 'Titre du repère' });
-    const save = button(editorPlan, 'Enregistrer le titre');
     const readerActions = await openOutlineActions(readerPlan, paragraph.text);
     await expect(readerActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
     await expect(readerActions.getByRole('menuitem', { name: 'Renommer', exact: true })).toHaveCount(0);
@@ -118,7 +117,7 @@ test('renaming a paragraph step updates both outline views without changing its 
       expectedVersion: renamed.version, observedRevision: commit.revision, draftScope: before.draftScope } });
     expect(concurrent.status()).toBe(200);
     await input.fill('Mon brouillon de titre');
-    await save.click();
+    await input.press('Enter');
     await expect(editorPlan.getByRole('alert')).toContainText('Le titre a changé');
     await expect(input).toHaveValue('Mon brouillon de titre');
     await button(editorPlan, 'Remplacer la saisie par le titre actuel').click();
@@ -184,7 +183,7 @@ test('shares plain-text outline instructions with readers and preserves a confli
     await expect(readerActions.getByRole('menuitem', { name: 'Lire la consigne', exact: true })).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await chooseOutlineAction(editorPlan, note.text, 'Ajouter la consigne', 'keyboard');
-    await expect(editing.getByRole('heading')).toBeFocused();
+    await expect(draft).toBeFocused();
     await expect(editing.getByText('Les membres qui peuvent lire le Plan voient cette consigne.')).toBeVisible();
     await draft.fill(text);
     await save.click();

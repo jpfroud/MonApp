@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameBox } from '../server/frame-appearance.mjs';
 import type { TableFieldArchive } from '../server/table-field-data.mjs';
@@ -12,6 +11,7 @@ import { fieldKindLabels, parseTableText } from './table';
 import { formatTimelineDate, parseCalendarDay } from './timeline';
 import { timelineMilestoneColorLabels, type TimelineMilestone } from './timeline-milestone';
 import { replayLink } from './version-replay-link';
+import { versionFormatHeaders, withCheckedFormats } from './versions/read-version';
 import TableEditor from './TableEditor';
 import VersionEmbedControls from './VersionEmbedControls';
 import VersionComparison, { type VersionComparisonAccess } from './VersionComparison';
@@ -171,7 +171,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
       </button>
     </>}
     {confirmation && <div className="version-replay-confirm" role="group" aria-label={confirmation === 'create' ? 'Confirmer le partage de la relecture' : 'Confirmer le retrait du lien'}>
-      <p>{confirmation === 'create' ? 'Les membres du tableau pourront voir tous les objets historiques de cette version.'
+      <p>{confirmation === 'create' ? 'Les membres du tableau pourront voir tous les objets historiques de cette version, y compris ceux des étapes masquées du plan.'
         : 'Le retrait ferme l’accès à cette relecture partagée.'}</p>
       <div className="button-row">
         <button ref={cancelButton} className="button button-secondary" type="button" disabled={busy} onClick={() => {
@@ -253,10 +253,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     const controller = new AbortController();
     const endpoint = replayId === undefined ? `versions/${encodeURIComponent(versionId ?? '')}` : `replays/${encodeURIComponent(replayId)}`;
     const path = `/boards/${encodeURIComponent(boardId)}/${endpoint}`;
-    const headers = { 'X-MonApp-Account': accountId, ...(!shared && {
-      'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
-      'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
-    }) };
+    const headers = { 'X-MonApp-Account': accountId, ...(!shared && versionFormatHeaders) };
     let timer: number | undefined;
     let loaded = false;
     let pending = false;
@@ -295,14 +292,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
             return;
           }
           loaded = true;
-          setPreview(shared ? data : { ...data,
-            ...(data.textFormats !== undefined && {
-              textFormats: normalizeNativeRichTextFormats(data.textFormats, data.objects, { shapeLabels: data.shapeLabels === true }),
-            }),
-            ...(data.tableTextFormats !== undefined && {
-              tableTextFormats: normalizeNativeTableTextFormats(data.tableTextFormats, data.objects, data.tableFields),
-            }),
-          });
+          setPreview(shared ? data : withCheckedFormats(data));
         }
         if (!controller.signal.aborted) setCheckError(false);
       } catch (failure) {
