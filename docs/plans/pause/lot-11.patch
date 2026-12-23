@@ -34,7 +34,7 @@ index f8af67b3..be17804d 100644
  
  
 diff --git a/docs/security/controls.md b/docs/security/controls.md
-index 03f0727a..96a8f5b9 100644
+index e2891ee6..918712cb 100644
 --- a/docs/security/controls.md
 +++ b/docs/security/controls.md
 @@ -63,6 +63,9 @@ TM-054 à TM-057. Exécuté localement le 2026-12-22. [Rôle et commandes](../..
@@ -48,11 +48,11 @@ index 03f0727a..96a8f5b9 100644
  
  TM-059. Exécuté localement le 2026-12-23. [Rideaux](../../tests/product/outline-covers.test.mjs), [vue remise aux lecteurs](../../tests/product/outline-covered-view.test.mjs), [liens visiteurs](../../tests/product/visitor-links.test.mjs), [versions publiées](../../tests/product/version-embeds.test.mjs), [gestion des versions](../../tests/product/version-management.test.mjs), [vignettes](../../tests/product/board-preview.test.mjs) et [parcours](../../tests/browser/outline-covers.spec.mjs) : pour un éditeur qui n’anime pas, sortir un contenu de dessous un rideau, l’y glisser, l’effacer ou le récupérer refusé, seul ou en lot, par déplacement, taille, forme, zone détachée ou entourée, liaison et grille ; même refus pour une personne désignée quand la classification réserve le plan au propriétaire ; le plafond de deux cents étapes masquées tient aussi au retour d’une étape supprimée ; ni texte, ni étiquette, ni identifiant masqué dans ce que reçoit un lecteur sans compte. Dix ruptures volontaires de ces règles ont chacune fait échouer un essai. Reste à valider par le propriétaire : le contenu masqué est transmis aux membres et aux visiteurs qui contribuent.
 diff --git a/docs/security/threat-model.md b/docs/security/threat-model.md
-index 4faf531b..d81cdabd 100644
+index 263ec25f..0a2ce8a3 100644
 --- a/docs/security/threat-model.md
 +++ b/docs/security/threat-model.md
 @@ -68,5 +68,6 @@ Les actifs sont les contenus du tableau, leurs instantanés et opérations, les
- | TM-058 | Tableau copié avec d’autres objets | Colonnes ou cellules inventées, perte au retrait, service ralenti | Une page modifiée annonce des colonnes ou des mises en forme qui ne correspondent pas au texte. Une annulation retire une copie que quelqu’un a complétée, commentée ou partagée. Une page ancienne supprime un tableau sans savoir que ses cellules sont mises en forme. Une page envoie des lots lourds en boucle, ou un tableau blanc très chargé alourdit chaque ouverture. | Impact sur l’intégrité du tableau et la disponibilité. | Valider la description avec les mêmes règles que l’archive, contre le texte de l’objet reçu, dans la limite de 200 objets et 512 Kio du lot. Exiger la portée d’écriture en cours, et le droit de copier pour créer une copie. Au retrait, comparer colonnes et cellules à celles que l’auteur voyait ; refuser aussi quand un commentaire, un lien ou une vue enregistrée s’y rattache depuis. Garder les mises en forme le temps du retour, puis les effacer avec l’objet. Compter chaque lot enrichi avant de le relire, même refusé, à 800 opérations par seconde et par connexion. Borner à 2 Mio les colonnes du premier message et ne les calculer qu’une fois par état du tableau blanc. Tests `table-copies.test.mjs`. | Un retrait et son annulation ne demandent pas le droit de copier : rien ne quitte le tableau blanc. Une page ancienne supprime encore un tableau qui n’a que des colonnes typées, sans comparaison. Au-delà de 2 Mio de colonnes, la page redonne l’ancienne consigne et ne copie pas les tableaux avec d’autres objets. **À accepter par la responsable ou le responsable sécurité** : la réserve de cellules à rendre est commune au service (2 048 tableaux) ; pleine, elle peut faire revenir un tableau de l’historique sans ses mises en forme et sans message. Colonnes, calculs, identifiants de lignes et empreinte du texte d’un tableau supprimé restent en base ; aucune lecture ne les rend, et une annulation tardive s’en sert. |
+ | TM-058 | Tableau copié avec d’autres objets | Colonnes ou cellules inventées, perte au retrait, service ralenti | Une page modifiée annonce des colonnes ou des mises en forme qui ne correspondent pas au texte. Une annulation retire une copie que quelqu’un a complétée, commentée ou partagée. Une page ancienne supprime un tableau sans savoir que ses cellules sont mises en forme. Une page envoie des lots lourds en boucle, ou un tableau blanc très chargé alourdit chaque ouverture. | Impact sur l’intégrité du tableau et la disponibilité. | Valider la description avec les mêmes règles que l’archive, contre le texte de l’objet reçu, dans la limite de 200 objets et 512 Kio du lot. Exiger la portée d’écriture en cours, et le droit de copier pour créer une copie. Au retrait, comparer colonnes et cellules à celles que l’auteur voyait ; refuser aussi quand un commentaire, un lien ou une vue enregistrée s’y rattache depuis. Garder les mises en forme le temps du retour, puis les effacer avec l’objet. Compter chaque lot enrichi avant de le relire, même refusé, à 800 opérations par seconde et par connexion. Borner à 2 Mio les colonnes du premier message et ne les calculer qu’une fois par état du tableau blanc, sauf au-delà de 6 Mio d’objets ou de quatre tableaux blancs ouverts. Tests `table-copies.test.mjs`. | Supprimer un tableau, puis annuler, ne demande pas le droit de copier : rien ne quitte le tableau blanc. Supprimer d’un coup une zone ou une grille avec un contenu mis en forme le demande encore ; sans ce droit, la suppression est refusée. Une page ancienne supprime encore un tableau qui n’a que des colonnes typées, sans comparaison. Au-delà de 2 Mio de colonnes, la page redonne l’ancienne consigne et ne copie pas les tableaux avec d’autres objets. **À accepter par la responsable ou le responsable sécurité** : la réserve de cellules à rendre est commune au service (2 048 tableaux) ; pleine, elle peut faire revenir un tableau de l’historique sans ses mises en forme et sans message. Colonnes, calculs, identifiants de lignes et empreinte du texte d’un tableau supprimé restent en base ; aucune lecture ne les rend, et une annulation tardive s’en sert. |
  | TM-059 | Étapes masquées du plan et versions supprimées | Lire un contenu masqué, ou garder une lecture publique après suppression | Un visiteur relit l’instantané ou les messages du direct d’une étape masquée, un éditeur retire l’étape, la supprime, en sort un contenu ou en récupère un pour la découvrir, ou s’en sert pour cacher le reste du tableau ; des milliers d’étapes masquées figent le serveur ; un tiers garde l’adresse de lecture ou d’intégration d’une version supprimée. | Impact moyen sur la confidentialité. | Remplacer au serveur le contenu masqué par une zone neutre, sous son propre identifiant, et retirer tout renvoi vers un objet masqué, pour les lecteurs sans compte, les intégrations et les miniatures de l’accueil. Réserver aux animateurs masquer, révéler, retirer du plan ou supprimer une étape masquée ; pour les autres, refuser et annuler en entier toute écriture qui sortirait un contenu de dessous le rideau, l’y glisserait ou l’y effacerait, réagencement de grille, annulation et récupération compris. Relire le rôle et la classification dans la transaction. Limiter un plan à deux cents étapes masquées. Inscrire chaque masquage et chaque révélation à l’audit d’un tableau d’organisation, et avertir la personne qui masque quand un jeton de lecture ou une version publiée montrent encore l’étape. Dire à l’écran que masquer n’est pas un contrôle d’accès. Révoquer la lecture publique et la publication dans la transaction qui supprime la version, et inscrire la suppression à l’audit d’un tableau d’organisation ; un tableau personnel n’a pas d’audit. Tests `outline-covers`, `visitor-links`, `board-preview`, `version-management` et `version-embeds`. | Contenu masqué transmis aux membres et aux visiteurs contributeurs, présent dans l’export du tableau entier, la recherche de l’espace de travail et les versions. L’interface seule l’écarte des copies et de la bibliothèque. Qui l’a reçu peut le recopier ; un objet seulement posé sur l’étape, supprimé par une personne qui anime puis récupéré après un déplacement de l’étape, revient à découvert. Choix fait en autonomie le 2026-12-22 (`specs/018-experience-mural/lots/09-plan-partage.md`), à valider par le propriétaire. |
  | TM-060 | Tableau ouvert à un visiteur sans compte | Écrire, lire ou occuper le service au-delà de ce que le lien permet | Une personne qui tient le lien forge une requête : objet verrouillé, champ réservé, autre tableau, lecture seule, lien retiré ou remplacé, geste d’un autre visiteur. Elle cherche l’adresse posée sur un texte, le contenu d’une manche privée ou un compte. Elle supprime en masse pour que rien ne s’annule, ou vide la corbeille des membres en annulant un gros collage. Elle remplit le tableau de traits, de longs textes ou de petites images, jusqu’à empêcher les visiteurs de l’ouvrir ou ses versions automatiques de se faire. Elle fait enfler l’historique, relire le tableau sans fin, ou occupe les places du direct. Un lien ouvert avant cette version gagne la commande générale. | Impact élevé sur l’intégrité, la disponibilité et la confidentialité. | Contribution fermée par défaut (`MONAPP_VISITOR_CONTRIBUTION=0`). Une commande générale, avec une liste fermée de types et de champs, vérifiée dans la transaction : session, lien, continuité de la visite, génération et état de chaque objet, extrémités d’un connecteur, coins d’un objet tourné, points d’un trait. Un objet refusé refuse tout le geste. Les commandes plus anciennes, servies aux pages déjà ouvertes, suivent les mêmes droits, la même taille et les mêmes bords. La session est vérifiée avant de lire un envoi volumineux. Annuler et rétablir sont réservés à l’auteur et refusés si l’objet est verrouillé, remplacé, ou si ce que le geste avait écrit a changé depuis ; un objet supprimé revient à sa place sans revérifier les bords du canevas, et aucune reprise ne revérifie l’outil retiré. Les outils que l’animation retire aux participants le sont aussi à un visiteur, un par un, par la règle commune des membres. Un geste supprime au plus 100 objets, et seulement si la corbeille peut les rendre ; annuler sa propre création n’y entre pas. La continuité d’une lecture seule n’ouvre ni écriture, ni vote, ni commentaire. L’adresse d’un lien ne sort jamais ; le texte reste fermé et le refus ne la cite pas. Images intégrées seulement, jusqu’à 750 000 caractères. Tout ajout s’arrête quand la lecture d’un visiteur atteindrait 14 Mio, mises en forme et droits compris, ou à 9 000 objets ; déplacer, colorer et supprimer restent possibles. Annuler s’arrête juste sous les 16 Mio que la page sait lire, même par petites touches ; remettre un objet à sa place reste permis. Un lien enregistre au plus 256 Mio. Par minute et par adresse : 12 000 objets, 200 images et 1 200 lectures, avec le délai d’attente dans le refus. Au plus 384 liaisons de lecture sur les 512 de l’instance. Tests `visitor-edits.test.mjs`, `visitor-edit-refusals.test.mjs`, `visitor-edit-limits.test.mjs`, `visitor-live-projection.test.mjs`, `visitor-projection-store.test.mjs`, `visitor-outage.spec.mjs`, `visitor-together.spec.mjs` et `visitor-live.spec.mjs`. | Comme dans Mural, un visiteur invité à contribuer peut modifier, déplacer ou supprimer les objets ouverts de tous. Cela comprend la zone non verrouillée d’un groupe de travail, ce qui peut arrêter les groupes. La corbeille rend 100 objets ou 32 Mio pendant 30 minutes ; au-delà, il faut une version du tableau. Cent suppressions ordinaires d’un visiteur en font donc sortir les dernières suppressions des membres. Une seule personne peut épuiser les 256 Mio du lien de toute la salle en annulant et en rétablissant un gros objet ; il faut alors un nouveau lien. Un contributeur reçoit le contenu masqué sans que sa page le montre ; une page ouverte avant cette version le montre jusqu’à son rechargement. Un geste qui retire un champ renvoie le tableau entier à chaque membre, jusqu’à 900 fois par minute. La seule trace est un pseudonyme de session, pas une personne. Après un changement que le direct ne décrit pas, chaque page relit le tableau : derrière une même adresse, une vingtaine de pages atteint 1 200 lectures par minute sous un flux continu, puis attend jusqu’à 60 secondes. La charge d’une salle complète n’est pas remesurée. Un simple lien de lecture permet ces mêmes 1 200 lectures, soit près de 19 Gio par minute pour un tableau de 16 Mio : le relais d’entrée doit limiter ce débit en recette. Les places du direct sont partagées par toute l’instance. L’adresse vue derrière un proxy d’entreprise reste à vérifier en recette. Avant d’activer l’option, retirer les liens de contribution ouverts auparavant : le serveur ne les retire pas de lui-même. Acceptation et date : à porter par la personne responsable du tableau. |
 +| TM-061 | Présence des visiteurs | Être vu, suivi ou confondu sans l’avoir voulu | Une personne qui tient un lien lit les noms et les places des membres, prend le nom d’un collègue ou une adresse comme nom, cherche un compte derrière un identifiant. Elle inonde la salle de messages, forge une vue ou un suivi en rond, laisse son curseur affiché ou une vue retenue après son départ. Un simple lecteur se croit invisible. | Impact moyen sur la confidentialité et sur la confiance dans l’atelier. | Présence ouverte aux seuls liens « Peut modifier », fermés par défaut ; un lien en lecture ne montre et n’apprend personne. La fenêtre de partage dit que visiteurs et membres se voient. Une liste fermée de messages dans chaque sens, aux champs comptés et bornés : un message inconnu ou mal formé, ou plus de 120 par seconde, ferme la liaison. Il ne sort qu’un nom affiché, un dessin ou une couleur, une place et une vue ; ni compte, ni session, ni rôle, ni adresse : ce qui suit « @ » est retiré des noms, de celui d’un membre aussi. Les identifiants sont des empreintes à clé, propres au tableau et au démarrage du serveur. Le serveur nettoie le nom : une ligne de 60 signes, sans signe invisible ni accents empilés, un changement toutes les deux secondes. La mention « visiteur » suit ce nom partout où il s’écrit seul, curseur compris. Rien n’est enregistré. Envois groupés dix fois par seconde, listes et curseurs plafonnés, seul le dernier état pour une liaison lente. Une manche privée, ou une lecture impossible de la base, cache les curseurs ; un vote arrête le suivi. Retirer le lien ou partir efface la personne. Test `visitor-presence.test.mjs`, parcours `visitor-presence`. | Qui tient un lien « Peut modifier » voit sans compte le nom affiché, le curseur et, en la suivant, la vue de chaque membre présent. Un visiteur peut prendre le nom d’un autre : seule la mention « visiteur » le distingue. Son identifiant et sa couleur ne changent pas jusqu’à « Fermer la visite », donc ses passages se relient entre eux pendant ce temps. Pendant un vote, sa page cache son curseur ; le serveur, lui, n’arrête que le suivi. Une liaison rompue sans prévenir garde la personne affichée jusqu’à 40 secondes. Charge à 120 visiteurs non mesurée. |
@@ -213,7 +213,7 @@ index 2f82e6c5..65efdd7c 100644
        const discoveryShutdown = scheduledDiscovery?.close();
        const versionCaptureShutdown = versionCapture?.close();
 diff --git a/server/live.mjs b/server/live.mjs
-index 0dbb272d..4688b481 100644
+index 142e3488..cbb936e7 100644
 --- a/server/live.mjs
 +++ b/server/live.mjs
 @@ -4,7 +4,7 @@ import { createBoardCalls } from './board-calls.mjs';
@@ -354,7 +354,7 @@ index 0dbb272d..4688b481 100644
    }
  
    function flushPresence() {
-@@ -1729,7 +1737,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+@@ -1732,7 +1740,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
        let room = rooms.get(boardId);
        if (!room) {
          room = {
@@ -868,10 +868,10 @@ index 00000000..a5361c9c
 +  };
 +}
 diff --git a/specs/018-experience-mural/carte-du-code.md b/specs/018-experience-mural/carte-du-code.md
-index 578a84ec..e1c3d630 100644
+index d4ca3a74..523903aa 100644
 --- a/specs/018-experience-mural/carte-du-code.md
 +++ b/specs/018-experience-mural/carte-du-code.md
-@@ -88,7 +88,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
+@@ -89,7 +89,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
  - **Animation** : `server/workshop.mjs` (minuteur), `server/activities.mjs` (sondages et activités), `server/private-workshop.mjs` (manche privée : 200 notes, 20 par auteur, 1 000 caractères), `server/private-note-style.mjs` (style en tête du texte). Pendant une manche, `server/live.mjs` suspend curseurs, vues, lasers et suivi, et `server/store.mjs` refuse un nouveau post-it commun (`sticky_private_workshop`). La place montrée aux autres est alignée sur dix unités (`coarse`). Vote et manche s’excluent dans les deux sens (`voting_private_round`, `private_voting_open`).
  - **Suivi de vue** : `server/follow-control.mjs` (proposer, rassembler, retenir, libérer, masquer les curseurs ; `store.canFacilitate` dit qui en a le droit, `client.animator` en garde la réponse entre deux commandes), branché dans `server/live.mjs` et négocié par `followControls`. L’état vit avec la salle, jamais en base. `pauseFollowing` arrête tous les suivis au début d’une manche privée ou d’un vote. La retenue suit l’onglet qui guide.
  - **Réactions d’un post-it** : `server/sticky-reactions.mjs` (nombres, et noms à la demande avec `names`, coupés par `MONAPP_STICKY_REACTION_NAMES=0`) ; côté navigateur `src/StickyNoteReactions.tsx` (palette et panneau), `src/StickyReactionNames.tsx` (bulle des noms) et `src/sticky-reaction-names.ts` (phrase). Un post-it révélé sans auteur n’a jamais de noms.
@@ -881,7 +881,7 @@ index 578a84ec..e1c3d630 100644
  ## Décisions en vigueur
  
 diff --git a/specs/018-experience-mural/lots/11-visiteur.md b/specs/018-experience-mural/lots/11-visiteur.md
-index f9066a36..a509d554 100644
+index 893f111f..3f493623 100644
 --- a/specs/018-experience-mural/lots/11-visiteur.md
 +++ b/specs/018-experience-mural/lots/11-visiteur.md
 @@ -17,6 +17,7 @@
@@ -892,7 +892,7 @@ index f9066a36..a509d554 100644
  - **Pendant une panne** : le tableau reste affiché, en lecture seule aussi. Le dernier geste repart à la reprise, une seule fois ; après plusieurs refus, « Abandonner cette modification » laisse passer les suivants. « Fermer la visite » attend les gestes en cours, et le navigateur demande avant de quitter la page.
  - **Droits** : une commande générale sur le serveur, avec une liste fermée de types et de champs. Refus testés sur le serveur : lecture seule, lien retiré ou arrivé à son terme, session d’un autre tableau, objet verrouillé, copie liée, texte lié, zone ou grille verrouillée, champ réservé, image externe ou trop lourde, point ou bout de ligne hors du canevas, outil retiré par l’animation, tableau plein, geste d’un autre visiteur, mode privé. Annuler et rétablir revérifient l’auteur, le verrou, ce qui a changé depuis et les bords du canevas. Un objet supprimé revient toujours à sa place, et l’outil retiré ne bloque pas une reprise.
  - **Animation** : les outils que l’animateur retire aux participants disparaissent aussi chez les visiteurs, un par un et sans recharger la page, volet ouvert compris.
-@@ -45,14 +46,18 @@
+@@ -70,14 +71,18 @@ Puis « Reste à faire », dans l’ordre. L’option V13 et la contribution des
  | Un texte n’est jamais écrasé : le brouillon refusé reste à copier, même après la fermeture du lien | Dernier texte gagnant | Perdre une phrase coûte plus qu’un message | `VisitorMessages` |
  | Un texte qui contient un lien reste fermé à la réécriture ; son style peut changer | Montrer l’adresse, ou tout fermer | L’adresse est réservée aux membres | Champ `linkedTexts` de la lecture |
  | Le direct en lecture seule, avec au plus 384 liaisons sur 512 | Relire toutes les dix secondes | C’est le droit par défaut d’un lien et Mural montre les changements aussitôt. Des places restent aux contributeurs | Retirer `live` de la lecture : l’ancienne relecture reprend |
@@ -913,7 +913,7 @@ index f9066a36..a509d554 100644
  | Les cellules d’un tableau aux colonnes typées, ou mises en forme, restent fermées aux visiteurs, avec un message clair | Les ouvrir | La page d’un visiteur ne connaît pas ces types et les effacerait en écrivant | `visitor_table_cells` dans `visitor-board-edits.mjs` |
  | Un post-it posé sur une grille automatique ouverte reste au-dessus, sans y entrer | L’insérer dans la grille | La grille réordonne les post-it des autres | `freeNotesOverGrids` dans `Canvas.tsx` |
  | « Relier à un autre objet » au menu, pour le clavier | Le retirer, les membres ne l’ont pas | L’ancien chemin clavier existait déjà | `VisitorLinkDialog` |
-@@ -86,18 +91,18 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
+@@ -111,18 +116,18 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
  - `src/object-bar/TagPicker.tsx` (lot 13) : la liste du tableau peut se consulter sans se modifier.
  - `src/model.ts`, `src/AccountColorPalette.tsx`, `src/object-bar/ColorPanel.tsx`, `src/board-shell/PresenceBar.tsx`, `src/SelectionColorSwatches.tsx` : options neutres pour les membres.
  - `server/live.mjs`, `server/store.mjs`, `server/index.mjs`, `server/validation.mjs` : le branchement de la commande et sa diffusion.
@@ -941,7 +941,7 @@ index f9066a36..a509d554 100644
  
  Points pour d’autres lots : la coquille commune demande 360 px de haut, donc une fenêtre de 414 × 320 fait défiler la page, pour les membres aussi ; « Relier à un autre objet » pourrait servir au clavier des membres ; « Étiquettes » choisi au clavier dans le menu d’un membre ouvre le volet sans y placer le clavier, donc la frappe suivante écrit dans le post-it ; les chemins `notePermissions` de `src/Canvas.tsx` ne servent plus à aucune page et peuvent partir.
 diff --git a/src/App.tsx b/src/App.tsx
-index 619cfc28..9489b50a 100644
+index a92a55c4..aa827d51 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -41,10 +41,11 @@ import BoardPanel from './board-panels/BoardPanel';
@@ -957,7 +957,7 @@ index 619cfc28..9489b50a 100644
  import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
  import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
  import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
-@@ -2200,13 +2201,13 @@ const connectedShapeDirections = [
+@@ -2202,13 +2203,13 @@ const connectedShapeDirections = [
    ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
  ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
  type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
@@ -973,7 +973,7 @@ index 619cfc28..9489b50a 100644
    });
  }
  type TimedReaction = BoardReaction & { expiresAt: number };
-@@ -6447,7 +6448,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+@@ -6481,7 +6482,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              overlay.peers = present;
              overlay.repaint?.();
              if (samePeerRoster(state.peers, present)) return;
@@ -982,7 +982,7 @@ index 619cfc28..9489b50a 100644
              setFocusOffer(offer => offer && state.peers.some(peer => peer.userId === offer.userId) ? offer : null);
              break;
            }
-@@ -6462,9 +6463,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+@@ -6496,9 +6497,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                const { name } = followingRef.current;
                changeFollowing(null);
                // Une demande faite dans un autre onglet arrête le suivi sans rien annoncer ici.
@@ -993,7 +993,7 @@ index 619cfc28..9489b50a 100644
              }
              break;
            case 'followers':
-@@ -16994,7 +16993,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+@@ -17124,7 +17123,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
      const animator = animates(peer.userId, role);
      const blocked = Boolean(followBlocked) && !(followed && !viewIsHeld);
      const follow = () => toggleParticipantFollowing(peer);
@@ -1002,7 +1002,7 @@ index 619cfc28..9489b50a 100644
        toggleFollow: blocked ? undefined : follow, actions: [
          { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
          ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
-@@ -17007,7 +17006,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+@@ -17137,7 +17136,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
      const online = new Set(peers.map(peer => peer.userId));
      return [
        { id: user.id, name: user.name, role: board.role, animator: facilitating, own: true, online: true },
@@ -1011,7 +1011,7 @@ index 619cfc28..9489b50a 100644
          following: following?.userId === peer.userId, follower: followControls.followers.some(({ id }) => id === peer.userId) })),
        ...members.filter(({ userId }) => userId !== user.id && !online.has(userId)).map(({ userId, name, role }) => ({ id: userId, name, role, animator: animates(userId, role), online: false })),
      ];
-@@ -17454,7 +17453,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
+@@ -17584,7 +17583,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
            </div>}
            {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
              accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
@@ -1021,7 +1021,7 @@ index 619cfc28..9489b50a 100644
              followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
              hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round
 diff --git a/src/Canvas.tsx b/src/Canvas.tsx
-index 20239149..ca051d61 100644
+index 3059bd29..933f49ef 100644
 --- a/src/Canvas.tsx
 +++ b/src/Canvas.tsx
 @@ -87,6 +87,7 @@ import { useTypingField } from './typing/use-typing-field';
@@ -1032,7 +1032,7 @@ index 20239149..ca051d61 100644
  import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
  import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
  import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
-@@ -2390,7 +2391,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
+@@ -2396,7 +2397,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
            if (occupied.has(cell)) continue;
            occupied.add(cell);
          }
@@ -1263,7 +1263,7 @@ index 91ad8448..93265fa2 100644
  /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
  .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),
 diff --git a/src/model.ts b/src/model.ts
-index 56b1cb0a..b446b2f5 100644
+index 3d62ad76..141cd1d2 100644
 --- a/src/model.ts
 +++ b/src/model.ts
 @@ -211,6 +211,8 @@ export interface Presence extends Point {

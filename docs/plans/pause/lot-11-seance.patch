@@ -35,7 +35,7 @@ index 00000000..e480b5d0
 +  if (!kinds.has(kind)) throw invalid('Réaction inconnue.');
 +}
 diff --git a/server/live.mjs b/server/live.mjs
-index 4688b481..430c2936 100644
+index cbb936e7..34ec703f 100644
 --- a/server/live.mjs
 +++ b/server/live.mjs
 @@ -20,6 +20,7 @@ import { noteDragBatchType } from './note-drag.mjs';
