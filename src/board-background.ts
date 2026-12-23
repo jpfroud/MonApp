@@ -1,3 +1,6 @@
+/** Fond du tableau sous un objet, et encre qui s’y lit s’il est sombre. */
+export type BoardPaper = { surface: string; ink?: string };
+
 export const boardBackgrounds = {
   mist: { label: 'Brume', surface: '#f2f5f9', grid: '#d9dcec' },
   white: { label: 'Blanc', surface: '#ffffff', grid: '#dce4ef' },

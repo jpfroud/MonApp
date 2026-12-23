@@ -1,9 +1,12 @@
 import { stickySketchLimits, type SketchPoint, type StickySketch } from '../server/sticky-sketch.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
+import { inkOnFill, objectBodyFill } from './canvas-object-style.ts';
 import type { BoardObject, Point } from './model';
 import { roundedSticky } from './sticky-appearance.ts';
 
 export const stickySketchInk = '#23475a';
+/** Trait du croquis, qui se voit sur ce papier. */
+export const sketchInk = (note: BoardObject, surface?: string) => inkOnFill(objectBodyFill(note), surface, stickySketchInk);
 
 export function stickySketchStrokeWidth(w: number, h: number) {
   return Math.min(w, h) * 0.018;

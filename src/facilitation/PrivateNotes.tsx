@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CloudOff, Copy, Trash2 } from 'lucide-react';
-import { textStyle } from '../canvas-object-style';
+import type { BoardPaper } from '../board-background';
+import { canvasInk, hasAutomaticInk, textStyle } from '../canvas-object-style';
 import type { BoardObject, Point } from '../model';
 import FontSizeControl, { steppedFontSize } from '../object-bar/FontSizeControl';
 import { WidthControl } from '../object-bar/LineControls';
@@ -62,8 +63,8 @@ function movedEnd(note: PrivateNote, end: number, dx: number, dy: number): Parti
   return { ...box, object: { ...note.object!, points: placed } };
 }
 
-function Note({ note, mode, saved, readOnly, surface, drawing, zoom, dark }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null;
-  drawing: PrivateDrawing; zoom: number; dark?: string }) {
+function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null;
+  drawing: PrivateDrawing; zoom: number; paper?: BoardPaper }) {
   const selected = mode.selectedId === note.id;
   const editing = mode.editingId === note.id && !readOnly && isWritable(note);
   const { endTyping } = mode;
@@ -193,10 +194,10 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, dark }: { n
     onPointerCancel={() => { gesture.current = undefined; setMoving(undefined); }}
     onDoubleClick={event => { event.stopPropagation(); if (!readOnly && isWritable(note)) mode.select(note.id, true); }}
     onFocus={event => { if (event.target === root.current && !selected) mode.select(note.id); }} onKeyDown={onKeyDown}>
-    {note.object && <PrivatePicture object={shown} drawing={drawing} zoom={zoom} ink={dark} editing={editing}/>}
+    {note.object && <PrivatePicture object={shown} drawing={drawing} zoom={zoom} paper={paper} editing={editing}/>}
     {isTraced(note) && <PrivateHitArea object={shown}/>}
     {editing ? <textarea ref={field} aria-label={`Texte ${note.object ? note.object.type === 'text' ? 'privé' : 'de la forme privée' : 'du post-it privé'}`} value={note.text} maxLength={privateNoteLimits.text} spellCheck
-      style={note.object ? drawing.editorStyle(shown, note.text) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+      style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onChange={event => mode.change(note.id, { text: event.target.value }, true)}
       onBlur={event => { if (event.relatedTarget !== root.current && document.hasFocus()) endEditing(false); }}/>
       : !note.object && <p aria-hidden="true" style={type}>{layout.lines.join('\n')}</p>}
@@ -215,14 +216,14 @@ function duplicate(mode: PrivateMode, note: PrivateNote) {
 }
 
 /** Notes de cette personne et contours des autres, posés dans le repère du tableau. */
-export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, ink }: {
+export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper }: {
   mode: PrivateMode; surface: () => HTMLElement | null;
   /** Faux pendant qu’un autre outil est armé : les clics vont au tableau. */
   interactive: boolean; readOnly: boolean;
   /** Le dessin du canevas, qui se charge à part. */
   drawing: PrivateDrawing;
   /** Encre des textes sans fond quand le tableau est sombre. */
-  ink?: string;
+  paper?: BoardPaper;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { selectedId, select } = mode;
@@ -250,7 +251,7 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   return <div ref={layer} className="private-notes" data-inert={!interactive || undefined}>
     {mode.outlines.map((outline, index) => <div key={index} className="private-outline" data-testid="private-outline" aria-hidden="true"
       style={{ left: outline.x, top: outline.y, width: outline.w, height: outline.h }}/>)}
-    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface} drawing={drawing} zoom={zoom} dark={ink}/>)}
+    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface} drawing={drawing} zoom={zoom} paper={paper}/>)}
   </div>;
 }
 
@@ -299,6 +300,7 @@ export function PrivateNoteBar({ mode, focusCanvas }: { mode: PrivateMode; focus
         <BarGroup>
           {shape && <ColorControl id="private-fill" label="Couleur de fond" kind="fill" value={kept.fill ?? '#ffffff'} choose={fill => paint({ fill })}/>}
           <ColorControl id="private-ink" label={written ? 'Couleur du texte' : shape ? 'Couleur du contour' : 'Couleur du trait'} kind={written ? 'ink' : 'stroke'} value={ink}
+            automatic={written ? { label: 'Automatique', active: hasAutomaticInk(object), choose: () => paint({ textColor: canvasInk }) } : undefined}
             choose={color => paint(written ? { textColor: color } : shape ? { stroke: color } : { color, stroke: undefined })}/>
         </BarGroup>
         <BarGroup>{written ? <FontSizeControl label="Taille du texte" value={fontSize} change={size => { if (size) paint({ fontSize: size }); }}

@@ -1,6 +1,7 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
-import { objectBodyFill, textStyle } from './canvas-object-style.ts';
+import type { BoardPaper } from './board-background.ts';
+import { automaticPassageInk, objectBodyFill, textStyle } from './canvas-object-style.ts';
 import { fadeLongText } from './note-overflow.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -122,11 +123,11 @@ export function plainCanvasBaseline(size: number, leading: number, bounds?: Pick
   return ascent + (leading - ascent - descent) / 2;
 }
 
-function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string): Layout {
+function richCanvasLayout(object: BoardObject, source: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper): Layout {
   const sticky = object.type === 'sticky';
   const fallback = sticky ? stickyTextFont : boardFont;
-  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink };
-  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink]);
+  const base = { ...textStyle(object, isBpmnShape(object.shape)), normalWeight: 550, textColor: ink, automaticColor: automaticPassageInk(object, ink, paper) };
+  const key = JSON.stringify([object.type, box.width, box.height, object.fontSize, base.fontWeight, base.fontStyle, base.textAlign, ink, base.automaticColor]);
   const last = layouts.get(object.id);
   if (last?.format === format && last.key === key && last.layout.source === source) return last.layout;
 
@@ -270,9 +271,9 @@ export function fittedTextHeight(object: BoardObject, format?: BoardLabelTextFor
     { x: 0, y: 0, width: object.w - padding * 2, height: Infinity }, textColor).lines.length);
 }
 
-export function readRichCanvasTextLayout(object: BoardObject, text: string, format: BoardLabelTextFormat, box: Box, ink: string) {
+export function readRichCanvasTextLayout(object: BoardObject, text: string, format: BoardLabelTextFormat, box: Box, ink: string, paper?: BoardPaper) {
   const source = normalizeBoardRichTextLines(text);
-  return format.label.basis === source ? richCanvasLayout(object, source, format, box, ink) : undefined;
+  return format.label.basis === source ? richCanvasLayout(object, source, format, box, ink, paper) : undefined;
 }
 
 type RichCanvasTextPainter = {
@@ -437,8 +438,8 @@ export function readRichCanvasTextLinkRegions(object: BoardObject, text: string,
 }
 
 export function drawRichCanvasText(context: CanvasRenderingContext2D, object: BoardObject, text: string,
-  format: BoardLabelTextFormat, box: Box, ink: string, zoom: number) {
-  const layout = readRichCanvasTextLayout(object, text, format, box, ink);
+  format: BoardLabelTextFormat, box: Box, ink: string, zoom: number, paper?: BoardPaper) {
+  const layout = readRichCanvasTextLayout(object, text, format, box, ink, paper);
   if (!layout) return false;
   const sticky = object.type === 'sticky';
   if (!layout.lines.length) return true;

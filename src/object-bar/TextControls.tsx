@@ -3,7 +3,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrde
 import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
 import { inkBackdrop, inkChoices, textFamilies, type TextInkAppearance } from '../board-rich-text-marks';
-import { canonicalFillColor, canvasInk } from '../canvas-object-style';
+import { canonicalFillColor, isAutomaticInk } from '../canvas-object-style';
 import type { QueuedCommand } from '../command-queue';
 import { usePressAction } from '../use-press-action';
 import ColorControl from './ColorControl';
@@ -29,7 +29,8 @@ function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; valu
   const backdrop = inkBackdrop(ink.background, ink.surface);
   const choices = backdrop ? inkChoices(backdrop) : [];
   if (!choices.length) return null;
-  const current = value === 'mixed' ? undefined : canonicalFillColor(typeof value === 'string' && value ? value : ink.foreground);
+  // Une encre automatique n’est aucune de ces couleurs : elle suit le papier.
+  const current = typeof value !== 'string' || value === 'mixed' || isAutomaticInk(value) ? undefined : canonicalFillColor(value);
   return <div className="text-format__inks" role="group" aria-label="Couleur du texte">
     {choices.map(({ label, value: color }) => <button key={label} type="button" className="color-swatch" style={{ '--swatch': color } as CSSProperties}
       aria-label={`Appliquer la couleur ${label}`} title={label} aria-pressed={current === color} aria-disabled={disabled || undefined}
@@ -37,7 +38,7 @@ function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; valu
   </div>;
 }
 
-/** Toutes les couleurs du texte d’un post-it, dans le même panneau : palette, couleurs personnelles et encre d’origine. */
+/** Toutes les couleurs du texte d’un post-it, dans le même panneau : palette, couleurs personnelles et encre automatique. */
 function MoreInks({ value, disabled, choose }: { value: string | boolean; disabled: boolean; choose: (color: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -59,7 +60,7 @@ function MoreInks({ value, disabled, choose }: { value: string | boolean; disabl
       trigger.current?.focus({ preventScroll: true });
     }}>
       <ColorPanel value={value === 'mixed' ? null : typeof value === 'string' ? value : ''} disabled={disabled}
-        automatic={{ label: 'Couleur d’origine', active: !value || value === canvasInk, choose: () => pick(null) }} choose={pick}/>
+        automatic={{ label: 'Automatique', active: typeof value === 'string' && isAutomaticInk(value), choose: () => pick(null) }} choose={pick}/>
     </div>}
   </div>;
 }
@@ -176,6 +177,8 @@ export function TextControls({ objectId, whole, size, ink, align, description }:
   const target = editing && editing.objectId === objectId && editing.target ? editing.target : whole;
   const bold = target?.supports('bold') ? target.value('bold') : undefined;
   const color = target?.value('color');
+  const automatic = typeof color === 'string' && isAutomaticInk(color);
+  const adapt = useWhenReady(() => { if (!automatic) target?.apply({ color: null }); }, { busy: target?.busy, disabled: target?.disabled });
   return <>
     {size && <BarGroup>{size}</BarGroup>}
     <BarGroup>
@@ -190,7 +193,8 @@ export function TextControls({ objectId, whole, size, ink, align, description }:
         {close => <LinkForm link={target.link!} close={close}/>}
       </BarPanel>}
       {target && ink !== undefined && target.supports('color') && <ColorControl id="text-ink" label="Couleur du texte" kind="ink"
-        busy={target.busy} disabled={target.disabled} value={color === 'mixed' ? null : typeof color === 'string' && color ? color : ink}
+        busy={target.busy} disabled={target.disabled} value={color === 'mixed' ? null : typeof color === 'string' && !automatic ? color : ink}
+        automatic={{ label: 'Automatique', active: automatic, choose: () => adapt() }}
         choose={value => target.apply({ color: value })}/>}
       {align}
     </BarGroup>
