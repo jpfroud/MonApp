@@ -10,7 +10,17 @@
 - Préversion et guide OpenShift, comme au [lot 04](04-preversion.md).
 - **Ne pas engager** la qualification longue ni la charge à 120 éditeurs : elles attendent la recette du propriétaire.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** T22 est faite le 23 décembre 2026 ; T23 et T24 restent. Constats, corrections et trois lots proposés : [usage-compare.md](../../../docs/project/usage-compare.md).
+
+- Dézoom : `src/distant-text.ts`, `src/Canvas.tsx`. Zones : `src/grid-cover.ts`, `src/view-fit.ts`. Guide et touche du visiteur : `src/first-steps/`, `src/visitor/VisitorTools.tsx`.
+- Restes des zones : pas de teinte pendant un glisser depuis le panneau ; une position ou une largeur tapée dans les propriétés ne prend aucun post-it ; création refusée, avec un message, si une autre personne déplace un post-it recouvert.
+
+**Décisions prises en autonomie.**
+
+- Une grille prend un post-it dont le milieu tombe dedans ; vide, elle prend celui qu’elle recouvre d’au moins un quart. Ctrl suspend la prise. Écarté : prendre tout ce qu’elle touche.
+- Restent dehors : objets groupés, verrouillés, tournés ou masqués par le plan. Une colonne de planificateur ne prend rien.
+- Une zone neuve se réduit à 60 % de la vue sur un canevas borné ; une grille neuve garde 420 px de large.
+- Le guide attend la fin du minuteur pour s’ouvrir seul ; l’Aide l’ouvre toujours. Écarté : ne jamais l’ouvrir sur un tableau déjà rempli.
 
 ## Seconde relecture de sécurité
 

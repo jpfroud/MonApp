@@ -8,7 +8,7 @@ export const visitorOptionsSchema = `CREATE TABLE ${table} (
     organization_id TEXT PRIMARY KEY NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
     sso_version INTEGER CHECK (sso_version BETWEEN 1 AND 9007199254740991),
-    max_hours INTEGER NOT NULL CHECK (max_hours BETWEEN 0 AND 87600),
+    max_hours INTEGER NOT NULL CHECK (max_hours BETWEEN 1 AND 8760),
     changed_by TEXT NOT NULL REFERENCES users(id),
     changed_at INTEGER NOT NULL CHECK (changed_at >= 0)
   ) STRICT, WITHOUT ROWID`;

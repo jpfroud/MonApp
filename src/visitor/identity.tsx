@@ -1,13 +1,20 @@
-import { Bird, Bug, Cat, Dog, Fish, Origami, Rabbit, Rat, Shell, Snail, Squirrel, Turtle, type LucideIcon } from 'lucide-react';
-import type { CSSProperties } from 'react';
-import { cleanVisitorName, visitorAnimals, type VisitorAnimal } from '../../server/visitor-identity.mjs';
+import { Bell, Bike, Bird, Bug, CassetteTape, Cat, Compass, Disc3, Dog, Drum, Fish, Globe, Guitar, Headphones, KeyboardMusic, Luggage, Map as MapIcon, Mic, Mountain, Music,
+  Origami, Piano, Plane, Rabbit, Radio, Rat, Sailboat, Shell, Ship, Snail, Speaker, Squirrel, Tent, TrainFront, TreePalm, Turtle, type LucideIcon } from 'lucide-react';
+import { createContext, use, type CSSProperties } from 'react';
+import { cleanVisitorName, visitorAnimals, visitorPlace, type VisitorAnimal, type VisitorTheme } from '../../server/visitor-identity.mjs';
 import { Avatar } from '../ui';
 import './visitor-avatar.css';
 
 export { cleanVisitorName, markedName, visitorName, visitorNameLimit, type VisitorAnimal } from '../../server/visitor-identity.mjs';
 
-const drawings: Record<VisitorAnimal, LucideIcon> = { bird: Bird, bug: Bug, cat: Cat, dog: Dog, fish: Fish, crane: Origami, rabbit: Rabbit, rat: Rat,
-  shell: Shell, snail: Snail, squirrel: Squirrel, turtle: Turtle };
+/** Dessins de chaque thème, dans l’ordre des noms de `visitorThemes`. */
+const drawings: Record<VisitorTheme, readonly LucideIcon[]> = {
+  animals: [Bird, Bug, Cat, Dog, Fish, Origami, Rabbit, Rat, Shell, Snail, Squirrel, Turtle],
+  music: [Guitar, Piano, Drum, Mic, Headphones, Music, Disc3, Radio, Speaker, CassetteTape, KeyboardMusic, Bell],
+  travel: [Plane, Ship, TrainFront, Tent, Mountain, Compass, MapIcon, TreePalm, Sailboat, Bike, Luggage, Globe],
+};
+/** Thème choisi dans les réglages du tableau. */
+export const VisitorThemeContext = createContext<VisitorTheme>('animals');
 const animals = Object.keys(visitorAnimals) as VisitorAnimal[];
 export type VisitorIdentity = { name: string; animal: VisitorAnimal };
 const storageKey = 'canevif-visiteur';
@@ -30,9 +37,12 @@ export function saveVisitorIdentity(identity: VisitorIdentity) {
   catch { /* Stockage fermé : rien à conserver. */ }
 }
 
+/** Un thème que cette page ne connaît pas encore se montre en animaux. */
+export const knownTheme = (theme: VisitorTheme | undefined): VisitorTheme => theme && Object.hasOwn(drawings, theme) ? theme : 'animals';
+
 /** `color` : la couleur de son curseur, quand les autres voient cet avatar. */
 export function VisitorAvatar({ animal, color, size }: { animal: VisitorAnimal; color?: string; size?: 'small' | 'large' }) {
-  const Animal = drawings[animal];
+  const Animal = drawings[use(VisitorThemeContext)][visitorPlace(animal)];
   return <span className="visitor-avatar" data-animal={animal} data-size={size} aria-hidden="true"
     style={color ? { '--visitor-color': color } as CSSProperties : undefined}>
     <Animal size={size === 'large' ? 30 : size === 'small' ? 15 : 18}/>

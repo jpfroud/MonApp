@@ -129,7 +129,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
     expect((await json(await page.request.get(path))).objects).toEqual(committed.objects);
     await page.locator('#present-board').click();
     await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true }).locator('option')).toHaveText(expectedTitles);
-    await button(page, 'Quitter la présentation').click();
+    await button(page, 'Terminer la présentation').click();
 
     await button(page, 'Options du tableau').click();
     await openExport(page, 'Exporter les zones en PowerPoint');

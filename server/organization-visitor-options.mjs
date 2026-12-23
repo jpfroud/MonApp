@@ -2,14 +2,14 @@ import { invalid, requireRecord, RequestError } from './validation.mjs';
 
 /** Sept jours : ce qu’un propriétaire de tableau pouvait donner avant ce réglage, et tant que personne ne l’a changé. */
 export const standardMaximumHours = 168;
-const longestMaximumHours = 87_600;
+/** Un an, et le maximum d’un tableau personnel. « Sans date de fin » attend une décision du propriétaire de Canevif. */
+export const longestMaximumHours = 8_760;
 const closed = Object.freeze({ revision: 0, ssoVersion: null, changedBy: null, maxHours: standardMaximumHours });
 
-/** `maxHours` à 0 permet un lien sans date de fin. */
 export function organizationVisitorOptionsInput(value) {
   const { visitorsUnderSso, maxHours, expectedRevision } = requireRecord(value);
   if (Object.keys(value).length !== 3 || typeof visitorsUnderSso !== 'boolean'
-    || !Number.isSafeInteger(maxHours) || maxHours < 0 || maxHours > longestMaximumHours
+    || !Number.isSafeInteger(maxHours) || maxHours < 1 || maxHours > longestMaximumHours
     || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision >= Number.MAX_SAFE_INTEGER) {
     throw invalid('Le réglage des visiteurs est invalide.');
   }
@@ -81,7 +81,7 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
         retireLinks(organizationId);
         const record = type => recordEvent(organizationId, { type, actorId: principal.accountId });
         if (visitorsUnderSso !== previous.visitorsUnderSso) record(`organization.visitor_sso.${visitorsUnderSso ? 'allowed' : 'closed'}`);
-        if (maxHours !== previous.maxHours) record(`organization.visitor_duration.${maxHours ? 'limited' : 'unlimited'}`);
+        if (maxHours !== previous.maxHours) record('organization.visitor_duration.changed');
         return state(organizationId);
       });
     },

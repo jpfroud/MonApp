@@ -28,6 +28,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | en cours |
 | [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | en cours |
 | [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | en cours |
+| [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | à faire |
+| [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | à faire, après le 47 |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -129,12 +131,14 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [ ] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports
-- [x] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
+- [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
 - [ ] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
 - [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 - [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [ ] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples
 - [ ] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
+- [ ] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
+- [ ] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 
 ## Clôture
 

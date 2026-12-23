@@ -1,3 +1,4 @@
+import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
@@ -20,13 +21,10 @@ const organizationContributionPrefix = 'oc1.';
 const versionPattern = /^[a-f0-9]{64}$/u;
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const embeddedImage = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/iu;
-const longestHours = 87_600;
-/** Une session dure au plus sept jours, même par un lien sans fin : une place abandonnée se libère. */
+/** Une session dure au plus sept jours, même par un lien d’un an : une place abandonnée se libère. */
 const longestSession = 7 * 24 * 60 * 60 * 1000;
-/** « Sans date de fin » : une date que la base et une image antérieure savent lire. */
-export const endlessDate = Date.UTC(9999, 11, 31);
 const tooLong = maxHours => new RequestError(409, 'visitor_link_too_long',
-  `L’organisation limite les liens visiteurs à ${maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`}.`);
+  `Ce lien visiteur peut durer ${maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`} au plus, à partir de sa création.`);
 const oneHour = 60 * 60 * 1000;
 const standardSessionLimit = 50;
 const largeWorkshopSessionLimit = 120;
@@ -101,15 +99,14 @@ export function visitorLinkOrigin(env, secureCookies) {
   return url.origin;
 }
 
-/** Une durée en heures, une date, ou `null` : sans date de fin. L’heure du serveur et le maximum s’appliquent à l’écriture. */
+/** Une durée en heures, ou une date. L’heure du serveur et le maximum s’appliquent à l’écriture. */
 function linkEnd(durationHours, expiresAt) {
   const refused = () => invalid('Durée du lien visiteur invalide.');
   if ((durationHours === undefined) === (expiresAt === undefined)) throw refused();
   if (expiresAt === undefined) {
-    if (!Number.isSafeInteger(durationHours) || durationHours < 1 || durationHours > longestHours) throw refused();
+    if (!Number.isSafeInteger(durationHours) || durationHours < 1 || durationHours > longestMaximumHours) throw refused();
     return durationHours * oneHour;
   }
-  if (expiresAt === null) return { endless: true };
   const until = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
   if (!Number.isSafeInteger(until) || new Date(until).toISOString() !== expiresAt) throw refused();
   return { until };
@@ -321,7 +318,7 @@ export function createVisitorRateLimits({ now = Date.now, reads = 400 } = {}) {
 }
 
 function linkSummary(row) {
-  return { id: row.id, createdAt: isoDate(row.created_at), expiresAt: isoDate(row.expires_at), ...(row.expires_at >= endlessDate && { endless: true }),
+  return { id: row.id, createdAt: isoDate(row.created_at), expiresAt: isoDate(row.expires_at),
     ...(row.protected && { protected: true }), ...contributionRole(row), ...(row.noteComments && { noteComments: true }),
     ...(row.max_sessions === largeWorkshopSessionLimit && { maxSessions: largeWorkshopSessionLimit }) };
 }
@@ -396,7 +393,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, now = Date.now }) {
+  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -558,12 +555,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
 
   /** Prolongé, un lien garde son adresse : le maximum se compte alors depuis sa création, `since`. */
   function expiryOf(boardId, end, time, since = time) {
-    const { until, endless } = end;
     const maxHours = organizationPolicy.maximumHours(boardId);
-    const expiresAt = endless ? endlessDate : until ?? time + end;
-    if (expiresAt <= time || !endless && expiresAt > time + longestHours * oneHour) throw invalid('Choisissez une date de fin à venir, dans les dix ans.');
-    if (maxHours && expiresAt > time + maxHours * oneHour) throw tooLong(maxHours);
-    return maxHours ? Math.min(expiresAt, since + maxHours * oneHour) : expiresAt;
+    const expiresAt = end.until ?? time + end;
+    if (expiresAt <= time) throw invalid('Choisissez une date de fin à venir.');
+    if (expiresAt > time + maxHours * oneHour) throw tooLong(maxHours);
+    return Math.min(expiresAt, since + maxHours * oneHour);
   }
 
   function requireVacantLink(boardId, actorId, time, role, principal) {
@@ -639,6 +635,9 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
+    // Le thème d’origine ne s’écrit pas : l’état d’un tableau qui n’en a pas choisi reste celui des versions précédentes.
+    const avatars = session.contribution ? readAvatars(id) : 'animals';
+    const themed = avatars !== 'animals' && { avatars };
     const outlineCovers = readOutlineCovers(id);
     const history = session.contribution
       ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes,
@@ -675,6 +674,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const boardEdits = history?.edits ? { writable, appearance: historyV13StylesEnabled, ...(canvasBounds && { canvasBounds }), objects: [], history: history.edits } : null;
     const scope = liveScope(session, sessionHash);
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
+      ...(themed ? [['avatars', avatars]] : []),
       ...(outlineCovers.length ? [['outlineCovers', outlineCovers]] : []),
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
       ...(freeTextStyle ? [['freeTextStyle', freeTextStyle.history]] : []),
@@ -687,7 +687,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       ...(stickyShapeHistory ? [['stickyShapeHistory', stickyShapeHistory.history]] : []),
       ...(boardEdits ? [['edits', boardEdits]] : [])]));
     const visit = { linkId, version, expiresAt: isoDate(expiry), ...contributionRole(session) };
-    return { visit, board: { id, name, background }, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
+    return { visit, board: { id, name, background, ...themed }, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
       connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, boardEdits };
   }
 
@@ -856,7 +856,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     prepareIssue(boardId, actorId, role = 'read', principal) {
       return transaction(() => requireVacantLink(boardId, actorId, now(), role, principal)?.stamp ?? null, 'DEFERRED');
     },
-    /** Durée la plus longue offerte à ce tableau ; 0 : sans limite. */
+    /** Durée la plus longue offerte à ce tableau, en heures. */
     maximumHours: boardId => organizationPolicy.maximumHours(boardId),
     create(boardId, actorId, end, secret = null, role = 'read',
       { principal, expectedBasis, noteComments = false, maxSessions = standardSessionLimit } = {}) {

@@ -55,7 +55,7 @@ test('board insertion keeps the board and publishes native editable shapes in on
     await button(viewer, 'Options du tableau').click();
     await showBoardOptionsGroup(viewer, 'Insérer et importer');
     await expect(button(viewer, label)).toHaveCount(0);
-    await button(viewer, 'Fermer les options').click();
+    await viewer.keyboard.press('Escape');
 
     await showDialog(page);
     await expect(dialog(page).getByRole('textbox', { name: 'Nom du tableau', exact: true })).toHaveCount(0);

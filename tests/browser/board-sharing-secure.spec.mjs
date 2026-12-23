@@ -379,22 +379,23 @@ test('one link for everyone: someone who has access enters with their account, a
   }, { generalAccessAccounts: true });
 });
 
-test('a visitor link lasts until a chosen day or has no end, and the copied address stays the same', async ({ browser }) => {
+test('a visitor link lasts a month at first, up to a year or until a chosen day, and the copied address stays the same', async ({ browser }) => {
   await secureApp(browser, 1, async ([owner]) => {
     await registerByApi(owner, 'Gaël Propriété');
     const boardId = await createBoardByApi(owner, 'Atelier au long cours');
     const dialog = await openSharing(owner, boardId);
     const visitors = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     await button(dialog, 'Réglages avancés').click();
-    await dialog.getByRole('combobox', { name: 'Expiration du lien', exact: true }).selectOption({ label: 'Sans date de fin' });
+    const duration = dialog.getByRole('combobox', { name: 'Expiration du lien', exact: true });
+    await expect(duration.locator('option:checked')).toHaveText('30 jours');
+    await duration.selectOption({ label: '1 an' });
     await button(dialog, 'Retour').click();
     await visitors.getByRole('combobox').selectOption({ label: 'Peut voir' });
-    await expect(visitors.getByText('Entre sans compte, sans date de fin.', { exact: true })).toBeVisible();
+    await expect(visitors.getByText(/^Entre sans compte, jusqu’au /u)).toBeVisible();
     const address = await visitorAddress(dialog).inputValue();
 
     await button(dialog, 'Réglages avancés').click();
     const end = dialog.getByRole('combobox', { name: 'Fin du lien', exact: true });
-    await expect(end.locator('option:checked')).toHaveText('Sans date de fin');
     await end.selectOption({ label: 'Choisir une date…' });
     const day = new Date(Date.now() + 40 * 86_400_000);
     const value = [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');
@@ -402,7 +403,6 @@ test('a visitor link lasts until a chosen day or has no end, and the copied addr
     await button(dialog, 'Enregistrer la durée').click();
     await expect(dialog.getByLabel('Dernier jour', { exact: true })).toHaveCount(0);
     const { link } = await (await owner.request.get(`/api/boards/${boardId}/visitor-link`)).json();
-    expect(link.endless).toBeUndefined();
     expect(Date.parse(link.expiresAt)).toBe(new Date(`${value}T23:59:59`).getTime());
     await button(dialog, 'Retour').click();
     expect(await visitorAddress(dialog).inputValue()).toBe(address);

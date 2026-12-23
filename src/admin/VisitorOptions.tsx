@@ -3,7 +3,7 @@ import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from './s
 
 type Options = { installed: boolean; revision: number; maxHours: number; ssoEnforced: boolean; visitorsUnderSso: boolean };
 
-const durations: [number, string][] = [[24, '1 jour'], [168, '7 jours'], [720, '30 jours'], [2160, '90 jours'], [8760, '1 an'], [0, 'Sans limite']];
+const durations: [number, string][] = [[24, '1 jour'], [168, '7 jours'], [720, '30 jours'], [2160, '90 jours'], [8760, '1 an']];
 const nameOf = (hours: number) => durations.find(([value]) => value === hours)?.[1] ?? `${hours} heures`;
 
 /** Les visiteurs quand la connexion de l’organisation est obligatoire, et la durée la plus longue d’un lien. Fermé et court au départ. */

@@ -178,6 +178,7 @@ export function createFacilitatorLocks(db) {
     ORDER BY lock.object_id LIMIT 51`);
 
   return {
+    isHeld: (boardId, objectId) => Boolean(active.get(boardId, objectId)),
     requireArchiveAllowed(boardId) {
       if (newerBoardLocks.get(boardId)) {
         throw new RequestError(409, 'facilitator_lock_archive_blocked', 'Levez les verrous d’animation des textes et formes avant d’archiver.');

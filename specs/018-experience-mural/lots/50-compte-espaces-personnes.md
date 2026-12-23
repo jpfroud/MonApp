@@ -14,3 +14,5 @@ Hors périmètre : modèles, connecteurs GitHub et Slack, double authentificatio
 **Contraintes.** Aucun changement du schéma SQLite : ce qui en demanderait un (sans doute la visibilité des espaces) se décrit ici pour le lot 44. Aucune option activée par défaut. Retour vers `e45dd7c` essayé.
 
 **Résultat.** À remplir par la sous-session.
+
+**Ajout du 23 décembre 2026** : après la création d’un espace, un nouveau tableau va dans cet espace, pas dans « Tableaux personnels ».

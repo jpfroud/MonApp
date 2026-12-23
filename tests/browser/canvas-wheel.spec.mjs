@@ -76,9 +76,9 @@ test('an invited reader can keep a local trackpad preference and zoom with Contr
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const navigation = await showBoardOptionsGroup(reader, 'Navigation');
     const mode = name => navigation.getByRole('button', { name, exact: true });
-    await expect(mode('Pavé tactile · le défilement déplace la vue')).toHaveAttribute('aria-pressed', 'true');
+    await expect(mode('Pavé tactile')).toHaveAttribute('aria-pressed', 'true');
     await expect(mode('Détection automatique')).toHaveAttribute('aria-pressed', 'false');
-    await expect(mode('Souris · la molette zoome')).toHaveAttribute('aria-pressed', 'false');
+    await expect(mode('Souris')).toHaveAttribute('aria-pressed', 'false');
   } finally {
     await readerContext.close();
   }

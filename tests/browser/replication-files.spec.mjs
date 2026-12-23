@@ -139,7 +139,7 @@ test('publishing a replication restriction disables a live editor download while
 
     await button(editorFiles, 'Fermer').click();
     await expect(editorFiles).toHaveCount(0);
-    const classification = await openBoardDialog(editor, classificationTitle, 'Gérer le tableau');
+    const classification = await openBoardDialog(editor, classificationTitle, 'Accès et collaboration');
     const level = classification.getByRole('combobox', { name: 'Niveau', exact: true });
     await expect(level).toHaveValue('controlled');
     await expect(level).toBeEnabled();

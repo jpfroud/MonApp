@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
-import { allowedEnd, endOf, endRequest, standardEnd, type LinkEnd } from './LinkEnd';
+import { allowedEnd, endOf, endRequest, type LinkEnd } from './LinkEnd';
 
 export type VisitorAccess = 'none' | 'read' | 'contribute';
 export type VisitorLinkCapacity = 50 | 120;
@@ -10,7 +10,6 @@ export interface VisitorLink {
   id: string;
   createdAt: string;
   expiresAt: string;
-  endless?: true;
   protected?: true;
   role?: 'read' | 'contribute';
   noteComments?: true;
@@ -19,7 +18,7 @@ export interface VisitorLink {
 export interface VisitorLinkSettings { end: LinkEnd; capacity: VisitorLinkCapacity; noteComments: boolean; protect: boolean }
 type Replacement = { access: VisitorAccess; from: 'access' | 'settings' };
 
-const defaultSettings: VisitorLinkSettings = { end: standardEnd, capacity: 50, noteComments: false, protect: false };
+const defaultSettings: VisitorLinkSettings = { end: { choice: '720', day: '' }, capacity: 50, noteComments: false, protect: false };
 /** Ce que permet un serveur qui n’annonce pas de maximum. */
 const standardMaximum = 168;
 const longestTimer = 2 ** 31 - 1;

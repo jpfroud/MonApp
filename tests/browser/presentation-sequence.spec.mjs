@@ -51,7 +51,7 @@ test('a live deck follows its saved order and omits pages from PDF while JSON pr
     await expect(active.locator('option')).toHaveText([last.text, next.text]);
     await order.getByRole('button', { name: 'Fermer', exact: true }).click();
 
-    await viewer.getByRole('button', { name: 'Quitter la présentation', exact: true }).click();
+    await viewer.getByRole('button', { name: 'Terminer la présentation', exact: true }).click();
     const readerOrder = await openSequence(viewer);
     await expect(readerOrder.locator('li strong')).toHaveText([last.text, first.text, next.text]);
     const save = readerOrder.getByRole('button', { name: 'Enregistrer l’ordre' });

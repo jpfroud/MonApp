@@ -2,7 +2,7 @@ import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
 import { acceptsVote } from '../../server/voting-objects.mjs';
@@ -50,7 +50,7 @@ import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
 import type { VisitorSnapshot } from '../visitor-board-api';
-import { visitorAbility, VisitorAvatar, visitorName, type VisitorIdentity } from './identity';
+import { visitorAbility, VisitorAvatar, visitorName, VisitorThemeContext, type VisitorIdentity } from './identity';
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
@@ -415,8 +415,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       else if (key === '=' || key === '+') act(() => command('in'), false);
       else if (key === '-') act(() => command('out'), false);
       else {
-        const next = toolShortcuts.get(letter);
-        if (!next || next === 'hand' && (repeat || shiftKey) || !allowed(next) || !canEdit && next !== 'select' && next !== 'hand') return;
+        // D alterne le crayon et la sélection, comme sur le tableau lui-même.
+        const next = letter === 'd' ? tool === 'pen' ? 'select' : 'pen' : toolShortcuts.get(letter);
+        if (!next || letter === 'd' && (repeat || shiftKey) || next === 'hand' && (repeat || shiftKey) || !allowed(next) || !canEdit && next !== 'select' && next !== 'hand') return;
         if (next === 'rect') setShape('rounded-rectangle');
         setPanel(null);
         setTool(next);
@@ -457,7 +458,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
     { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
   ];
-  const ownName = visitorName(identity);
+  const ownName = visitorName(identity, use(VisitorThemeContext));
   const own: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true, actions: [
     ...(presence.available ? [
       { label: 'Partager mon curseur', icon: <MousePointer2 size={16}/>, checked: !presence.cursorHidden, checkType: 'checkbox' as const, run: presence.toggleCursor },

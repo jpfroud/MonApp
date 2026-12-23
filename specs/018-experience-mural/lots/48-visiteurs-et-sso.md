@@ -42,12 +42,17 @@
 
 **Preuves prévues.** Un refus par essai : réglage fermé, contrat absent, lien d’un autre tableau, SSO rendu obligatoire pendant une visite, administrateur non propriétaire, durée au-dessus du maximum. Retour réel vers `e45dd7c` sur une base qui porte le réglage. Parcours HTTPS avec le faux fournisseur, sous les trois moteurs.
 
+**Ajout du 23 décembre 2026**, d’après la [comparaison d’usage](../../../docs/project/usage-compare.md), rang 3. Dans Mural, l’expiration est facultative et le droit du lien se change sans changer d’adresse.
+- Durée au choix : un jour, une semaine, un mois, trois mois, un an, dans la limite fixée par l’administration ; un mois au départ. « Sans date de fin » n’est pas offert : le propriétaire en décidera à sa recette.
+- Changer le droit garde l’adresse. Un droit élargi vaut tout de suite pour les visiteurs présents ; un droit réduit s’applique aussi tout de suite, côté serveur, sans les sortir s’ils peuvent encore voir. « Couper le lien » reste la façon de rendre l’adresse inutilisable.
+- Les liens déjà créés gardent leur date et leur droit. Revue de sécurité indépendante.
+
 **Résultat.** Points 1 à 6 écrits.
 
 - **Fenêtre « Partager »** : inviter, qui a accès, deux droits par le lien, « Copier le lien ». Le reste est sous « Réglages avancés ». Un lien fermé dit pourquoi, qui peut l’ouvrir et où.
 - **Copier sans question** : le propriétaire du tableau retrouve l’adresse à chaque ouverture. Elle se recalcule avec une clé gardée à côté de la base, hors des sauvegardes. La question reste dans un seul cas : une adresse donnée avant cette version, ou une clé perdue.
 - **Visiteurs sous connexion obligatoire** : réglage dans **Administration › Partage et visiteurs**, fermé au départ, avec confirmation et journal. Il demande un contrat de base facultatif, installé par la commande du lot 18 et jamais au démarrage.
-- **Durées** : de 1 heure à 1 an, une date, ou sans date de fin. L’organisation fixe un maximum, sept jours au départ.
+- **Durées** : de 1 heure à 1 an, ou une date ; un mois au départ. L’organisation fixe un maximum, sept jours tant qu’elle ne l’a pas changé. « Sans date de fin » n’est ni offert ni accepté par le serveur.
 - **Entrée** : aucun compte, aucune page d’identité, nom facultatif. « Se connecter » pour une personne de l’organisation.
 
 Exploitation : [les trois gestes et leurs conséquences](../../../docs/operations/administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Menaces : TM-060 et TM-072.
@@ -60,7 +65,7 @@ Exploitation : [les trois gestes et leurs conséquences](../../../docs/operation
 - **L’accord vaut pour la connexion réglée ce jour-là.** La régler de nouveau referme les liens. Il tombe aussi quand l’espace change de propriétaire.
 - **Tout changement du réglage retire les liens déjà donnés**, même s’il élargit la durée : une seule règle, facile à annoncer.
 - **Table séparée** : le contrat du lot 18 est déjà publié dans une image, il ne peut plus changer. Une image qui ne connaît que lui refuse ensuite le mode roulant.
-- **Une visite dure sept jours au plus**, même par un lien sans fin : une place abandonnée se libère, et le visiteur rouvre le lien.
+- **Une visite dure sept jours au plus**, même par un lien d’un an : une place abandonnée se libère, et le visiteur rouvre le lien.
 - **Un lien visiteur ne fait plus rejoindre le tableau sans geste.** Une personne connectée mais sans accès choisit « Entrer en visiteur » ou « Entrer avec mon compte ».
 - **Des vues avec « Retour »** plutôt que des onglets ou des volets dans la fenêtre.
 - **Pas de clavier ouvert d’office** au doigt, pour voir la fenêtre entière.
@@ -72,10 +77,25 @@ Exploitation : [les trois gestes et leurs conséquences](../../../docs/operation
 Restent, sans être corrigés :
 
 - si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent ;
-- une image antérieure ignore la durée maximale pour les liens créés sous elle, et une session ouverte sous elle par un lien sans fin peut dépasser sept jours ;
+- une image antérieure ignore la durée maximale pour les liens créés sous elle, et une session ouverte sous elle par un lien long peut dépasser sept jours ;
 - le relais entre deux processus n’est pas rejoué avec une visite en direct ouverte.
 
 ## Réservé au propriétaire
 
-- Accepter les risques de TM-072 : un lien se transmet, et un lien sans fin oublié reste ouvert.
+- Accepter les risques de TM-072 : un lien se transmet, et un lien oublié reste ouvert jusqu’à sa date.
+- Décider si « Sans date de fin » doit être offert.
 - Installer l’option, activer `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION`, puis ouvrir le réglage. Rien n’est activé.
+
+## Reprise
+
+**Fait de l’ajout du 23 décembre :** la durée au choix, un mois au départ. **Reste : changer le droit sans changer d’adresse.** Aujourd’hui, passer de « Peut voir » à « Peut modifier » crée un nouveau lien et fait sortir les visiteurs.
+
+Ce que le code impose, à lire avant d’écrire :
+
+- `linkDomain` (`server/visitor-links.mjs`) range le droit dans l’empreinte du lien. Le jeton, lui, ne dépend que de l’identifiant du lien : `linkKey.recall` permet de recalculer l’empreinte pour l’autre droit. Un lien d’avant la clé ne le permet pas ; il garde le remplacement, avec sa question.
+- Le témoin du visiteur porte aussi le droit (`c1.`, `oc1.`, `or1.`), et `visitor-live.mjs` compte les places et ouvre la présence d’après ce préfixe. Garder les personnes présentes demande de séparer le droit du témoin, ou de rendre un nouveau témoin à la relecture. Le droit se lit alors dans la base à chaque écriture, jamais dans le témoin.
+- L’empreinte d’organisation (`stamp`) contient le droit : la recalculer dans la même transaction, par `judge`.
+- L’adresse contient `contribution=1`, qui ne sert qu’au texte d’entrée. Elle doit devenir la même pour les deux droits.
+- Une image antérieure doit refuser un lien dont le droit a changé, jamais lui rendre l’ancien.
+
+Preuves attendues : droit réduit pendant une écriture en cours, refusé côté serveur sans sortir la personne ; droit élargi sans recharger ; retour vers `e45dd7c` et `21e63d8` ; relecture `enterprise-security-reviewer`. T63 reste ouverte jusque-là.

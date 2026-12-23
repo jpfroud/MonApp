@@ -197,44 +197,44 @@ test('classification, archive and an owner out of order still close an allowed l
   assert.throws(() => archived.read(), ended);
 });
 
-test('the organization limits how long a link lasts; a personal board has no such limit', async t => {
+test('the organization limits how long a link lasts; a personal board allows one year', async t => {
   const f = await installation(t);
   const [board] = f.boards;
   f.configure({});
   f.policy('read');
   const end = body => visitorLinkIssue({ role: 'read', ...body }).end;
-  const endless = end({ expiresAt: null });
   const tooLong = { status: 409, code: 'visitor_link_too_long' };
   assert.equal(f.store.visitorLinks.maximumHours(board.id), 168);
-  for (const refused of [end({ durationHours: 169 }), endless, end({ expiresAt: new Date(time + 8 * day).toISOString() })]) assert.throws(() => f.issue(board, refused), tooLong);
+  for (const refused of [end({ durationHours: 169 }), end({ expiresAt: new Date(time + 8 * day).toISOString() })]) assert.throws(() => f.issue(board, refused), tooLong);
   const { link } = f.issue(board, end({ durationHours: 168 }));
-  assert.throws(() => f.store.visitorLinks.change(board.id, f.member.id, link.id, { end: endless }, f.verified(f.member)), tooLong);
+  assert.throws(() => f.store.visitorLinks.change(board.id, f.member.id, link.id, { end: end({ durationHours: 720 }) }, f.verified(f.member)), tooLong);
 
   // Prolonger garde l’adresse : le maximum se compte depuis la création.
   f.advance(6 * day);
   assert.equal(f.store.visitorLinks.change(board.id, f.member.id, link.id, { end: end({ durationHours: 168 }) }, f.verified(f.member)).expiresAt, new Date(time + 7 * day).toISOString());
   f.advance(-6 * day);
 
-  f.configure({ maxHours: 0 });
-  assert.equal(f.db.prepare("SELECT count(*) AS total FROM organization_audit WHERE type = 'organization.visitor_duration.unlimited'").get().total, 1);
+  assert.throws(() => f.configure({ maxHours: 0 }), { status: 400 });
+  f.configure({ maxHours: 8_760 });
+  assert.equal(f.db.prepare("SELECT count(*) AS total FROM organization_audit WHERE type = 'organization.visitor_duration.changed'").get().total, 1);
   assert.throws(() => f.store.visitorLinks.redeem('A'.repeat(43)), closedLink);
-  const forever = f.issue(board, endless);
-  assert.equal(forever.link.endless, true);
-  const guest = visit(f.store, forever);
-  // Sans fin, le lien reste ; chaque visite, elle, se referme après sept jours et rend sa place.
+  const long = f.issue(board, end({ durationHours: 8_760 }));
+  assert.equal(long.link.expiresAt, new Date(time + 365 * day).toISOString());
+  const guest = visit(f.store, long);
+  // Le lien reste un an ; chaque visite, elle, se referme après sept jours et rend sa place.
   assert.equal(guest.expiresAt, new Date(time + 7 * day).toISOString());
   assert.equal(guest.maxAgeSeconds, 7 * day / 1000);
   f.advance(7 * day + 1);
   assert.throws(() => guest.read(), ended);
-  assert.ok(visit(f.store, forever).read());
+  assert.ok(visit(f.store, long).read());
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_sessions').get().total, 1);
 
   const personal = f.store.createBoard(f.member.id, 'Personnel');
-  assert.equal(f.store.visitorLinks.maximumHours(personal.id), 0);
-  assert.equal(f.store.visitorLinks.create(personal.id, f.member.id, endless).link.endless, true);
+  assert.equal(f.store.visitorLinks.maximumHours(personal.id), 8_760);
+  assert.equal(f.store.visitorLinks.create(personal.id, f.member.id, end({ durationHours: 8_760 })).link.expiresAt, new Date(time + 372 * day + 1).toISOString());
   const past = end({ expiresAt: new Date(time).toISOString() });
   assert.throws(() => f.store.visitorLinks.change(personal.id, f.member.id, f.store.visitorLinks.current(personal.id, f.member.id).id, { end: past }), { status: 400 });
-  for (const body of [{}, { durationHours: 0 }, { durationHours: 1.5 }, { durationHours: 87_601 }, { expiresAt: '2027-01-01' }, { durationHours: 1, expiresAt: null }]) {
+  for (const body of [{}, { durationHours: 0 }, { durationHours: 1.5 }, { durationHours: 8_761 }, { expiresAt: null }, { expiresAt: '2027-01-01' }, { durationHours: 1, expiresAt: null }]) {
     assert.throws(() => end(body), { status: 400 });
   }
 });
@@ -308,9 +308,9 @@ for (const commit of ['21e63d8', 'e45dd7c']) {
     const previous = await previousStore(commit);
     const f = await installation(t);
     const [board] = f.boards;
-    f.configure({ maxHours: 0 });
+    f.configure({ maxHours: 8_760 });
     f.policy('contribute');
-    const issued = f.issue(board, { endless: true }, 'contribute');
+    const issued = f.issue(board, 720 * oneHour, 'contribute');
     const guest = visit(f.store, issued);
     assert.ok(guest.read());
     f.close(f.store);

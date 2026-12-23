@@ -156,7 +156,7 @@ test('under mandatory sign-in the owner opens visits on purpose: a phone visitor
     const allowed = permission.getByRole('checkbox', { name: allow, exact: true });
     await expect(allowed).not.toBeChecked();
     await expect(permission.getByLabel('Durée maximale d’un lien visiteur')).toHaveValue('168');
-    const refused = { visitorsUnderSso: true, maxHours: 0, expectedRevision: 0 };
+    const refused = { visitorsUnderSso: true, maxHours: 720, expectedRevision: 0 };
     for (const person of [member, guest]) await send(person, 'PUT', `${path}/visitor-options`, refused, 403);
     await allowed.check();
     await button(permission, 'Enregistrer').click();

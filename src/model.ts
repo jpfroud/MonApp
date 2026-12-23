@@ -16,6 +16,7 @@ import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
+import type { BoardSettings } from '../server/board-settings.mjs';
 import type { MindMapRelation } from './mind-map';
 import type { MindMapSide } from './mind-map-tools/branch-layout';
 import type { MindMapToolsControl } from './mind-map-tools/MindMapTools';
@@ -480,7 +481,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -584,7 +585,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
@@ -609,6 +610,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
+  | { type: 'board-settings'; settings: BoardSettings }
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
   | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }
@@ -882,8 +884,12 @@ export interface CanvasProps {
   areaLockedContent?: boolean;
   tableContents?: boolean;
   onInteractionError?: (message: string) => void;
+  /** Un déplacement a laissé en place ces objets verrouillés de la sélection. */
+  onLockedStayed?: (objectIds: string[]) => void;
   /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
   onLockedGesture?: (objectId: string) => void;
+  /** Quelqu’un écrit sur un post-it qui porte un croquis : rien n’est écrit, la page le dit. */
+  onWriteOverSketch?: (objectId: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */

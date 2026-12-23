@@ -14,6 +14,10 @@ type TypingSurface = {
   edited: () => { id: string; saving: boolean } | undefined;
   /** Objet choisi pendant que cette saisie est encore ouverte ; `null` si aucun, absent si la suite s’ouvre d’elle-même. */
   next: () => string | null | undefined;
+  /** Cet objet se choisit mais ne s’écrit pas : la lettre n’est ni écrite, ni prise pour un raccourci. */
+  closed: () => boolean;
+  /** Dit pourquoi l’objet choisi ne s’écrit pas. */
+  explain: () => void;
   /** Ouvre la saisie ; faux si l’objet la refuse. */
   open: () => boolean;
   /** Dit que la saisie précédente reste ouverte, ou que la frappe gardée est perdue. */
@@ -71,6 +75,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     /** Première lettre écrite, tant qu’elle reste enfoncée et peut devenir un geste. */
     let first: KeyboardEvent | undefined;
     let holdTimer = 0;
+    /** `first` est tombée sur un objet qui ne s’écrit pas : l’expliquer si elle est relâchée avant de devenir un geste. */
+    let refused = false;
     let ahead: Ahead | undefined;
 
     const focusCanvas = () => latest.current.canvas.current?.focus({ preventScroll: true });
@@ -184,7 +190,15 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         const to = latest.current.next();
         return to !== undefined && keep(event, to);
       }
-      if (!isTypedKey(event) || !open()) return false;
+      if (!isTypedKey(event)) return false;
+      refused = latest.current.closed();
+      if (refused) {
+        event.preventDefault();
+        if (!holdsGesture(event)) {
+          if (!event.repeat) latest.current.explain();
+          return true;
+        }
+      } else if (!open()) return false;
       if (holdsGesture(event)) {
         first = event;
         // Appuyer sur l’objet lui-même pendant que la lettre est tenue doit atteindre le canevas, pas ce champ.
@@ -202,7 +216,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     const becomeGesture = () => {
       const letter = first;
       forget();
-      if (!letter || !latest.current.abandon(letter.key)) return;
+      if (!letter || !refused && !latest.current.abandon(letter.key)) return;
       focusCanvas();
       flushSync(() => { relay(letter, 'keydown'); });
     };
@@ -278,7 +292,10 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     }, listener);
     window.addEventListener('keyup', event => {
       if (copies.has(event)) return;
-      if (event.code === first?.code) forget();
+      if (event.code === first?.code) {
+        forget();
+        if (refused) latest.current.explain();
+      }
       // macOS ne signale pas le relâchement d’une lettre pressée avec Cmd, seulement celui de Cmd.
       if (!isModifierKey(event) || event.key === 'Meta') holding = false;
       if (resting(event.target)) {

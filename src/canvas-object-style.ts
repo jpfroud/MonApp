@@ -110,7 +110,7 @@ export function titleOnFill(object: BoardObject) {
 }
 
 export function frameTitleColor(object: BoardObject, surface?: string) {
-  if (!titleOnFill(object)) return frameTitleInk;
+  if (!titleOnFill(object)) return surface ? inkOnFill(surface, undefined, frameTitleInk) : frameTitleInk;
   return inkOnFill(objectBodyFill(object), surface, frameTitleInk);
 }
 
@@ -168,7 +168,7 @@ export function paintedAreas(objects: Iterable<BoardObject>): BoardObject[] {
 
 /** Ce qui se voit derrière cet objet : le fond du tableau, puis les zones posées sous son centre. Un objet au corps opaque n’en dépend pas. */
 export function paperUnder(object: BoardObject, areas: readonly BoardObject[], paper: BoardPaper): BoardPaper {
-  if (!areas.length || writesOnBody(object) && /^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(objectBodyFill(object))) return paper;
+  if (!areas.length || object.type === 'pen' || writesOnBody(object) && /^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(objectBodyFill(object))) return paper;
   const x = object.x + object.w / 2, y = object.y + object.h / 2;
   let { surface } = paper;
   for (const area of areas) {

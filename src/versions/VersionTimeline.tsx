@@ -10,10 +10,27 @@ const longestName = 190;
 const dayWidth = 58;
 const nowWidth = 96;
 
+const curveHeight = 43;
+
+/** Nombre de changements qui ont mené à chaque version, en courbe douce ; la racine carrée garde visibles les petites séances. */
+function activityCurve(revisions: readonly number[], place: (index: number) => number) {
+  const heights = revisions.map((revision, index) => Math.sqrt(Math.max(0, revision - (index ? revisions[index - 1] : 0))));
+  const highest = Math.max(...heights);
+  if (!highest || revisions.length < 2) return '';
+  const points = heights.map((value, index) => ({ x: place(index), y: curveHeight - 1 - value / highest * (curveHeight - 5) }));
+  const line = points.slice(1).map((point, index) => {
+    const middle = (points[index].x + point.x) / 2;
+    return `C${middle} ${points[index].y} ${middle} ${point.y} ${point.x} ${point.y}`;
+  });
+  return `M${points[0].x} ${curveHeight}V${points[0].y}${line.join('')}V${curveHeight}`;
+}
+
 /** Frise des versions, de la plus ancienne au tableau d’aujourd’hui. Le curseur natif apporte le glisser et le clavier. */
-export default function VersionTimeline({ versions, position, choose, ref }: {
+export default function VersionTimeline({ versions, position, revision, choose, ref }: {
   versions: BoardVersion[];
   position: number;
+  /** Révision du tableau d’aujourd’hui : la courbe va jusqu’à lui. */
+  revision?: number;
   choose: (id: string | undefined) => void;
   ref: Ref<HTMLInputElement>;
 }) {
@@ -42,8 +59,10 @@ export default function VersionTimeline({ versions, position, choose, ref }: {
   const flags = marks.filter(({ version }) => version.kind !== 'automatic')
     .map((mark, index, named) => ({ ...mark, room: Math.min(longestName, (named[index + 1]?.x ?? width) - mark.x) }));
   const current = versions[position];
+  const curve = last ? activityCurve([...versions.map(version => version.revision), ...(revision === undefined ? [] : [revision])], place) : '';
 
   return <div className="version-timeline" ref={track}>
+    {curve && width > 0 && <svg className="version-timeline-activity" viewBox={`0 0 ${width} ${curveHeight}`} preserveAspectRatio="none" aria-hidden="true"><path d={curve}/></svg>}
     <div className="version-timeline-names">
       {flags.map(({ version, index, x, room }) => <button key={version.id} type="button" className="version-timeline-flag"
         style={{ left: x, maxWidth: room }} data-current={index === position || undefined} aria-pressed={index === position}

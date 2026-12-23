@@ -1,11 +1,13 @@
+import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, BoardObject } from '../model';
 import { Avatar, Icon } from '../ui';
 import { readableText } from '../object-text';
 import { objectKindLabels, type ObjectKind } from '../object-kinds';
-import { activityAction, activityDays, type ActivityEntry, type ActivityRow } from './activity-days';
+import { activityAction, activityBatches, activityDays, batchAction, type ActivityEntry, type ActivityRow } from './activity-days';
 import { activityAuthors, describedObjects, filterActivity, joinPages, type ActivityPage } from './activity-filters';
+import ObjectThumb from './ObjectThumb';
 import './activity-log.css';
 
 const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
@@ -39,6 +41,8 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   const [loadingMore, setLoadingMore] = useState(false);
   const loading = useRef<AbortController | null>(null);
   const automatic = useRef(0);
+  /** Lots dépliés, connus par une de leurs révisions : un lot grandit par le haut, et par le bas avec « Afficher la suite ». */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
   const [updateList, setUpdateList] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const pendingRecovery = useRef(false);
@@ -113,29 +117,77 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     void loadMore();
   }, [filtered, last, loadMore, rows]);
 
-  async function recover(entry: ActivityEntry) {
+  /** Récupère ces objets l’un après l’autre, le dernier supprimé d’abord ; le premier refus arrête la suite et se dit. */
+  async function recover(recoverable: readonly ActivityEntry[]) {
     if (!canRecover || pendingRecovery.current) return;
     pendingRecovery.current = true;
     setRecovering(true);
     setRecoveryError('');
-    // Une réponse perdue se rejoue avec le même identifiant : l’objet ne revient jamais deux fois.
-    const id = retries.current.get(entry.revision) ?? crypto.randomUUID();
-    retries.current.set(entry.revision, id);
-    const earliest = retries.current.keys().next().value;
-    if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
-    try { await recoverObject(entry, id); setUpdateList(value => value + 1); }
-    catch (failure) { setRecoveryError(errorText(failure, unavailable)); }
-    finally { pendingRecovery.current = false; setRecovering(false); }
+    try {
+      for (const entry of recoverable) {
+        // Une réponse perdue se rejoue avec le même identifiant : l’objet ne revient jamais deux fois.
+        const id = retries.current.get(entry.revision) ?? crypto.randomUUID();
+        retries.current.set(entry.revision, id);
+        const earliest = retries.current.keys().next().value;
+        if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
+        await recoverObject(entry, id);
+      }
+    } catch (failure) { setRecoveryError(errorText(failure, unavailable)); }
+    finally { pendingRecovery.current = false; setRecovering(false); setUpdateList(value => value + 1); }
   }
 
   function subject(row: ActivityRow) {
     const object = lookup.get(row.objectId);
     if (!object) {
       const removed = known.get(row.objectId);
-      return removed && { label: describe(removed) };
+      return removed && { label: describe(removed), picture: removed };
     }
     if (covered.has(object.id)) return { label: 'Contenu masqué' };
-    return { label: describe(object), title: readableText(object).slice(0, 80), open: () => openObject(object.id) };
+    return { label: describe(object), picture: object, title: readableText(object).slice(0, 80), open: () => openObject(object.id) };
+  }
+
+  function line(row: ActivityRow) {
+    const object = subject(row);
+    // La vignette dit ce qui est venu ou parti ; une modification garde le portrait de son auteur.
+    const picture = row.kind === 'update' ? undefined : object?.picture;
+    const content = <>
+      {picture ? <ObjectThumb object={picture}/> : <Avatar name={row.authorName} decorative/>}
+      <span className="activity-text"><span><strong>{row.authorName}</strong> <span>{activityAction(row)}</span></span>
+        {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
+        <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${row.changes} modifications`} · <span>#{row.revision}</span></small></span>
+    </>;
+    return <li key={row.since} data-revision={row.revision}>
+      {object?.open ? <button type="button" className="activity-row" title="Aller à l’objet" onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
+      {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/> Récupéré</span>
+        : row.restorable && canRecover && <button className="button button-secondary" type="button" disabled={recovering}
+          aria-label={`Récupérer l’objet de la révision ${row.revision}`} onClick={() => void recover([row])}>Récupérer</button>}
+    </li>;
+  }
+
+  function batchLine(rows: ActivityRow[]) {
+    const open = rows.some(({ revision }) => unfolded.has(revision));
+    const [latest] = rows;
+    const lost = rows.filter(row => row.restorable && !row.recovered);
+    const pictures = rows.flatMap(row => subject(row)?.picture ?? []).slice(0, 3);
+    return <li key={`lot-${rows.at(-1)!.revision}`} className="activity-batch" data-open={open || undefined}>
+      <div className="activity-batch__head">
+        <button type="button" className="activity-row" aria-expanded={open} onClick={() => setUnfolded(current => {
+          const next = new Set(current);
+          for (const { revision } of rows) next.delete(revision);
+          if (!open) next.add(latest.revision);
+          return next;
+        })}>
+          {pictures.length ? <span className="activity-pile" aria-hidden="true">{pictures.map((picture, index) => <ObjectThumb key={index} object={picture}/>)}</span>
+            : <Avatar name={latest.authorName} decorative/>}
+          <span className="activity-text"><span><strong>{latest.authorName}</strong> <span>{batchAction(rows, rows.length)}</span></span>
+            <small><time dateTime={latest.createdAt}>{time.format(new Date(latest.createdAt))}</time></small></span>
+          <ChevronRight className="activity-chevron" size={16} aria-hidden="true"/>
+        </button>
+        {canRecover && lost.length > 1 && <button className="button button-secondary" type="button" disabled={recovering}
+          aria-label={`Récupérer les ${lost.length} objets`} onClick={() => void recover(lost)}>Récupérer</button>}
+      </div>
+      {open && <ul className="activity-list">{rows.map(line)}</ul>}
+    </li>;
   }
 
   return <div className="panel-body activity-log">
@@ -165,21 +217,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       : deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
     {days?.map(day => <section key={day.key} aria-label={day.label}>
       <h4>{day.label}</h4>
-      <ul className="activity-list">{day.rows.map(row => {
-        const object = subject(row);
-        const content = <>
-          <Avatar name={row.authorName} decorative/>
-          <span className="activity-text"><span><strong>{row.authorName}</strong> <span>{activityAction(row)}</span></span>
-            {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
-            <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${row.changes} modifications`} · <span>#{row.revision}</span></small></span>
-        </>;
-        return <li key={row.since} data-revision={row.revision}>
-          {object?.open ? <button type="button" className="activity-row" title="Aller à l’objet" onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
-          {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/> Récupéré</span>
-            : row.restorable && canRecover && <button className="button button-secondary" type="button" disabled={recovering}
-              aria-label={`Récupérer l’objet de la révision ${row.revision}`} onClick={() => void recover(row)}>Récupérer</button>}
-        </li>;
-      })}</ul>
+      <ul className="activity-list">{activityBatches(day.rows).map(entry => 'batch' in entry ? batchLine(entry.batch) : line(entry))}</ul>
     </section>)}
     {log?.more && <button type="button" className="button button-secondary activity-more" disabled={loadingMore} onClick={() => void loadMore()}>
       {loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}

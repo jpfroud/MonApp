@@ -1,3 +1,4 @@
+import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
 const modes = new Set(['closed', 'read', 'contribute']);
@@ -248,10 +249,10 @@ export function createOrganizationVisitorPolicy(db, {
 
   return {
     retireLinks: organizationId => retire.run(organizationId),
-    /** Durée la plus longue d’un lien de ce tableau, en heures ; 0 : sans limite. */
+    /** Durée la plus longue d’un lien de ce tableau, en heures. */
     maximumHours(boardId) {
       const organizationId = placement.get(boardId)?.organization_id;
-      return organizationId ? options.current(organizationId).maxHours : 0;
+      return organizationId ? options.current(organizationId).maxHours : longestMaximumHours;
     },
     organizationOf(boardId) { return placement.get(boardId)?.organization_id ?? null; },
     basis,
