@@ -21,6 +21,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
+import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
@@ -71,7 +72,7 @@ import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } 
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
-import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -1966,12 +1967,25 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (current.created_revision > shapeRotation.observedRevision || shapeRotation.observedRevision > previousBoardRevision) throw objectReplaced();
         if (object.w !== shapeRotation.w || object.h !== shapeRotation.h || object.type !== shapeRotation.type || (object.shape ?? null) !== shapeRotation.shape
           || (object.rotation ?? 0) !== shapeRotation.rotation || (object.rotationActive === true) !== shapeRotation.active) throw frameLayoutChanged();
-        if (!isShapeRotationTarget(object) || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
+        if (!isShapeRotationTarget(object) || object.turned || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
           || (operation.patch.rotationActive && boardCanvasBounds.read(boardId).bounds)
           || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
           || (operation.patch.rotationActive && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
           throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
         }
+      } else if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')) {
+        // Entrer dans un groupe change l’écriture d’un angle sans tourner l’objet.
+        const turns = operation.patch.turned && operation.patch.rotation !== shapeRotationDegrees(object);
+        if (managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
+          || turns && boardCanvasBounds.read(boardId).bounds
+          || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
+          || operation.patch.turned && !isValidTurn({ ...object, ...operation.patch, rotationActive: undefined })
+          || turns && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision)) {
+          throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
+        }
+      } else if (operation.kind === 'update' && object.turned === true && (Object.hasOwn(operation.patch, 'rotation')
+        || !isValidTurn({ ...object, ...operation.patch }))) {
+        throw invalid('Remettez l’objet à zéro degré avant de changer sa nature.');
       } else if (object.rotationActive === true && operation.kind === 'update') {
         const next = { ...object, ...operation.patch };
         if (!isShapeRotationTarget(next) || next.rotation !== object.rotation
@@ -2089,7 +2103,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (documentTextPatch && !comparesText) throw invalid('Indiquez la version actuelle du document pour le modifier.');
         if (chartTextPatch && !comparesText) throw invalid('Indiquez les données actuelles du graphique pour le modifier.');
         if (tableTextPatch && !comparesText) throw invalid('Indiquez les cellules actuelles du tableau pour les modifier.');
-        if (object.locked && !followsArea && (requireUnlocked || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
+        if (object.locked && !followsArea && (requireUnlocked || Object.hasOwn(operation.patch, 'turned') || cardPatch || tagPatch || imageAltPatch || lineStylePatch || comparesText || operation.expectedFrameLayout
           || assignsFrame || linksPrototype || editsPrototypeControl || changesNoteFontSize || Object.hasOwn(operation.patch, 'linkUrl'))) {
           throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
         }
@@ -2166,7 +2180,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (assignment === undefined || Object.keys(storedPatch).length) {
           const next = { ...object, ...storedPatch };
           omitDefaultFrameAppearance(next);
-          if (next.rotationActive === false) delete next.rotationActive;
+          if (next.rotationActive === false || Object.hasOwn(operation.patch, 'turned')) delete next.rotationActive;
+          if (next.turned === false) delete next.turned;
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
@@ -2272,6 +2287,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
       let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
+        || operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')
         || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape')
         || movesBetweenAreas(operation));
       if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
@@ -3278,7 +3294,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const organizationId = board.organization_id;
       if (!organizationId) return { restricted: false, guard: 'personal' };
       const sso = readGrantSsoPolicies?.read(organizationId);
-      if (sso && sso.enforced !== 0) return { ssoRestricted: true };
+      if (sso && sso.enforced !== 0 || organizations.guestSpaceOf(board.id, board.owner_id)) return { ssoRestricted: true };
       const policy = boardClassification.delegation(board.id, organizationId);
       const guard = [organizationId, board.space_id, policy.catalogVersion, policy.version];
       // A disabled policy still carries its version so an earlier bearer cannot regain access on a restart.
@@ -3678,7 +3694,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const inviteCount = db.prepare(`SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
-  const findInvite = db.prepare(`SELECT i.board_id, i.role FROM board_invites i
+  const findInvite = db.prepare(`SELECT i.board_id, i.role, b.owner_id FROM board_invites i
     JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
   const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
@@ -3965,7 +3981,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       facilitatorLocks.requireMutable(boardId, object.id);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       if (object.gridArea) throw gridAreaManaged();
-      if (object.rotationActive) throw noteClusterChanged();
+      if (shapeRotationDegrees(object)) throw noteClusterChanged();
       if (boardSyncedCopies.isLinked(boardId, object.id, generation)) throw syncedCopyReadOnly();
       if (object.type === 'frame' && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
     }
@@ -4145,6 +4161,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationAdministrators = createOrganizationAdministrators(db, {
     transaction, installed: () => administrationInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
+  });
+  const organizationFilePolicy = createOrganizationFilePolicy(db, {
+    transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
@@ -5266,12 +5285,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const attachmentAccess = { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, requireReplication, transaction };
   const attachmentPreviewStore = createAttachmentPreviewStore(db);
-  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore,
+  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore, blockedFor: organizationFilePolicy.blockedFor,
     requireUpload: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'import') });
   function requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal) {
     const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
     requireReplication(board);
-    boardAttachments.requirePdf(boardId, fileId, fileVersion);
+    boardAttachments.requirePdf(boardId, userId, fileId, fileVersion);
     return board;
   }
   const attachmentPreviews = createAttachmentPreviews(attachmentPreviewStore, { ...attachmentAccess,
@@ -5325,7 +5344,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
-    enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso,
+    enabled: activityAudienceEnabled, ownedByGuest: organizations.guestSpaceOf, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso,
     requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     recordEvent: organizationAudit.record,
   });
@@ -5339,7 +5358,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const limitActivityExports = createActivityExportBudget();
   const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
-    enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled,
+    enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled, ownedByGuest: organizations.guestSpaceOf,
     transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession,
     readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
@@ -6363,7 +6382,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6792,6 +6811,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
+    organizationFilePolicy,
     commitActivityRequests,
     attachments: {
       list: boardAttachments.list, put: boardAttachments.put, download: boardAttachments.download,
@@ -7696,7 +7716,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const original = statement.objectById.get(sourceBoardId, sourceObjectId);
           if (!original || original.deleted || boardSyncedCopies.isLinked(sourceBoardId, sourceObjectId, original.created_revision)
-            || JSON.parse(original.payload).rotationActive === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
+            || JSON.parse(original.payload).rotationActive === true || JSON.parse(original.payload).turned === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
           if (statement.objectById.get(boardId, id)) throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
           if (boardSyncedCopies.activeCount(boardId) >= maximumSyncedCopies) {
             throw new RequestError(409, 'synced_copy_limit', 'Ce tableau contient déjà 200 copies liées.');
@@ -8048,7 +8068,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {
         const invite = findInvite.get(tokenHash, Date.now());
-        if (!invite || !organizations.canJoinBoard(invite.board_id, userId)) {
+        if (!invite || !organizations.canJoinBoard(invite.board_id, userId) || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
           throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
         }
         const placement = organizations.boardScope(invite.board_id);

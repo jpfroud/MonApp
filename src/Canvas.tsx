@@ -124,6 +124,7 @@ import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connecto
 import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
+import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
 import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
 import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, steppedGap, type SpacingAxis, type SpacingBand, type SpacingGrid } from './selection-spacing';
 import SpacingSliders, { placeSpacingSliders, type SpacingBoxes, type SpacingGaps } from './SpacingSliders';
@@ -1637,7 +1638,7 @@ type Interaction =
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
   | { kind: 'duplicate-objects'; sources: BoardObject[]; scene: Map<string, BoardObject>; start: Vector; end: Vector;
       current: () => boolean; place: (translation: Point, at: Point) => void }
-  | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; pointerAngle?: number; moved: boolean;
+  | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; turned?: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
       targetId?: string; targetSide?: ConnectionSide }
@@ -1654,6 +1655,7 @@ type Interaction =
       area?: { ids: string[]; drag: AreaDrag }; keepParent?: boolean; drop?: { x: number; y: number; keepParent: boolean; result: AreaDrop };
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; areas?: AreaScene })
+  | { kind: 'turn'; selection: SelectionScale; center: Vector; start: Vector; base: number; turned: number; angle: number; pointerAngle?: number; moved: boolean }
   | { kind: 'spacing'; axis: SpacingAxis; index: number; bands: number; ids: readonly string[]; start: Vector; end: Vector; gap?: number }
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>;
     /** Diamètre à l’écran, et ce qui reste de chaque trait quand la gomme efface par touches. */
@@ -2304,6 +2306,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  /** Le contenu de la barre a changé depuis sa dernière mesure. */
+  const selectionToolbarChanged = useRef(false);
   const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
@@ -2499,7 +2503,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       return remaining;
     }
-    if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
+    if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && action?.kind !== 'turn'
       && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
@@ -2539,6 +2543,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     } else if (action?.kind === 'rotate-shape' && action.moved) {
       positions.set(action.object.id, { ...action.object, rotation: action.angle, rotationActive: action.angle !== 0 });
+    } else if (action?.kind === 'turn' && action.moved) {
+      if (!turnCurrent(action.selection)) return objectsById.current;
+      for (const [id, place] of turnedSelection(action.selection.objects, action.center, action.angle)) {
+        const object = positions.get(id);
+        if (object) positions.set(id, applyBoardObjectPatch(object, place));
+      }
+      invalidateConnectionLanes(positions);
     } else if (action?.kind === 'line-end' && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
       const line = positions.get(action.object.id);
       if (line) positions.set(line.id, applyBoardObjectPatch(line, lineEndPatch(line, action)));
@@ -2660,7 +2671,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.save();
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
-    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
+    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
@@ -2993,6 +3004,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (group) {
       drawGroupOutline(context, { ...toScreen(group, camera), width: group.width * camera.zoom, height: group.height * camera.zoom },
         !sketch && showScaleHandles);
+    }
+    if (!sketch && (action?.kind === 'turn' ? action.moved : !action)) {
+      const target = action?.kind === 'turn' ? undefined : touched.current ? turnTarget() : undefined;
+      if (target) drawShapeRotationGrip(context, shapeRotationGrip(target.box, camera));
+      if (action?.kind === 'turn') {
+        drawRotationAngle(context, !touched.current && hoverResize.current?.screen || toScreen(action.center, camera), roundedAngle(action.base + action.angle));
+      }
     }
     const spacing = sketch ? undefined : spacingSelection(objects);
     showSpacing(spacing, camera);
@@ -3625,6 +3643,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!toolbar) return;
     const { width, height } = dimensions.current;
     const size = selectionToolbarSize.current;
+    if (selectionToolbarChanged.current) {
+      selectionToolbarChanged.current = false;
+      size.width = toolbar.offsetWidth;
+      size.height = toolbar.offsetHeight;
+    }
     const focusRequest = current.current.selectionToolbarFocus;
     function focusStillExpected(request: NonNullable<typeof focusRequest>['current'], toolbarElement: HTMLElement) {
       if (!request) return false;
@@ -4365,6 +4388,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
   }, [Boolean(props.voting)]);
 
+  // À la fin d’une saisie, le canevas se met à jour avant la page : un bouton peut encore s’ajouter à la barre déjà mesurée.
+  // ResizeObserver ne le verrait qu’après le dessin, et la barre passerait une image à côté de sa place.
+  useLayoutEffect(() => { selectionToolbarChanged.current = true; }, [props.selectionToolbar]);
+
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
@@ -4401,6 +4428,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const { offsetWidth: width, offsetHeight: height } = toolbar;
         selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
+        selectionToolbarChanged.current = false;
       }
       if (hasCommentPins) {
         // Sous la barre du bas se rangent les outils d’un petit écran.
@@ -4695,6 +4723,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useLayoutEffect(() => {
     const active = interaction.current;
     const canvas = surface.current;
+    if (canvas && active?.kind === 'turn' && !turnCurrent(active.selection)) {
+      cancelShapeRotation(canvas);
+      current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
+    }
     if (canvas && active?.kind === 'rotate-shape' && (!canStartShapeRotation(active.object.id) || !active.current())) {
       cancelShapeRotation(canvas);
     }
@@ -7040,12 +7072,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Sélection multiple qui s’agrandit d’un bloc. Une liaison attachée aux deux bouts suit ses objets, elle n’a pas de taille à elle. */
-  function scalableSelection(selectedIds: readonly string[] = current.current.selectedIds): SelectionScale | undefined {
+  function scalableSelection(selectedIds: readonly string[] = current.current.selectedIds, single = false): SelectionScale | undefined {
     const { stickyResizeRevision, onOperations, notePermissions, linkedCopyIds, selectedMindMapBranchId, layoutObjects } = current.current;
     if (!onOperations || notePermissions || selectedMindMapBranchId && selectedIds === current.current.selectedIds
       || !selectedIds.length || selectedIds.length > MAX_INTERACTION_CHANGES) return;
     // Un trait seul s’agrandit comme un croquis ; les autres objets seuls ont leurs propres poignées.
-    if (selectedIds.length === 1 && objectsById.current.get(selectedIds[0])?.type !== 'pen') return;
+    if (!single && selectedIds.length === 1 && objectsById.current.get(selectedIds[0])?.type !== 'pen') return;
     const visible = selectedIds.flatMap(id => objectsById.current.get(id) ?? []);
     // Dans un groupe, une branche repliée de carte mentale suit ce qui se voit.
     const selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
@@ -7056,6 +7088,32 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!box || !objects.length) return;
     const freeStickies = selected.every(({ type, groupId, rotation }) => type === 'sticky' && !groupId && !rotation);
     return { ids: selectedIds, objects, frame: { x: box.x, y: box.y, w: box.width, h: box.height }, stickyRevision: freeStickies ? stickyResizeRevision : undefined };
+  }
+
+  /** Ce qui tourne d’un bloc, et le cadre dont les coins portent la poignée. */
+  function turnTarget(selectedIds: readonly string[] = current.current.selectedIds): { selection: SelectionScale; box: BoardObject; base: number } | undefined {
+    const { turnsSelection, shapeRotationDrag, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    if (!turnsSelection || shapeRotationDrag || !canEdit || tool !== 'select' || prototypeLink || notePlacement) return;
+    const selection = scalableSelection(selectedIds, true);
+    if (!selection || !selection.objects.every(canTurn)) return;
+    const [only] = selection.objects;
+    if (selectedIds.length === 1) {
+      // Une ligne seule se tourne par ses bouts ; un trait, par le cadre qu’on voit autour de lui.
+      if (lineObject(only)) return;
+      if (only.type !== 'pen') return { selection, box: only, base: shapeRotationDegrees(only) };
+    }
+    const { x, y, w, h } = selection.frame;
+    return { selection, box: { id: '', type: 'rect', x, y, w, h }, base: 0 };
+  }
+
+  function turnCurrent(selection: SelectionScale) {
+    return sameScale(selection, turnTarget()?.selection);
+  }
+
+  function turnGripAt(screen: Vector, touching = false) {
+    const target = turnTarget();
+    const camera = viewport.current;
+    if (target && (touching ? touchesRotationGrip(target.box, camera, screen) : rotationCornerAt(target.box, camera, screen) !== undefined)) return target;
   }
 
   function selectionScaleCurrent(selection: SelectionScale) {
@@ -7411,7 +7469,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       hoverSpacing.current = spaced;
       requestDraw();
     }
-    const turning = hover && rotationGripAt(hover.screen);
+    const turning = hover && (rotationGripAt(hover.screen) ?? turnGripAt(hover.screen)?.box);
     const cursor = laserKey.current && laserKey.current.timer === undefined ? 'crosshair'
       : space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
       : hover && connectionGripAt(hover.screen) ? 'crosshair'
@@ -7573,7 +7631,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function cancelShapeRotation(canvas: HTMLCanvasElement) {
-    if (interaction.current?.kind !== 'rotate-shape') return;
+    if (interaction.current?.kind !== 'rotate-shape' && interaction.current?.kind !== 'turn') return;
     resetCameraGesture(canvas);
     requestDraw();
   }
@@ -8044,6 +8102,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
       return;
     }
+    const turn = !current.current.selectedMindMapBranchId && !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+      && !selectedResizeTarget(start, false) ? turnGripAt(screen, touching) : undefined;
+    if (turn) {
+      const middle = center(turn.box);
+      interaction.current = { kind: 'turn', selection: turn.selection, center: middle, start, base: turn.base, turned: 0, angle: 0,
+        pointerAngle: pointerAngle(middle, start), moved: false };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     const resizeTarget = tapping ? undefined : selectedResizeTarget(start, event.shiftKey);
     if (resizeTarget) {
       if (resizeTarget.textRevision !== undefined && current.current.textResizeBusy) {
@@ -8435,9 +8504,30 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         action.pointerAngle = undefined;
       } else {
         const nextAngle = pointerAngle(action.center, point);
-        if (action.pointerAngle !== undefined) action.angle = normalizedShapeAngle(action.angle + nextAngle - action.pointerAngle);
+        if (action.pointerAngle !== undefined) action.turned = normalizedShapeAngle((action.turned ?? action.angle) + nextAngle - action.pointerAngle);
         action.pointerAngle = nextAngle;
       }
+      // Maj arrête l’objet tous les 15 degrés ; la relâcher rend l’angle du pointeur.
+      if (action.turned !== undefined) action.angle = event.shiftKey ? snappedAngle(action.turned) : action.turned;
+      requestDraw();
+      return;
+    }
+    if (action?.kind === 'turn') {
+      if (!turnCurrent(action.selection)) {
+        cancelShapeRotation(canvas);
+        return;
+      }
+      const { zoom } = viewport.current;
+      if (!action.moved && distance(action.start, point) * zoom <= contextDragThreshold) return;
+      action.moved = true;
+      if (distance(action.center, point) * zoom <= 12) action.pointerAngle = undefined;
+      else {
+        const nextAngle = pointerAngle(action.center, point);
+        if (action.pointerAngle !== undefined) action.turned = normalizedShapeAngle(action.turned + nextAngle - action.pointerAngle);
+        action.pointerAngle = nextAngle;
+      }
+      const shown = action.base + action.turned;
+      action.angle = roundedAngle((event.shiftKey ? snappedAngle(shown) : roundedAngle(shown)) - action.base);
       requestDraw();
       return;
     }
@@ -8671,6 +8761,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         current.current.onMoveFinished?.();
         return accepted;
       }), () => heldGesture(action));
+      return;
+    }
+    if (action?.kind === 'turn') {
+      const { width, height } = dimensions.current;
+      if (save && event.button === 0 && action.moved && action.angle && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
+        const { selection, center: middle, angle } = action;
+        const since = pressRevision.current;
+        whenWritable({ ids: selection.objects.map(object => object.id), alone: true }, () => {
+          const latest = turnTarget(selection.ids)?.selection;
+          if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
+          scaleSeparately(turnedSelection(latest.objects, middle, angle));
+        }, () => heldGesture(action));
+      }
       return;
     }
     if (action?.kind === 'rotate-shape') {
@@ -9061,7 +9164,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Objets de toutes sortes : chacun garde sa propre opération. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
-  function scaleSeparately(places: ReturnType<typeof scaledSelection>) {
+  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>) {
     const areas = areaGesturesActive() ? currentAreas() : undefined;
     const drop = areas && placedBoardMembers(areas, places);
     const parents = drop?.parents ?? new Map<string, string | null>();
@@ -9135,7 +9238,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       return;
     }
-    if (interaction.current?.kind === 'rotate-shape') {
+    if (interaction.current?.kind === 'rotate-shape' || interaction.current?.kind === 'turn') {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

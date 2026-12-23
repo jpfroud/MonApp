@@ -139,7 +139,7 @@ export function useBoardFiles(options: {
       knowFiles(list.files, wanted.split(' '));
       setVersion(value => value + 1);
       const onBoard = new Set(wanted.split(' '));
-      const pdfs = list.files.filter(file => onBoard.has(file.id) && file.mediaType === 'application/pdf' && !hasPicture(file.id));
+      const pdfs = list.files.filter(file => onBoard.has(file.id) && file.mediaType === 'application/pdf' && !file.blocked && !hasPicture(file.id));
       for (const file of pdfs.filter(({ preview }) => preview)) {
         const picture = await attachmentRequest(`${base}/attachment-previews/${file.id}`, { signal, headers: account() }, 'La vignette est indisponible.')
           .then(answer => answer.blob()).then(decoded).catch(() => undefined);

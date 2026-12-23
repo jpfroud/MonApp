@@ -246,7 +246,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true, largeText: true,
-      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true,
+      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true, drawingChoices: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),

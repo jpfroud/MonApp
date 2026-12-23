@@ -46,6 +46,8 @@ test('SVG rotates only adopted shapes and expands their visual bounds', async ()
   const svg = await renderBoardSvg([adopted]).text();
   assert.match(svg, /viewBox="28 -92 104 224"/u);
   assert.match(svg, /<g transform="rotate\(90 80 20\)">.*fill="#abcdef".*Libellé.*<\/g>/u);
+  const turned = { ...legacy, shape: 'triangle', turned: true, groupId: 'croquis' };
+  assert.match(await renderBoardSvg([turned]).text(), /viewBox="28 -92 104 224".*<g transform="rotate\(90 80 20\)">/su);
 });
 
 test('the SVG paints the dashed outline and respects a hidden zone title', async () => {

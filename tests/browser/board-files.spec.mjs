@@ -272,7 +272,7 @@ test('supprimer la tuile garde le fichier ; la liste dit lesquels sont posés et
   const files = page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
   await expect(files.getByText('Contrat.txt', { exact: true })).toBeVisible();
   await expect(files.getByText('Posé sur le tableau')).toHaveCount(0);
-  await button(files, 'Placer Contrat.txt sur le tableau').click();
+  await button(files, 'Placer sur le tableau Contrat.txt').click();
   await expect.poll(async () => (await tilesOf(page, id)).length).toBe(1);
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Insérer et importer');
