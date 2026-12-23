@@ -164,6 +164,7 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   const removal = event({ type: 'organization.member.removed', actorId: owner, subjectId: member });
   const after = audit.changes(organization, owner, { start: null, after: null, through: null, limit: 50 }).through;
   const share = event({ type: 'board.member.role_changed', role: 'viewer' });
+  const lowered = event({ type: 'board.classification.changed', actorId: member, classification: { reason: 'Diffusion validée' } });
   const flood = (type, prefix) => {
     db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 20000)
       INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
@@ -174,8 +175,8 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   const lines = () => audit.exportCsv(organization, owner, query('', true)).split('\r\n').length - 2;
   flood('board.details_changed', '10000000');
   assert.ok(count() < 10_200, 'les contenus sont ramenés à leur réserve');
-  for (const kept of [removal, share]) {
-    assert.ok(audit.list(organization, owner, query('type=organization.member.removed&type=board.member.role_changed')).events.some(({ id }) => id === kept));
+  for (const kept of [removal, share, lowered]) {
+    assert.ok(audit.list(organization, owner, query('type=organization.member.removed&type=board.member.role_changed&type=board.classification.changed')).events.some(({ id }) => id === kept));
     assert.ok(audit.exportCsv(organization, owner, query('', true)).includes(kept));
   }
   const cursor = new URLSearchParams({ cursor: share, limit: '1' });
@@ -189,6 +190,6 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal]);
   assert.ok(!audit.exportCsv(organization, owner, query('type=board.member.role_changed', true)).includes(share), 'chaque réserve a sa limite');
   flood('space.renamed', '30000000');
-  assert.equal(lines(), 30_000);
+  assert.equal(lines(), 30_001, 'trois réserves pleines, et la classification intacte');
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events, [], 'seule l’administration de l’espace use sa réserve');
 });

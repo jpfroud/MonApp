@@ -97,7 +97,8 @@
 .home-side-section { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--home-line); }
 .home-space { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 10px; padding: 0 12px 0 8px; border: 1px solid var(--home-line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; }
 .home-space:hover, .home-space[aria-expanded='true'] { border-color: #c5d0d9; background: #fbfcfd; }
-.home-space i, .admin-space i { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border-radius: 7px; background: #26344b; color: #fff; font-size: 13px; font-style: normal; font-weight: 700; }
+.home-space i, .spaces-list i { display: grid; width: 26px; height: 26px; flex: none; place-items: center; border-radius: 7px; background: #26344b; color: #fff; font-size: 13px; font-style: normal; font-weight: 700; }
+.home-space i::before { content: attr(data-initial); }
 .home-space span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-space svg { flex: none; color: #5c6b79; }
 .home-side-rooms { margin-left: 21px; padding-left: 8px; border-left: 1px solid var(--home-line); }
@@ -105,10 +106,6 @@
 .home-side-rooms i { width: 9px; height: 9px; flex: none; border-radius: 3px; background: var(--tone); }
 .home-side-archives { flex: none; margin-top: auto; }
 a.home-entry { text-decoration: none; }
-.admin-space { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 2px 8px 4px; }
-.admin-space span { display: grid; min-width: 0; gap: 1px; }
-.admin-space strong { overflow: hidden; font-size: 14.5px; text-overflow: ellipsis; white-space: nowrap; }
-.admin-space small { color: #5f6e7c; font-size: 12.5px; }
 
 [data-tone='0'] { --tone: #2a8f86; --tone-soft: #d9efec; }
 [data-tone='1'] { --tone: #5a6fd0; --tone-soft: #e2e7fa; }
@@ -185,6 +182,14 @@ a.home-entry { text-decoration: none; }
 .board-card-person-details .avatar { flex: none; }
 .board-card-person-details > span:last-child { display: grid; min-width: 0; }
 .board-card-person-details strong { overflow-wrap: anywhere; }
+.spaces-verify { justify-self: start; margin-bottom: 14px; }
+.spaces-list { display: grid; max-width: 900px; border: 1px solid var(--home-line); border-radius: 12px; background: #fff; }
+.spaces-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--home-line); }
+.spaces-list > li:first-child { border-top: 0; }
+.spaces-list h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.spaces-list p { margin: 2px 0 0; color: #5f6e7c; font-size: 13px; }
+.spaces-list span { display: flex; gap: 8px; }
+@media (max-width: 640px) { .spaces-list > li { grid-template-columns: auto minmax(0, 1fr); } .spaces-list span { grid-column: 1 / -1; } .spaces-list .button { min-height: 44px; flex: 1; } }
 .departure-list { display: grid; gap: 7px; margin: 14px 0 6px; padding-left: 19px; list-style: disc; font-size: 14px; line-height: 1.45; }
 .departure-boards { max-height: 132px; margin: 5px 0; padding-left: 16px; overflow: auto; list-style: circle; overflow-wrap: anywhere; }
 .room-menu-button { min-width: 40px; padding: 0 10px; }

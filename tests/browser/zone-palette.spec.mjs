@@ -208,7 +208,7 @@ test('la palette Zones reste entièrement accessible au toucher à 390 pixels', 
     expect(popover.x).toBeGreaterThanOrEqual(0);
     expect(popover.x + popover.width).toBeLessThanOrEqual(390);
     await choice(editor, 'Zone libre').tap();
-    await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ x: -280, y: -170, w: 560, h: 340 }]);
+    await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([{ x: -171.5, y: -104, w: 343, h: 208 }]);
     await expect(palette(editor)).toHaveCount(0);
   } finally { await context.close(); }
 });

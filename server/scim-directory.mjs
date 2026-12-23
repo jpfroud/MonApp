@@ -118,14 +118,15 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     },
     /**
      * Rattachement décidé par l’exploitant : l’annuaire retrouve ces comptes par leur `externalId` et peut les suspendre. Aucun droit n’est donné.
-     * Sans liste, ceux qui gardent un mot de passe local restent dehors : le compte de secours en fait partie.
+     * Sans liste, restent dehors ceux qui gardent un mot de passe local, dont le compte de secours, et les propriétaires d’un espace :
+     * suspendus, ils le laisseraient sans propriétaire et, si le SSO y est obligatoire, empêcheraient le redémarrage.
      */
     attach(directory, accountIds) {
       if (!directory.oidcIssuer) throw new Error('Directory attachment requires a bound OIDC issuer');
       return transaction(() => {
         ensure(directory);
         const rows = attachable(directory);
-        const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword);
+        const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword && !row.ownsOrganization);
         if (accountIds && chosen.length !== new Set(accountIds).size) {
           throw new Error('Un compte désigné n’a pas d’identité SSO chez cet émetteur, ou il est déjà géré. Rien n’a été rattaché.');
         }

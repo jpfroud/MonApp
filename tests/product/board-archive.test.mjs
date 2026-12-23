@@ -242,7 +242,10 @@ test('organization membership and active-board capacity apply to recovery and re
   const object = sticky('Quartz public');
   await write(socket, { kind: 'create', object });
   assert.equal((await call(owner, path, 'DELETE')).status, 200);
-  assert.equal((await call(admin, `${orgPath}/members/${owner.id}`, 'DELETE')).status, 200);
+  const removal = await call(admin, `${orgPath}/members/${owner.id}`, 'DELETE');
+  assert.deepEqual([removal.status, removal.data.code], [409, 'organization_board_owner'], 'une archive récupérable ne reste pas sans personne pour la restaurer');
+  assert.equal((await call(owner, archivePath)).data.boards[0].id, board.id);
+  database().prepare('DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?').run(org.id, owner.id);
   assert.deepEqual((await call(owner, archivePath)).data.boards, []);
   assert.equal((await call(owner, `${path}/restore`, 'POST')).status, 404);
   await join(owner);

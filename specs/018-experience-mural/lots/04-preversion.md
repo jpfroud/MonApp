@@ -39,7 +39,7 @@ Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une 
 
 ## Préversion `e45dd7c`
 
-**Pas encore remise** : image contrôlée le 23 décembre 2026, en attente du résultat des trois moteurs. Elle remplacera `21e63d8`.
+**Remise au propriétaire le 23 décembre 2026**, dans la session du lot, qui ne l’a ni installée, ni mise en ligne. Elle remplace `21e63d8`.
 
 **Où est l’image.** [Passe 51266714900](https://github.com/jpfroud/MonApp/actions/runs/51266714900), artefact 17633703753, gardé **jusqu’au 23 mars 2027**. Empreinte : `sha256:2f5a3275ee59df03559eb1911dd12d6280f8c5fa08d02932dcf2e908b3e37cdd`, la même dans le journal de la passe et dans le fichier. Pour refaire les quatre fichiers ou le lien de publication, reprendre les commandes de `21e63d8`, plus bas, avec cet artefact et le commit `e45dd7c3e8224572fea8ce839939f68b66d2d37d`.
 
@@ -49,7 +49,7 @@ Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une 
 
 | Contrôle | Résultat |
 |---|---|
-| Passe hébergée 51266299275 | En cours |
+| Passe hébergée 51266299275 | Hors navigateur : tout vert, 2 730 tests réussis, 0 échec, 63 non joués. Chromium 2 017 réussis, 33 échecs, 3 non joués ; Firefox 1 988, 32 et 33 ; WebKit 1 988, 33 et 32. `CI Success` rouge, causes ci-dessous |
 | Scan de l’image, base des failles du 23 décembre 2026 | 0 critique, 1 haute (CVE-2026-146838, [EXC-02](../../../docs/security/controls.md)), 21 moyennes, 10 basses, 0 secret. Aucune langue installée |
 | Conteneur sans privilège, lecture seule | Réussi ; 52 tests réussis dans l’image, 2 non joués |
 | Bascule et retour, deux images sur un même volume | 9 versions sur 9 : `21e63d8`, `f71e6d6`, `856a63a`, `2c14539`, `6133d67`, `b101c3d`, `68d187e`, `55ff74e`, `f547f00` |
@@ -57,6 +57,8 @@ Modèle à suivre : la préversion `e45dd7c`, plus bas. La préparer a pris une 
 | Essais de retour du dépôt, `board-tags` et `facilitation-rollback` | 14 sur 14 contre `856a63a`. Ils ne s’appliquent pas à `21e63d8` : ils supposent une version qui ignore ces fonctions |
 | Commandes du guide | 10 contrôles sur 10, au départ de `21e63d8` puis de `856a63a`, avec `oc` et `skopeo` imités |
 | Défauts connus rejoués sur l’image | Corrigés : mode privé pendant une saisie, deux personnes dans le même post-it, réponse à un commentaire et nom de version au clavier. Restent : texte perdu au rechargement, pages de PDF que `Ctrl+Z` ne retire pas |
+
+**Causes des échecs.** 29 par moteur comparent la vue envoyée à `{ x, y, zoom }`, alors que le lot 27 y ajoute `width` et `height`. `comment-mode:319` attend l’ancien message au téléphone, `zone-palette:194` l’ancienne taille d’une zone à 390 px : deux changements voulus du lot 27. Ces 31 essais s’arrêtaient là. Corrigés dans une copie de `e45dd7c3`, ils passent sous les trois moteurs, étapes suivantes comprises ; `sticky-frame-drop:348` échoue encore parfois sous Firefox, car il lit `sent` avant que Playwright ait signalé l’envoi. Avec une attente à cet endroit : 4 sur 4. Les corrections sont poussées avec cette fiche. Restent `content-library:820` et `facilitator-lock:231` (Chromium), expliqués plus bas, et `moving-gif:51` sous WebKit, qui arrête l’image une fraction de seconde après l’avoir lue ; rejoué, 4 sur 4.
 
 **Trouvé au retour, écrit dans le guide.** Sous les deux anciennes versions, une étape masquée du plan est livrée à un visiteur en lecture seule. Servir l’ancienne avec `MONAPP_VISITOR_LINKS=0` l’évite : essayé. Une grille mêlée ne se déplace pas, sous `21e63d8` non plus ; y supprimer un post-it peut la laisser bloquée au retour de la nouvelle version, jusqu’à la suppression d’un autre post-it.
 

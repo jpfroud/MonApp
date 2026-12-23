@@ -50,7 +50,11 @@ async function fixture(t) {
       assert.equal(result.changes, 10000);
     } finally { sql.close(); }
   }
-  return { owner, editor, first, second, call, submit, batch, grant, revoke, exceedObjectCap };
+  function rename(boardId, name) {
+    const sql = new DatabaseSync(database.path);
+    try { sql.prepare('UPDATE boards SET name = ? WHERE id = ?').run(name, boardId); } finally { sql.close(); }
+  }
+  return { owner, editor, first, second, call, submit, batch, grant, revoke, exceedObjectCap, rename };
 }
 
 async function refused(response, status, code) {
@@ -144,7 +148,9 @@ test('classification preserves the owner’s archive and rejects a mixed selecti
   })).data;
   assert.equal((await ownerCall(org + '/classification/publish', 'POST', { expectedVersion: state.version })).status, 200);
   const name = '../CON / plan \u202e';
-  const { board } = (await ownerCall(boardsPath, 'POST', { name, spaceId: space.id })).data;
+  const { board } = (await ownerCall(boardsPath, 'POST', { name: 'Nom ancien', spaceId: space.id })).data;
+  // Un nom trompeur ne s’écrit plus ; ceux d’avant la règle restent en base et doivent donner un nom de fichier sûr.
+  f.rename(board.id, name);
   assert.equal((await f.grant(f.first)).status, 200);
   assert.equal((await ownerCall(boardsPath + '/' + board.id + '/share', 'POST', { email: f.editor.email, role: 'viewer' })).status, 200);
   assert.equal((await f.call(f.editor, boardsPath + '/' + board.id)).status, 200);

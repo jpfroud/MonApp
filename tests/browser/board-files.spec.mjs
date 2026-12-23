@@ -278,8 +278,9 @@ test('une image et un document lâchés ensemble se posent tous les deux, l’un
 
 test('un long PDF s’extrait par plage, un PDF protégé garde son icône et se télécharge', async ({ page }) => {
   const id = await boardWith(page, 'Lou Long');
-  const secret = '0123456789abcdef'.repeat(4);
-  const locked = pdf(1, `/ID [<${secret.slice(0, 32)}> <${secret.slice(0, 32)}>] /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <${secret}> /U <${secret}> >> `);
+  // Suite d’octets sans valeur : le PDF n’a besoin que d’un champ de cette longueur.
+  const filler = '5a'.repeat(32);
+  const locked = pdf(1, `/ID [<${filler.slice(0, 32)}> <${filler.slice(0, 32)}>] /Encrypt << /Filter /Standard /V 1 /R 2 /P -4 /O <${filler}> /U <${filler}> >> `);
   await send(page, 'drop', [['Long.pdf', pdf(200)], ['Protégé.pdf', locked]]);
   await expect.poll(async () => (await tilesOf(page, id)).length).toBe(2);
   const [long, closed] = await tilesOf(page, id);
