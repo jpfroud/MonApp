@@ -26,7 +26,7 @@
 
 **Vérifier.** Deux puis trois navigateurs, éditeur, lecteur, connexion lente ou coupée. Point 1 : post-it, texte, forme, texte en gras, cellule, note supprimée ou verrouillée pendant la saisie, droit retiré, saisie finie hors ligne puis reconnexion ; aucun mot perdu sans message. Point 5 : frappe au moment exact du lancement, contrôlée sur le réseau et pas seulement à l’écran, avec une connexion très lente. Curseur masqué. Un navigateur resté sur la version précédente. Accents et saisie composée. Un lecteur d’écran n’annonce pas l’aperçu. Relecture par `enterprise-reviewer` et `enterprise-security-reviewer`.
 
-**Résultat, point 1 (23 décembre 2026).** Les points 2 à 6 ne sont pas commencés.
+**Résultat, point 1 (23 décembre 2026).**
 
 - Deux personnes qui écrivent dans le même post-it, bloc de texte ou forme gardent chacune leurs mots : « Idées nouvelles » enregistré pendant que l’autre tape « Idées anciennes » donne « Idées nouvelles anciennes », avec un message. Dans une note vide, chaque texte prend sa ligne.
 - Deux changements du même mot, ou un texte effacé par l’un et complété par l’autre : le premier enregistré reste, le second revient à son auteur dans la fenêtre « Texte non ajouté ».
@@ -43,19 +43,38 @@
 - Un texte mis en forme garde son fonctionnement : champ ouvert, brouillon à copier. Écarté : réunir aussi le gras et les couleurs.
 - Le message de `text_changed` sur le serveur reste : seul « Rechercher et remplacer » l’affiche désormais.
 
-**Contrôles, point 1.** Sur le code fusionné avec le lot 30 : types et construction réussis ; suite produit, 2 715 réussis, 0 échec, 63 sans objet ici ; `typing-together` (15 scénarios à deux navigateurs) et `private-workshop` (13), réussis sous les trois moteurs. Avant cette fusion, sous Chromium : 12 fichiers voisins réussis, et `typing-together` à `SLOW=250` pour les scénarios d’alors ; les deux derniers, sur l’accès supprimé, n’y ont pas été joués. Relecture par `enterprise-security-reviewer` : un constat bloquant, trois importants et deux mineurs, tous corrigés ; les corrections n’ont pas été relues.
+**Contrôles, point 1.** Sur le code fusionné avec le lot 30 : types et construction réussis ; suite produit, 2 715 réussis, 0 échec, 63 sans objet ici ; `typing-together` (15 scénarios à deux navigateurs) et `private-workshop` (13), réussis sous les trois moteurs. Avant cette fusion, sous Chromium : 12 fichiers voisins réussis, et `typing-together` à `SLOW=250` pour les scénarios d’alors ; les deux derniers, sur l’accès supprimé, n’y ont pas été joués. Relecture par `enterprise-security-reviewer` : un constat bloquant, trois importants et deux mineurs, tous corrigés. Les corrections ont été relues avec la suite : voir plus bas.
 
 **Écarts du point 1.**
 - Carte modifiée hors ligne après le déplacement de son groupe : la correction est faite, sans essai dédié.
-- Texte fini hors ligne, page fermée, puis droit retiré avant la réouverture : le brouillon reste sur l’appareil et rien ne le dit. Lu dans le code, pas essayé.
 - Droit retiré juste après un envoi : un texte enregistré dont la réponse n’est pas arrivée peut être annoncé « non enregistré ».
 
-**Reprise, points 2 à 6.** Rien n’est écrit. Prochaine action : le fichier serveur des aperçus et ses essais de refus, avant toute interface.
+**Résultat, points 2 à 6 (23 décembre 2026).**
 
-- **Message à part**, à côté du chat de curseur dans `server/live.mjs` : `receiveCursorChat`, `flushPresence` (toutes les 100 ms), `detach`, `publishPrivateWorkshop`, `refreshMembers`, `sendCursorChatPolicy` pour l’`epoch`. Jamais une opération de scène : le refus `text_private_workshop` du lot 30 ne le couvre donc pas.
-- **Manche privée** : refuser à la réception et contrôler encore à l’envoi, effacer au lancement. Essai exigé par la session parente, lu sur le réseau des autres : animateur, visiteur, reconnexion, manche lancée au milieu d’une frappe.
-- **Objet masqué** : une étape masquée est un rideau, son contenu part quand même vers les membres ; l’aperçu, lui, ne doit pas partir. `hides(boardId, objectId)` de `server/outline-covers.mjs` répond déjà. À relire à l’envoi, car le rideau peut tomber pendant la frappe. Cette lecture parcourt les étapes masquées : la mesurer avec 30 personnes qui écrivent.
-- **Curseurs masqués** : `followControl.cursorHidden(client)`.
-- **Charge** : `send(client, message, true)` saute déjà un destinataire lent au-delà de 256 Ko en attente, mais un effacement sauté doit être renvoyé. Une connexion est coupée au-delà de 120 messages par seconde, présence comprise. `scripts/load.mjs` n’a pas de frappe : mesurer avant, puis après, 120 personnes dont 30 qui écrivent.
-- **Côté page** : envoi depuis `updateEdit` (`src/Canvas.tsx`). « Avant » reste le texte enregistré pour `carryPrivateWriting` et `expectedText` : l’aperçu ne modifie jamais l’objet.
-- Relecture finale par `enterprise-security-reviewer`, sur les points 2 à 6 et les corrections du point 1.
+- Le texte des autres apparaît pendant qu’ils tapent : post-it, texte, forme, nœud, titre de carte et de zone, libellé de liaison, cellule. À l’enregistrement, l’image ne bouge pas.
+- Un contour et un nom, dans la couleur du curseur, disent qui écrit, dès l’ouverture du champ. Qui masque son curseur ne montre rien ; qui éteint « Afficher les curseurs » voit le texte sans contour ni nom.
+- Une pause ne l’efface pas. Champ fermé, page fermée ou droit retiré : il part aussitôt. Réseau coupé : après cinq secondes.
+- Pendant un mode privé, rien ne part vers personne : ni animateur, ni visiteur, ni page qui se reconnecte. Sous une étape masquée non plus. Un texte refusé pendant la manche, puis repris après, ne se montre qu’une fois enregistré.
+- Le visiteur voit les membres écrire. L’inverse n’existe pas encore.
+- L’écart du point 1 est traité : un texte fini hors ligne, page fermée, revient à son auteur si son droit a changé ou si son accès a été supprimé avant que la page ait relu ce texte. Le texte d’une cellule revient aussi, y compris quand la page est restée ouverte. L’écran « Vous n’avez plus accès » dit ce qui n’a pas pu se rendre.
+
+**Dans le code.** `server/typing-previews.mjs` garde les aperçus en mémoire et leurs limites ; `server/typing-targets.mjs` relit dans la base, avant chaque envoi, si l’objet peut se montrer ; `flushTyping` (`server/live.mjs`) diffuse toutes les 100 ms. Page : `src/typing/typing-previews.ts`, `use-typing.ts` et `draw-typing-mark.ts`. Brouillons rendus : `readStrandedDrafts` (`src/board-outbox.ts`) et `giveBackStranded` (`src/App.tsx`). Aucune écriture durable, aucun changement de schéma.
+
+**Décisions prises en autonomie, points 2 à 6.**
+- Les aperçus suivent la règle du chat de curseur, `epoch` comprise. Écarté : une seconde règle, qui aurait pu diverger pendant une manche.
+- Une personne n’a qu’un aperçu, celui de l’onglet où elle écrit ; elle ne voit pas le sien dans un autre onglet.
+- Un objet où l’on a écrit pendant une manche reste muet jusqu’à la fermeture de son champ hors manche ; pour un tableau, toutes ses cellules, car une ligne insérée déplace celle où l’on écrit. Écarté : reprendre l’aperçu à la fin, qui montrerait ce qui a été tapé en privé.
+- Un brouillon qu’aucun droit ne peut plus envoyer se rend et ne se renvoie jamais. Il quitte l’appareil quand son auteur ferme la fenêtre. Un déplacement ou une couleur gardés par une page fermée ne se rendent pas : un message le dit.
+- Un aperçu de plus de 12 Kio ne part pas vers les visiteurs, dont la liaison est bornée ; ils voient le texte à l’enregistrement.
+
+**Mesure.** `node scripts/load.mjs --seconds 20 --typists 30` : 120 personnes, 5 000 objets, 80 ms de réseau simulé, deux passages alternés de chaque. Confirmation d’une modification (p95) : 106 ms sans frappe, 108 à 110 ms avec 30 personnes qui écrivent, soit 2 à 4 % de plus. Hors réseau simulé, le serveur passe d’environ 26 à 29 ms. Aperçu affiché en 145 ms (médiane) et 234 ms (p95) ; 39 Kio/s par personne ; aucune déconnexion ni erreur. Mesure faite avant les corrections de la relecture, qui ne changent pas ce chemin sans étape masquée.
+
+**Contrôles, points 2 à 6.** En cours sur le code fusionné.
+
+**Écarts des points 2 à 6.**
+- Manche lancée et terminée pendant que la page est coupée : la page l’ignore, et le texte du champ resté ouvert se montre au retour. L’enregistrer l’aurait montré aussi. Le corriger demande de garder la trace des manches passées.
+- Étapes masquées avec image : chaque relecture coûte environ 0,5 ms par image de 740 Ko. Elle n’a lieu qu’après une écriture, mais un tableau très chargé et très actif la paie à chaque envoi.
+- SSO obligatoire : chaque envoi recontrôle l’accès de chaque destinataire, comme pour une modification. Charge non mesurée dans ce cas.
+- Page restée ouverte, droit retiré : un déplacement ou une couleur encore en route disparaissent sans message, comme avant.
+- Session expirée avec un champ ouvert : le texte disparaît sans message. Ce défaut semble antérieur au lot.
+- Accès supprimé et clé de l’appareil indisponible : le brouillon reste, chiffré, sur l’appareil, sans message.
