@@ -172,7 +172,7 @@ Mêmes conditions que la section 15. Les tailles sont mesurées à l’image, au
 - **Icônes** : une seule grille noire, trois colonnes, chiffres 0 à 9 en rond et en carré à la fin. Barre d’une icône : déplacer, verrou, couleur.
 - **Images** : recherche unique ; onglets Tout, Émojis, GIF, Images. « Tout » montre un extrait de chaque famille et une flèche vers l’onglet. Émojis Unicode complets, par famille repliable, teinte de peau en bas. GIF de GIPHY, photos d’Unsplash.
 - **Carte mentale** : un clic arme le nœud sous le pointeur, on le pose. Quatre + autour du premier nœud ; ensuite un + vers l’enfant et un vers le frère. Texte d’attente sélectionné, une couleur par branche, flèche au bout.
-- **Tableaux et zones** : cartes avec dessin, nom et une phrase : Zone, Tableau dynamique, Tableau, Zone en grille.
+- **Tableaux et zones** : cartes avec dessin, nom et une phrase : Zone, Tableau dynamique, Tableau, Planificateur. La grille se choisit ensuite, dans la barre de la zone.
 - **Zone** : environ 790 × 665 pour un post-it de 168. Pendant le glisser d’un post-it, la zone visée prend un liseré et le post-it se teinte. Passer en grille resserre la hauteur sur le contenu ; en grille, un emplacement bleu montre où l’objet ira et les autres s’écartent.
 - **Changer de type** : toutes les formes dans une petite grille, type actuel sur fond noir ; vaut aussi pour un titre et pour plusieurs objets.
 - **Redimensionner** : une bulle donne largeur et hauteur en pixels.
@@ -180,3 +180,19 @@ Mêmes conditions que la section 15. Les tailles sont mesurées à l’image, au
 - **Commentaire** : avatar au coin de l’objet, texte au survol ; menu résolu, non lu, copier le lien, masquer les commentaires (Maj+C).
 - **Cadrer le contenu** : bouton en bas à droite, visible seulement quand rien n’est à l’écran.
 - **IA sur la sélection** : corriger, réécrire, traduire, idées, résumé, schéma, ton, titre. Demande un fournisseur : hors du travail en cours.
+
+## 17. Relevé d’une troisième vidéo du propriétaire, 23 décembre 2026
+
+Mêmes conditions que la section 15.
+
+- **Tableau dynamique, départ** : posé au centre, il demande « à quoi sert ce tableau ? » avec quatre cartes (suivre des tâches, noter des décisions, classer des idées, vide) et « Passer ». Passer donne une colonne Nom et cinq lignes numérotées.
+- **Tableau dynamique, usage** : étiquette de nom au-dessus, modifiable, avec agrandir (⤢) et ⋮. Onglet « Table » et + pour ajouter une vue. Type de la colonne en icône, tri dans l’en-tête. Un rond + à droite ajoute une colonne, un autre en bas une ligne. Clic dans une cellule : saisie et petite barre gras, italique, code, lien. Clic droit : insérer ou supprimer ligne et colonne, masquer la ligne, copier, coller, supprimer le tableau. Menu ⋮ : celui des objets, avec « Exporter en CSV ».
+- **Post-it déposés sur un tableau dynamique** : chacun devient une ligne, son texte dans la première colonne.
+- **Tableau simple** : 3 × 3 occupant environ 1 170 × 695 pour un post-it de 168. Un clic choisit le tableau, le suivant une cellule ; sa barre commence par « ajouter un post-it ». La ligne grandit pour contenir le post-it.
+- **Dessin** : toutes les barres laissent la place à une seule, en haut : annuler, rétablir, crayon, marqueur, surligneur, gomme, épaisseur, couleur, réglages (gomme par trait), « Terminé ». Un trait terminé se choisit, se déplace et se recolore avec ceux de la même séance.
+- **Bibliothèque** : la fenêtre d’enregistrement dit que le contenu est privé, demande un nom et montre l’aperçu ; puis un message bleu. Le dernier contenu enregistré vient en premier. Un clic pose le contenu au centre, sélectionné ; un glisser à l’endroit choisi.
+- **Importer** : « Depuis votre ordinateur » en tête, recherche, onglets, puis des services reliés et une fenêtre de 26 intégrations. Le propriétaire : « ce n’est pas une priorité pour l’instant ».
+- **Son propre avatar**, en bas : rappel du rôle d’animateur, demander à être suivi, couper les réactions, fêter, diffuser son curseur, montrer les curseurs, cacher ceux des participants.
+- **Réactions** : huit, dans une bande au-dessus du bouton.
+- **Mode concentration** (bouton ou raccourci) : message au début et à la fin ; restent le logo, le bouton et une barre réduite à sélection, main, post-it, formes, icônes, dessin et « … ».
+- **Clic droit sur le fond** : commentaire, ajouter du contenu ›, verrouiller des objets…, coller, annuler, afficher la grille, aligner sur la grille, télécharger, importer ›.

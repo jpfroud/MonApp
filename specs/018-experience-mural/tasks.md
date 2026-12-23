@@ -134,6 +134,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 - [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [ ] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples
+- [ ] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
 
 ## Clôture
 
