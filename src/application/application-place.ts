@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { request } from '../home/workspace-api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { request, useRevalidation } from '../home/workspace-api';
 
 /** Rubriques de l’administration générale, dans l’ordre de sa colonne. */
 export const applicationSections = [
@@ -21,15 +21,22 @@ export function applicationFromUrl(): ApplicationSection | null {
   return applicationSections.find(({ id }) => id === fragment.get(name))?.id ?? 'visiteurs';
 }
 
-/** Ce compte administre-t-il toute l’installation ? `null` tant que le serveur n’a pas répondu. Il le revérifie à chaque requête. */
+/** Ce compte administre-t-il toute l’installation ? `null` tant que le serveur n’a pas répondu : une panne n’est pas un refus, la lecture reprend. */
 export function useApplicationRole(accountId: string) {
   const [role, setRole] = useState<{ accountId: string; granted: boolean } | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    void request<{ user: { id: string } | null; applicationAdministrator?: true }>('/api/auth/me', controller.signal)
-      .then(answer => answer.user?.id === accountId && answer.applicationAdministrator === true, () => false)
-      .then(granted => { if (!controller.signal.aborted) setRole({ accountId, granted }); });
-    return () => controller.abort();
+  const reading = useRef<AbortController | null>(null);
+  const refresh = useCallback(() => {
+    reading.current?.abort();
+    const read = new AbortController();
+    reading.current = read;
+    void request<{ user: { id: string } | null; applicationAdministrator?: true }>('/api/auth/me', read.signal).then(answer => {
+      if (!read.signal.aborted) setRole({ accountId, granted: answer.user?.id === accountId && answer.applicationAdministrator === true });
+    }).catch(() => {});
   }, [accountId]);
+  useEffect(() => {
+    refresh();
+    return () => reading.current?.abort();
+  }, [refresh]);
+  useRevalidation(refresh);
   return role?.accountId === accountId ? role.granted : null;
 }

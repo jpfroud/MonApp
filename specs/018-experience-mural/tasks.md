@@ -147,7 +147,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 - [x] T71 Lot 56 : saisie d’un visiteur vue en direct, saisie gardée au rechargement
 - [x] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
-- [ ] T73 Lot 58 : administrateur de l’application, espaces, comptes et règle des visiteurs au même endroit
+- [x] T73 Lot 58 : administrateur de l’application, espaces, comptes et règle des visiteurs au même endroit
 
 ## Clôture
 

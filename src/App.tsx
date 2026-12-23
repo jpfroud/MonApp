@@ -2007,7 +2007,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {place.view === 'organization' && organization && administers(organization) && (AdminPage
         ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
-      {place.view === 'application' && applicationRole && (ApplicationPage ? <ApplicationPage accountId={user.id} section={applicationPage.id} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
+      {place.view === 'application' && applicationRole !== false && (applicationRole && ApplicationPage ? <ApplicationPage accountId={user.id} section={applicationPage.id} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
           <option value="all">Tous les statuts</option><option value="unset">Sans statut</option>

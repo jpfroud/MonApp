@@ -332,8 +332,12 @@ test('an account suspended across a restart comes back able to edit, from the pa
   const suspension = suspended => f.ok(admin, `/api/application/accounts/${owner.id}/suspension`, 'PUT', { suspended });
   const scopes = () => f.db.prepare('SELECT draft_scope AS scope FROM board_draft_scopes WHERE board_id = ? AND user_id = ?').all(board.id, owner.id).map(({ scope }) => scope);
   const [first] = scopes();
+  const draftKey = () => f.db.prepare('SELECT * FROM user_draft_keys WHERE user_id = ?').get(owner.id);
+  await f.ok(owner, '/api/auth/draft-key', 'POST');
+  assert.ok(draftKey());
   await suspension(true);
   assert.deepEqual(scopes(), []);
+  assert.equal(draftKey(), undefined, 'la saisie gardée sur l’appareil devient illisible');
   await f.app.close();
   f.app = await startServer(f.path);
   await suspension(false);

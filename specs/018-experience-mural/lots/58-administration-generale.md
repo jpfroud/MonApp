@@ -43,3 +43,25 @@
 **Relecture du plan**, `enterprise-security-reviewer`, 23 décembre 2026 : quatre points bloquants (jetons et intégrations d’un compte suspendu, contrôles SQL directs, preuve d’identité trop faible, plafond absent des tableaux personnels), cinq importants, trois mineurs. Le plan ci-dessus les intègre.
 
 ## Décisions prises en autonomie
+
+- **Un contrat installé par une option à part** (`--application`) : la commande existante n’ajoute rien de plus à qui ne le demande pas.
+- **Un contrat abîmé refuse le démarrage**, comme les trois autres. La session parente demandait qu’une panne n’empêche pas les autres de se connecter. Servir sans ces déclencheurs laisserait entrer un compte suspendu ; `administrator --repair` remet le contrat en état sans restauration.
+- **Dix personnes désignées au plus**, et jamais depuis la page.
+- **Sept jours** entre la suspension d’un propriétaire et la cession de son espace depuis la page.
+- **La règle des visiteurs vaut aussi pour les tableaux personnels**, et reste en vigueur sans personne désignée.
+- **Sans classification** : une case du propriétaire de l’espace, éteinte partout, seulement si l’espace n’a publié aucun niveau.
+- **« Dernière connexion »** est celle de la session encore ouverte la plus récente : garder un historique demanderait une donnée de plus sur chaque personne.
+
+## Résultat
+
+Les sept points sont livrés, éteints tant que l’exploitation n’a pas installé le contrat et désigné quelqu’un. Mode d’emploi et retour : [administration générale](../../../docs/operations/administration-generale.md). Décision : [ADR-0006](../../../docs/adr/0006-administration-generale.md). Menace : TM-079.
+
+**Relecture du code**, `enterprise-security-reviewer`, 23 décembre 2026 : un point bloquant (réactivation impossible après un redémarrage), deux importants, trois mineurs. Les défauts confirmés sont corrigés et testés. Le parcours navigateur a trouvé un défaut de plus : la case « Tableaux sans classification » ne s’enregistrait pas depuis la page.
+
+**Retour.** `63cd2828` et `e45dd7c` essayés en mode classique : le compte suspendu reste dehors et le plafond tient ; un retour à une image antérieure **ne lève pas** une suspension. En mode roulant, refus propre. Avec les verrous V3, ces images refusaient déjà de démarrer sans ce contrat.
+
+**GStack.** Installé et vérifié. Ses skills de revue n’ont pas été lancés : l’agent `enterprise-security-reviewer` en a tenu lieu.
+
+**Limites.** Une image antérieure ignore la partie « connexion obligatoire » du plafond. Les intégrations publiques et les activités restent hors de la règle. Les personnes désignées voient les noms et adresses de tous les comptes. Le parcours visiteur sous connexion obligatoire avec un plafond est couvert par les essais du serveur, pas dans un navigateur. Le lot 44 devra reprendre ces quatre tables et leurs déclencheurs.
+
+**À valider par le propriétaire, non fait :** l’entente possible entre une personne désignée et un héritier, la visibilité des adresses, le délai de sept jours, le refus de démarrer d’un contrat abîmé. Validation humaine : non faite.
