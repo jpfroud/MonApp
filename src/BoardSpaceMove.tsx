@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ClassificationLabel } from './board-classification';
 import type { BoardSummary } from './model';
+import { RoomOptions } from './home/CreateDialogs';
 import './board-space-move.css';
 
 type Space = { id: string; name: string };
@@ -8,9 +9,14 @@ type Level = Pick<ClassificationLabel, 'id' | 'name' | 'color' | 'restrictReplic
 type PreviewInput = { destinationSpaceId: string; draftScope: string };
 type MoveInput = PreviewInput & { previewToken: string };
 
-export type BoardSpaceMoveOptions = { source: Space; destinations: Space[] };
+/** `source` est nul pour un tableau personnel ou hors de tout salon. */
+export type BoardSpaceMoveOptions = { source: Space | null; destinations: (Space & { organizationName?: string })[] };
 export type BoardSpaceMovePreview = {
-  source: Space;
+  source: Space | null;
+  /** Un tableau personnel entre dans une organisation. */
+  entersOrganization?: boolean;
+  /** Copies liées avec d’autres tableaux, coupées par cette entrée. */
+  syncedCopiesToCut?: number;
   destination: Space;
   access: { gained: number; lost: number; promoted: number; demoted: number; unchanged: number };
   classification: { effective: Level | null; manual: Level | null };
@@ -27,6 +33,8 @@ type Props = {
   boardId: string;
   accountId: string;
   draftScope: string | null;
+  /** Salon désigné d’avance, par exemple en y glissant la tuile du tableau. */
+  destinationId?: string;
   connected: boolean;
   load: (signal: AbortSignal) => Promise<BoardSpaceMoveOptions>;
   preview: (input: PreviewInput, signal: AbortSignal) => Promise<{ preview: BoardSpaceMovePreview }>;
@@ -62,7 +70,7 @@ function validSpace(space: Space | undefined) {
 }
 
 function validatePreview(value: BoardSpaceMovePreview, destinationSpaceId: string) {
-  if (value?.destination?.id !== destinationSpaceId || !validSpace(value.destination) || !validSpace(value.source)
+  if (value?.destination?.id !== destinationSpaceId || !validSpace(value.destination) || (value.source !== null && !validSpace(value.source))
     || !value.classification || !value.access
     || typeof value.canMove !== 'boolean' || typeof value.token !== 'string' || !value.token || !Number.isFinite(Date.parse(value.expiresAt))
     || ![...accessKeys.map(key => value.access[key]), value.invitationsToExpire, value.destinationActiveBoards,
@@ -82,24 +90,27 @@ function ClassificationLevel({ level }: { level: Level | null }) {
 function MoveImpact({ review, heading }: { review: BoardSpaceMovePreview; heading: string }) {
   return <section className="board-space-move-impact" aria-labelledby={heading}>
     <h3 id={heading}>Impact du déplacement</h3>
-    <p>De <strong>{review.source.name}</strong> vers <strong>{review.destination.name}</strong></p>
+    <p>De <strong>{review.source?.name ?? (review.entersOrganization ? 'Tableaux personnels' : 'Sans salon')}</strong> vers <strong>{review.destination.name}</strong></p>
     <dl>
       {accessKeys.map(key => <div key={key}><dt>{accessLabels[key]}</dt><dd>{review.access[key]}</dd></div>)}
       <div><dt>Liens d’invitation qui expireront</dt><dd>{review.invitationsToExpire}</dd></div>
+      {Boolean(review.syncedCopiesToCut) && <div><dt>Copies liées avec d’autres tableaux qui s’arrêteront</dt><dd>{review.syncedCopiesToCut}</dd></div>}
       <div><dt>Tableaux actifs dans la destination</dt><dd>{review.destinationActiveBoards} / {review.destinationBoardLimit}</dd></div>
     </dl>
-    <p className="field-hint">Les droits directs et les accès par groupe définis sur le tableau sont conservés.</p>
+    <p className="field-hint">{review.entersOrganization
+      ? 'Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.'
+      : 'Les droits directs et les accès par groupe définis sur le tableau sont conservés. Le lien visiteur et les jetons de lecture du tableau s’arrêtent.'}</p>
     <dl>
-      <div><dt>Niveau effectif conservé</dt><dd><ClassificationLevel level={review.classification.effective}/></dd></div>
-      <div><dt>Niveau manuel conservé</dt><dd><ClassificationLevel level={review.classification.manual}/></dd></div>
+      <div><dt>{review.entersOrganization ? 'Niveau de classification donné' : 'Niveau effectif conservé'}</dt><dd><ClassificationLevel level={review.classification.effective}/></dd></div>
+      {!review.entersOrganization && <div><dt>Niveau manuel conservé</dt><dd><ClassificationLevel level={review.classification.manual}/></dd></div>}
     </dl>
-    {!review.canMove && <p className="form-error">Ce salon a atteint sa limite de tableaux actifs.</p>}
+    {!review.canMove && <p className="form-error">Ce salon ou son espace de travail a atteint sa limite de tableaux actifs.</p>}
   </section>;
 }
 
-function BoardSpaceMoveContent({ boardId, draftScope, connected, load, preview, move, onMoved, onMoving, onClose }: Props) {
+function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connected, load, preview, move, onMoved, onMoving, onClose }: Props) {
   const [options, setOptions] = useState<BoardSpaceMoveOptions>();
-  const [destination, setDestination] = useState('');
+  const [destination, setDestination] = useState(destinationId);
   const [review, setReview] = useState<BoardSpaceMovePreview>();
   const [pending, setPending] = useState<Action['kind'] | null>('load');
   const [issue, setIssue] = useState('');
@@ -127,7 +138,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, connected, load, preview, 
       if (action.kind === 'load') {
         const next = await handlers.current.load(signal);
         signal.throwIfAborted();
-        if (!validSpace(next?.source) || !Array.isArray(next.destinations) || !next.destinations.every(validSpace)) {
+        if (!next || (next.source !== null && !validSpace(next.source)) || !Array.isArray(next.destinations) || !next.destinations.every(validSpace)) {
           throw new Error('Salons incomplets');
         }
         setOptions(next);
@@ -240,7 +251,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, connected, load, preview, 
     {pending === 'preview' && <p role="status">Calcul de l’impact…</p>}
     {pending === 'move' && <p role="status">Déplacement en cours…</p>}
     {options && <>
-      <p className="field-hint">Salon actuel <strong>{review?.source.name ?? options.source.name}</strong></p>
+      <p className="field-hint">Salon actuel <strong>{options.source?.name ?? 'Aucun'}</strong></p>
       {options.destinations.length > 0 ? <label>Salon de destination
         <select value={destination} disabled={busy || needsDestinations} onChange={event => {
           setDestination(event.target.value);
@@ -250,9 +261,9 @@ function BoardSpaceMoveContent({ boardId, draftScope, connected, load, preview, 
           setIssue('');
         }}>
           <option value="">Choisir un salon</option>
-          {options.destinations.map(space => <option key={space.id} value={space.id}>{space.name}</option>)}
+          <RoomOptions rooms={options.destinations}/>
         </select>
-      </label> : <p role="status">Aucun autre salon privé disponible pour ce tableau.</p>}
+      </label> : <p role="status">{options.source ? 'Aucun autre salon privé disponible pour ce tableau.' : 'Aucun salon où vous pouvez ranger ce tableau. Créez-en un depuis l’accueil.'}</p>}
     </>}
     {!connected && <p role="status" className="field-hint">Attendez le retour de la connexion au tableau pour continuer.</p>}
     {!draftScope && connected && <p role="status" className="field-hint">Le droit d’édition doit être confirmé avant de poursuivre.</p>}

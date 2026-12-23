@@ -1,13 +1,13 @@
 import { DoorOpen, FileText, Search, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { BoardSummary } from '../model';
-import { filterRooms, matchesBoard, type Room } from './home-data';
+import { filterRooms, matchesBoard, openedFirst, type Openings, type Room } from './home-data';
 
 type Suggestion = { id: string; run: () => void } & ({ kind: 'board'; board: BoardSummary } | { kind: 'room'; room: Room } | { kind: 'all' });
 
 /** Recherche centrale : propositions pendant la saisie, page de résultats avec Entrée. */
-export default function HomeSearch({ value, setValue, boards, rooms, placeOf, openBoard, openRoom, submit }: {
-  value: string; setValue: (value: string) => void; boards: readonly BoardSummary[]; rooms: readonly Room[]; placeOf: (board: BoardSummary) => string;
+export default function HomeSearch({ value, setValue, boards, openings, rooms, placeOf, openBoard, openRoom, submit }: {
+  value: string; setValue: (value: string) => void; boards: readonly BoardSummary[]; openings: Openings; rooms: readonly Room[]; placeOf: (board: BoardSummary) => string;
   openBoard: (id: string) => void; openRoom: (room: Room) => void; submit: (query: string) => void;
 }) {
   const list = useId();
@@ -16,7 +16,7 @@ export default function HomeSearch({ value, setValue, boards, rooms, placeOf, op
   const [active, setActive] = useState(-1);
   const query = value.trim();
   const suggestions: Suggestion[] = !query ? [] : [
-    ...boards.filter(board => matchesBoard(board, query)).slice(0, 6).map(board => ({ kind: 'board' as const, id: board.id, board, run: () => openBoard(board.id) })),
+    ...openedFirst(boards.filter(board => matchesBoard(board, query)), openings).slice(0, 6).map(board => ({ kind: 'board' as const, id: board.id, board, run: () => openBoard(board.id) })),
     ...filterRooms(rooms, 'all', query).slice(0, 3).map(room => ({ kind: 'room' as const, id: room.id, room, run: () => openRoom(room) })),
     { kind: 'all', id: 'all', run: () => submit(query) },
   ];

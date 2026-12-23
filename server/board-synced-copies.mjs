@@ -488,6 +488,11 @@ export function createBoardSyncedCopies(db) {
   const insert = db.prepare(`INSERT INTO board_synced_copies
     (board_id, id, revision, source_board_id, source_object_id, source_generation, organization_id, personal_owner_id, actor_id, digest)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  // Un tableau personnel qui entre dans une organisation garde ses copies liées internes ; celles d’autres tableaux s’arrêtent.
+  const adopt = db.prepare(`UPDATE board_synced_copies SET organization_id = ?, personal_owner_id = NULL
+    WHERE board_id = ? AND source_board_id = board_id AND personal_owner_id IS NOT NULL`);
+  const outerCount = db.prepare(`SELECT count(*) AS count ${activeTargets}
+    WHERE (copy.board_id = @boardId OR copy.source_board_id = @boardId) AND copy.board_id <> copy.source_board_id`);
   const activeRows = db.prepare(`SELECT copy.id, copy.source_board_id AS sourceBoardId, copy.source_object_id AS sourceObjectId,
       copy.source_generation AS sourceGeneration, copy.organization_id AS organizationId, copy.personal_owner_id AS personalOwnerId,
       original.id IS NOT NULL AS sourceAvailable, material.revision AS sourceVersion, copy.revision AS targetGeneration
@@ -533,6 +538,8 @@ export function createBoardSyncedCopies(db) {
       if (!db.isTransaction) throw new Error('Une édition de grille liée exige une transaction SQLite.');
       saveTableEditReceipt.run(userId, id, boardId, copyId, digest, revision);
     },
+    adoptByOrganization(boardId, organizationId) { adopt.run(organizationId, boardId); },
+    outerCount(boardId) { return outerCount.get({ boardId }).count; },
     activeCount(boardId) { return count.get(boardId).count; },
     has(boardId) { return hasActive.get(boardId) !== undefined; },
     isLinked(boardId, id, generation) { return match.get(boardId, id, generation) !== undefined; },
