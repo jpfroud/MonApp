@@ -30,7 +30,13 @@ Elle trouve « Administration générale » dans le menu de son compte et dans c
 | `--reset-settings` | Rend les réglages généraux à leur état de départ, qui ne limite rien |
 | `--repair` | Remet les déclencheurs et index du contrat, quand un démarrage le dit incomplet. Une table manquante demande une sauvegarde saine |
 
-Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sans ses déclencheurs laisserait entrer un compte suspendu. `--repair` est la voie de secours.
+Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sans ses déclencheurs laisserait entrer un compte suspendu. Le message de refus donne la commande de réparation. Arrêter l’instance, sauvegarder la base, puis :
+
+```sh
+node server/manage-accounts.mjs administrator --repair
+```
+
+Redémarrer ensuite.
 
 ## Ouvrir les liens visiteurs, de bout en bout
 

@@ -514,8 +514,9 @@ const visitorObjectProjection = `object.created_revision, rich.format AS text_fo
 const visitorObjectFormats = `LEFT JOIN board_rich_text rich
   ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
 
-function rollingSchemaError() {
-  return Object.assign(new Error('Rolling startup requires an existing compatible SQLite WAL database'), {
+const damagedApplicationAdministration = 'The sqlite-application-administration-v1 contract is damaged. Repair it with: node server/manage-accounts.mjs administrator --repair (docs/operations/administration-generale.md)';
+function rollingSchemaError(message = 'Rolling startup requires an existing compatible SQLite WAL database') {
+  return Object.assign(new Error(message), {
     code: 'rolling_schema_incompatible',
   });
 }
@@ -968,7 +969,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       transaction(() => {
         const installedSchema = schemaDefinition(db);
         let accepted = variants.find(variant => variant.definition === installedSchema);
-        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal' || !accepted) throw rollingSchemaError();
+        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal' || !accepted) {
+          throw rollingSchemaError(!accepted && inspectApplicationAdministrationObjects(db) === 'invalid' ? damagedApplicationAdministration : undefined);
+        }
         const schemaVersion = db.prepare('PRAGMA schema_version');
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
@@ -1026,7 +1029,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw rollingSchemaError();
       spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
       const applicationAdministration = inspectApplicationAdministrationObjects(db);
-      if (applicationAdministration === 'invalid' || applicationAdministration === applicationAdministrationContract && !spaceOpeningsInstalled) throw rollingSchemaError();
+      if (applicationAdministration === 'invalid') throw rollingSchemaError(damagedApplicationAdministration);
+      if (applicationAdministration === applicationAdministrationContract && !spaceOpeningsInstalled) throw rollingSchemaError();
       applicationAdministrationInstalled = applicationAdministration === applicationAdministrationContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.

@@ -354,7 +354,7 @@ test('a start installs nothing, and refuses a partial contract', async t => {
   createStore(f.path, {}, {}, undefined, { rolling: true }).close();
   assert.deepEqual(await migrateWorkspaceAdministration(f.path, `${f.path}.encore`, consent), { migrated: false });
   f.db.exec('DROP TRIGGER application_suspended_account_session');
-  for (const options of [undefined, { rolling: true }]) assert.throws(() => createStore(f.path, {}, {}, undefined, options), incompatible);
+  for (const options of [undefined, { rolling: true }]) assert.throws(() => createStore(f.path, {}, {}, undefined, options), { ...incompatible, message: /manage-accounts\.mjs administrator --repair/u });
   manageAdministrators(f.path, { repair: true });
   createStore(f.path).close();
   f.db.exec('PRAGMA foreign_keys = OFF; DROP TABLE application_audit');
