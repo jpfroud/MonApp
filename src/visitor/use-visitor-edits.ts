@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
+import { projectEditableLabelFormat, type BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { participantTools, type ParticipantToolId } from '../../server/participant-tools.mjs';
 import { isGridArea } from '../grid-area';
 import type { BoardObject, CanvasProps, CanvasRichTextResult } from '../model';
@@ -8,6 +8,7 @@ import type { VisitorLiveConnection } from '../use-visitor-live';
 import { visitorRequest, VisitorRequestError, type VisitorSnapshot } from '../visitor-board-api';
 import { editedObject, projectVisitorEdits, visitorEditLimit, visitorEditOperations, visitorRefusal, type VisitorEdit,
   type VisitorEditReceipt, type VisitorHistoryHeads, type VisitorScene } from './edits';
+import { highlightedFormats } from './highlighted-formats';
 import { visitorView } from './scene';
 
 type EntryKind = 'edit' | 'undo' | 'redo';
@@ -122,6 +123,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     void version;
     return projectVisitorEdits(server, runtime.current.entries.filter(entry => newerThan(entry, snapshot?.revision ?? 0)).flatMap(({ edits }) => edits));
   }, [server, snapshot?.revision, version]);
+  /** Formats à dessiner : le surlignage des membres se voit, et suit le texte que l’invité réécrit. Il n’est jamais envoyé. */
+  const shownFormats = useMemo(() => highlightedFormats(snapshot, scene), [snapshot, scene]);
   const linkedTexts = useMemo(() => new Set(permission?.linkedTexts), [permission?.linkedTexts]);
   const editable = useMemo(() => {
     void version;
@@ -384,7 +387,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const openedIn = live.current.connection?.scope;
     return (target, expectedText, expectedFormat, text, format) => new Promise(resolve => {
       if (target !== objectId || !openedIn || live.current.connection?.scope !== openedIn) return resolve('conflict');
-      const edit: VisitorEdit = { kind: 'text', objectId, before: { text: expectedText, format: expectedFormat }, after: { text, format } };
+      const edit: VisitorEdit = { kind: 'text', objectId, before: { text: expectedText, format: projectEditableLabelFormat(expectedFormat) },
+        after: { text, format: projectEditableLabelFormat(format) } };
       if (!enqueue('edit', [edit], { settle: resolve })) resolve(false);
     });
   }, [enqueue]);
@@ -434,7 +438,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, canvasBounds: permission?.canvasBounds,
+    scope, objects: scene.objects, formats: scene.formats, shownFormats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     /** Le tableau affiché ne contient pas encore un geste ou le résultat d’une annulation, même si le serveur les a reçus. */

@@ -8,7 +8,7 @@ export const objectRichFontBatchType = 'op-batch-object-rich-font';
 // Whole-label family changes preserve all non-family markings, including list structure and links.
 export function withMindMapFamily(text, format, family) {
   if (family !== null && !boardRichTextFamilies.includes(family)) throw invalid('La famille de caractères est inconnue.');
-  const label = normalizeEditableLabelFormat(format, text, { lists: true, links: true })?.label;
+  const label = normalizeEditableLabelFormat(format, text, { lists: true, links: true, highlights: true })?.label;
   const { family: _family, ...defaults } = label?.defaults ?? {};
   if (family !== null) defaults.family = family;
   const runs = (label?.runs ?? []).map(({ family: _family, ...run }) => run)
@@ -16,7 +16,7 @@ export function withMindMapFamily(text, format, family) {
   const list = label?.list;
   if (!Object.keys(defaults).length && !runs.length && !list?.length) return null;
   return normalizeEditableLabelFormat({ version: 1, label: { basis: (text ?? '').replace(/\r\n?/gu, '\n'),
-    ...(Object.keys(defaults).length && { defaults }), ...(runs.length && { runs }), ...(list?.length && { list }) } }, text, { lists: true, links: true });
+    ...(Object.keys(defaults).length && { defaults }), ...(runs.length && { runs }), ...(list?.length && { list }) } }, text, { lists: true, links: true, highlights: true });
 }
 
 export function mindMapRichFontInput(input) {
@@ -60,8 +60,8 @@ function selectionRichFontInput(input, field, target) {
       throw invalid('Visez un texte ou une forme simple avec sa géométrie observée.');
     }
     ids.add(id); targets.add(objectId);
-    const expected = normalizeEditableLabelFormat(before, text, { lists: true, links: true });
-    const next = normalizeEditableLabelFormat(after, text, { lists: true, links: true });
+    const expected = normalizeEditableLabelFormat(before, text, { lists: true, links: true, highlights: true });
+    const next = normalizeEditableLabelFormat(after, text, { lists: true, links: true, highlights: true });
     if (signature(expected) !== signature(before) || signature(next) !== signature(after)
       || signature(withMindMapFamily(text, expected, null)) !== signature(withMindMapFamily(text, next, null))) {
       throw invalid('Le changement de police doit conserver les autres marques, listes et liens.');

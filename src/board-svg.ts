@@ -223,6 +223,7 @@ function richObjectLabel(scene: Scene, object: BoardObject, text: string, format
   if (width <= 0 || height <= 0 || layout.size < (sticky ? 4 : 7) || !layout.lines.length) return '';
   const markup: string[] = [];
   visitRichCanvasText(layout, box, {
+    highlight: (area, color) => { markup.push(`<rect ${rect({ x: area.x, y: area.y, w: area.width, h: area.height })} fill="${paint(color, 'none')}"/>`); },
     text(value, x, baseline, style) {
       const family = style.family ? boardRichTextFontFamily(style.family) : sticky ? stickyTextFont : fontFamily;
       markup.push(`<text x="${n(x)}" y="${n(baseline)}" font-family="${xml(family)}" font-weight="${n(style.fontWeight)}" font-style="${style.fontStyle === 'italic' ? 'italic' : 'normal'}" fill="${paint(style.color, baseColor)}">${xml(value)}</text>`);

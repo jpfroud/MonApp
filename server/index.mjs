@@ -262,6 +262,12 @@ function nativeArchiveShapeLabels(request, richArchive) {
   return true;
 }
 
+/** Une page d’avant refuserait un format surligné : seule celle qui l’annonce le reçoit. */
+const readsHighlights = request => {
+  const support = request.headersDistinct['x-monapp-text-highlights'];
+  return support?.length === 1 && support[0] === '1';
+};
+
 function nativeArchiveCellFormats(request, richArchive) {
   const support = request.headersDistinct['x-monapp-native-archive-cell-formats'];
   if (!support) return false;
@@ -1848,7 +1854,8 @@ export function createMonAppServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats,
+          highlights: readsHighlights(request) }));
       }
       case 'object-lock': {
         const placementV3 = itemId && url.search === '?v3=1';
@@ -2032,9 +2039,9 @@ export function createMonAppServer({
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
-            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));
+            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
           setSyncedCopyLease(response, ssoLease);
-          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats' : 'X-MonApp-Projection');
+          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights' : 'X-MonApp-Projection');
           if (richText) response.setHeader('X-MonApp-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
           if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
@@ -2568,7 +2575,7 @@ export function createMonAppServer({
           if (textFormats) requirePrincipalSession(request, principal);
           heavyReadRate(user.id);
           return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
-            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
+            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -2894,7 +2901,8 @@ export function createMonAppServer({
             throw invalid('La version des formats du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats) }));
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats),
+            includeHighlights: readsHighlights(request) }));
         }
         if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {

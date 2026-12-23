@@ -177,7 +177,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       ahead = undefined;
       if (to && !text) return;
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
-      else if (text || openNext && !to) latest.current.refuse(Boolean(text));
+      // Un croquis dit lui-même pourquoi il ne prend pas la frappe.
+      else if ((text || openNext && !to) && !latest.current.closed()) latest.current.refuse(Boolean(text));
     };
     const afterSave = (openNext: () => boolean) => {
       const edited = latest.current.edited();

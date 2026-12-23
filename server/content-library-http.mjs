@@ -22,9 +22,9 @@ export async function answerContentLibrary({ request, response, url, user, hash,
   const id = segment(encoded);
   if (method === 'GET') {
     heavyReadRate(user.id);
-    const { item, scene } = library.read(user.id, hash, id, principal);
+    const { item, scene, highlights } = library.read(user.id, hash, id, principal);
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end(`{"item":${JSON.stringify(item)},"scene":${scene}}`);
+    response.end(`{"item":${JSON.stringify(item)},"scene":${scene}${highlights ? `,"textHighlights":${highlights}` : ''}}`);
     return;
   }
   if (method === 'PUT') {

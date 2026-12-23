@@ -134,7 +134,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['style', 'etiquettes', 'reactions'],
     },
     {
-      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique liste puces lien',
+      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique surligner surlignage fluo liste puces lien',
       summary: 'Un titre pour structurer, un paragraphe pour en dire plus.',
       parts: [
         { title: 'En ajouter', lines: [
@@ -143,6 +143,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Mettre en forme', lines: [
           '`Mod` + `B`, `I` ou `U` met en gras, en italique ou souligne les mots choisis.',
+          '`Mod` + `Maj` + `H` les surligne, ou enlève leur surlignage. « Format du texte » propose cinq couleurs.',
           'Un tiret, ou `1.`, suivi d’un espace commence une liste. `Tab` et `Maj` + `Tab` changent de niveau.',
           'Dans la barre de l’objet, « Format du texte » donne la police, le style et les listes. L’alignement, le lien et la taille sont à côté.',
         ] },

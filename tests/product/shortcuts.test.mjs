@@ -88,7 +88,7 @@ test('what is not possible at the moment leaves the list', () => {
     ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it dans une cellule de tableau', 'Post-it suivant, hors d’une liste']],
     ['text', ['Titre', 'Paragraphe']],
     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau', 'Carte mentale : idée voisine']],
-    ['rich', ['Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
+    ['rich', ['Gras, italique, souligné', 'Surligner, ou retirer le surlignage', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
     // Hors ligne, un post-it n’en ouvre pas un autre.
     ['live', ['Post-it suivant, hors d’une liste']],
     ['dragCopy', ['Tirer une copie']],

@@ -26,8 +26,9 @@ import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
-import { hasRichTextLinks, isEditableRichTextLabelType, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
-  restoreEditableLabelLinks } from './board-rich-text.mjs';
+import { carryHighlights, hasRichTextLinks, isEditableRichTextLabelType, keepUnseenHighlights, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
+  restoreEditableLabelLinks, seesFormat } from './board-rich-text.mjs';
+import { highlightBytes, highlightColumn } from './board-text-highlights.mjs';
 import { boardRichTextSchema, createBoardRichTextStore, richTextPermitRequired } from './board-rich-text-store.mjs';
 import { boardRichTableCellsSchema, createBoardRichTableCells, normalizeTableRichCellFormats, preservesTableRichCellFormats, projectTableRichCellFormat,
   tableRichCellKey, tableRichCellPosition } from './board-rich-table-cells.mjs';
@@ -494,7 +495,7 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
   version: comment_version, editedAt: edited_at, deletedAt: deleted_at,
 });
 
-const visitorObjectProjection = `object.created_revision, rich.format AS text_format,
+const visitorObjectProjection = `object.created_revision, rich.format AS text_format, ${highlightColumn('object')} AS text_highlight,
   CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_facilitator_locks lock
     WHERE lock.board_id = object.board_id AND lock.object_id = object.id) ELSE 0 END AS facilitator_locked,
   CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_synced_copies copy
@@ -1832,9 +1833,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       facilitatorLocks.requireMutable(board.id, object.id);
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       const format = boardRichText.read(board.id, object.id, current.created_revision);
-      if ((object.text ?? null) !== item.text || signature(format) !== signature(item.before)) throw richTextChanged();
+      if ((object.text ?? null) !== item.text || !seesFormat(format, item.before)) throw richTextChanged();
       objects.push(object);
-      return { guards: { expectedText: item.text }, generation: current.created_revision, format: item.after,
+      return { guards: { expectedText: item.text }, generation: current.created_revision, format: keepUnseenHighlights(format, item.before, item.after, item.text),
+        kept: signature(format) !== signature(item.before),
         formatChanged: signature(item.before) !== signature(item.after) };
     });
     requireIndependentCopyGroups(board.id, objects, frameLayoutChanged);
@@ -2910,7 +2912,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (before.text !== next.text && hasRichTextLinks(canonical)) {
       throw new RequestError(409, 'visitor_rich_text_read_only', 'Vous pouvez modifier le style de cette note. Son texte doit rester identique.');
     }
-    const textFormat = restoreEditableLabelLinks(canonical, next.format, next.text);
+    const carried = carryHighlights(canonical, restoreEditableLabelLinks(canonical, next.format, next.text), next.text);
+    const textFormat = before.text === next.text ? carried : boardRichText.returning(session.id, objectId, generation, carried, next.text);
     const patch = before.text === next.text ? {} : { text: next.text };
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, { before, after: next }, null, textFormat,
       false, signature(canonical) !== signature(textFormat));
@@ -3176,7 +3179,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'version_note_private_workshop', 'Terminez l’atelier privé avant de rétablir un texte.');
     }
     const richText = Object.hasOwn(input, 'expectedTextFormat');
-    const expectedFormat = richText ? normalizeEditableLabelFormat(expectedTextFormat, expectedText, { lists: true, links: true }) : null;
+    const expectedFormat = richText ? normalizeEditableLabelFormat(expectedTextFormat, expectedText, { lists: true, links: true, highlights: true }) : null;
     const basis = [versionId, draftScope, objectId, expectedText];
     if (richText) basis.push(expectedFormat);
     const requestHash = createHash('sha256').update(JSON.stringify(basis)).digest('hex');
@@ -3201,7 +3204,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!richText && (currentFormat || saved.format)) {
       throw new RequestError(409, 'version_rich_text_required', 'Rouvrez cette version pour rétablir les formats du post-it.');
     }
-    if (richText && signature(currentFormat) !== signature(expectedFormat)) throw richTextChanged();
+    if (richText && !seesFormat(currentFormat, expectedFormat)) throw richTextChanged();
     if (saved.text === (object.text ?? '') && signature(currentFormat) === signature(saved.format)) {
       throw new RequestError(409, 'version_note_unchanged', 'La note contient déjà le texte de cette version.');
     }
@@ -4430,7 +4433,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
       }
       const format = boardRichText.read(boardId, objectId, row.created_revision);
-      if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
+      if (signature(original) !== signature(currentObject) || !seesFormat(format, currentFormat)
         || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
       if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
 
@@ -4984,7 +4987,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats }) {
+  function readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights = false }) {
     const boardId = board.id;
     if (version >= 2 && !cellFormats && boardRichCells.has(boardId)) {
       throw new RequestError(409, 'native_archive_rich_cells_unavailable', 'Ouvrez une version de Canevif qui exporte les formats enrichis des cellules.');
@@ -4994,7 +4997,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const objects = scene.map(object => withoutGridArea(detachVideoAttachment(stripCardAssignee(byId
       ? detachUnavailablePrototypeBranch(object, id => byId.get(id)) : object))));
     const layouts = Array.from(tableFields.active(boardId), ([objectId, layout]) => ({ objectId, ...layout }));
-    const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true }) : undefined;
+    const formats = version >= 2 ? boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true, highlights }) : undefined;
     if (!shapeLabels && formats?.length) {
       const formatted = new Set(formats.map(({ objectId }) => objectId));
       if (objects.some(({ id, type }) => richTextShapeLabelTypes.includes(type) && formatted.has(id))) {
@@ -5017,6 +5020,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const nativeArchiveBatchSourceSize = db.prepare(`SELECT count(*) AS objects, coalesce(sum(length(CAST(payload AS BLOB)) + 1), 0)
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_text WHERE board_id = :id)
+      + ${highlightBytes.replaceAll(':boardId', ':id')}
       + (SELECT coalesce(sum(length(CAST(format AS BLOB))), 0) FROM board_rich_table_cells WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(fields AS BLOB))), 0) FROM board_table_fields WHERE board_id = :id)
       + (SELECT coalesce(sum(length(CAST(definitions AS BLOB))), 0) FROM board_table_formula_layouts WHERE board_id = :id)
@@ -5027,7 +5031,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
     const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
-      readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true });
+      readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true, highlights: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
     return { format: 'canevif-board', version: 3, name, scene: {
@@ -5510,7 +5514,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     projectionObjects: (boardId, ids, maxPayloadBytes) => statement.visitorProjectionObjects.iterate({
       boardId, ids: JSON.stringify(ids), maxPayloadBytes, contribution: 1,
     }),
-    projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false }),
+    projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false, highlights: true }),
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
@@ -5726,14 +5730,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false, shapeLabels = false } = {}) {
+  function applyRichText(boardId, userId, operation, scope, sessionHash, principal, { lists = false, links = false, shapeLabels = false, highlights = false } = {}) {
     const result = transaction(() => {
       requireCurrentSession(userId, sessionHash, Date.now());
       const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
       const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
-      const expected = normalizeEditableLabelFormat(expectedTextFormat, plain.expectedText, { lists, links });
-      const next = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText, { lists, links });
-      const richTextHash = createHash('sha256').update(signature([observedRevision, expected, next])).digest('hex');
+      const expected = normalizeEditableLabelFormat(expectedTextFormat, plain.expectedText, { lists, links, highlights });
+      const chosen = normalizeEditableLabelFormat(textFormat, plain.patch.text ?? plain.expectedText, { lists, links, highlights });
+      const richTextHash = createHash('sha256').update(signature([observedRevision, expected, chosen])).digest('hex');
       const { payload, previous } = operationEntry(boardId, userId, plain, scope, operationSignature({ ...plain, richTextHash }));
       const convertedSinceObservation = statement.objectTypeConvertedSince.get(boardId, plain.objectId, observedRevision);
       if (previous) {
@@ -5746,6 +5750,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       let shapeLabel;
       let settled;
+      let next;
       try {
         // La mise en forme porte aussi des adresses écrites à la main.
         if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
@@ -5759,7 +5764,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const current = boardRichText.read(boardId, object.id, row.created_revision);
         if (!lists && current?.label?.list) throw richTextListRequired();
         if (!links && hasRichTextLinks(current)) throw richTextLinkRequired();
-        if ((object.text ?? null) !== plain.expectedText || signature(current) !== signature(expected)) throw richTextChanged();
+        if ((object.text ?? null) !== plain.expectedText || !seesFormat(current, expected)) throw richTextChanged();
+        const text = plain.patch.text ?? plain.expectedText;
+        next = keepUnseenHighlights(current, expected, chosen, text);
+        if (!highlights && text !== plain.expectedText) next = boardRichText.returning(boardId, object.id, row.created_revision, next, text);
 
         boardRichText.withPermit(boardId, object.id, () => {
           settled = writeWithGrids(board, userId, plain, payload, revision, time, { requireUnlocked: true, richTextEdit: true,
@@ -5952,7 +5960,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
       const placed = wholeArea ? { ...seen, w: object.w, h: object.h }
         : !gridIds && inGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
-      if (signature(object) !== signature(placed) || signature(currentFormat) !== signature(format)) throw richTextChanged();
+      if (signature(object) !== signature(placed) || !seesFormat(currentFormat, format)) throw richTextChanged();
       if (workshopBatch) {
         requireWorkshopCopyBackground(board.id, object, current.created_revision);
         const revision = workshopBatch.firstRevision + index;
@@ -6017,14 +6025,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const { groupId, ...fields } = source;
       const expected = boardObjectInput({ ...fields, id: object.id, x: object.x, y: object.y, locked: false });
       const format = boardRichText.read(boardId, objectId, row.created_revision);
-      if (signature(expected) !== signature(object) || signature(format) !== signature(formats.get(object.id) ?? null)) throw changed();
+      if (signature(expected) !== signature(object) || !seesFormat(format, formats.get(object.id) ?? null)) throw changed();
       const delta = { x: object.x - source.x, y: object.y - source.y };
       translation ??= delta;
       if (Math.abs(delta.x - translation.x) > 1e-7 || Math.abs(delta.y - translation.y) > 1e-7) throw changed();
     }
   }
 
-  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval, sketchCut }, formats, tables) {
+  function checkRichCopyCreate(boardId, userId, scope, { operations, deletions, gridIds, localRemoval, sketchCut }, formats, tables, keptFormats) {
     const cutoff = deletions && deletedObjects.now();
     const scopeHash = (gridIds || localRemoval) && deletions && createHash('sha256').update(scope).digest('hex');
     if (gridIds) requireIndependentCopyGroups(boardId, operations.map(({ object }) => object));
@@ -6060,7 +6068,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (deletion.digest !== gridCopyObjectDigest(object, formats.get(object.id))) throw richTextChanged();
         // Grid members use the exact compensating receipt rather than compete for the general recovery quota.
         // Une copie annulée tient aussi tout entière dans ce reçu : ses objets hors grille ne sont pas l’original.
-        if (!cut || gridIds.has(object.id)) return;
+        if (!cut || gridIds.has(object.id)) {
+          const base = formats.get(object.id) ?? null;
+          const format = boardRichText.returning(boardId, object.id, current.created_revision, base, object.text);
+          if (signature(format) !== signature(base)) {
+            formats.set(object.id, format);
+            keptFormats.push({ objectId: object.id, format });
+          }
+          return;
+        }
       }
       if (deletedObjects.latestRevision(boardId, object.id, cutoff) !== revision) throw objectReplaced();
       const saved = deletedObjects.find(boardId, revision, cutoff);
@@ -6080,7 +6096,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const { x, y, w, h } = object;
       const removed = boardObjectInput({ ...withoutGridArea(JSON.parse(saved.payload)), ...(gridPlace && { x, y }), ...(object.gridArea && { w, h }) });
       if (signature(removed) !== signature(withoutGridArea(object))
-        || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
+        || !seesFormat(savedFormat, formats.get(object.id) ?? null)) throw richTextChanged();
+      // Une page qui ne voit pas le surlignage rétablit le reste : il revient avec lui.
+      if (savedFormat && signature(savedFormat) !== signature(formats.get(object.id) ?? null)) {
+        formats.set(object.id, savedFormat);
+        keptFormats.push({ objectId: object.id, format: savedFormat });
+      }
     });
     return cutFrames?.size ? { cutFrames, cutoff } : undefined;
   }
@@ -6152,8 +6173,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const guards = checkStickyClearContent(object, current, item, clear, patch);
       // Un post-it sorti du tableau ne pourrait plus être rétabli.
       if (item.look && !centeredOnCanvas(bounds, { ...object, ...patch })) throw stickyClearChanged();
-      return { guards, generation: row.created_revision, format: formats[index].format,
-        formatChanged: item.before ? signature(item.before.textFormat) !== signature(item.after.textFormat) : item.textFormat !== null };
+      // Vidé puis rétabli par une page qui ne voit pas le surlignage, le texte le retrouve.
+      const format = boardRichText.returning(boardId, objectId, row.created_revision, formats[index].format, patch.text ?? object.text);
+      const kept = signature(format) !== signature(formats[index].format);
+      return { guards, generation: row.created_revision, format, kept,
+        formatChanged: kept || (item.before ? signature(item.before.textFormat) !== signature(item.after.textFormat) : item.textFormat !== null) };
     });
     requireIndependentCopyGroups(boardId, objects, stickyClearChanged);
     return targets;
@@ -6287,6 +6311,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       };
       const mindMapStyleBatchHash = mindMapFormat && createHash('sha256').update(signature([id, operations])).digest('hex');
       const connectionStyleBatchHash = connectionFormat && createHash('sha256').update(signature([id, scope, operations])).digest('hex');
+      // Formats écrits qui diffèrent de ceux demandés : le surlignage que l’auteur ne voyait pas.
+      const keptFormats = [];
       const formats = richCopy && new Map(richCopy.textFormats.map(({ objectId, format }) => [objectId, format]));
       const tables = new Map(richCopy?.tables?.map(table => [table.objectId, table]));
       const gridIds = richCopy?.gridIds;
@@ -6358,7 +6384,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats, tables);
-      else if (richCopy) cutRecovery = checkRichCopyCreate(boardId, userId, scope, richCopy, formats, tables);
+      else if (richCopy) cutRecovery = checkRichCopyCreate(boardId, userId, scope, richCopy, formats, tables, keptFormats);
       if (connectedShape) {
         if (privateWorkshop.isActive(boardId)) throw connectedShapePrivateWorkshop();
         const { sourceId, sourceRevision, direction, drop } = connectedShape;
@@ -6405,6 +6431,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         ? checkMindMapStyleBatch(board, operations, mindMapFormat) : checkFrameBatch(board, operations, stickyFormat, areaBatch, followers));
       const validatedConnectionStyle = connectionFormat && checkConnectionStyleBatch(board, operations, connectionFormat);
       const validatedStickyStyle = stickyStyleFormat && checkStickyStyleBatch(board, operations, stickyStyleFormat);
+      for (const [index, { format, kept }] of (formatTargets || []).entries()) if (kept) keptFormats.push({ objectId: operations[index].objectId, format });
       const time = revisionTime();
       let fieldChanges;
       const [cellFormats, returnedFormats] = [[], []];
@@ -6473,6 +6500,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
         ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
         ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }),
+        ...(keptFormats.length && { keptFormats }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -6698,7 +6726,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, 'DEFERRED');
     },
     presentationQuizzes,
-    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false } = {}) {
+    editablePresentationScene(boardId, userId, principal, { includeTextFormats = false, includeHighlights = false } = {}) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, undefined, principal);
         requireReplication(board);
@@ -6760,7 +6788,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
-          const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true });
+          const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true, highlights: includeHighlights });
           if (!format) return;
           if (!includeTextFormats) {
             throw new RequestError(409, 'editable_presentation_shape_labels_required',
@@ -6983,6 +7011,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     versionManagement: createVersionManagement(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
+      forgetHighlights: boardRichText.highlights.forgetVersions,
     }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
@@ -7219,7 +7248,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const space = organizations.archivedBoardSpace(boardId, userId);
         return { id: boardId, name: board.name, archivedAt: new Date(board.archived_at).toISOString(), ...(space && { space }),
           background: boardAppearance.read(boardId), boardTags: boardTags.read(boardId), objects,
-          textFormats: boardTextFormatsForSnapshot(boardId, objects, { lists: true, links: true, shapeLabels: true }) };
+          textFormats: boardTextFormatsForSnapshot(boardId, objects, { lists: true, links: true, shapeLabels: true, highlights: true }) };
       }, 'DEFERRED');
     },
     boardRetention,
@@ -7535,13 +7564,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { text: object.text, etag };
       }, 'DEFERRED');
     },
-    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false, shapeLabels = false, cellFormats = false } = {}) {
+    nativeArchiveScene(boardId, userId, principal, version = 1, { links = false, shapeLabels = false, cellFormats = false, highlights = false } = {}) {
       return transaction(() => {
         if (version >= 2) requireCurrentSession(userId, principal?.sessionHash, Date.now());
         const board = requireBoard(boardId, userId);
         requireOrganizationSso(board.organization_id, userId, principal);
         requireReplication(board);
-        return readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats });
+        return readNativeArchiveScene(board, version, { links, shapeLabels, cellFormats, highlights });
       }, 'DEFERRED');
     },
     nativeArchiveBatch(boardIds, principal, hasActiveBreakout) {
@@ -7695,7 +7724,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { original: { boardId: source.id, boardName: source.name, objectId: sourceObjectId }, ...items, ...(ssoLease && { ssoLease }) };
         }, 'DEFERRED');
       },
-      read(boardId, userId, validator, compact, frameVersion, principal, includeTextFormats = false) {
+      read(boardId, userId, validator, compact, frameVersion, principal, includeTextFormats = false, includeHighlights = false) {
         return transaction(() => {
           const board = requireBoard(boardId, userId);
           const requireSso = syncedCopySso(userId, principal);
@@ -7749,7 +7778,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             : includeSketches ? 'linked-copy-projection/frames-v5'
             : framePatterns ? 'linked-copy-projection/frames-v4' : rankIds ? 'linked-copy-projection/frames-v3' : drawings ? 'linked-copy-projection/frames-v2'
             : frameVersion ? 'linked-copy-projection/frames' : compact ? 'linked-copy-projection/compact' : 'linked-copy-projection/v1';
-          const basis = [includeTextFormats ? `${variant}/text-formats-v1` : variant,
+          const basis = [includeTextFormats ? `${variant}/text-formats-v${includeHighlights ? 2 : 1}` : variant,
             userId, boardId, board.role, board.draft_scope, board.organization_id, visible];
           // A v9 link opened as a navigation can reach a different server sharing the session database.
           // Bind its witness to the current session on all replicas; historical cache validators stay unchanged.
@@ -7806,7 +7835,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const valid = [...originsWithContent.values()].every(Boolean);
           const textFormatBudget = formats && attachSyncedCopyTextFormats(formats, frameBytes, (id, objectId, generation, content) =>
             isEditableRichTextLabelType(content.type, true)
-              ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false })
+              ? projectBoardTextFormat(content, boardRichText.read(id, objectId, generation), { shapeLabels: true, lists: true, links: false, highlights: includeHighlights })
               : null);
           const availableForSketches = textFormatBudget?.room ?? syncedFrameLimits.totalBytes - frameBytes;
           const room = sketches?.length ? attachSyncedFrameSketches(sketches, availableForSketches, boardSyncedCopies.sourcePayload)
@@ -8166,7 +8195,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const relink = boardCopyLinks(boardId, copyId, origin);
         const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
         const objects = payloads.map(payload => JSON.parse(payload));
-        const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true })
+        const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true, highlights: true })
           .map(({ objectId, format }) => [objectId, relink(format)]));
         const columnLayouts = tableFields.active(boardId);
         const formats = normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects,
@@ -8911,7 +8940,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     pruneDeletedObjects() {
-      deletedObjects.prune();
+      deletedObjects.prune(boardRichText.highlights.forgetDeleted);
       tableCopyRecovery.prune();
       presenterNotes.pruneCuts();
       if (stickyClearReactionBatchesEnabled) transaction(() => {
