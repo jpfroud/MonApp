@@ -115,7 +115,7 @@ test('discovery advises the highest matching published level and keeps reference
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Gérer le tableau');
+    await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, classificationTitle).click();
     const dialog = page.getByRole('dialog', { name: classificationTitle, exact: true });
     const currentLevel = dialog.getByRole('combobox', { name: 'Niveau', exact: true });

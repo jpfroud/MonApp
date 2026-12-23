@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { openBoardMenu, chooseLibraryImport, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -177,7 +177,7 @@ test('duplicating a board keeps a separately editable grid and its rich text', a
   const order = [f.first.text, f.second.text];
   const original = await gridContents(page, f.board, order);
   await button(page, 'Options du tableau').click();
-  const manage = await showBoardOptionsGroup(page, 'Gérer le tableau');
+  const manage = await openBoardMenu(page);
   await button(manage, 'Dupliquer').click();
   const [duplicated] = await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${f.board.id}/duplicate`

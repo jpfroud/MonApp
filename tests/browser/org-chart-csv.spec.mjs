@@ -34,7 +34,7 @@ test('a CSV organigram publishes native relations in a single undoable edit', as
     await button(reader, 'Options du tableau').click();
     await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, label)).toHaveCount(0);
-    await button(reader, 'Fermer les options').click();
+    await reader.keyboard.press('Escape');
 
     const options = button(page, 'Options du tableau');
     await options.press('Enter');

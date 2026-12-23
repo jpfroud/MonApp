@@ -15,6 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationFilePolicyInput } from './organization-file-policy.mjs';
+import { organizationVisitorOptionsInput } from './organization-visitor-options.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -22,6 +23,7 @@ import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } f
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
+import { boardSettingsInput } from './board-settings.mjs';
 import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
@@ -457,7 +459,7 @@ export function createMonAppServer({
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
   const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
-    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer,
+    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
@@ -1158,7 +1160,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1281,6 +1283,23 @@ export function createMonAppServer({
         const input = await readJson(request, false, 1024);
         requirePrincipalSession(request, principal);
         return json(response, 200, { palette: store.organizationColorPalette.change(organizationId, principal, input) });
+      }
+      if (section === 'visitor-options') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'visitor_link_account_changed', 'Rouvrez ce réglage avec le compte actif.');
+        }
+        if (method === 'GET') return json(response, 200, { options: store.organizationVisitorOptions.read(organizationId, principal) });
+        if (visitorOrigin) requireCanonicalOrigin(request, visitorOrigin);
+        const input = organizationVisitorOptionsInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const options = store.organizationVisitorOptions.change(organizationId, principal, input);
+        if (options.revision !== input.expectedRevision) {
+          visitorLive?.invalidate();
+          live.refreshVisitorLinks(organizationId);
+        }
+        return json(response, 200, { options });
       }
       if (section === 'visitor-link-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
@@ -2223,13 +2242,13 @@ export function createMonAppServer({
           if (commentCapabilities) requireVisitorCommentAccount(request, user.id);
           const link = store.visitorLinks.current(boardId, user.id, principal);
           const commentAvailable = commentCapabilities && visitorContributionEnabled && store.visitorLinks.eligible(boardId, user.id, 'contribute');
-          const token = link && store.visitorLinks.recall(boardId, user.id, principal);
+          const token = link && store.visitorLinks.recall(boardId, user.id, link.id, principal);
           return json(response, 200, { link, ...(token && { token }), ...(commentAvailable && { noteCommentsAvailable: true }),
-            ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true }) });
+            ...(visitorLinkCapacityCapability(request) && { largeWorkshopAvailable: true, maxHours: store.visitorLinks.maximumHours(boardId) }) });
         }
         if (method === 'POST' && !itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
-          const { lifetime, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
+          const { end, passphrase, role, noteComments, maxSessions } = visitorLinkIssue(await readJson(request, false, 1_024));
           if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
@@ -2241,13 +2260,13 @@ export function createMonAppServer({
             if (response.destroyed) return;
             requirePrincipalSession(request, principal);
           }
-          return json(response, 201, store.visitorLinks.create(boardId, user.id, lifetime, secret, role,
+          return json(response, 201, store.visitorLinks.create(boardId, user.id, end, secret, role,
             { principal, expectedBasis, noteComments, maxSessions }));
         }
         if (method === 'PATCH' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const linkId = identifier(segment(itemId));
-          const { lifetime, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
+          const { end, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
@@ -2255,7 +2274,7 @@ export function createMonAppServer({
           const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
           if (response.destroyed) return;
           requirePrincipalSession(request, principal);
-          const link = store.visitorLinks.change(boardId, user.id, linkId, { lifetime, secret }, principal);
+          const link = store.visitorLinks.change(boardId, user.id, linkId, { end, secret }, principal);
           visitorLive?.invalidate();
           return json(response, 200, { link });
         }
@@ -2741,6 +2760,20 @@ export function createMonAppServer({
           const { state, changed } = store.boardCanvasBounds.update(boardId, user.id, input, principal);
           if (changed) live.publishCanvasBounds(boardId, state);
           return json(response, 200, { canvasBounds: state });
+        }
+        if (itemId === 'settings' && !url.search && method === 'PATCH') {
+          if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
+            throw new RequestError(403, 'board_settings_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          const input = boardSettingsInput(await readJson(request, false, 512));
+          requirePrincipalSession(request, principal);
+          const { settings, changed, avatarsChanged } = store.boardSettings.update(boardId, user.id, input, principal);
+          if (changed) live.publishBoardSettings(boardId, settings);
+          if (avatarsChanged) {
+            visitorPresence?.themeChanged(boardId);
+            visitorLive?.invalidate();
+          }
+          return json(response, 200, { settings });
         }
         if (!itemId && method === 'GET') return json(response, 200, { background: store.boardAppearance.get(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {

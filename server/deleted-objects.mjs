@@ -58,10 +58,14 @@ export function historyBefore(params) {
 /** Lignes du journal rendues à la fois. */
 export const historyPage = 100;
 
-/** Ce qu’il faut pour nommer un objet, sans son texte. */
+const plainColor = /^#[\da-f]{3,8}$/i;
+const visibleColor = (fill, color) => [fill, color].find(value => typeof value === 'string' && plainColor.test(value));
+
+/** Ce qu’il faut pour nommer un objet et en dessiner la vignette, sans son texte. */
 export function describedObject(object) {
   if (!object?.type) return undefined;
-  return { type: object.type, ...(object.shape && { shape: object.shape }), ...(object.mindMapParentId !== undefined && { mindMap: true }) };
+  const color = visibleColor(object.fill, object.color);
+  return { type: object.type, ...(color && { color }), ...(object.shape && { shape: object.shape }), ...(object.mindMapParentId !== undefined && { mindMap: true }) };
 }
 
 export function deletedObjectRestoreInput(revision, input) {
@@ -98,7 +102,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id
     WHERE r.board_id = ? AND r.delete_revision = ? AND r.expires_at > ? AND o.deleted = 1 AND o.created_revision < r.delete_revision`);
   const describe = db.prepare(`SELECT json_extract(payload, '$.type') AS type, json_extract(payload, '$.shape') AS shape,
-    json_type(payload, '$.mindMapParentId') AS parent FROM board_object_preimages WHERE board_id = ? AND delete_revision = ?`);
+    json_extract(payload, '$.fill') AS fill, json_extract(payload, '$.color') AS color, json_type(payload, '$.mindMapParentId') AS parent FROM board_object_preimages WHERE board_id = ? AND delete_revision = ?`);
   // Une copie gardée ne change jamais et peut peser lourd : le journal, relu toutes les deux secondes, ne la lit qu’une fois.
   const descriptions = new Map();
   const latest = db.prepare(`SELECT delete_revision FROM board_object_preimages
@@ -129,7 +133,8 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
       if (!description) {
         const found = describe.get(boardId, deleteRevision);
         if (!found?.type) return undefined;
-        description = { type: found.type, ...(found.shape && { shape: found.shape }), ...(found.parent && { mindMap: true }) };
+        const color = visibleColor(found.fill, found.color);
+        description = { type: found.type, ...(color && { color }), ...(found.shape && { shape: found.shape }), ...(found.parent && { mindMap: true }) };
         if (descriptions.size >= 5_000) descriptions.delete(descriptions.keys().next().value);
         descriptions.set(key, description);
       }

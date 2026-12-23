@@ -3,21 +3,6 @@ const statusOf = (failure: unknown) => typeof failure === 'object' && failure !=
 
 /** Entrées réussies dont la page n’a pas encore pu montrer le tableau : l’avis d’arrivée les attend. */
 const arrivals = new Set<string>();
-const arrivalKey = 'monapp-board-arrival';
-
-/** Entrée faite depuis la page d’un lien visiteur, juste avant de changer de page. */
-export function announceArrival(visit: string) {
-  try { window.sessionStorage.setItem(arrivalKey, visit); } catch {
-    // Seul l’avis d’arrivée manquera.
-  }
-}
-function announced(visit: string) {
-  try {
-    const saved = window.sessionStorage.getItem(arrivalKey);
-    window.sessionStorage.removeItem(arrivalKey);
-    return saved === visit;
-  } catch { return false; }
-}
 
 /**
  * Ouvre un tableau par son adresse. Si la personne n’y a pas encore accès, ou moins que l’accès général, elle le rejoint d’abord :
@@ -42,6 +27,5 @@ export async function enterBoard<Opening extends { generalAccessRaise?: true }>(
     const joined = await join().then(() => true, () => false);
     if (joined) opening = await read();
   }
-  if (announced(visit)) arrivals.add(visit);
   return { opening, arrived: arrivals.delete(visit) };
 }

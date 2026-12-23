@@ -15,7 +15,7 @@ async function openAppearance(page) {
 async function closeOptions(page) {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#board-options-panel')).toHaveCount(0);
+  await expect(page.locator('#board-options-panel, .board-settings')).toHaveCount(0);
 }
 
 async function openBoard(page, boardId) {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi, openBoardMenu } from './support.mjs';
+import { createBoardByApi, registerByApi, openCommandPalette } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
@@ -89,9 +89,10 @@ test('rename in place from the desktop title selects the existing name and retur
   await expect(button(page, after)).toBeFocused();
 });
 
-test('rename from the compact board menu focuses the existing name', async ({ page }) => {
+test('rename from the actions window focuses the existing name', async ({ page }) => {
   await proveRename(page, 390, async view => {
-    await openBoardMenu(view, 'keyboard');
-    await button(view, 'Renommer').press('Enter');
+    await openCommandPalette(view);
+    await view.keyboard.type('Renommer le tableau');
+    await view.keyboard.press('Enter');
   });
 });

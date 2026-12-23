@@ -47,6 +47,8 @@ export interface ShareDialogProps {
   /** Le propriétaire peut désigner des animateurs sur ce serveur. */
   canDesignate: boolean;
   accessRequestRevision: number;
+  /** S’ouvre sur les personnes qui ont accès. */
+  people?: boolean;
   close: () => void;
   onMembers: (members: Member[]) => void;
   onBoard: (board: BoardSummary) => void;
@@ -83,7 +85,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 /** Partager, d’un coup d’œil : inviter, deux droits à choisir, un lien à copier. Les personnes et les réglages ont chacun leur vue, derrière. */
 export default function ShareDialog(props: ShareDialogProps) {
   const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify } = props;
-  const [view, setView] = useState<View>('share');
+  const [view, setView] = useState<View>(props.people ? 'people' : 'share');
   const showSettings = useCallback(() => setView('advanced'), []);
   const policy = useVisitorPolicy(props);
   const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution, showSettings });

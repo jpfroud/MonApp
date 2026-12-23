@@ -68,12 +68,13 @@ test('la sélection se lit à son contour bleu, ses poignées et ses points de c
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(links).toEqual([]);
 
-  // Une ligne montre un rond bleu plein à chaque bout, sans cadre autour d’elle.
+  // Une ligne libre montre un rond blanc cerné de bleu à chaque bout, sans cadre autour d’elle.
   const end = at(line.x + 150, line.y);
   await page.mouse.click(end.x, end.y);
   await expect(bar(page)).toBeVisible();
   await page.mouse.move(at(0, 300).x, at(0, 300).y);
-  await painted([at(line.x, line.y), at(line.x + line.w, line.y)], 'bleu');
+  await painted([at(line.x, line.y), at(line.x + line.w, line.y)], 'blanc');
+  await painted([at(line.x, line.y - 6), at(line.x + line.w, line.y - 6)], 'bleu');
   await painted([at(line.x + 60, line.y - 5), at(line.x + 60, line.y + 5)], 'vide');
 
   // Plusieurs objets : un contour pointillé, collé à eux, les réunit, sans point de connexion.

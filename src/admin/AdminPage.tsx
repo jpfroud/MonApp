@@ -17,6 +17,7 @@ import AuditLog from './AuditLog';
 import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
 import SpaceColorSettings from './SpaceColorSettings';
+import VisitorOptions from './VisitorOptions';
 import '../workspace-library.css';
 import './admin.css';
 
@@ -38,6 +39,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
   const request = useMemo(() => accountRequest(accountId), [accountId]);
   const overview = useRead<Overview>(`${path}/overview`, 'overview', accountId, section === 'apercu');
   const members = useCollection<AdminMember>(`${path}/members?details=1`, 'members', accountId);
+  const [visitorRevision, setVisitorRevision] = useState(0);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [auditFilters, setAuditFilters] = useState(emptyAuditFilters);
   const needsProof = overview.failure?.code === 'organization_sso_required' || members.code === 'organization_sso_required';
@@ -62,7 +64,8 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       {organization.administrators && <GuestFiles path={`${path}/file-policy`} accountId={accountId} open={section === 'partage'}/>}
       {organization.role !== 'owner' && <p className="field-hint">Seul le propriétaire de l’espace modifie les réglages suivants.</p>}
       <fieldset className="admin-reserved" disabled={organization.role !== 'owner'}>
-      <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
+      <VisitorOptions path={`${path}/visitor-options`} accountId={accountId} open={section === 'partage'} changed={() => setVisitorRevision(value => value + 1)}/>
+      <OrganizationVisitorLinkPolicy key={visitorRevision} path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
       <OrganizationActivityAudience path={`${path}/activity-audience-policy`} open={section === 'partage'} request={request}/>
       </fieldset>
     </Kept>

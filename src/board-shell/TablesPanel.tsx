@@ -3,10 +3,11 @@ import { navigateChoiceGrid } from './grid-navigation';
 import PlacementPreview from './PlacementPreview';
 import ToolPanel from './ToolPanel';
 
-export type TablesPanelChoice = 'table' | 'free' | 'grid' | 'planner';
+export type TablesPanelChoice = 'table' | 'dynamic' | 'free' | 'grid' | 'planner';
 
 const choices = [
   { kind: 'table', label: 'Tableau' },
+  { kind: 'dynamic', label: 'Tableau dynamique' },
   { kind: 'free', label: 'Zone libre' },
   { kind: 'grid', label: 'Zone en grille' },
   { kind: 'planner', label: 'Planificateur' },
@@ -24,7 +25,7 @@ export default function TablesPanel({ available, place, surface, close }: {
     <div className="tool-panel__body tool-panel__tiles" onKeyDown={navigateChoiceGrid}>
       {choices.filter(({ kind }) => available(kind)).map(({ kind, label }) =>
         <button type="button" key={kind} className="tool-tile" data-kind={kind} {...handlers(kind)}>
-          <span className="tool-tile__art" aria-hidden="true">{Array.from({ length: kind === 'table' ? 9 : kind === 'grid' || kind === 'planner' ? 6 : 3 }, (_, index) => <i key={index}/>)}</span>
+          <span className="tool-tile__art" aria-hidden="true">{Array.from({ length: kind === 'table' || kind === 'dynamic' ? 9 : kind === 'grid' || kind === 'planner' ? 6 : 3 }, (_, index) => <i key={index}/>)}</span>
           <span>{label}</span>
         </button>)}
     </div>

@@ -15,6 +15,58 @@
 9. **Objet ajouté depuis un panneau quand la vue est très dézoomée** (sous environ 30 %) : la vue se rapproche en douceur jusqu’à le rendre lisible, 40 % dans la vidéo, et le titre s’ouvre à la saisie. Panneau « Tableaux et zones » : grandes tuiles illustrées, une phrase chacune, la zone en premier.
 10. **Barre de présentation** en bas : précédent, « 1/1 », suivant, pointeur, minuteur, confettis, plein écran, plan, « Terminer ». Comparer ordre et contenu.
 
+## Table « commande, ancien endroit, nouvel endroit »
+
+« Réglages » désigne la fenêtre « Réglages du tableau » (menu › Options, ou « Actions »). Toute commande rangée dans « Réglages » est aussi dans « Actions » (Ctrl+/).
+
+| Commande | Ancien endroit | Nouvel endroit |
+|---|---|---|
+| Rechercher dans le tableau | Menu | Menu, en premier |
+| Nouveau tableau, Dupliquer | Menu | Menu ; aussi « Actions » |
+| Ajouter aux favoris, Exporter | Menu | Menu |
+| Créé, modifié, emplacement | Fenêtre « Informations du tableau » | Menu › Informations, au survol |
+| Informations du tableau (description, statut) | Menu | Menu › Informations › Informations du tableau ; aussi « Actions » |
+| Détection automatique, Souris, Pavé tactile, Cliquer et glisser | Menu › Navigation | Menu › Navigation, avec une phrase chacun |
+| Gérer les personnes | « Partager » | Menu › Options ; « Partager » reste |
+| Discussion du tableau, Journal d’activité, Historique des versions | Menu | Menu |
+| Archiver, Quitter le tableau | Menu | Menu, en dernier |
+| Renommer | Menu | Réglages › Général, champ « Nom du tableau » ; « Actions » › Renommer le tableau |
+| Couleur du canevas | Affichage › Apparence du tableau | Réglages › Général ; la fenêtre « Apparence » reste (« Plus de couleurs ») |
+| Taille du canevas | Affichage › Apparence du tableau | Réglages › Général ; la fenêtre « Apparence » reste |
+| Son du minuteur | Animer › Minuteur | Réglages › Général ; le minuteur le garde |
+| Avatars des visiteurs, Transformer les liens collés | N’existaient pas | Réglages › Général |
+| Apparence, Couverture, Vue de départ, Vérifier l’accessibilité | Menu › Affichage | Réglages › Affichage |
+| Grille, Curseurs, Partager mon curseur, Dimensions des formes, Voir hors limites | Menu › Affichage | Réglages › Affichage |
+| Vue Kanban, Chronologie, Table des cartes | Menu › Vues et présentation | Réglages › Vues et présentation |
+| Plan de présentation, Ordre de présentation, Présenter, Prévisualiser le prototype | Menu › Vues et présentation | Réglages › Vues et présentation ; la barre du haut garde Plan et Présenter |
+| Fichiers du tableau, image, CSV, Excel, Word | Menu › Insérer et importer | Réglages › Insérer et importer |
+| Mermaid, Draw.io, organigramme CSV, copie liée | Menu › Insérer et importer | Réglages › Insérer et importer |
+| Notifications, Intégrer en direct, Jetons de lecture API, Jetons de création de notes | Menu › Accès et collaboration | Réglages › Accès et collaboration |
+| Classification du tableau, Déplacer vers un salon | Menu | Réglages › Accès et collaboration |
+| Résultats des votes, Question à choix, Activités, Groupes d’atelier, Présentation commune, Enregistrer l’écran | Menu › Atelier (si l’on n’anime pas) | Réglages › Atelier dans le même cas ; « Animer » sinon, inchangé |
+
 **Vérifier.** Captures avant et après à 1440 et 390 px, trois moteurs ; clavier, lecteur, animateur, éditeur, visiteur ; menu entier visible à 768 px de haut. Les parcours qui passaient par l’ancien menu sont adaptés, jamais retirés (`openBoardMenu`, `showBoardOptionsGroup` dans `tests/browser/support.mjs`).
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Menu de treize lignes pour un propriétaire, entier à 768 px de haut. Points 1 à 5, 6, 7, 8 et 10 livrés ; preuves et limites ci-dessous.
+
+- **Réglages partagés** (thème d’avatars, liens collés) : `server/board-settings.mjs`, dans une ligne masquée de `board_objects`, sans changer le schéma, comme les étiquettes. Un duplicata les garde. Seules les pages qui les connaissent les reçoivent.
+- **Thème d’avatars** : l’animal du visiteur ne change pas dans les messages ; le dessin et le nom se déduisent du thème. Un lien en lecture ne l’apprend jamais.
+- **Neige** : flocons en CSS, sans travail pour le canevas, cochée pour soi seul jusqu’à la fermeture de la page.
+- **Journal** : vignette (famille, forme, couleur, jamais le texte) sur les ajouts et les suppressions ; au moins trois ajouts ou suppressions sans pause font une ligne à déplier, et « Récupérer » les rend tous.
+- **Historique** : courbe d’activité derrière la frise, cadre bleu et « Sélection seulement » sur une version passée.
+- **Présentation** : l’ordre était déjà celui de Mural ; le bouton de fin dit « Terminer ». Un participant à la présentation d’une autre personne garde « Quitter ».
+
+## Décisions prises en autonomie
+
+- Les noms de Canevif restent (« Nouveau tableau », « Exporter », « Archiver »), déjà connus de l’aide et des parcours. « Discussion du tableau » reste au menu : elle porte la pastille des messages non lus.
+- « Informations » dit « Propriétaire » et non « Créé par » : le serveur ne garde pas le créateur d’un tableau transmis.
+- Les réglages partagés, le nom et la taille reviennent au propriétaire ; la couleur reste ouverte aux éditeurs et le son à qui anime, comme avant.
+- « Apparence du tableau » reste une fenêtre à part pour la grille et les guides.
+- Le point 8 garde notre « Enregistrer une version » au lieu du « + » de Mural : le bouton dit ce qu’il fait.
+
+## Limites
+
+- **Couleur libre du canevas : non faite.** Une contrainte SQLite n’accepte que les fonds de la liste ; à étudier avec le lot 44.
+- La carte d’accueil d’un visiteur montre un animal tant que le tableau n’est pas ouvert, même avec un autre thème.
+- Le nom et la couleur n’ont pas de contrôle de version : entre deux onglets, le dernier enregistrement gagne, comme avant ce lot.
+- Un contributeur en projection qui n’a rien reçu depuis un changement de thème peut garder l’ancien dessin jusqu’à la prochaine modification.

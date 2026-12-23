@@ -495,7 +495,7 @@ test('an owner can share one projected reader board without exposing a member id
   assert.equal(Object.hasOwn(await fixtureData.upgrade(id, reader.cookie, true), 'visitorLinks'), false);
   assert.equal((await call(`${path}/comments`, { method: 'POST', cookie: owner.cookie, body: { objectId: card.id, text: 'Commentaire réservé' } })).status, 201);
   assert.equal((await issue(fixtureData, id, reader)).status, 403);
-  assert.equal((await issue(fixtureData, id, owner, 3)).status, 400);
+  assert.equal((await issue(fixtureData, id, owner, 1.5)).status, 400);
   assert.equal((await call(linkPath(id), { method: 'POST', cookie: owner.cookie, body: { durationHours: 1 }, requestOrigin: null })).status, 403);
   const issued = await issue(fixtureData, id, owner, 24);
   assert.equal(issued.status, 201);
@@ -853,7 +853,7 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   const path = linkPath(workshop.id);
   const offered = await f.call(path, { ...identity, linkCapacity: '1' });
   assert.equal(offered.status, 200);
-  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true });
+  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true, maxHours: 8_760 });
 
   const body = { durationHours: 1, maxSessions: 120 };
   const create = (options = {}) => f.call(path, { ...identity, method: 'POST', body, ...options });
@@ -867,7 +867,7 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   const { link, token } = issued.data;
   assert.equal(link.maxSessions, 120);
   assert.deepEqual((await f.call(path, identity)).data, { link, token });
-  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true });
+  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true, maxHours: 8_760 });
   const opened = await redeem(f, token);
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.data, { linkId: link.id, expiresAt: link.expiresAt });
@@ -1202,7 +1202,7 @@ test('the owner changes the duration or the passphrase without a new address', {
   const visit = cookie => f.call(visitorBoard, { cookie, visit: link.id });
   assert.equal((await visit(guest.cookie)).status, 200);
 
-  for (const body of [{}, { durationHours: 2 }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
+  for (const body of [{}, { durationHours: 0 }, { durationHours: 8_761 }, { durationHours: 24, expiresAt: null }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
   assert.equal((await change({ durationHours: 24 }, editor)).status, 404);
   assert.equal((await change({ durationHours: 24 }, owner, randomUUID())).status, 409);
   assert.equal((await change({ durationHours: 24 }, owner, link.id, { requestOrigin: 'https://ailleurs.example.test' })).status, 403);
@@ -1245,4 +1245,29 @@ test('visits that ended with the first duration leave their place on a prolonged
   assert.equal((await redeem(f, token)).status, 200);
   fill('open', Date.now() + 3_600_000);
   assert.equal((await redeem(f, token)).data.code, 'visitor_session_limit', 'le plafond vaut toujours pour les visites ouvertes');
+});
+
+test('only a contribution link learns the avatar theme, and no link may change it', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Lou Réglages');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Avatars en musique');
+  const path = `/api/boards/${board.id}`;
+  const { draftScope } = (await f.call(path, identity)).data;
+  const visitWith = async role => {
+    const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, ...(role && { role }) } });
+    assert.equal(issued.status, 201);
+    return { cookie: (await redeem(f, issued.data.token)).cookie, id: issued.data.link.id };
+  };
+  const seen = async ({ cookie }) => (await f.call(visitorBoard, { cookie })).data.board;
+  const contributor = await visitWith('contribute');
+  assert.equal(Object.hasOwn(await seen(contributor), 'avatars'), false);
+  const change = { method: 'PATCH', body: { draftScope, expectedVersion: 0, avatars: 'music' } };
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, cookie: contributor.cookie, account: owner.id })).status, 401);
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, ...identity })).status, 200);
+  assert.equal((await seen(contributor)).avatars, 'music');
+  // Un tableau n’a qu’un lien à la fois.
+  assert.equal((await f.call(`${linkPath(board.id)}/${contributor.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  const reader = await visitWith();
+  assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
 });

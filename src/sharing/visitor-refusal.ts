@@ -13,7 +13,8 @@ const sentences: Record<string, string> = {
   installation: installationRefusal,
   guest: 'Fermé : ce tableau appartient à une personne invitée dans l’organisation.',
   policy: `Fermé par l’organisation. ${owner} peut l’ouvrir ${where}.`,
-  sso: 'Fermé : l’organisation impose sa propre connexion.',
+  sso: `Fermé : l’organisation impose sa propre connexion. ${owner} peut autoriser les visiteurs ${where}.`,
+  'sso-not-installed': 'Fermé : l’organisation impose sa propre connexion. Pour autoriser les visiteurs, la personne qui exploite Canevif doit d’abord installer l’option.',
   unclassified: 'Fermé tant que ce tableau n’a pas de classification. Choisissez-la avec « Classification du tableau ».',
   restricted: 'Fermé : la classification de ce tableau interdit de le diffuser.',
   classification: `Fermé pour la classification de ce tableau. ${owner} peut l’autoriser ${where}.`,
@@ -24,4 +25,4 @@ const short: Record<string, string> = { installation: 'fermé sur cette installa
 export const refusalText = (reason: string | undefined) => (reason && sentences[reason]) || 'Les liens sans compte sont indisponibles pour ce tableau d’organisation.';
 export const shortRefusal = (reason: string | undefined) => (reason && short[reason]) || 'indisponible ici';
 /** Les refus que le réglage de l’organisation peut lever. */
-export const opensInAdministration = (reason: string | undefined) => reason === 'policy' || reason === 'classification';
+export const opensInAdministration = (reason: string | undefined) => reason === 'policy' || reason === 'classification' || reason === 'sso';

@@ -277,7 +277,7 @@ export async function chooseLibraryImport(page, format) {
   await chooser.getByRole('button', { name: format, exact: true }).click();
 }
 
-const wheelModes = { auto: 'Détection automatique', mouse: 'Souris · la molette zoome', trackpad: 'Pavé tactile · le défilement déplace la vue' };
+const wheelModes = { auto: 'Détection automatique', mouse: 'Souris', trackpad: 'Pavé tactile' };
 export async function setCanvasWheelMode(page, mode) {
   const panel = await showBoardOptionsGroup(page, 'Navigation');
   const choice = panel.getByRole('button', { name: wheelModes[mode], exact: true });
@@ -288,10 +288,25 @@ export async function setCanvasWheelMode(page, mode) {
   await expect(panel).toHaveCount(0);
 }
 
+/** Rubrique ouverte dans la fenêtre « Réglages du tableau » ; rend sa partie droite. */
+export async function openBoardSettings(view, section = 'Général', input = 'click') {
+  const dialog = view.getByRole('dialog', { name: 'Réglages du tableau', exact: true });
+  if (!await dialog.isVisible()) await activate((await showBoardOptionsGroup(view, 'Options', input)).getByRole('button', { name: 'Réglages du tableau', exact: true }), input);
+  await expect(dialog).toBeVisible();
+  const region = dialog.getByRole('region', { name: section, exact: true });
+  const tabs = dialog.getByRole('navigation', { name: 'Rubriques des réglages', exact: true });
+  await expect(tabs).toBeVisible();
+  if (!await region.isVisible()) await activate(tabs.getByRole('button', { name: section, exact: true }), input);
+  await expect(region).toBeVisible();
+  return region;
+}
+
+const menuGroups = ['Informations', 'Options', 'Navigation', 'Exporter'];
+
+/** Rubrique d’un volet du menu du titre ou, pour les commandes moins courantes, de la fenêtre « Réglages du tableau ». */
 export async function showBoardOptionsGroup(view, name, input = 'click') {
+  if (!menuGroups.includes(name)) return openBoardSettings(view, name, input);
   const panel = await openBoardMenu(view, input);
-  // « Gérer le tableau » n’est plus un sous-menu : ses actions sont dans la liste principale.
-  if (name === 'Gérer le tableau') return panel;
   if (await panel.getAttribute('aria-label') === name) return panel;
   // Sur un écran étroit, le sous-menu ouvert cache la liste.
   const back = panel.getByRole('button', { name: 'Retour aux options du tableau', exact: true });

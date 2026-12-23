@@ -291,6 +291,9 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
     } catch { if (controls.current) setFullscreenError(true); }
   }
 
+  // Un participant quitte la présentation d’une autre personne ; la sienne se termine.
+  const exit = !shared ? { label: 'Terminer', name: 'Terminer la présentation' }
+    : shared.select ? { label: 'Arrêter', name: 'Arrêter la présentation commune' } : { label: 'Quitter', name: 'Quitter la présentation' };
   const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
@@ -346,7 +349,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
           {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
           {shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
           {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
-          <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
+          <button className="presentation__button presentation__exit" type="button" aria-label={exit.name} title={`${exit.name} (Échap)`} onClick={onExit}>{exit.label}</button>
         </div>
       </div>
       {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
