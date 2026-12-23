@@ -2,6 +2,8 @@
 
 Spécification du 4 décembre 2026. Partage d’un tableau sans inscription demandé pour la parité avec Mural. [Référence](https://support.mural.co/s/article/introduction-to-collaborator-types)
 
+**Mise à jour du 22 décembre 2026.** Le [lot visiteur](../018-experience-mural/lots/11-visiteur.md) donne aux visiteurs une commande générale à la place d’une commande par geste. Pour les critères A10, A11 et A31, un groupe, une zone parente, une carte mentale ou un lien posé sur l’objet ne protègent donc plus un objet. Le protègent toujours : un verrou, une copie liée, une case de grille automatique, un commentaire, une référence active et une manche privée. Les anciennes commandes ne servent plus qu’aux pages ouvertes avant cette version.
+
 ## US1 · Choisir l’accès depuis Partager
 
 Le propriétaire choisit **Lecture seule** ou **Peut contribuer**, avec une durée et la protection facultative déjà disponible. Après confirmation, il copie un lien associé à ce seul tableau. Le dialogue indique le droit accordé et l’échéance. Le lien suit le réglage de l’instance et la politique applicables au tableau.

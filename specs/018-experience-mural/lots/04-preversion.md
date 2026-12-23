@@ -22,11 +22,18 @@ PREVERSION_IMAGE=image/canevif-linux-amd64.tar PREVERSION_GUIDE=docs/operations/
   scripts/agent/preversion.sh 21e63d8ad7b00ed14f2b970b1d739d987cff4315 <dossier neuf> docs/operations/controles-preversion.md
 ```
 
+Lien de publication prérempli, pour le propriétaire, avec le texte de [page-preversion.md](../../../docs/operations/page-preversion.md) :
+
+```bash
+node -e 'const [c, p] = process.argv.slice(1), q = encodeURIComponent, s = c.slice(0, 7); console.log(`https://github.com/jpfroud/MonApp/releases/new?tag=recette-canevif-${s}&target=${c}&title=${q("Canevif — recette " + s)}&prerelease=1&body=${q(require("fs").readFileSync(p, "utf8"))}`)' \
+  21e63d8ad7b00ed14f2b970b1d739d987cff4315 docs/operations/page-preversion.md
+```
+
 ### Contrôles de `21e63d8a`
 
 | Contrôle | Résultat |
 |---|---|
-| Passe hébergée 51203347184 | Hors navigateur : tout vert, 2 254 tests réussis, 0 échec, 61 non joués. Navigateurs : [détail](../../../docs/operations/controles-preversion.md). `CI Success` rouge pour `first-steps:175` sous Chromium, qui vient du test : le guide de démarrage ignore un clic pendant 500 ms, et une machine lente clique après. Avec une attente ajoutée, 0 et 200 ms réussissent, 800 ms échoue au même endroit |
+| Passe hébergée 51203347184 | Hors navigateur : tout vert, 2 254 tests réussis, 0 échec, 61 non joués. Chromium 1 546 réussis, 1 échec, 4 non joués ; Firefox et WebKit 1 523 réussis, 0 échec, 28 non joués chacun. `CI Success` rouge pour `first-steps:175` sous Chromium, qui vient du test : le guide de démarrage ignore un clic pendant 500 ms, et une machine lente clique après. Avec une attente ajoutée, 0 et 200 ms réussissent, 800 ms échoue au même endroit |
 | Scan de l’image | 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret. Aucune langue installée |
 | Conteneur sans privilège, lecture seule | Réussi ; 52 tests réussis dans l’image, 2 non joués |
 | Bascule et retour, deux images sur un même volume | 8 versions sur 8 : `f71e6d6`, `856a63a`, `2c14539`, `6133d67`, `b101c3d`, `68d187e`, `55ff74e`, `f547f00` |
@@ -37,13 +44,15 @@ PREVERSION_IMAGE=image/canevif-linux-amd64.tar PREVERSION_GUIDE=docs/operations/
 
 **Le lot 14 ne change pas le schéma SQLite** : il range ses réglages dans une ligne close de `board_activities`.
 
-**Ce qu’un retour fait perdre.** Rien par lui-même. Trois gestes sous l’ancienne version perdent un contenu, essayés sur les vraies images :
+**Ce qu’un retour fait perdre.** Rien par lui-même. Dans trois cas, l’ancienne version ne rend pas un contenu, essayés sur les vraies images :
 
 - supprimer un post-it de plus de 8 étiquettes : « Récupérer » répond 400. Dans la nouvelle version, il revient encore pendant 30 minutes ;
 - vouloir récupérer un post-it supprimé d’une grille avant le retour : 409. Même délai dans la nouvelle version ;
 - avec `856a63a`, terminer un vote ou un mode privé resté ouvert : bulletins sans résultat, notes sans mise en forme.
 
 Une version enregistrée avant le retour se rouvre en entier sous l’ancienne, étiquettes comprises. Le reste est masqué puis revient : animateurs, outils masqués, son commun, couleurs d’étiquettes, bibliothèque.
+
+**Défauts connus revus sur l’image.** Ceux du [guide](../../../docs/operations/guide-preversion.md#défauts-connus) ont tous été reproduits sur `21e63d8`, le 23 décembre. `Ctrl+Z` n’est plus ignoré : essayé juste après un glisser, une suppression, une saisie et une flèche, puis trois fois de suite, avec 0, 400 et 1 000 ms de délai dans chaque sens. Sur huit suites de deux commandes rapides, à 250 et 1 000 ms, une seule est refusée : glisser juste après avoir groupé, avec le message « Attendez la fin de la synchronisation… » (lot 24). Un prototype de deux écrans met 1 003 à 1 005 ms à changer d’écran sous Chromium, 12 mesures sur 12 ; corrigé après cette version par `a515309d`.
 
 **Pas essayé** : vrai cluster OpenShift, vrais `oc` et `skopeo`, vrai Safari, vrai téléphone, 120 personnes à la fois.
 

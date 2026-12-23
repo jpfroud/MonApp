@@ -295,6 +295,25 @@ test('private workshops suppress the outline and classification reserves changes
   await status(f.patch(id, f.owner, command(accepted, ownerScene, note, 'remove')), 409, 'presentation_outline_workshop');
   await status(f.call(f.owner, workshopPath, 'POST', { action: 'close', roundId: round.id }), 200);
   assert.deepEqual(await status(f.read(id), 200), { outline: accepted });
+
+  // Un rideau suit la même règle : même désigné, l’éditeur n’en retire rien, par aucun geste.
+  const [{ generation }] = accepted.steps;
+  const cover = (actor, { draftScope }, action) => f.call(actor, `${outlinePath(id)}/covers`, 'PATCH', { action, objectId: note.id, generation, draftScope });
+  for (let time = 0; time < 2; time += 1) await status(cover(f.owner, ownerScene, 'hide'), 200);
+  await status(cover(f.editor, editorScene, 'reveal'), 403, 'presentation_outline_replication_restricted');
+  const editing = await f.open(id, f.editor);
+  for (const change of [{ kind: 'delete' }, { kind: 'update', patch: { x: note.x + 2_000 }, expectedFrameLayout: { x: note.x, y: note.y, parentId: null } }]) {
+    const op = { id: randomUUID(), objectId: note.id, ...change };
+    const answered = editing.socket.next(message => message.opId === op.id || message.op?.id === op.id);
+    editing.socket.send({ type: 'op', draftScope: editing.snapshot.draftScope, op });
+    assert.equal((await answered).code, 'presentation_outline_step_hidden');
+  }
+  await status(cover(f.owner, ownerScene, 'reveal'), 200);
+
+  // Masquer puis révéler laisse deux traces dans l’audit de l’organisation ; masquer une étape déjà masquée n’en ajoute pas.
+  const { events } = await status(f.call(f.owner, `${path}/audit`), 200);
+  assert.deepEqual(events.filter(({ type }) => type.startsWith('board.outline_step.')).map(({ type, actorId, subjectId }) => [type, actorId, subjectId]),
+    ['revealed', 'hidden'].map(change => [`board.outline_step.${change}`, f.owner.id, note.id]));
 });
 
 const flat = { ...frames, 'X-MonApp-Outline-Titles': '1', 'X-MonApp-Outline-Instructions': '1' };

@@ -1,0 +1,57 @@
+import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
+import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
+import type { BoardObject, BoardOperation } from './model';
+
+type Body<Operation> = Operation extends BoardOperation ? Omit<Operation, 'id'> : never;
+type Change = Body<BoardOperation>;
+type Attachment = Body<Extract<BoardOperation, { kind: 'update' }>> & {
+  expectedFrameLayout: NonNullable<Extract<BoardOperation, { kind: 'update' }>['expectedFrameLayout']>;
+};
+
+/** Changement qui ne fait que passer un objet d’une zone à une autre. */
+const isAttachment = (change: Change): change is Attachment => change.kind === 'update' && change.expectedFrameLayout !== undefined
+  && Object.keys(change.patch).length === 1 && Object.hasOwn(change.patch, 'frameParentId');
+
+/** « Zone seule » : des objets quittent leur zone, puis elle part. */
+export function releasesAreas(changes: readonly Change[]) {
+  return changes.some(isAttachment) && changes.some(change => change.kind === 'delete')
+    && changes.every(change => change.kind === 'delete' || isAttachment(change));
+}
+
+const surrounds = (area: BoardObject, object: BoardObject) => {
+  const { x, y, w, h } = rotatedShapeBounds(object);
+  return x >= area.x && y >= area.y && x + w <= area.x + area.w && y + h <= area.y + area.h;
+};
+
+/** Une zone qui revient reprend l’objet s’il peut encore y entrer : ni verrouillé, ni sorti d’elle depuis. */
+function takesBack(area: BoardObject, object: BoardObject, { x, y }: { x: number; y: number }) {
+  if (object.locked || isGridArea(area) && (!canOrganizeGridNote(object) || Object.hasOwn(object, 'mindMapParentId'))) return false;
+  return object.x === x && object.y === y || surrounds(area, object);
+}
+
+/**
+ * « Zone seule », annulée ou refaite plus tard : les mêmes rattachements, sur le tableau tel qu’il est devenu. Un objet supprimé
+ * ou rangé ailleurs depuis garde sa place, et un groupe reste entier ; les autres suivent leur zone.
+ */
+export function carryAttachments<T extends Change>(changes: readonly T[], read: (id: string) => BoardObject | undefined): T[] {
+  const returning = new Map(changes.flatMap(change => change.kind === 'create' ? [[change.object.id, change.object] as const] : []));
+  const followers = new Map<T, BoardObject>();
+  const split = new Set<string>();
+  for (const change of changes) {
+    if (!isAttachment(change)) continue;
+    const object = read(change.objectId);
+    const guard = change.expectedFrameLayout;
+    if (!object || (object.frameParentId ?? null) !== guard.parentId) continue;
+    const area = change.patch.frameParentId ? returning.get(change.patch.frameParentId) : undefined;
+    if (!area || takesBack(area, object, guard)) followers.set(change, object);
+    else if (object.groupId) split.add(object.groupId);
+  }
+  return changes.flatMap(change => {
+    if (!isAttachment(change)) return [change];
+    const object = followers.get(change);
+    if (!object || object.groupId && split.has(object.groupId)) return [];
+    const { x, y } = object;
+    const guard = change.expectedFrameLayout;
+    return [x === guard.x && y === guard.y ? change : { ...change, expectedFrameLayout: { ...guard, x, y } }];
+  });
+}

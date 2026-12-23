@@ -1,5 +1,5 @@
 import type { BoardObject } from './model';
-import { gridAreaLimit } from '../server/grid-area-layout.mjs';
+import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { canOrganizeGridNote, isGridArea } from './grid-area';
 
 type AreaLayout = {
@@ -38,4 +38,14 @@ export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observ
     noteIds: grid ? area.gridArea.noteIds : null, notes: notes.map(({ id, x, y }) => ({ id, x, y })) };
   return { observedRevision, areaId, expected,
     next: { ...expected, parentId: null, noteIds: grid ? null : readingOrder(notes).map(note => note.id) } };
+}
+
+/** Places que prendront la zone et ses post-it, pour savoir d’avance ce qui les recouvrira. Une zone redevenue libre garde les siennes. */
+export function areaLayoutPlaces({ areaId, next }: AreaLayoutPlan, objects: ReadonlyMap<string, BoardObject>) {
+  const places = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
+  if (!next.noteIds) return places;
+  const { w, h, placements } = layoutGridArea(next, next.noteIds.flatMap(id => objects.get(id) ?? []));
+  places.set(areaId, { w, h });
+  for (const { id, x, y } of placements) places.set(id, { x, y });
+  return places;
 }

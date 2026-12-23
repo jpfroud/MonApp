@@ -1,13 +1,17 @@
 import { expect } from '@playwright/test';
 import { presentationOutlinePanel } from './support.mjs';
 
-/** Tableau dont le plan suit `steps`, avec les commandes de masquage et de consigne par l’API. */
+/** Tableau dont le plan suit `steps`, avec les commandes d’ajout, de masquage et de consigne par l’API. */
 export async function plannedBoard(page, objects, steps) {
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Révélations', objects } });
   expect(imported.status()).toBe(201);
-  const { id } = (await imported.json()).board;
+  return planBoard(page, (await imported.json()).board.id, steps);
+}
+
+/** Les mêmes commandes sur un tableau qui existe déjà. */
+export async function planBoard(page, id, steps) {
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
   const path = `/api/boards/${id}`;
   const { revision, draftScope } = await (await page.request.get(path)).json();
   const patch = async (address, data) => {
@@ -16,12 +20,13 @@ export async function plannedBoard(page, objects, steps) {
     return response.json();
   };
   let { outline } = await (await page.request.get(`${path}/presentation-outline`, { headers })).json();
-  for (const step of steps) {
+  const pin = async step => {
     ({ outline } = await patch('/presentation-outline', { action: 'add', kind: step.type, objectId: step.id,
       observedRevision: revision, expectedVersion: outline.version, draftScope }));
-  }
+  };
+  for (const step of steps) await pin(step);
   const generation = step => outline.steps.find(item => item.id === step.id).generation;
-  return { id, path, headers, draftScope,
+  return { id, path, headers, draftScope, pin,
     cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id, generation: generation(step), draftScope }),
     instruct: (step, text) => patch('/presentation-outline/instructions', { objectId: step.id, generation: generation(step), text,
       expectedVersion: null, expectedOutlineVersion: outline.version, observedRevision: revision, draftScope }) };

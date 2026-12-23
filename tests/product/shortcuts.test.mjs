@@ -8,11 +8,12 @@ registerHooks({ resolve(specifier, context, next) {
 const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
 const { keyName } = await import('../../src/help/key-names.ts');
 
-const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, notes: true, text: true, mindMaps: true, shapes: true, images: true,
-  drawing: true, laser: true,
-  chat: true, animatorLock: true };
+const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, rich: true, dragCopy: true, style: true, clearNotes: true, lock: true, animatorLock: true,
+  notes: true, text: true, mindMaps: true, shapes: true, images: true, drawing: true, laser: true, chat: true, move: true, present: true };
 const nothing = Object.fromEntries(Object.keys(everything).map(right => [right, false]));
-const reader = { ...nothing, board: true, copy: true };
+const reader = { ...nothing, board: true, copy: true, move: true, present: true };
+/** Ce que perdent le mode privé, un vote et la présentation commune. */
+const settled = { rich: false, dragCopy: false, style: false, clearNotes: false, lock: false, animatorLock: false };
 const viewTools = [{ id: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', label: 'Déplacer la vue', shortcut: 'H' }];
 const sticky = { id: 'sticky', label: 'Post-it', shortcut: 'N' };
 const tools = [...viewTools, sticky, { id: 'pen', label: 'Dessiner', shortcut: 'P' }, { id: 'stamp', label: 'Sans touche' }];
@@ -48,16 +49,16 @@ test('a reader sees no command that changes the board', () => {
 });
 
 test('a private round keeps the notes and drops what waits for its end', () => {
-  const list = labels(shortcutSections({ ...everything, notesOnly: true, style: false, clearNotes: false, lock: false, animatorLock: false }, [...viewTools, sticky]));
+  const list = labels(shortcutSections({ ...everything, ...settled, notesOnly: true }, [...viewTools, sticky]));
   for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Grouper', 'Supprimer']) {
     assert.ok(list.includes(label), label);
   }
   for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
-    'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Post-it suivant, à la fin du texte', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
+    'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
 });
 
 test('someone who votes finds the gestures of the vote, and nothing that would stay without effect', () => {
-  const sections = shortcutSections({ ...everything, edit: false, voting: true, style: false, clearNotes: false, lock: false, laser: false, chat: false, animatorLock: false }, viewTools);
+  const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, laser: false, chat: false }, viewTools);
   assert.deepEqual(titles(sections), ['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
   assert.deepEqual(labels(sections.filter(({ id }) => id === 'vote' || id === 'reader')),
     ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Revenir au tableau', 'Résumer le tableau']);
@@ -66,14 +67,14 @@ test('someone who votes finds the gestures of the vote, and nothing that would s
 });
 
 test('the canvas of a shared presentation announces only the keys it keeps', () => {
-  const list = labels(shortcutSections({ ...everything, board: false, clearNotes: false, lock: false, animatorLock: false }, tools));
+  const list = labels(shortcutSections({ ...everything, ...settled, board: false, present: false }, tools));
   for (const label of ['Exporter le tableau', 'Passer de la flèche à la main, et retour', 'Passer de la flèche au crayon, et retour', 'Post-it carré', 'Titre', 'Relier plusieurs objets à la suite',
     'Menu de la sélection ou du tableau', 'Agrandir ou réduire', 'Mettre au premier plan', 'Ajouter ou modifier un lien', 'Déplacer la vue, sans rien de sélectionné',
-    'Revenir au tableau', 'Objet suivant ou précédent', 'Résumer le tableau']) assert.ok(!list.includes(label), label);
+    'Revenir au tableau', 'Objet suivant ou précédent', 'Résumer le tableau', 'Gras, italique, souligné', 'Tirer une copie', 'Étape suivante ou précédente']) assert.ok(!list.includes(label), label);
   for (const label of ['Post-it', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Annuler', 'Dupliquer', 'Grouper', 'Supprimer', 'Zoomer, dézoomer', 'Voir tout le contenu']) assert.ok(list.includes(label), label);
 });
 
-test('what a workshop removed leaves the list with it', () => {
+test('what is not possible at the moment leaves the list', () => {
   const list = labels(shortcutSections({ ...everything, shapes: false, images: false, drawing: false }, [...viewTools, sticky]));
   for (const label of ['Rectangle', 'Ellipse', 'Ligne', 'Relier plusieurs objets à la suite', 'Image de l’ordinateur', 'Passer de la flèche au crayon, et retour']) {
     assert.ok(!list.includes(label), label);
@@ -82,9 +83,16 @@ test('what a workshop removed leaves the list with it', () => {
 
   const without = right => labels(shortcutSections({ ...everything, [right]: false }, viewTools));
   for (const [right, removed] of [
-    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, à la fin du texte']],
+    ['notes', ['Post-it à l’endroit voulu', 'Post-it carré', 'Post-it large', 'Post-it rond', 'Post-it suivant, hors d’une liste']],
     ['text', ['Titre', 'Paragraphe']],
     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau']],
+    ['rich', ['Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
+    ['dragCopy', ['Tirer une copie']],
+    ['style', ['Copier le style', 'Appliquer le style']],
+    ['present', ['Étape suivante ou précédente', 'Première ou dernière étape', 'Quitter la présentation']],
+    // Quand quelqu’un guide la vue, seule la loupe reste.
+    ['move', ['Déplacer la vue', 'Passer de la flèche à la main, et retour', 'Zoomer, dézoomer', 'Voir tout le contenu', 'Voir la sélection de près', 'Revenir à 100 %',
+      'Zoomer sur un point ou une zone', 'Dézoomer depuis un point ou une zone', 'Déplacer la vue à la souris', 'Déplacer la vue, sans rien de sélectionné']],
   ]) assert.deepEqual(labels(shortcutSections(everything, viewTools)).filter(label => !without(right).includes(label)), removed, right);
 });
 
@@ -98,7 +106,14 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
   assert.deepEqual(find('revenir à 100 %'), ['Revenir à 100 %']);
   assert.deepEqual(find('voir l’objet'), []);
   assert.deepEqual(find('regarder un objet'), ['Regarder un objet de près']);
-  assert.deepEqual(find('rien de tel'), []);
+  assert.deepEqual(find('xylophone'), []);
+  // Pluriels, apostrophe droite, petits mots et mots composés, comme dans l’aide.
+  assert.deepEqual(find('images'), ['Exporter le tableau', 'Image de l’ordinateur']);
+  assert.deepEqual(find('verrou d\'animateur'), ['Verrou d’animateur']);
+  assert.deepEqual(find('copier-coller'), ['Copier, couper, coller']);
+  assert.ok(['Tirer une copie', 'Dupliquer'].every(label => find('comment faire une copie').includes(label)));
+  assert.deepEqual(find('noter'), []);
+  assert.deepEqual(find('peut-être'), []);
   assert.equal(find('   ').length, labels(shortcutSections(everything, tools)).length);
 });
 

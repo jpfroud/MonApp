@@ -16,7 +16,7 @@ Le choix **Palette et couleurs personnalisées** ouvre la même palette que cell
 
 ### US2 · Structurer des listes · P1
 
-Un éditeur transforme des lignes en liste à puces ou numérotée. Il continue un item avec Entrée, insère un saut à l’intérieur de l’item avec Maj+Entrée et modifie son niveau avec Tab ou Maj+Tab. Le clavier permet de sortir de la zone d’édition. Les listes se poursuivent entre items consécutifs du même niveau et recommencent après une rupture de groupe. Une ligne de continuation ne reçoit pas de numéro. Un quatrième niveau est indisponible et le niveau courant reste stable.
+Un éditeur transforme des lignes en liste à puces ou numérotée. Il continue un item avec Entrée, insère un saut à l’intérieur de l’item avec Maj+Entrée et modifie son niveau avec Tab ou Maj+Tab. Quand le niveau ne peut pas augmenter, Tab ne fait rien dans un objet du canevas et passe au contrôle suivant dans une cellule ; dans un nœud de carte mentale, la première puce ajoute un enfant. Échap permet de sortir de la zone d’édition au clavier. Les listes se poursuivent entre items consécutifs du même niveau et recommencent après une rupture de groupe. Une ligne de continuation ne reçoit pas de numéro. Un quatrième niveau est indisponible et le niveau courant reste stable.
 
 **Essai indépendant** · Transformer trois lignes en liste numérotée, imbriquer jusqu’à trois niveaux, revenir d’un niveau, continuer un item et sortir de la liste. Vérifier texte, structure et numéros au clavier et après rechargement. Coller depuis un environnement externe un texte à puces ou numéroté pris en charge, avec un aperçu intelligible du résultat dès l’édition.
 

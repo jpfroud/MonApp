@@ -179,6 +179,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, readTags = 
 
   return {
     eligible,
+    isPublished: boardId => Boolean(current.get(boardId, now())),
     current(boardId, userId) {
       return transaction(() => {
         authorizeOwner(boardId, userId);

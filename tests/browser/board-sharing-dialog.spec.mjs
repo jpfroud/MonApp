@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const sharing = page => page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -156,6 +156,116 @@ test('a right changed elsewhere is refused and reported without overwriting it',
     await right.selectOption('commenter');
     await expect(dialog.getByRole('alert')).toHaveText('Cet accès a changé entre-temps. Vérifiez la liste, puis recommencez.');
     await expect(right).toHaveValue('viewer');
+  } finally { await context.close(); }
+});
+
+test('from the home page, a right that takes two steps tells how far it went, and lowering it takes only one', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const email = await registerByApi(member, 'Dany Essai');
+    const memberId = await accountOf(member);
+    await registerByApi(page, 'Eden Propriété');
+    const boardId = await createBoardByApi(page, 'Atelier partagé');
+    await grantByApi(page, boardId, email, 'viewer');
+    const kept = async () => {
+      const { role, facilitator = false } = (await (await page.request.get(`/api/boards/${boardId}?metadata=1`)).json()).members.find(item => item.userId === memberId);
+      return { role, facilitator };
+    };
+    await page.goto('/');
+    await button(page, 'Actions de « Atelier partagé »').click();
+    await page.getByRole('menuitem', { name: 'Partager', exact: true }).click();
+    const dialog = sharing(page);
+    const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await expect(right).toHaveValue('viewer');
+
+    const designation = `**/api/boards/${boardId}/facilitators/${memberId}`;
+    const refusal = 'Un tableau accepte 50 animateurs au plus.';
+    await page.route(designation, route => route.fulfill({ status: 409, json: { code: 'facilitator_limit', message: refusal } }), { times: 1 });
+    await right.selectOption('facilitator');
+    await expect(dialog.getByText('Dany Essai peut maintenant modifier le tableau.', { exact: true })).toBeVisible();
+    await expect(dialog.getByRole('alert')).toHaveText(refusal);
+    await expect(right).toHaveValue('editor');
+    expect(await kept()).toEqual({ role: 'editor', facilitator: false });
+
+    const changed = dialog.getByText('Droit de Dany Essai modifié.', { exact: true });
+    await right.selectOption('facilitator');
+    await expect(changed).toBeVisible();
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await expect(right).toHaveValue('facilitator');
+    expect(await kept()).toEqual({ role: 'editor', facilitator: true });
+
+    // Perdre le droit de modifier retire l’animation du même coup : rien ne peut rester à moitié fait.
+    const designations = [];
+    page.on('request', request => { if (request.url().includes('/facilitators/')) designations.push(request.method()); });
+    await right.selectOption('commenter');
+    await expect(right).toHaveValue('commenter');
+    await expect(changed).toBeVisible();
+    expect(await kept()).toEqual({ role: 'commenter', facilitator: false });
+    expect(designations).toEqual([]);
+
+    // La réponse se perd, le changement est fait : la liste le montre au lieu de l’ancien droit.
+    await page.route(`**/api/boards/${boardId}/share`, async route => {
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort();
+    }, { times: 1 });
+    await right.selectOption('viewer');
+    await expect(dialog.getByRole('alert')).toHaveText('Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.');
+    await expect(right).toHaveValue('viewer');
+  } finally { await context.close(); }
+});
+
+test('someone who edits through their salon can be asked to facilitate, and goes back to editing', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const email = await registerByApi(member, 'Dany Essai');
+    const memberId = await accountOf(member);
+    await registerByApi(page, 'Eden Propriété');
+    const send = async (view, method, path, data) => {
+      const response = await view.request.fetch(`/api${path}`, { method, ...(data && { data }) });
+      expect(response.ok(), path).toBe(true);
+      return response.json();
+    };
+    const { organization } = await send(page, 'POST', '/organizations', { name: 'Atelier commun' });
+    const { space } = await send(page, 'POST', `/organizations/${organization.id}/spaces`, { name: 'Conception' });
+    const { token } = await send(page, 'POST', `/organizations/${organization.id}/invites`);
+    await send(member, 'POST', '/organization-invites/redeem', { token });
+    await send(page, 'PUT', `/spaces/${space.id}/members/${memberId}`, { role: 'editor' });
+    const { board } = await send(page, 'POST', '/boards', { name: 'Tableau du salon', spaceId: space.id });
+
+    const dialog = await openSharing(page, board.id);
+    const right = dialog.getByRole('combobox', { name: 'Droit de Dany Essai', exact: true });
+    await expect(dialog.getByText('Salon · Éditeur', { exact: true })).toBeVisible();
+    await expect(right.getByRole('option')).toHaveText(['Peut animer', 'Peut modifier']);
+    await expect(right).toHaveValue('editor');
+    for (const [choice, facilitator] of [['facilitator', true], ['editor', undefined]]) {
+      await right.selectOption(choice);
+      await expect(right).toHaveValue(choice);
+      await expect(dialog.getByText('Droit de Dany Essai modifié.', { exact: true })).toBeVisible();
+      const { members } = await send(page, 'GET', `/boards/${board.id}?metadata=1`);
+      expect(members.find(({ userId }) => userId === memberId).facilitator).toBe(facilitator);
+    }
+
+    // Un droit donné en propre s’ajoute à celui du salon : l’abaisser retire l’animation en une seule fois.
+    await grantByApi(page, board.id, email, 'editor');
+    await openSharing(page, board.id);
+    const direct = dialog.getByRole('combobox', { name: 'Droit direct de Dany Essai', exact: true });
+    const changes = [];
+    page.on('request', request => {
+      const [, change] = /\/(share|facilitators)(?:\/|$)/u.exec(new URL(request.url()).pathname) ?? [];
+      if (change && request.method() !== 'GET') changes.push(change);
+    });
+    for (const [choice, facilitator, sent] of [['facilitator', true, ['facilitators']], ['commenter', undefined, ['share']],
+      ['facilitator', true, ['facilitators']], ['editor', undefined, ['facilitators', 'share']]]) {
+      changes.length = 0;
+      await direct.selectOption(choice);
+      await expect(direct).toHaveValue(choice);
+      await expect(dialog.getByText('Droit de Dany Essai modifié.', { exact: true })).toBeVisible();
+      const { members } = await send(page, 'GET', `/boards/${board.id}?metadata=1`);
+      expect(members.find(({ userId }) => userId === memberId).facilitator).toBe(facilitator);
+      expect(changes).toEqual(sent);
+    }
   } finally { await context.close(); }
 });
 

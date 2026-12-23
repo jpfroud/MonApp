@@ -210,7 +210,7 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
     await canvas.click({ modifiers: ['Shift'], position: await positionAt(canvas, view(), point) });
     await rightAt(canvas, view(), firstPoint);
     await expect(action(menu, 'Dupliquer')).toBeVisible();
-    await expect(await contextCommand(menu, 'Commentaire')).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Ajouter un commentaire')).toHaveCount(0);
     await expect(await contextCommand(menu, 'Zoomer sur la sélection')).toBeVisible();
     await expect(action(menu, 'Grouper')).toHaveCount(0);
     await expect(action(menu, 'Dissocier')).toHaveCount(0);
@@ -940,8 +940,16 @@ test('maintenir C enchaîne les liaisons et rend la main après le dernier gliss
   await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id]]);
   await canvas.press('l');
   await expect(connector).toHaveAttribute('aria-pressed', 'true');
-  await canvas.press('c');
+  await page.keyboard.down('c');
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.up('c');
   await expect(connector).toHaveAttribute('aria-pressed', 'true');
+  // Sans tracé ni sélection, C change d’outil comme les autres touches.
+  await canvas.press('c');
+  await expect(button('Commentaire (C)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(connector).not.toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id]]);
 });
 
 test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', async ({ page, browser, baseURL }) => {

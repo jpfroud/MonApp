@@ -1,0 +1,718 @@
+import { expect, test } from '@playwright/test';
+import { expectBoardFocused } from './support.mjs';
+import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const editor = page => page.getByTestId('canvas-text-editor');
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
+test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+
+async function visit(browser, options, run) {
+  const board = await visitorBoard(browser, options);
+  try {
+    const { address } = await board.link();
+    const guest = await board.open(options.context);
+    const writes = board.watchWrites(guest);
+    const requests = [];
+    guest.on('request', request => requests.push(new URL(request.url()).pathname));
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    const objects = async type => (await board.scene()).objects.filter(object => !type || object.type === type);
+    await run({ board, guest, writes, requests, objects, panel: guest.locator('.tool-panel'), stage: await canvasStage(guest) });
+  } finally { await board.close(); }
+}
+
+/** Colle un contenu venu d’une autre application, sans dépendre du presse-papiers du système. */
+const pasteExternal = (page, plain, html = '') => page.evaluate(({ plain, html }) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', plain);
+  if (html) clipboardData.setData('text/html', html);
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  // Firefox n’accepte pas de contenu à la construction de l’événement.
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  document.activeElement.dispatchEvent(event);
+}, { plain, html });
+
+test('the sticky panel creates by click, by drag and in a chosen colour, without reading an account palette', async ({ browser }) => {
+  const area = { id: newId(), type: 'frame', text: 'Idées', x: 100, y: -300, w: 420, h: 300 };
+  await visit(browser, { objects: [area] }, async ({ guest, objects, panel, requests, stage, writes }) => {
+    await visitorTool(guest, 'sticky').click();
+    await expect(panel.getByRole('heading', { name: 'Post-it', exact: true })).toBeVisible();
+    await button(panel, 'Post-it Turquoise').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('Au centre');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(() => objects('sticky')).toMatchObject([{ text: 'Au centre', w: 160, h: 160 }]);
+    const [first] = await objects('sticky');
+    expect(first.color).not.toBe('#fff1a5');
+
+    // Glissé depuis le volet jusque dans la zone : le serveur le rattache à elle.
+    await visitorTool(guest, 'sticky').click();
+    const source = await button(panel, 'Post-it Jaune').boundingBox();
+    const target = stage.at(300, -160);
+    await guest.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await guest.mouse.down();
+    await guest.mouse.move(target.x - 60, target.y, { steps: 4 });
+    await guest.mouse.move(target.x, target.y, { steps: 4 });
+    // La note suit le pointeur, à sa taille, et rien ne part avant de la lâcher.
+    const preview = guest.locator('.placement-preview');
+    await expect(preview).toBeVisible();
+    const { x, y, width, height } = await preview.boundingBox();
+    expect([width, height, x + width / 2, y + height / 2].map(Math.round)).toEqual([160, 160, target.x, target.y].map(Math.round));
+    const count = writes.length;
+    expect(await objects('sticky')).toHaveLength(1);
+    await guest.mouse.up();
+    await expect(editor(guest)).toBeFocused();
+    await expect.poll(() => writes.length).toBe(count + 1);
+    await guest.keyboard.insertText('Dans la zone');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await objects('sticky')).find(({ text }) => text === 'Dans la zone')?.frameParentId).toBe(area.id);
+    expect((await objects('sticky')).find(({ id }) => id === first.id).frameParentId ?? null).toBeNull();
+    expect(requests.filter(path => path.startsWith('/api/') && !path.startsWith('/api/visitors/'))).toEqual([]);
+  });
+});
+
+test('shapes, connectors and labels: a guest links two objects, styles the line and removes an end', async ({ browser }) => {
+  const [from, to] = [[-420, 'Départ'], [40, 'Arrivée']].map(([x, text]) => ({ id: newId(), type: 'sticky', text, x, y: -80, w: 160, h: 160, color: '#fff1a5' }));
+  await visit(browser, { objects: [from, to] }, async ({ guest, objects, panel, stage, writes }) => {
+    await stage.click(-340, 0);
+    // Le point d’accroche apparaît au bord droit du post-it choisi.
+    await stage.drag([-244, 0], [40, 0]);
+    await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: to.id }]);
+    const [{ id }] = await objects('connector');
+    const line = async () => (await objects('connector')).find(object => object.id === id);
+    await button(guest, 'Épaisseur du trait').click();
+    await guest.getByRole('menu', { name: 'Épaisseur du trait', exact: true }).getByText('8 px', { exact: true }).click();
+    await expect.poll(async () => (await line()).strokeWidth).toBe(8);
+    await button(guest, 'Modifier le libellé').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('puis');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await line()).text).toBe('puis');
+
+    // L’extrémité suit l’objet déplacé, chez l’invité comme dans la scène enregistrée.
+    await guest.keyboard.press('Escape');
+    await stage.drag([60, -60], [60, 90]);
+    await expect.poll(async () => (await objects('sticky')).find(object => object.id === to.id).y).toBe(70);
+    expect(await line()).toMatchObject({ fromId: from.id, toId: to.id });
+
+    // Supprimer une extrémité détache le trait dans le même geste ; annuler rend les deux.
+    const sent = writes.length;
+    await guest.keyboard.press('Delete');
+    await expect.poll(async () => (await objects()).length).toBe(2);
+    expect((await line()).toId ?? null).toBeNull();
+    await expect.poll(() => writes.length).toBe(sent + 1);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await objects()).length).toBe(3);
+    expect(await line()).toMatchObject({ fromId: from.id, toId: to.id, text: 'puis' });
+
+    await guest.keyboard.press('Escape');
+    await visitorTool(guest, 'shapes').click();
+    await button(panel, 'Losange').click();
+    await expect.poll(() => objects('rect')).toMatchObject([{ shape: 'diamond' }]);
+  });
+});
+
+test('drawing, highlighting and erasing: each stroke can be undone', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, stage }) => {
+    await visitorTool(guest, 'draw').click();
+    const bar = guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+    await stage.drag([-300, 0], [-100, 80]);
+    await expect.poll(async () => (await objects('pen')).length).toBe(1);
+    const [stroke] = await objects('pen');
+    expect(stroke).toMatchObject({ x: -300, y: 0, w: 200, h: 80 });
+    expect(stroke.points.length).toBeGreaterThan(2);
+    await button(bar, 'Surligneur').click();
+    await stage.drag([100, 0], [300, 80]);
+    await expect.poll(async () => (await objects('pen')).length).toBe(2);
+    expect((await objects('pen')).find(({ id }) => id !== stroke.id).opacity).toBeLessThan(1);
+    await bar.getByRole('button', { name: /^Gomme/u }).click();
+    await stage.drag([-220, -60], [-180, 160]);
+    await expect.poll(async () => (await objects('pen')).map(({ id }) => id)).not.toContain(stroke.id);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await objects('pen')).find(({ id }) => id === stroke.id)).toEqual(stroke);
+    await button(bar, 'Terminer le dessin').click();
+    await expect(bar).toHaveCount(0);
+    await expect(visitorTool(guest, 'draw')).toBeVisible();
+  });
+});
+
+test('mind map, table and area: branches, cells and content stay together', async ({ browser }) => {
+  const inside = { id: newId(), type: 'sticky', text: 'Dedans', x: -80, y: 120, w: 160, h: 160, color: '#fff1a5' };
+  await visit(browser, { objects: [inside] }, async ({ guest, objects, panel, stage }) => {
+    await visitorTool(guest, 'mind-map').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('Projet');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(() => objects('rect')).toMatchObject([{ text: 'Projet', mindMapParentId: null }]);
+    const [root] = await objects('rect');
+    await button(guest, 'Ajouter un nœud enfant').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.insertText('Étape');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await objects('rect')).find(({ text }) => text === 'Étape')?.mindMapParentId).toBe(root.id);
+    await guest.keyboard.press('Escape');
+    await stage.canvas.press('Control+a');
+    await stage.canvas.press('Delete');
+    await expect.poll(async () => (await objects()).length).toBe(0);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects()).length).toBe(3);
+
+    await guest.keyboard.press('Escape');
+    await visitorTool(guest, 'tables').click();
+    await button(panel, 'Zone libre').click();
+    // Le post-it dépasse de la zone posée au centre : il reste au tableau.
+    await expect.poll(async () => (await objects('frame')).length).toBe(1);
+    const [area] = await objects('frame');
+    expect(inside.y + inside.h).toBeGreaterThan(area.y + area.h);
+    expect((await objects('sticky'))[0].frameParentId ?? null).toBeNull();
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await objects('frame')).length).toBe(0);
+    expect((await objects('sticky'))[0].frameParentId ?? null).toBeNull();
+
+    await visitorTool(guest, 'tables').click();
+    await button(panel, 'Tableau').click();
+    await expect.poll(async () => (await objects('table')).length).toBe(1);
+    const [table] = await objects('table');
+    const cells = async () => JSON.parse((await objects('table'))[0].text.split('\n').slice(1).join('\n'));
+    await stage.dblclick(table.x + 40, table.y + table.h - 30);
+    const cell = guest.getByRole('textbox', { name: 'Cellule A3', exact: true });
+    await expect(cell).toBeFocused();
+    await guest.keyboard.type('Ana');
+    await guest.keyboard.press('Tab');
+    await expect(guest.getByRole('textbox', { name: 'Cellule B3', exact: true })).toBeFocused();
+    await guest.keyboard.type('Prêt');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await cells()).at(-1).slice(0, 2)).toEqual(['Ana', 'Prêt']);
+  });
+});
+
+/** Limites posées par l’animation, l’une après l’autre : `limit(['sticky'])` retire ces outils aux participants. */
+async function toolLimits(board) {
+  const { draftScope } = await board.scene();
+  let expectedVersion = 0;
+  return async hidden => {
+    const response = await board.owner.request.patch(`${board.boardPath}/workshop/tools?participantTools=1`, { headers: board.headers,
+      data: { active: true, hidden, expectedVersion: expectedVersion++, draftScope } });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+}
+
+test('a guest keeps only the tools the facilitator leaves to participants, one tool at a time', async ({ browser }) => {
+  const idea = { id: newId(), type: 'rect', shape: 'rounded-rectangle', text: 'Idée', mindMapParentId: null, x: 100, y: -200, w: 160, h: 80 };
+  await visit(browser, { objects: [idea] }, async ({ board, guest, panel, stage, writes }) => {
+    const limit = await toolLimits(board);
+    const [hand, selection] = ['hand', 'select'].map(name => visitorTool(guest, name));
+    await visitorTool(guest, 'sticky').click();
+    await expect(panel.getByRole('heading', { name: 'Post-it', exact: true })).toBeVisible();
+    // L’outil disparaît avec son volet ouvert ; ni la touche ni le double-clic ne le rendent.
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    await hand.click();
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await stage.canvas.press('n');
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await selection.click();
+    await stage.dblclick(-300, 200);
+    await expect(editor(guest)).toHaveCount(0);
+    await stage.canvas.press('Shift+F10');
+    const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter un titre', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Ajouter un post-it', exact: true })).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+
+    // Chaque case ne retire que son outil, à la même place que chez les membres.
+    const bar = ['sticky', 'text', 'shapes', 'icons', 'images', 'mind-map', 'tables', 'draw', 'import'];
+    for (const [hidden, gone] of [['text', ['text']], ['shapes', ['shapes']], ['icons', ['icons']], ['images', ['images', 'import']], ['mindMaps', ['mind-map']],
+      ['tables', ['tables']], ['drawing', ['draw']], ['import', ['import']], ['library', []]]) {
+      await limit([hidden]);
+      for (const name of bar) await expect(visitorTool(guest, name), `${name} sans ${hidden}`).toHaveCount(gone.includes(name) ? 0 : 1);
+    }
+    // La branche d’une carte mentale suit la case des cartes mentales, pas celle des formes.
+    await stage.click(180, -160);
+    await expect(button(guest, 'Ajouter un nœud enfant')).toBeVisible();
+    await limit(['mindMaps']);
+    await expect(button(guest, 'Ajouter un nœud enfant')).toHaveCount(0);
+    expect(writes).toEqual([]);
+  });
+});
+
+test('content pasted while a tool is hidden only offers the forms that remain, and nothing refused is drawn', async ({ browser }) => {
+  await visit(browser, {}, async ({ board, guest, objects, stage, writes }) => {
+    const limit = await toolLimits(board);
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    await stage.click(0, 0);
+    await pasteExternal(guest, 'Un\nDeux');
+    const options = guest.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en post-it')).toBeDisabled();
+    await expect(options.getByText('Outil retiré par l’animateur', { exact: true })).toBeVisible();
+    // L’animation change pendant que le choix est ouvert : les formes offertes suivent.
+    await limit(['text']);
+    await expect(button(options, 'Coller en post-it')).toBeEnabled();
+    await expect(button(options, 'Coller en paragraphes')).toBeDisabled();
+    await limit(['sticky']);
+    await expect(button(options, 'Coller en post-it')).toBeDisabled();
+    await button(options, 'Coller en paragraphes').click();
+    await expect(options).toHaveCount(0);
+    await expect.poll(async () => (await objects()).map(({ type, text }) => [type, text]).sort()).toEqual([['text', 'Deux'], ['text', 'Un']]);
+
+    // Un objet copié avant que son outil soit retiré ne se colle plus : rien ne s’affiche puis disparaît.
+    await limit([]);
+    await visitorTool(guest, 'sticky').click();
+    await button(guest.locator('.tool-panel'), 'Post-it Bleu').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => objects('sticky')).toHaveLength(1);
+    await stage.canvas.press('Control+c');
+    await limit(['sticky']);
+    await expect(visitorTool(guest, 'sticky')).toHaveCount(0);
+    const count = writes.length;
+    await stage.canvas.press('Control+d');
+    await expect(guest.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
+    await expect.poll(() => writes.length).toBe(count);
+    expect(await objects('sticky')).toHaveLength(1);
+  });
+});
+
+test('images come from a file and stay within the limits; tools closed by the member disappear', async ({ browser }) => {
+  await visit(browser, {}, async ({ board, guest, objects, panel, writes }) => {
+    // L’écoute reste ouverte d’un choix à l’autre : installée juste avant le clic, Firefox peut l’appliquer après lui.
+    const choosers = [];
+    guest.on('filechooser', chooser => choosers.push(chooser));
+    await visitorTool(guest, 'images').click();
+    const choose = async files => {
+      const seen = choosers.length;
+      await panel.getByRole('button', { name: /^Importer une image/u }).click();
+      await expect.poll(() => choosers.length).toBe(seen + 1);
+      await choosers.at(-1).setFiles(files);
+    };
+    await choose([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('texte') }]);
+    await expect(guest.getByRole('alert')).toContainText('images PNG, JPEG, GIF, WebP ou AVIF');
+    expect(writes).toEqual([]);
+    if (!await panel.isVisible()) await visitorTool(guest, 'images').click();
+    await choose([{ name: 'plan.png', mimeType: 'image/png', buffer: pixel }]);
+    await expect.poll(() => objects('image')).toMatchObject([{ url: expect.stringMatching(/^data:image\/(?:png|webp);base64,/u) }]);
+
+    const { draftScope } = await board.scene();
+    const closed = await board.owner.request.patch(`${board.boardPath}/workshop/tools?shapeTools=1`, { headers: board.headers,
+      data: { active: true, images: false, drawing: false, shapes: false, expectedVersion: 0, draftScope } });
+    expect(closed.status(), await closed.text()).toBe(200);
+    for (const tool of ['images', 'draw', 'shapes', 'icons', 'mind-map']) await expect(visitorTool(guest, tool), tool).toHaveCount(0);
+    await expect(visitorTool(guest, 'sticky')).toBeEnabled();
+  });
+});
+
+test('content copied from another application asks how to arrive, and a copied object keeps its place and style', async ({ browser }) => {
+  const note = { id: newId(), type: 'sticky', text: 'Original', x: -460, y: -300, w: 160, h: 160, color: '#bde9e1' };
+  await visit(browser, { objects: [note] }, async ({ guest, objects, stage, writes }) => {
+    await stage.click(300, 300);
+    await pasteExternal(guest, 'Une idée collée');
+    await expect.poll(() => objects('text')).toMatchObject([{ text: 'Une idée collée' }]);
+    await guest.keyboard.press('Escape');
+    await guest.keyboard.press('Escape');
+    await stage.canvas.focus();
+    await pasteExternal(guest, 'Un\nDeux\nTrois');
+    const options = guest.getByRole('dialog', { name: 'Options de collage', exact: true });
+    await expect(button(options, 'Coller en un paragraphe')).toBeVisible();
+    await button(options, 'Coller en post-it').click();
+    await expect(options).toHaveCount(0);
+    await expect.poll(async () => (await objects('sticky')).map(({ text }) => text).sort()).toEqual(['Deux', 'Original', 'Trois', 'Un']);
+    await expect.poll(() => writes.at(-1)?.operations).toHaveLength(3);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(1);
+
+    await guest.keyboard.press('Escape');
+    await stage.click(-380, -220);
+    await guest.keyboard.press('Control+d');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(2);
+    expect((await objects('sticky')).find(({ id }) => id !== note.id)).toMatchObject({ text: 'Original', w: 160, h: 160, color: '#bde9e1' });
+  });
+});
+
+const sticky = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
+
+test('a new area adopts the notes it covers, and undoing it leaves them where they were', async ({ browser }) => {
+  const [covered, apart] = [sticky('Au centre', -80, -80), sticky('Plus loin', 400, -80)];
+  await visit(browser, { objects: [covered, apart] }, async ({ guest, writes, objects, panel, stage }) => {
+    const parents = async () => (await objects('sticky')).map(({ id, frameParentId }) => [id, frameParentId ?? null]).sort();
+    await visitorTool(guest, 'tables').click();
+    await button(panel, 'Zone libre').click();
+    await expect.poll(async () => (await objects('frame')).length).toBe(1);
+    const [area] = await objects('frame');
+    expect(await parents()).toEqual([[covered.id, area.id], [apart.id, null]].sort());
+    await expect.poll(() => writes.length).toBe(1);
+    await guest.keyboard.press('Escape');
+    // Déplacer la zone emporte ce qu’elle a adopté, et rien d’autre.
+    await stage.drag([-200, 120], [-200, 180]);
+    await expect.poll(async () => (await objects('sticky')).find(({ id }) => id === covered.id).y).toBe(-20);
+    expect((await objects('sticky')).find(({ id }) => id === apart.id).y).toBe(-80);
+    await stage.canvas.press('Control+z');
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects('frame')).length).toBe(0);
+    expect((await objects('sticky')).map(({ id, x, y, frameParentId }) => [id, x, y, frameParentId ?? null]).sort())
+      .toEqual([covered, apart].map(({ id, x, y }) => [id, x, y, null]).sort());
+  });
+});
+
+test('a note keeps the size the guest gave the last one, by the handles or from the bar, one saved step each', async ({ browser }) => {
+  const first = sticky('Modèle', -300, -80);
+  await visit(browser, { objects: [first] }, async ({ guest, writes, objects, panel, stage }) => {
+    const model = async () => (await objects()).find(({ id }) => id === first.id);
+    await stage.click(-220, 0);
+    // Les poignées s’attrapent un peu au-delà du bord : à l’est seule la largeur change, au nord-ouest le coin suit.
+    // La page ne retient une taille qu’une fois le geste accepté : chaque réponse est attendue avant la suite.
+    for (const [from, to, saved] of [[[-136, 0], [-96, 0], { x: -300, y: -80, w: 200, h: 160 }], [[-304, -84], [-344, -124], { x: -340, y: -120, w: 240, h: 200 }]]) {
+      const answered = guest.waitForResponse(response => response.url().endsWith(visitorNotesPath));
+      await stage.drag(from, to);
+      await expect.poll(model).toMatchObject(saved);
+      await (await answered).finished();
+    }
+    await expect.poll(() => writes.length).toBe(2);
+    await stage.dblclick(300, 200);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects()).find(({ id }) => id !== first.id)).toMatchObject({ w: 240, h: 200, x: 180, y: 100 });
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await objects()).length).toBe(1);
+
+    await guest.keyboard.press('Escape');
+    await stage.click(-220, 0);
+    await button(guest, 'Redimensionner').click();
+    const sizes = guest.getByRole('menu', { name: 'Redimensionner', exact: true });
+    await sizes.getByText('Grand', { exact: true }).click();
+    // La taille garde le format : ce post-it plus large que haut reste un rectangle.
+    await expect.poll(model).toMatchObject({ x: -340, y: -120, w: 400, h: 240, color: '#fff1a5' });
+    await button(guest, 'Redimensionner').click();
+    const count = writes.length;
+    // Choisir la taille déjà en place n’écrit rien.
+    await sizes.getByText('Grand', { exact: true }).click();
+    await visitorTool(guest, 'sticky').click();
+    await button(panel, 'Post-it Bleu').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects()).find(({ id }) => id !== first.id)).toMatchObject({ w: 400, h: 240, color: '#cbdcfa' });
+    await expect.poll(() => writes.length).toBe(count + 1);
+    await guest.keyboard.press('Escape');
+    await guest.keyboard.press('Control+z');
+    await guest.keyboard.press('Control+z');
+    await expect.poll(model).toMatchObject({ w: 240, h: 200 });
+  });
+});
+
+for (const locked of [false, true]) test(locked ? 'a locked grid refuses the note and says why' : 'a note dropped on a grid lies on top without entering its layout', async ({ browser }) => {
+  const grid = { id: newId(), type: 'frame', text: 'Tri', x: -360, y: -100, w: 720, h: 200, ...(locked && { locked }) };
+  const inside = sticky('Rangée', -340, -80, { frameParentId: grid.id });
+  await visit(browser, { objects: [grid, inside], gridAreas: [{ objectId: grid.id, noteIds: [inside.id] }] }, async ({ guest, writes, objects, panel, stage }) => {
+    const layout = async () => (await objects()).filter(({ id }) => id === grid.id || id === inside.id);
+    const added = async () => (await objects()).find(({ id }) => id !== grid.id && id !== inside.id);
+    const before = await layout();
+    await visitorTool(guest, 'sticky').click();
+    await button(panel, 'Post-it Bleu').click();
+    if (locked) {
+      const refusal = guest.getByText('Cette zone en grille est verrouillée.', { exact: true });
+      await expect(refusal).toBeVisible();
+      await expect(button(panel, 'Post-it Bleu')).toBeVisible();
+      await expect(refusal).toHaveCount(0);
+      await stage.dblclick(220, 40);
+      await expect(refusal).toBeVisible();
+      await expect(editor(guest)).toHaveCount(0);
+      expect(writes).toEqual([]);
+      expect(await added()).toBe(undefined);
+    } else {
+      await expect(editor(guest)).toBeFocused();
+      await guest.keyboard.press('Escape');
+      await expect.poll(added).toMatchObject({ color: '#cbdcfa', w: 160, h: 160, x: -80, y: -80 });
+      await guest.keyboard.press('Escape');
+      await stage.drag([0, 0], [160, 10]);
+      await expect.poll(added).toMatchObject({ x: 80, y: -70 });
+      expect((await added()).frameParentId ?? null).toBeNull();
+    }
+    expect(await layout()).toEqual(before);
+  });
+});
+
+test('two objects can be linked without a pointer, and Escape drops a link being drawn', async ({ browser }) => {
+  const [from, first, second] = [sticky('Préparer', -300, -80), sticky('Valider', 140, -200), sticky('Valider', 140, 60)];
+  await visit(browser, { objects: [from, first, second] }, async ({ guest, writes, objects, stage }) => {
+    await stage.click(-220, 0);
+    await guest.keyboard.press('Shift+F10');
+    const menu = guest.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await menu.getByRole('menuitem', { name: 'Relier à un autre objet', exact: true }).press('Enter');
+    const dialog = guest.getByRole('dialog', { name: 'Relier à un autre objet', exact: true });
+    const target = dialog.getByRole('combobox', { name: 'Arrivée', exact: true });
+    await expect(target).toBeFocused();
+    await expect(dialog.getByText('Départ : Préparer · Post-it', { exact: true })).toBeVisible();
+    // Deux objets de même nom se distinguent, et le départ n’est pas proposé à l’arrivée.
+    await expect(target.getByRole('option')).toHaveText(['Choisir un objet', 'Valider · Post-it (1)', 'Valider · Post-it (2)']);
+    await expect(button(dialog, 'Relier')).toBeDisabled();
+    await target.selectOption(second.id);
+    await button(dialog, 'Relier').press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: second.id, lineAnchors: 'outline' }]);
+    await expectBoardFocused(guest);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(() => objects('connector')).toEqual([]);
+
+    const count = writes.length;
+    await guest.keyboard.press('Escape');
+    await stage.canvas.press('l');
+    await stage.grab([-220, 0], [220, -120]);
+    await guest.keyboard.press('Escape');
+    await guest.mouse.up();
+    await stage.canvas.press('l');
+    await stage.drag([-220, 0], [220, -120]);
+    await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: first.id }]);
+    await expect.poll(() => writes.length).toBe(count + 1);
+  });
+});
+
+test('between two chosen objects, the middle line sets the gap and the rest drags those the guest may move', async ({ browser }) => {
+  const [free, held] = [sticky('Libre', -300, -80), sticky('Retenu', 140, -80)];
+  await visit(browser, { objects: [free, held] }, async ({ board, guest, writes, objects, stage }) => {
+    const places = async () => (await objects()).map(({ id, x, y }) => [id === free.id ? 'libre' : 'retenu', x, y]).sort();
+    async function chooseBoth(x, y) {
+      await stage.click(x - 220, y);
+      await guest.keyboard.down('Shift');
+      await stage.click(x + 220, y);
+      await guest.keyboard.up('Shift');
+    }
+    const member = await board.member();
+    await chooseBoth(0, 0);
+    await stage.drag([-90, -60], [-60, -20]);
+    await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
+    await expect.poll(() => writes.length).toBe(1);
+    // Au milieu, le trait règle l’écart : seul l’objet de droite recule, en une commande qui s’annule d’un coup.
+    await stage.drag([30, 40], [60, 40]);
+    await expect.poll(async () => (await places())[1][1]).toBeGreaterThan(200);
+    expect(await places()).toEqual([['libre', -270, -40], ['retenu', expect.any(Number), -40]]);
+    await expect.poll(() => writes.length).toBe(2);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
+
+    // Le verrou est connu de la page quand la barre du post-it disparaît.
+    await stage.canvas.press('Escape');
+    await stage.click(250, 40);
+    await expect(button(guest, 'Couleur du post-it')).toBeVisible();
+    await member.write(held.id, { locked: true });
+    await expect(button(guest, 'Couleur du post-it')).toHaveCount(0);
+    await stage.canvas.press('Escape');
+    await chooseBoth(30, 40);
+    await stage.drag([-60, -20], [-90, -60]);
+    await expect.poll(places).toEqual([['libre', -300, -80], ['retenu', 170, -40]]);
+    await expect.poll(() => writes.at(-1)?.operations).toMatchObject([{ kind: 'update', objectId: free.id }]);
+    await expect.poll(() => writes.at(-1)?.operations).toHaveLength(1);
+  });
+});
+
+test('a shape takes a fill and an outline apart, and undoing leaves no trace of them', async ({ browser }) => {
+  const shape = { id: newId(), type: 'rect', x: -90, y: -53, w: 180, h: 106, color: '#8065e9' };
+  await visit(browser, { objects: [shape] }, async ({ board, guest, writes, objects, stage }) => {
+    const current = async () => (await objects())[0];
+    const pick = async (name, color) => {
+      await button(guest, name).click();
+      const colors = guest.getByRole('group', { name, exact: true });
+      await button(colors, 'Couleur personnalisée').click();
+      await colors.getByRole('textbox').fill(color);
+      await colors.getByRole('textbox').press('Enter');
+      await expect(colors).toHaveCount(0);
+    };
+    await stage.click(0, 0);
+    await pick('Couleur de remplissage', '#bde4ae');
+    await expect.poll(current).toMatchObject({ fill: '#bde4ae' });
+    expect(await current()).not.toHaveProperty('stroke');
+    await pick('Couleur du contour', '#2468ac');
+    await expect.poll(current).toMatchObject({ fill: '#bde4ae', stroke: '#2468ac' });
+    await expect.poll(() => stage.painted(-60, 30)).toBe('#bde4ae');
+    await expect.poll(() => writes.map(({ operations }) => Object.keys(operations[0].patch))).toEqual([['fill'], ['stroke']]);
+
+    // Un membre déplace la forme : annuler rend la couleur précédente sans défaire son geste.
+    const member = await board.member();
+    await member.write(shape.id, { x: -40, y: -20 });
+    await guest.keyboard.press('Control+z');
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await current()).fill).toBe(undefined);
+    expect(await current()).toEqual({ ...shape, x: -40, y: -20 });
+    await guest.keyboard.press('Control+Shift+z');
+    await expect.poll(current).toEqual({ ...shape, x: -40, y: -20, fill: '#bde4ae' });
+  });
+});
+
+test('the note panel offers more colours and a round format, and a double click still gives a square note', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, panel, stage }) => {
+    await visitorTool(guest, 'sticky').click();
+    await button(panel, 'Rond').click();
+    await expect(button(panel, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+    const more = button(panel, 'Plus de couleurs');
+    await more.click();
+    await expect(button(panel, 'Post-it Menthe')).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(button(panel, 'Post-it Menthe')).toHaveCount(0);
+    await more.click();
+    await button(panel, 'Post-it Framboise').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => objects('sticky')).toMatchObject([{ shape: 'ellipse', w: 160, h: 160, color: '#efa9c4' }]);
+    await stage.dblclick(400, 200);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('sticky')).map(({ shape = 'carré' }) => shape).sort()).toEqual(['carré', 'ellipse']);
+    await visitorTool(guest, 'sticky').click();
+    await expect(button(panel, 'Carré')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+test('in a very small window every colour of a note stays within reach of the keyboard', async ({ browser }) => {
+  await visit(browser, { objects: [sticky('Idée', -80, -80)], context: { viewport: { width: 414, height: 320 } } }, async ({ guest, stage, objects }) => {
+    await stage.click(0, 0);
+    await button(guest, 'Couleur du post-it').press('Enter');
+    const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
+    const swatches = palette.getByRole('button');
+    await expect(palette.locator(':focus')).toHaveCount(1);
+    for (const swatch of await swatches.all()) {
+      await swatch.focus();
+      await expect.poll(() => swatch.evaluate(element => {
+        const [inner, outer] = [element, element.closest('[role="group"][aria-label="Couleur du post-it"]')].map(one => one.getBoundingClientRect());
+        return inner.top >= Math.max(0, outer.top) && inner.bottom <= Math.min(innerHeight, outer.bottom) && inner.left >= Math.max(0, outer.left) && inner.right <= Math.min(innerWidth, outer.right);
+      }), await swatch.getAttribute('aria-label')).toBe(true);
+    }
+    await button(palette, 'Appliquer la couleur Menthe').press('Enter');
+    await expect.poll(async () => (await objects('sticky'))[0].fill).toBe('#bde9e1');
+    await expect(button(guest, 'Couleur du post-it')).toBeFocused();
+  });
+});
+
+test('typing on a selected note writes in it, while a note with a link leaves the key to the board', async ({ browser }) => {
+  const [open, linked] = [sticky('Une ', -300, -80), sticky('Voir la page', 60, -80)];
+  await visit(browser, { objects: [open, linked] }, async ({ board, guest, objects, panel, stage, writes }) => {
+    const words = async id => (await objects()).find(object => object.id === id).text;
+    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 4, link: 'https://interne.example.test/' }] } });
+    await stage.click(-220, 0);
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    // « n » est aussi le raccourci du post-it.
+    await guest.keyboard.type('nouvelle idée');
+    await expect(editor(guest)).toHaveValue('Une nouvelle idée');
+    await expect(panel).toHaveCount(0);
+    await guest.keyboard.press('Escape');
+    await expect.poll(() => words(open.id)).toBe('Une nouvelle idée');
+    await expect.poll(() => writes.length).toBe(1);
+    await button(guest, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(() => words(open.id)).toBe('Une ');
+
+    const count = writes.length;
+    await stage.click(140, 0);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await expect(guest.getByTestId('canvas-typing-field')).toHaveCount(0);
+    await guest.keyboard.press('n');
+    await expect(button(panel, 'Post-it Bleu')).toBeVisible();
+    await expect(editor(guest)).toHaveCount(0);
+    expect(await words(linked.id)).toBe(linked.text);
+    await expect.poll(() => writes.length).toBe(count);
+  });
+});
+
+test('a tool dragged from the bar drops its last choice where the guest lets go', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects, panel, stage, writes }) => {
+    const preview = guest.getByTestId('placement-preview');
+    async function pull(tool, x, y) {
+      const box = await visitorTool(guest, tool).boundingBox();
+      const target = stage.at(x, y);
+      await guest.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await guest.mouse.down();
+      await guest.mouse.move(target.x, target.y, { steps: 5 });
+      await expect(preview).toBeVisible();
+    }
+    const middle = ({ x, y, w, h }) => [Math.round(x + w / 2), Math.round(y + h / 2)];
+    await pull('sticky', -300, -120);
+    await expect.poll(() => writes.length).toBe(0);
+    await guest.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.type('Posé');
+    await guest.keyboard.press('Escape');
+    await expect.poll(async () => (await objects('sticky')).map(note => [note.text, ...middle(note)])).toEqual([['Posé', -300, -120]]);
+
+    await visitorTool(guest, 'shapes').click();
+    await button(panel, 'Losange').click();
+    await expect.poll(async () => (await objects('rect')).map(({ shape }) => shape)).toEqual(['diamond']);
+    await guest.keyboard.press('Escape');
+    await pull('shapes', 260, 160);
+    await guest.mouse.up();
+    await expect.poll(async () => (await objects('rect')).map(({ shape }) => shape)).toEqual(['diamond', 'diamond']);
+    expect(middle((await objects('rect')).at(-1))).toEqual([260, 160]);
+    await guest.keyboard.press('Escape');
+
+    // Relâché hors du tableau, l’outil ne pose rien.
+    const count = writes.length;
+    const box = await visitorTool(guest, 'text').boundingBox();
+    await guest.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await guest.mouse.down();
+    await guest.mouse.move(box.x + 4, box.y + 60, { steps: 4 });
+    await guest.mouse.up();
+    await expect(editor(guest)).toHaveCount(0);
+    await expect.poll(() => writes.length).toBe(count);
+  });
+});
+
+test('« Coller ici » reads the clipboard of the device, and falls back on what was copied during the visit', async ({ browser }) => {
+  const note = sticky('Modèle', -300, -80);
+  await visit(browser, { objects: [note] }, async ({ guest, objects, stage }) => {
+    // Chaque moteur demande son accord à sa façon : le parcours fournit lui-même la réponse du presse-papiers.
+    const clipboard = content => guest.evaluate(entries => {
+      const items = entries && [{ types: Object.keys(entries), getType: async type => new Blob([entries[type]], { type }) }];
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        read: async () => { if (!items) throw new DOMException('Refusé', 'NotAllowedError'); return items; }, writeText: async () => {} } });
+    }, content);
+    const paste = async (x, y) => {
+      await stage.click(x, y, { button: 'right' });
+      await guest.getByRole('menuitem', { name: 'Coller ici', exact: true }).click();
+    };
+    await clipboard({ 'text/plain': 'Venu d’ailleurs' });
+    await paste(200, 160);
+    await expect.poll(async () => (await objects('text')).map(({ text }) => text)).toEqual(['Venu d’ailleurs']);
+
+    await clipboard(null);
+    await stage.click(420, -260);
+    await paste(200, -200);
+    await expect(guest.getByText('Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.')).toBeVisible();
+    await stage.click(-220, 0, { button: 'right' });
+    await guest.getByRole('menuitem', { name: 'Copier', exact: true }).click();
+    await paste(200, -200);
+    await expect.poll(async () => (await objects('sticky')).map(({ text }) => text)).toEqual(['Modèle', 'Modèle']);
+  });
+});
+
+test('a click in the text of a selected object places the caret, except in a text with a link; + and - zoom', async ({ browser }) => {
+  const label = (text, y) => ({ id: newId(), type: 'text', x: -300, y, w: 600, h: 60, text, fontSize: 32, textAlign: 'left', color: 'transparent' });
+  const [open, linked] = [label('Ouvrir la porte', -160), label('Ouvrir le guide', 60)];
+  await visit(browser, { objects: [open, linked] }, async ({ board, guest, objects, stage }) => {
+    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 6, link: 'https://interne.example.test/' }] } });
+    const zoom = guest.locator('.zoom-percent');
+    const again = async (x, y) => {
+      await stage.click(x, y);
+      await expect(guest.locator('.object-bar')).toBeVisible();
+      await expect(editor(guest)).toHaveCount(0);
+      await guest.keyboard.press('+');
+      await expect(zoom).not.toHaveText('100%');
+      await guest.keyboard.press('-');
+      await expect(zoom).toHaveText('100%');
+      await stage.click(x, y);
+    };
+    await again(-296, -140);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.type('Bien ');
+    await guest.keyboard.press('Escape');
+    const words = async id => (await objects()).find(object => object.id === id).text;
+    await expect.poll(() => words(open.id)).toBe('Bien Ouvrir la porte');
+
+    await guest.keyboard.press('Escape');
+    await again(-296, 80);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await expect(editor(guest)).toHaveCount(0);
+    expect(await words(linked.id)).toBe(linked.text);
+  });
+});

@@ -42,7 +42,8 @@ test('seules les lettres des gestes maintenus peuvent redevenir un geste', () =>
 });
 
 /** Frappe gardée après ces touches, l’une après l’autre. */
-const ahead = (...keys) => keys.reduce((text, key) => typedAhead(text, typeof key === 'string' ? press(key) : key, false), undefined);
+const typed = (keys, requested) => keys.reduce((text, key) => typedAhead(text, typeof key === 'string' ? press(key) : key, requested, false), undefined);
+const ahead = (...keys) => typed(keys, false);
 
 test('la frappe gardée commence par un caractère écrit, puis prend aussi l’espace et les signes du zoom', () => {
   assert.equal(ahead('n', 'o', ' ', '+', 'É'), 'no +É');
@@ -53,15 +54,32 @@ test('la frappe gardée commence par un caractère écrit, puis prend aussi l’
   assert.equal(ahead('a', 'b', '😀', 'Backspace', 'Backspace'), 'a');
 });
 
+test('après Tab, l’espace et les signes du zoom commencent aussi le texte de la note suivante', () => {
+  assert.equal(typed(['-', '1', '0'], true), '-10');
+  assert.equal(typed(['+', ' ', 'a'], true), '+ a');
+  assert.equal(typed([' ', ' ', 'a'], true), '  a');
+  assert.equal(typed(['a', 'Backspace', '-', 'b'], true), '-b');
+  // Ctrl et « - » restent au navigateur ; une touche sans caractère ne commence rien.
+  for (const key of [press('-', { ctrlKey: true }), 'Enter', 'Tab', 'Escape', 'Backspace', 'ArrowLeft', 'F5']) assert.equal(typed([key], true), undefined);
+});
+
 test('Tab et Échap restent des touches à rejouer, Annuler efface tout, une autre commande n’est pas prise', () => {
   assert.equal(ahead('a', 'Tab', 'b', 'Escape'), 'a\tb\x1b');
   assert.equal(ahead('a', 'Tab', 'Tab', 'Backspace', 'Escape'), 'a\t');
   assert.equal(ahead('a', 'b', press('z', { ctrlKey: true })), '');
   assert.equal(ahead('a', press('z', { ctrlKey: true }), 'Escape'), undefined);
   assert.equal(ahead('a', press('c', { ctrlKey: true })), undefined);
-  // « ^ » n’est pas une lettre, et Maj+Tab quitte le champ au lieu d’ajouter une note.
+  // « ^ » n’est pas une lettre.
   assert.equal(ahead('a', press('Dead', { code: 'BracketLeft' })), undefined);
-  assert.equal(ahead('a', press('Tab', { shiftKey: true })), undefined);
+});
+
+test('Maj+Tab quitte le champ si rien n’est tapé ; sinon il est rejoué, autant de fois que pressé', () => {
+  const back = press('Tab', { shiftKey: true });
+  assert.equal(ahead(back), undefined);
+  assert.equal(typed([back], true), undefined);
+  assert.equal(ahead('a', 'Tab', 'b', back, back, 'c'), 'a\tb\v\vc');
+  // Le texte est refermé : il n’y a plus de niveau à changer.
+  assert.equal(ahead('a', 'Escape', back), 'a\x1b');
 });
 
 test('parcourir les objets au clavier se reconnaît à Tab, ou à Alt avec une flèche, Début, Fin ou H', () => {

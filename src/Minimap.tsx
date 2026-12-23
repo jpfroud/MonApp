@@ -42,7 +42,8 @@ function pointAt(event: PointerEvent<HTMLDivElement>, canvas: HTMLCanvasElement)
 
 type MinimapProps = {
   objects: BoardObject[];
-  /** Contenu des copies liées ; il peut changer sans que les objets changent. */
+  /** Ce qui se pose par-dessus le canevas et le contenu des copies liées peuvent changer sans que les objets changent. */
+  layers?: BoardObject[];
   copies?: ReadonlyMap<string, object>;
   /** Les objets tels qu’ils se voient, sans ceux que la vue ne peut pas atteindre. Lu au moment de dessiner. */
   shown: () => BoardObject[];
@@ -54,7 +55,7 @@ type MinimapProps = {
   onNavigate: (point: Point) => void;
 };
 
-export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ objects, copies, shown, background = defaultBoardBackground, limits, closed, onNavigate }, ref) {
+export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ objects, layers, copies, shown, background = defaultBoardBackground, limits, closed, onNavigate }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<MinimapViewport | null>(null);
   const picture = useRef<Picture | null>(null);
@@ -159,7 +160,7 @@ export default forwardRef<MinimapHandle, MinimapProps>(function Minimap({ object
     if (!picture.current) return;
     refresh.current.stale = true;
     scheduleRender();
-  }, [background, closed, copies, limits, objects]);
+  }, [background, closed, copies, layers, limits, objects]);
   useEffect(() => () => window.clearTimeout(refresh.current.timer), []);
 
   useEffect(() => {

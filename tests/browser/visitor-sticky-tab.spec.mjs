@@ -1,74 +1,36 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:https';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
-import { makeVisitorApp } from './visitor-app.mjs';
+import { enterVisit, visitorBoard, visitorCertificates, visitorNotesPath, visitorTool } from './visitor-board.mjs';
 
-const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
-const notesPath = '/api/visitors/notes';
-const button = (page, name) => page.getByRole('button', { name, exact: true });
-const writtenText = command => command.kind === 'rich-text' ? command.text : command.patch?.text;
+/** Textes écrits par une commande : la création d’une note vide compte pour un texte vide. */
+const writtenTexts = writes => writes.flatMap(({ operations }) => operations.map(({ kind, object, patch, text }) => kind === 'create' ? object.text ?? ''
+  : kind === 'update' ? patch.text : text));
 test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
+test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
 
 async function visit(browser, run, { text = 'Départ', list, paper, obstacle = false, lockedGrid = false } = {}) {
-  test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
-  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
-  const db = await temporaryDatabase();
-  const contexts = [];
-  let app;
-  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  const source = { id: randomUUID(), type: 'sticky', text, x: -320, y: -80, w: 160, h: 160, color: '#f5c8d3', ...paper };
+  const objects = [source];
+  const blocker = { id: randomUUID(), type: 'rect', x: -90, y: -88, w: 130, h: 160 };
+  if (obstacle) objects.push(blocker);
+  const gridAreas = [];
+  if (lockedGrid) {
+    const id = randomUUID();
+    objects.push({ id, type: 'frame', text: 'Grille protégée', x: -145, y: -70, w: 420, h: 80, locked: true });
+    gridAreas.push({ objectId: id, noteIds: [] });
+  }
+  const textFormats = list ? [{ objectId: source.id, format: { version: 1, label: { basis: text, runs: [], list } } }] : [];
+  const board = await visitorBoard(browser, { objects, textFormats, gridAreas, viewport: { width: 1280, height: 840 } });
   try {
-    tls.listen(0, '127.0.0.1');
-    await once(tls, 'listening');
-    const baseURL = 'https://127.0.0.1:' + tls.address().port;
-    app = makeVisitorApp(baseURL, db.path);
-    tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
-    for (let i = 0; i < 2; i++) contexts.push(await browser.newContext({ baseURL, ignoreHTTPSErrors: true,
-      serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1280, height: 840 } }));
-    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
-    await registerByApi(owner, 'Lou Saisie en visite');
-    const { user } = await (await owner.request.get('/api/auth/me')).json();
-    const headers = { 'X-MonApp-Account': user.id, Origin: baseURL };
-    const source = { id: randomUUID(), type: 'sticky', text, x: -320, y: -80, w: 160, h: 160, color: '#f5c8d3', ...paper };
-    const objects = [source];
-    const blocker = { id: randomUUID(), type: 'rect', x: -90, y: -88, w: 130, h: 160 };
-    if (obstacle) objects.push(blocker);
-    const gridAreas = [];
-    if (lockedGrid) {
-      const id = randomUUID();
-      objects.push({ id, type: 'frame', text: 'Grille protégée', x: -145, y: -70, w: 420, h: 80, locked: true });
-      gridAreas.push({ objectId: id, noteIds: [] });
-    }
-    const textFormats = list ? [{ objectId: source.id, format: { version: 1, label: { basis: text, runs: [], list } } }] : [];
-    const imported = await owner.request.post('/api/boards/import', { headers, data: {
-      format: 'canevif-board', version: 3, name: 'Saisie en visite', scene: { objects, textFormats, gridAreas },
-    } });
-    expect(imported.status(), await imported.text()).toBe(201);
-    const { board } = await imported.json();
-    const path = '/api/boards/' + board.id;
-    const view = await owner.request.put(path + '/start-view', { headers, data: { x: 0, y: 0, zoom: 1 } });
-    expect(view.status()).toBe(200);
-    const issued = await owner.request.post(path + '/visitor-link', { headers, data: { role: 'contribute', durationHours: 1 } });
-    expect(issued.status()).toBe(201);
-    const { token, link } = await issued.json();
-    const revoke = () => owner.request.delete(path + '/visitor-link/' + link.id, { headers });
     async function scene() {
-      const reply = await owner.request.get(path, { headers });
-      expect(reply.status()).toBe(200);
-      const { revision, objects } = await reply.json();
+      const { revision, objects } = await board.scene();
       return { revision, objects: objects.sort((a, b) => a.x - b.x) };
     }
-    const writes = [];
-    guest.on('request', request => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === notesPath) writes.push(request.postDataJSON());
-    });
-    await guest.goto('/visiteur#visiteur=' + token + '&contribution=1');
-    await button(guest, 'Ouvrir pour contribuer').click();
-    await expect(button(guest, 'Post-it')).toBeEnabled();
+    const { address, id } = await board.link();
+    const guest = await board.open({ serviceWorkers: 'block' });
+    const writes = board.watchWrites(guest);
+    await enterVisit(guest, address);
+    await expect(visitorTool(guest, 'sticky')).toBeEnabled();
     expect((await (await guest.request.get('/api/auth/me')).json()).user).toBeNull();
     const canvas = guest.getByTestId('board-canvas');
     const box = await canvas.boundingBox();
@@ -76,23 +38,19 @@ async function visit(browser, run, { text = 'Départ', list, paper, obstacle = f
     const field = guest.getByTestId('canvas-text-editor');
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(source.text);
-    await run({ guest, field, source, scene, writes, revoke, blocker });
-  } finally {
-    await Promise.all(contexts.map(context => context.close()));
-    tls.closeAllConnections();
-    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
-    await db.close();
-  }
+    await run({ guest, field, source, scene, writes, revoke: () => board.revoke(id), blocker });
+  } finally { await board.close(); }
 }
 
-test('a guest chains three distinct sticky notes with Tab and the accessible next action', async ({ browser }) => {
+test('a guest chains three distinct sticky notes with Tab, as the field announces', async ({ browser }) => {
   await visit(browser, async ({ guest, field, source, scene, writes }) => {
+    await expect(field).toHaveAccessibleDescription(/Tab enregistre le post-it et ouvre le suivant/u);
     await field.fill('Première idée');
     await field.press('Tab');
     await expect(field).toHaveValue('');
     await expect(field).toBeFocused();
     await guest.keyboard.insertText('Deuxième idée');
-    await button(guest, 'Enregistrer et ajouter le suivant').click();
+    await field.press('Tab');
     await expect(field).toHaveValue('');
     await expect(field).toBeFocused();
     await guest.keyboard.insertText('Troisième idée');
@@ -107,8 +65,7 @@ test('a guest chains three distinct sticky notes with Tab and the accessible nex
       expect(note).toMatchObject({ type: 'sticky', w: source.w, h: source.h, color: source.color, y: source.y });
       if (index) expect(note.x).toBeGreaterThanOrEqual(objects[index - 1].x + source.w);
     }
-    expect(writes.map(command => command.kind === 'create' ? command.object.text ?? '' : writtenText(command)))
-      .toEqual(['Première idée', '', 'Deuxième idée', '', 'Troisième idée']);
+    expect(writtenTexts(writes)).toEqual(['Première idée', '', 'Deuxième idée', '', 'Troisième idée']);
   });
 });
 
@@ -133,19 +90,35 @@ test('Tab at the end of a guest list indents the last item instead of adding a n
     await field.press('Tab');
     await expect(field).toBeFocused();
     await expect(field).toHaveValue(source.text);
-    await button(guest, 'Terminer').click();
+    await field.press('Control+Enter');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     expect((await scene()).objects).toEqual(before.objects);
-    expect(writes).toMatchObject([{ kind: 'rich-text', objectId: source.id,
-      textFormat: { label: { list: [list[0], { ...list[1], depth: 2 }] } } }]);
+    await expect.poll(() => writes).toMatchObject([{ kind: 'edit', operations: [{ kind: 'text', objectId: source.id,
+      format: { label: { list: [list[0], { ...list[1], depth: 2 }] } } }] }]);
   }, { text: 'Alpha\nBêta', list });
+});
+
+test('Tab where a guest list cannot be indented further leaves the note open and adds none', async ({ browser }) => {
+  const list = [{ start: 0, kind: 'bullet', depth: 1 }];
+  await visit(browser, async ({ guest, field, source, scene, writes }) => {
+    const before = await scene();
+    await field.press('Control+End');
+    await field.press('Tab');
+    await guest.keyboard.type(' et suite');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Alpha et suite');
+    await field.press('Control+Enter');
+    await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
+    expect((await scene()).objects).toEqual([{ ...before.objects[0], text: 'Alpha et suite' }]);
+    await expect.poll(() => writes).toMatchObject([{ kind: 'edit', operations: [{ kind: 'text', objectId: source.id, format: { label: { list } } }] }]);
+  }, { text: 'Alpha', list });
 });
 
 test('revoking a guest link during the first save prevents a second note even after repeated Tab', async ({ browser }) => {
   await visit(browser, async ({ guest, field, scene, writes, revoke }) => {
     const before = await scene();
     let pending;
-    await guest.route('**' + notesPath, route => { pending = route; }, { times: 1 });
+    await guest.route('**' + visitorNotesPath, route => { pending = route; }, { times: 1 });
     await field.fill('Brouillon interrompu');
     await field.press('Tab');
     await expect.poll(() => Boolean(pending)).toBe(true);
@@ -153,7 +126,10 @@ test('revoking a guest link during the first save prevents a second note even af
     expect((await revoke()).status()).toBe(200);
     await pending.continue();
     await expect(guest.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
-    expect(writes.map(writtenText)).toEqual(['Brouillon interrompu']);
+    // La même commande peut être renvoyée faute de réponse ; aucune autre ne part, et le texte reste à copier.
+    expect(new Set(writes.map(({ id }) => id)).size).toBe(1);
+    expect(new Set(writtenTexts(writes))).toEqual(new Set(['Brouillon interrompu']));
+    await expect(guest.getByLabel('Texte non enregistré')).toHaveValue('Brouillon interrompu');
     expect(await scene()).toEqual(before);
   });
 });
@@ -168,22 +144,22 @@ test('the following note keeps nonstandard round paper and leaves room around an
     await expect.poll(async () => (await scene()).objects.length).toBe(3);
     const follower = (await scene()).objects.find(note => note.id !== source.id && note.id !== blocker.id);
     expect(follower).toMatchObject({ type: 'sticky', shape: 'ellipse', y: source.y, w: 216, h: 134,
-      color: source.fill, x: blocker.x + blocker.w + 24 });
+      color: source.color, fill: source.fill, x: blocker.x + blocker.w + 24 });
   }, { paper: { shape: 'ellipse', w: 216, h: 134, fill: '#dbefca' }, obstacle: true });
 });
 
 test('a refused rich text write keeps the guest draft without creating a follower', async ({ browser }) => {
   await visit(browser, async ({ guest, field, scene, writes }) => {
     const before = await scene();
-    await guest.route('**' + notesPath, route => route.fulfill({
-      status: 409, json: { code: 'visitor_note_changed' },
+    await guest.route('**' + visitorNotesPath, route => route.fulfill({
+      status: 409, json: { code: 'visitor_edit_changed' },
     }), { times: 1 });
     await field.fill('À copier avant de fermer');
     await field.press('End');
     await field.press('Tab');
     await expect(guest.getByText('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.').first()).toBeVisible();
     await expect(field).toHaveValue('À copier avant de fermer');
-    expect(writes.map(writtenText)).toEqual(['À copier avant de fermer']);
+    expect(writtenTexts(writes)).toEqual(['À copier avant de fermer']);
     expect(await scene()).toEqual(before);
   });
 });
@@ -199,6 +175,6 @@ test('a guest saves the source and cannot add the following note to a locked gri
     const saved = await scene();
     expect(saved.revision).toBe(before.revision + 1);
     expect(saved.objects).toEqual(before.objects.map(object => object.id === source.id ? { ...object, text: 'Texte confirmé' } : object));
-    expect(writes.map(writtenText)).toEqual(['Texte confirmé']);
+    expect(writtenTexts(writes)).toEqual(['Texte confirmé']);
   }, { lockedGrid: true });
 });

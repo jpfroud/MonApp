@@ -25,7 +25,7 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
   brush: BrushPreset;
   change: (preset: BrushPreset) => void;
   assisted?: { active: boolean; toggle: () => void };
-  history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; awaited: boolean };
+  history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; awaited?: boolean };
   done: () => void;
 }) {
   const widthId = useId();

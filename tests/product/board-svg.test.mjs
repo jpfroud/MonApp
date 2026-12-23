@@ -57,6 +57,14 @@ test('the SVG paints the dashed outline and respects a hidden zone title', async
   assert.doesNotMatch(await renderBoardSvg([{ ...styled, frameTitleHidden: true }]).text(), /Atelier/u);
 });
 
+test('a zone title saved on several lines is painted on one, like in its field', async () => {
+  for (const [text, shown] of [['\nNouveau', 'Nouveau'], ['Phase 1\n\nDécouvrir\n', 'Phase 1 Découvrir'], ['Nouveau', 'Nouveau']]) {
+    const svg = await renderBoardSvg([object('frame', 'zone', { text, w: 600, fontSize: 22 })]).text();
+    assert.match(svg, new RegExp(`>${shown}</tspan>`, 'u'), JSON.stringify(text));
+  }
+  assert.doesNotMatch(await renderBoardSvg([object('frame', 'zone', { text: '\n \n' })]).text(), /<tspan/u);
+});
+
 test('SVG bounds include the full scene and preserve an empty viewport', async () => {
   const blank = renderBoardSvg([]);
   assert.equal(blank.type, 'image/svg+xml');

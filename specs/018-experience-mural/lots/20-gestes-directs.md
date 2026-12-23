@@ -45,7 +45,7 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 - Une note, une forme, un texte, une carte ou un nœud, seul sélectionné : le premier caractère ouvre la saisie et s’écrit à la fin du texte, une seule fois. Même chose pour une forme juste posée.
 - `N`, `é`, `@`, `^` puis `e`, `¨` puis `i`, frappe rapide et saisie composée donnent le même texte que dans un champ ordinaire, sous Chromium, Firefox et WebKit.
 - Rien d’inscriptible sélectionné, plusieurs objets, objet verrouillé, copie liée, objet d’une autre personne en mode privé, lecture seule : rien ne s’écrit, les raccourcis d’une lettre gardent leur effet. Un texte resté ouvert, faute de réponse du serveur, ne bloque pas ces raccourcis.
-- Taper pendant que la note précédente s’enregistre, même sans pause : la frappe s’écrit dans l’objet choisi dès la réponse, entière et dans l’ordre. S’il n’est plus choisi, un message le dit. Deux exceptions figurent dans les limites : une espace en tête, et l’accent d’une touche morte.
+- Taper pendant que la note précédente s’enregistre, même sans pause : la frappe s’écrit dans l’objet choisi dès la réponse, entière et dans l’ordre. S’il n’est plus choisi, un message le dit. Deux exceptions figurent dans les limites : une espace ou un signe de zoom en tête sur un objet choisi, et l’accent d’une touche morte.
 - `Ctrl` et `Cmd` inchangés : copier, couper, coller, tout sélectionner, annuler, grouper. Flèches, `Suppr`, `Entrée`, `Échap`, `Espace` et `Tab` aussi.
 - `C`, `H`, `X`, `Z` **maintenus** gardent leur geste, même avec une note sélectionnée.
 - Une seule annulation efface toute la saisie ; l’objet revient à son texte d’avant.
@@ -59,7 +59,7 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 **5. Curseur là où l’on clique.** À la souris, le premier clic choisit l’objet. Le suivant, sur une ligne de texte, y place le curseur. Deux clics prennent le mot, trois tout le texte. Vaut pour une note, un texte, un rectangle ou une ellipse, même tournés. Glisser par le texte déplace toujours l’objet. Verrou, lecture seule, objet privé d’une autre personne : rien ne s’ouvre.
 
-**6. Tab.** Dans une note qui a du texte, Tab l’enregistre et ouvre la suivante, du même style, où que soit le curseur et même si un mot est choisi. Une note vide n’en ajoute pas. Une liste garde Tab pour ses niveaux. Échap puis Tab entre dans la barre de la note. Ce qui est tapé avant que la note suivante s’ouvre s’y écrit.
+**6. Tab.** Dans une note qui a du texte, Tab l’enregistre et ouvre la suivante, du même style, où que soit le curseur et même si un mot est choisi. Une note vide n’en ajoute pas. Dans une liste, Tab change le niveau ; quand c’est impossible (première puce, troisième niveau), il ne fait rien et la frappe continue au même endroit. Échap puis Tab entre dans la barre de la note. Ce qui est tapé avant que la note suivante s’ouvre s’y écrit.
 
 ## Plan court
 
@@ -88,10 +88,11 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 | Ctrl+F depuis un texte ou une cellule ouverts ouvre la recherche du tableau, et garde ce qui est écrit | Laisser la recherche du navigateur | Elle ne trouve rien sur un canevas, et davantage d’objets s’ouvrent maintenant dès la pose | `searchesFromBoardText` dans `src/typing/typed-keys.ts` |
 | Au doigt et au stylet, deux touchers ouvrent la saisie, un seul choisit | Ouvrir au deuxième toucher simple | Le clavier de l’écran ne doit pas surgir pendant qu’on déplace une note | `caretPress` dans `Canvas.tsx` |
 | Tab ajoute la note suivante depuis n’importe où dans le texte | Garder la fin du texte seulement | C’est le geste de l’aide, et le double-clic choisit maintenant un mot. Les specs 001 et 015 sont mises d’accord | Une condition dans l’éditeur de `Canvas.tsx` |
+| Dans une liste, Tab ne quitte jamais le texte ; Échap en sort. À la première puce d’un nœud de carte mentale, Tab ajoute toujours un enfant ; une cellule de tableau garde Tab pour ses boutons | Laisser Tab aller à la barre, ou à la note suivante | La suite de la frappe tombait sur un bouton ou dans une autre note. Demandé par l’audit, oublié à la première livraison | Une condition dans l’éditeur de `Canvas.tsx` |
 | Annuler, dans un texte ouvert où rien n’a changé, revient sur le geste d’avant : la zone, la note ou le tableau à peine posé disparaît | Laisser Annuler au champ, sans effet visible | Tracer une zone puis Ctrl+Z l’annulait avant ce lot : il fallait le garder | `editorChanged` dans `Canvas.tsx`, `undo` dans `TableCellLayer.tsx` |
 | Annuler après un gras, une liste ou un collage, sans rien avoir tapé, rend le texte tel qu’à l’ouverture. Un gras choisi pour la frappe à venir s’ôte d’abord | Revenir geste par geste | Le champ du navigateur ne connaît pas la mise en forme. Un historique complet dans le texte touche au lot 24 | `undoing` dans `Canvas.tsx` |
 | La frappe attend la fin de l’enregistrement précédent, puis s’écrit d’un bloc | La refuser par un message, ou ouvrir deux textes à la fois | Une note mise en forme n’est libérée qu’à la réponse du serveur. Avec 150 ms de réseau, « note » tapé après un clic se perdait entièrement | `keep` et `release` dans `src/typing/use-typing-field.ts` |
-| Échap, Tab et Entrée tapés pendant cette attente sont rejoués à leur place : la suite va dans la même note, la suivante ou une nouvelle branche | Les ignorer | On enchaîne sans regarder si le serveur a répondu | `replayedKeys` dans `src/typing/use-typing-field.ts` |
+| Échap, Tab, Maj+Tab et Entrée tapés pendant cette attente sont rejoués à leur place : la suite va dans la même note, la suivante ou une nouvelle branche. Quand Tab ou Maj+Tab n’ont rien à faire, la suite reste dans le texte ouvert | Les ignorer | On enchaîne sans regarder si le serveur a répondu | `replayedKeys` dans `src/typing/use-typing-field.ts` |
 | Un texte se ferme et le suivant s’ouvre dans le même affichage ; dans une grille, la frappe attend que la note soit confirmée | Laisser deux affichages successifs | En tapant sans pause pendant la réponse du serveur, le début se perdait le plus souvent, et dans une grille les lettres retournaient dans la note précédente | `openAtOnce` et les deux `flushSync` de fin d’enregistrement dans `Canvas.tsx` |
 | Une frappe toute effacée pendant l’attente garde la main sur Retour arrière ; l’objet choisi reste fermé | Rendre la touche au tableau | Un Retour arrière de trop aurait supprimé la note choisie, alors que rien ne se voit encore à l’écran | `keep` dans `src/typing/use-typing-field.ts` |
 | Une branche de carte mentale demandée par Tab n’est pas créée si l’on est parti ailleurs avant la réponse du serveur | La créer sans l’ouvrir | Elle prenait le curseur au champ de recherche, ou la frappe à l’objet choisi entre-temps | `addBranch` dans `Canvas.tsx` |
@@ -121,18 +122,19 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 - Une zone en grille est confirmée par le serveur. Une lettre tapée avant que son titre s’ouvre garde son effet de raccourci ; elle ne va plus à l’objet choisi avant.
 - Au téléphone, une note posée dans une zone en grille ou pendant un tour privé s’ouvre sans zoom. Dans une grille, ou si l’on touche « Post-it » pendant un enregistrement, le clavier peut demander un toucher de plus : à essayer sur un vrai téléphone.
 - Dans un texte où l’on a aussi tapé, Annuler reste celui du navigateur : il efface la frappe, pas le gras. C’était déjà le cas ; à voir avec le lot 24.
-- Une frappe commencée par une espace pendant un enregistrement perd cette espace : comme partout, seule une lettre commence une saisie.
-- Tableau visiteur : `+` et `-` n’y zooment pas encore, et la barre de la note se réduit au format du texte pendant la saisie. Ces deux points relèvent du lot 11.
+- Pendant la même attente, deux Tab de suite n’en font qu’un, et Retour arrière n’efface pas ce qui précède un Tab ou un Échap déjà tapé.
+- Autre objet choisi pendant un enregistrement : une espace, « + » ou « - » en tête de la frappe n’est pas gardé, car ces touches commandent la vue. Après Tab, elles s’écrivent, et « - » suivi d’une espace commence une liste.
 
 ## Reste à faire, hors de ce lot
 
 - **Texte visible des autres pendant la frappe.** Mural enregistre au fil de la frappe (notes de version, avril 2025 : « Text in table cells and widgets will now auto-save »). Ici, le texte part à la fin de la saisie. Cela touche l’historique, le mode privé et la charge à 120 personnes : lot à part, après le lot 24.
 - **Zoom centré sur la sélection** avec `+` et `-` : lot 29.
 - **Premier clic sur un tableau** : il choisit tout le tableau, pas une cellule (notes de version, décembre 2025) : lot 31.
+- **Au téléphone, lot 27** : une zone neuve est plus large que l’écran (560 px pour 390). Son titre reçoit la frappe, mais le début du nom est hors de la vue. Les commandes du haut font 40 px, celles du bas 44.
 
 ## Résultat
 
-Livré les 22 et 23 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Curseur, Tab et annulation : `5c22715e`. Frappe pendant un enregistrement et corrections des trois relectures : `69444e8d`, `e4f54fb3`, `7d3b425b`, `af969b5f`, `77cfe12d`, `b5fa4096` et `e5c9f6c2`. Rien ne change côté serveur ni dans les tableaux existants.
+Livré les 22 et 23 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd06c`. Curseur, Tab et annulation : `5c22715e`. Tab dans une liste : `1c9660f0`. Frappe pendant un enregistrement et corrections des quatre relectures : `69444e8d`, `e4f54fb3`, `7d3b425b`, `af969b5f`, `77cfe12d`, `b5fa4096`, `e5c9f6c2`, `4639e30f` et `cecf9db0`. Rien ne change côté serveur ni dans les tableaux existants.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -141,7 +143,7 @@ Livré les 22 et 23 décembre 2026. Points 1 à 4 et tableau neuf vide : `01ecd0
 | Glisser depuis la barre | Post-it, Texte, Formes, Icônes, Images, Carte mentale et Tableaux se glissent. L’aperçu suit le pointeur ; l’objet posé reçoit aussitôt la frappe. |
 | Téléphone | Toucher « Post-it » pose la note, s’en approche et ouvre le clavier. « Dessiner » et « Photo » sont dans la barre du bas. Pour leur faire place, « Icônes », « Images », « Carte mentale » et « Tableaux et zones » passent sous « Plus d’outils ». |
 | Curseur | Un clic dans le texte d’un objet déjà choisi y place le curseur ; deux prennent le mot, trois tout le texte. |
-| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. |
+| Tab | Dans une note écrite, Tab ouvre la suivante, autant de fois que voulu. Dans une liste, il change le niveau ou ne fait rien. |
 | Réseau lent | Taper aussitôt après un clic, Tab ou Échap : la frappe attend, puis s’écrit en entier, même sans pause (deux exceptions dans les limites). Si elle n’a plus où aller, un message le dit. |
 | Raccourcis clavier | La liste montre ces gestes. |
 
@@ -158,10 +160,25 @@ La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxiè
 
 | Contrôle | Commit | Résultat |
 |---|---|---|
-| Suite navigateur complète, Chromium | `4f2249b5` | 393 fichiers, 1 578 réussis, aucun échec, 4 ignorés d’avance |
-| Parcours du lot et 40 fichiers voisins, Chromium | `ca133d54` | 50 fichiers, 421 réussis, aucun échec, 2 ignorés d’avance |
-| `pnpm check` et construction | `ca133d54` | passés |
+| Parcours du lot et voisins, Chromium, Firefox et WebKit | `aeeedb00` | 21 fichiers, 553 réussis, aucun échec, 5 ignorés d’avance |
+| Suite produit complète | `aeeedb00` | 2 444 essais, 2 381 réussis, aucun échec, 63 ignorés d’avance |
+| Suite navigateur complète, Chromium | `5cdf88ec` | 403 fichiers, 1 674 réussis, 1 échec, 4 ignorés d’avance |
+| La même, avec la dernière correction | `aeeedb00` | arrêtée par la pause du quota : 216 fichiers finis sur 411, 891 réussis, aucun échec, 2 ignorés d’avance |
+| `pnpm check` et construction | `aeeedb00` | passés |
+| Zone, zone en grille et tableau neufs, au doigt, 390 px | `aeeedb00` | la frappe s’écrit aussitôt dans les trois |
 
-**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : trois. Tous les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf l’accent d’une touche morte pendant un enregistrement, écrit dans les limites.
+Les essais ignorés le sont dans toutes les séries : ils demandent un ancien serveur à comparer, ou le toucher simulé propre à Chromium.
+
+L’échec sur `5cdf88ec` est `table-copies:97`, d’un autre lot. D’après le code, « Annuler » sur une zone entière recharge le tableau, et ce rechargement ferme le menu que l’essai vient d’ouvrir. Pas encore rejoué.
+
+**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : quatre. Les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf deux points légers corrigés sans essai : l’ordre de deux messages et l’arrêt d’un minuteur quand le tableau se ferme. La dernière correction, `cecf9db0`, a ses essais mais n’a pas été relue à son tour. Deux points restent : l’accent d’une touche morte pendant un enregistrement, et, après deux `Ctrl+B` de suite sans frappe, un premier Annuler sans effet visible.
 
 **Pas essayé** : vrai téléphone, stylet, lecteur d’écran, clavier Mac.
+
+## Reprise
+
+Pause du quota, 23 décembre 2026. Aucun correctif en attente : tout le code du lot est sur la branche.
+
+- **Fait** : les quatre points, les trois ajouts, les corrections des quatre relectures, cette fiche.
+- **Reste** : rejouer les parcours du lot et la suite Chromium complète sur la branche à jour. Les lots 11 (tableau visiteur) et 33 (zones) sont arrivés après les contrôles ci-dessus ; la fusion a passé `pnpm check` et la construction, pas les essais.
+- **Prochaine action** : `pnpm build`, puis `BROWSERS=all JOBS=4 PORT_BASE=9400 scripts/agent/browser-suite.sh type-on-selection list-tab typing-after-removal typing-burst typing-while-saving undo-open-text new-area-table-typing caret-on-click drag-from-toolbar phone-bottom-bar board-dock-add sticky-palette canvas-sticky-tab canvas-sticky-sequence-input canvas-rich-text participant-tools visitor-sticky-tab visitor-tools visitor-phone table-copies`, puis `scripts/agent/product-suite.sh` et `scripts/agent/browser-suite.sh`. Sans échec venu de ce lot, il est terminé.

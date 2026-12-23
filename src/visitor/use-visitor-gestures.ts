@@ -1,0 +1,335 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { arrange, type Arrangement } from '../arrange';
+import { clipboardSelectionCenter } from '../clipboard';
+import { imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from '../board-files';
+import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
+import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
+import { createMindMapBranch, type MindMapRelation } from '../mind-map';
+import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
+import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
+import { defaultStickyColor } from '../sticky-appearance';
+import { parseTableText, serializeTableText, type TableRows } from '../table';
+import { followCell, layoutTable, writeTableStyle } from '../table-style';
+import type { TableContentChange } from '../object-bar/TableControls';
+import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
+import type { VisitorEdit } from './edits';
+import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
+import type { VisitorEditing } from './use-visitor-edits';
+
+type CanvasModule = typeof import('../Canvas');
+type PlacementKind = Parameters<CanvasModule['createCanvasObjectAt']>[1];
+type PastedBounds = ReturnType<typeof placeExternalBoardPaste>['bounds'];
+type Copied = { id: string; objects: BoardObject[]; formats: VisitorEditing['formats'] };
+/** Repère posé dans le presse-papiers : le contenu copié, lui, ne quitte pas la page. */
+const clipboardMark = 'application/x-canevif-visite';
+const recopied = 'Ces objets ne sont plus dans le presse-papiers de cette visite. Copiez-les de nouveau.';
+
+const text = (error: unknown) => error instanceof Error ? error.message : 'Cette action n’a pas abouti.';
+
+async function readClipboard() {
+  const data = new DataTransfer();
+  if (typeof navigator.clipboard.read !== 'function') {
+    data.setData('text/plain', await navigator.clipboard.readText());
+    return data;
+  }
+  const items = await navigator.clipboard.read();
+  const plain = items.find(({ types }) => types.includes('text/plain'));
+  if (plain) data.setData('text/plain', await (await plain.getType('text/plain')).text());
+  if (plain?.types.includes('text/html')) {
+    const html = await plain.getType('text/html').catch(() => undefined);
+    if (html && html.size <= spreadsheetHtmlLimit) data.setData('text/html', await html.text());
+  }
+  const picture = items.find(({ types }) => types.some(type => type.startsWith('image/')));
+  const type = picture?.types.find(kind => kind.startsWith('image/'));
+  if (picture && type) data.items.add(new File([await picture.getType(type)], 'image', { type }));
+  return data;
+}
+
+/** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
+export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show }: {
+  editing: VisitorEditing;
+  /** Tout le tableau, objets protégés ou masqués compris. */
+  objects: BoardObject[];
+  covered: CoveredView;
+  selection: BoardObject[];
+  module: CanvasModule;
+  say: (message: string) => void;
+  select: (ids: string[]) => void;
+  /** Ouvre la saisie de l’objet qui vient d’être posé. */
+  type: (id: string) => void;
+  /** Centre la vue sur ce qui vient d’être collé. */
+  show: (bounds: PastedBounds) => void;
+}) {
+  const [kept, setKept] = useState<Copied>();
+  const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
+  const [externalPaste, setExternalPaste] = useState<{ plan: ExternalBoardPaste; point: Point; error?: string }>();
+  const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
+  const [reading, setReading] = useState(false);
+  /** Dernière taille de post-it enregistrée pendant la visite : le prochain post-it la reprend, comme pour un membre. */
+  const confirmedSize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
+  const cells = openedCells && selection.length === 1 && selection[0].id === openedCells.id ? openedCells : null;
+
+  /** Un objet posé ou glissé sous un rideau disparaîtrait aussitôt : même refus que pour un membre. */
+  function landsUnderCover(edits: readonly VisitorEdit[]) {
+    if (!covered.panels.length || !edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))
+      && !slipsUnderCover(objects, covered.panels, new Map(edits.flatMap(edit => edit.kind === 'update' ? [[edit.objectId, edit.patch]] : [])))) return false;
+    say(underCoverNotice);
+    return true;
+  }
+
+  const submit: VisitorEditing['submit'] = (edits, options) => !landsUnderCover(edits) && editing.submit(edits, options);
+
+  function send(gesture: VisitorGesture) {
+    if ('refusal' in gesture) {
+      say(gesture.refusal);
+      return false;
+    }
+    if (landsUnderCover(gesture.edits)) return false;
+    if (gesture.edits.some(edit => edit.kind === 'create' && !creationAllowed(editing.hiddenTools, edit.object))) {
+      say(workshopToolUnavailable);
+      return false;
+    }
+    const sent = editing.submit(gesture.edits, { whole: true });
+    if (sent && gesture.notice) say(gesture.notice);
+    return sent;
+  }
+
+  function create(created: BoardObject[], then?: 'type') {
+    if (!created.length || !send(creationGesture(objects, created))) return false;
+    select(created.map(({ id }) => id));
+    if (then) type(created[0].id);
+    return true;
+  }
+
+  function insert(point: Point, kind: PlacementKind, centered = false) {
+    let object = module.createCanvasObjectAt(point, kind);
+    // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
+    if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind);
+    return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
+  }
+
+  function rememberSize({ w, h }: Pick<BoardObject, 'w' | 'h'>) {
+    confirmedSize.current = { w, h };
+  }
+
+  const operation: CanvasProps['onOperation'] = (next, intent) => {
+    if (next.kind === 'create') return send(creationGesture(objects, [next.object]));
+    const note = intent === 'sticky-resize' && next.kind === 'update' && objects.find(({ id }) => id === next.objectId);
+    return submit([next], note ? { accept: () => rememberSize({ ...note, ...next.patch }) } : undefined);
+  };
+
+  function operations(next: BoardOperation[], whole = false) {
+    const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
+    if (created.length === next.length) return void send(creationGesture(objects, created));
+    submit(next, { whole });
+  }
+
+  function remove(targets = selection, content?: 'keep' | 'remove') {
+    const ids = targets.map(({ id }) => id);
+    if (!ids.length) return;
+    const gesture = removalGesture(objects, ids, content);
+    if ('ask' in gesture) return setAreaRemoval(gesture.ask);
+    setAreaRemoval(undefined);
+    if ('refusal' in gesture) return say(gesture.refusal);
+    // Un connecteur ajouté entre-temps se détache aussi : le geste se recalcule sur la version du serveur.
+    const sent = editing.submit(gesture.edits, { rebase: current => {
+      const next = removalGesture(current, ids.filter(id => current.some(object => object.id === id)), content);
+      return 'refusal' in next ? next.refusal : 'ask' in next ? 'Le contenu de la zone vient de changer. Recommencez la suppression.' : next.edits;
+    } });
+    if (sent) select([]);
+  }
+
+  function erase(ids: readonly string[]) {
+    const gesture = removalGesture(objects, ids);
+    if ('edits' in gesture) return submit(gesture.edits, { whole: true });
+    if ('refusal' in gesture) say(gesture.refusal);
+    return false;
+  }
+
+  function place(source: BoardObject[], formats: VisitorEditing['formats'], point?: Point) {
+    const gesture = copyGesture(objects, source, formats, point);
+    if (!send(gesture)) return false;
+    if (gesture.ids?.length) select(gesture.ids);
+    return true;
+  }
+
+  /** Une zone emporte son contenu dans la copie, sauf ce qu’un rideau cache. */
+  const withContent = (sources = selection) => {
+    const chosen = new Set(sources.map(({ id }) => id));
+    for (let grown = true; grown;) {
+      grown = false;
+      for (const { id, frameParentId } of objects) {
+        if (frameParentId && chosen.has(frameParentId) && !chosen.has(id)) grown = Boolean(chosen.add(id));
+      }
+    }
+    const whole = objects.filter(({ id }) => chosen.has(id));
+    const content = withoutCovered(whole, covered.hidden);
+    return { content, partial: content.length < whole.length };
+  };
+
+  function keep(cut = false) {
+    const { content, partial } = withContent();
+    if (cut && partial) return void say('Le plan masque une partie de la zone. Faites-la révéler avant de la couper.');
+    const id = crypto.randomUUID();
+    setKept({ id, objects: content, formats: editing.formats });
+    if (cut) remove(selection.filter(object => !object.locked), 'remove');
+    return id;
+  }
+  function copy(data: DataTransfer, cut = false) {
+    if (!selection.length) return false;
+    const mark = keep(cut);
+    if (mark) data.setData(clipboardMark, mark);
+    return mark !== undefined;
+  }
+  /** Le menu n’a pas accès au repère : vider le presse-papiers du système évite de recoller un contenu plus ancien au clavier. */
+  function keepFromMenu(cut = false) {
+    if (keep(cut)) void navigator.clipboard?.writeText('').catch(() => undefined);
+  }
+  function duplicate() {
+    const { content, partial } = withContent();
+    if (place(content, editing.formats) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
+  }
+  function placeCopy(sources: BoardObject[], translation: Point) {
+    const { content: source } = withContent(sources);
+    const { x, y } = clipboardSelectionCenter(source);
+    place(source, editing.formats, { x: x + translation.x, y: y + translation.y });
+  }
+
+  async function importImages(files: readonly File[], point: Point, valid: () => boolean = () => true) {
+    if (!files.length || reading) return;
+    if (!editing.tools?.images) return say(workshopToolUnavailable);
+    if (files.length > localImageDropBatchLimit || files.some(file => !isLocalImageType(file.type))
+      || files.reduce((total, file) => total + file.size, 0) > localImageFileLimit) {
+      return say(`Déposez jusqu’à ${localImageDropBatchLimit} images PNG, JPEG, GIF, WebP ou AVIF, pour un total de 12 Mo maximum.`);
+    }
+    setReading(true);
+    try {
+      const images: BoardObject[] = [];
+      for (const file of files) images.push(await imageFromFile(file, point));
+      if (valid()) placed.current(placeImageDropBatch(images, point));
+    } catch (error) { say(text(error)); }
+    finally { setReading(false); }
+  }
+
+  /** Chaque image part seule : ensemble, elles dépasseraient la taille d’une demande. */
+  const placed = useRef<(images: BoardObject[]) => void>(() => undefined);
+  useLayoutEffect(() => {
+    placed.current = images => {
+      const sent = images.filter(image => send(creationGesture(objects, [image])));
+      if (sent.length) select(sent.map(({ id }) => id));
+    };
+  });
+
+  function paste(data: DataTransfer, point: Point) {
+    setExternalPaste(undefined);
+    const mark = data.getData(clipboardMark);
+    if (mark) {
+      if (kept?.id === mark) place(kept.objects, kept.formats, point);
+      else say(recopied);
+      return true;
+    }
+    const plain = data.getData('text/plain');
+    const html = data.getData('text/html');
+    try {
+      const spreadsheet = readSpreadsheetPaste(plain, html.length <= spreadsheetHtmlLimit ? html : '');
+      const images = Array.from(data.files).filter(file => file.type.startsWith('image/'));
+      if (images.length && !spreadsheet) {
+        void importImages(images, point);
+        return true;
+      }
+      if (!plain && !html && kept) {
+        place(kept.objects, kept.formats, point);
+        return true;
+      }
+      if (!plain.trim()) return false;
+      if (spreadsheet?.kind === 'cell') {
+        create(placeExternalBoardPaste({ kind: 'row-notes', texts: [spreadsheet.text] }, point, defaultStickyColor).objects);
+        return true;
+      }
+      const plan = prepareExternalBoardPaste(plain, spreadsheet);
+      if (plan) {
+        setExternalPaste({ plan, point });
+        return true;
+      }
+      if (plain.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+      create(placeExternalBoardPaste({ kind: 'block', text: plain }, point, defaultStickyColor).objects);
+    } catch (error) { say(text(error)); }
+    return true;
+  }
+
+  /** Depuis le menu, la page lit elle-même le presse-papiers ; à défaut, elle reprend ce qui a été copié pendant la visite. */
+  const pasted = useRef<(data: DataTransfer | undefined, point: Point) => void>(() => undefined);
+  useLayoutEffect(() => {
+    pasted.current = (data, point) => {
+      if (data && paste(data, point)) return;
+      if (kept) place(kept.objects, kept.formats, point);
+      else say(data ? 'Le presse-papiers est vide.' : 'Utilisez Ctrl+V ou ⌘V pour coller depuis le presse-papiers.');
+    };
+  });
+  async function pasteHere(point: Point) {
+    let data: DataTransfer | undefined;
+    try { data = await readClipboard(); }
+    catch { data = undefined; }
+    pasted.current(data, point);
+  }
+
+  function applyExternalPaste(mode: ExternalPasteMode) {
+    if (!externalPaste) return;
+    try {
+      const { objects: laid, bounds } = placeExternalBoardPaste(mode, externalPaste.point, defaultStickyColor, undefined, module.fittedTextHeight);
+      const gesture = creationGesture(objects, laid);
+      if ('refusal' in gesture) throw new Error(gesture.refusal);
+      if (!create(laid)) throw new Error('Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.');
+      setExternalPaste(undefined);
+      show(bounds);
+    } catch (error) { setExternalPaste({ ...externalPaste, error: text(error) }); }
+  }
+
+  function arrangeSelection(action: Arrangement) {
+    submit(arrange(objects, selection, action).map(({ objectId, patch }) => ({ id: crypto.randomUUID(), kind: 'update', objectId, patch })));
+  }
+
+  function growMindMap(nodeId: string, relation: MindMapRelation) {
+    const node = createMindMapBranch(crypto.randomUUID(), objects, nodeId, relation);
+    return node ? create([node], 'type') : false;
+  }
+
+  /** Le changement se recalcule si quelqu’un a écrit dans le tableau entre-temps : ses lignes ne sont jamais perdues. */
+  function changeTable(id: string, next: (table: BoardObject, rows: TableRows) => TableContentChange | string, draft?: string) {
+    const edits = (current: readonly BoardObject[]) => {
+      const table = current.find(object => object.id === id);
+      if (table?.type !== 'table' || table.locked) return 'Ce tableau ne peut plus être modifié.';
+      const change = next(table, parseTableText(table.text));
+      if (typeof change === 'string') return change;
+      const patch = { ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }) };
+      return Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: id, patch }] : [];
+    };
+    const first = edits(objects);
+    const refused = typeof first === 'string' ? first : undefined;
+    if (typeof first !== 'string' && (!first.length || editing.submit(first, { rebase: edits, ...(draft && { draft }) }))) return;
+    if (draft) editing.keepDraft(draft);
+    if (refused) say(refused);
+  }
+
+  function writeCells(id: string, changes: readonly TableCellEdit[]) {
+    if (!changes.length) return;
+    changeTable(id, (table, rows) => {
+      const next = rows.map(row => [...row]);
+      const { cells: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      for (const { before, text: value, base, ...origin } of changes) {
+        const cell = base === undefined ? origin : followCell(parseTableText(base), rows, origin);
+        if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== value
+          || !shown.some(({ row, column }) => row === cell.row && column === cell.column)) return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.';
+        next[cell.row][cell.column] = value;
+      }
+      return { rows: next };
+    }, changes.length === 1 ? changes[0].text : undefined);
+  }
+
+  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
+  return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
+    duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
+    areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
+    externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
+}
+export type VisitorGestures = ReturnType<typeof useVisitorGestures>;

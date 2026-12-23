@@ -2,7 +2,12 @@ import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type P
 import type { Point } from './model';
 
 export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
-export type PlacementBox = Point & { width: number; height: number };
+export type PlacementBox = Point & {
+  width: number;
+  height: number;
+  /** Objet visé, à souligner pendant le glisser. */
+  target?: Point & { width: number; height: number };
+};
 export type PlaceChoice<T> = (choice: T, position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
 type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T };
 /** Actions propres au bouton : `click` remplace la pose au clic, `hold` répond à un appui long sans bouger. */

@@ -7,7 +7,7 @@ import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
 import { defaultStickyDimensions, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
-import { privateNoteLimits, type PrivateNote } from './private-mode-api';
+import { privateNoteLimits, type PrivateNote, type PrivateOutline } from './private-mode-api';
 import type { PrivateMode } from './use-private-mode';
 import './private-mode.css';
 
@@ -18,6 +18,10 @@ type Box = Pick<PrivateNote, 'x' | 'y' | 'w' | 'h'>;
 
 const asObject = (note: PrivateNote): BoardObject => ({ id: `private:${note.id}`, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
   text: note.text, color: note.color, shape: note.round ? 'ellipse' : 'rounded-rectangle' });
+/** Ses notes, et la place de celles des autres, en objets simples. */
+export const privateObjects = (notes: readonly PrivateNote[] = [], outlines: readonly PrivateOutline[] = []): BoardObject[] => [
+  ...outlines.map((outline, index): BoardObject => ({ ...outline, id: `private-outline:${index}`, type: 'rect', fill: '#dfe6ec', stroke: '#7a8b99' })),
+  ...notes.map(asObject)];
 /** Un post-it du tableau devient une note privée, avec sa forme, sa taille et sa couleur. */
 export function privateNoteFrom({ x, y, w, h, text, fill, color, shape }: BoardObject): PrivateNote {
   const paper = (fill ?? color ?? '').slice(0, 7);

@@ -2,7 +2,7 @@
 
 Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [f71e6d6](https://github.com/jpfroud/MonApp/commit/f71e6d643a5a6e5b919525c579e570f5a907fbda) et s’installe aussi bien par-dessus [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
 
-Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée.
+Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, sans échec.
 
 - Avant un atelier : [ce qui change pour vos participants](#ce-qui-change-pour-vos-participants).
 - Pour l’installer : [mettre à jour](#mettre-à-jour).
@@ -202,7 +202,8 @@ Leur correction est prévue. Il n’est pas utile de les signaler.
 - **Versions nommées** : après vingt, on ne peut plus en ajouter.
 - **Pages d’un PDF posées sur le tableau** : `Ctrl+Z` ne les retire pas. *En attendant* : les sélectionner, puis `Suppr`, et choisir la zone avec son contenu si la question est posée.
 - **Mot de passe oublié** : aucun moyen de revenir dans son compte. *En attendant* : le garder en lieu sûr, ou utiliser le SSO.
-- **Annuler juste après une action** : `Ctrl+Z` peut être ignoré si le réseau est lent. *En attendant* : patienter une seconde, puis recommencer.
+- **Réseau lent** : une commande faite juste après une autre peut être refusée, par exemple glisser des objets qu’on vient de grouper. Un message demande d’attendre. *En attendant* : patienter une seconde, puis recommencer.
+- **Lecture d’un prototype**, avec Chrome ou Edge : chaque changement d’écran attend une seconde, parfois plus. Rien n’est perdu.
 - **Étiquettes collées dans un autre tableau** : leurs noms suivent, pas leurs couleurs.
 
 **Corrigé depuis `f71e6d6`** : l’export qui oubliait ce qui est hors des zones, le post-it de grille impossible à supprimer, l’annulation objet par objet après un déplacement aux flèches, le menu qui se refermait après l’enregistrement d’un lien et la vue de chronologie impossible à enregistrer.
@@ -219,7 +220,7 @@ Le retour n’efface rien : les tableaux et leur contenu restent. Trois précaut
 
 1. **Terminer le vote en cours et le mode privé**, dans chaque tableau.
 2. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique**. L’ancienne image sait la rouvrir en entier, comme un nouveau tableau.
-3. **Récupérer les post-it de grille supprimés par erreur** dans les 30 dernières minutes, dans **Historique**, liste **Suppressions récupérables** : l’ancienne image ne sait pas les rendre.
+3. **Récupérer les zones en grille et leurs post-it supprimés par erreur** dans les 30 dernières minutes, dans **Historique**, liste **Suppressions récupérables** : l’ancienne image les propose encore, mais ne sait pas les rendre.
 
 Ensuite :
 
@@ -234,7 +235,7 @@ Ensuite :
 
 3. Refaire les étapes 3 et 5 dans ce dossier.
 
-**Sous l’ancienne version, ne pas supprimer un post-it de plus de 8 étiquettes** : ni l’annulation ni **Récupérer** ne le rendent. Il se déplace et se récrit, mais ses étiquettes ne changent pas et il ne se duplique pas.
+**Sous l’ancienne version, ne pas supprimer un post-it de plus de 8 étiquettes** : ni l’annulation ni **Récupérer** ne le rendent. Il se déplace et se récrit, mais ses étiquettes ne changent pas et il ne se duplique pas. Pour savoir avant le retour quels tableaux en contiennent : [recherche dans la base](runbook.md#retour-avec-des-post-it-de-plus-de-8-étiquettes).
 
 Ce retour a été essayé avec les vraies images, dans les deux sens, vers `856a63a` et vers `f71e6d6` :
 

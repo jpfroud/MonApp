@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
-import { frameAppearance } from './frame-appearance.mjs';
+import { frameAppearance, frameTitleText } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
@@ -92,6 +92,7 @@ function visibleObjects(objects, index, { outer, size }) {
 
 /** Texte montré par l’objet ; un reflet de carte montre celui de la carte d’origine. */
 function drawnText(object, index) {
+  if (object.type === 'frame') return frameTitleText(object.text);
   if (object.type !== 'card' || object.cardMirrorOf === undefined) return object.text;
   const source = index.get(object.cardMirrorOf);
   return source?.type === 'card' && source.cardMirrorOf === undefined ? source.text : undefined;

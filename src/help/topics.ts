@@ -41,7 +41,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
-          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra une nouvelle invitation.',
+          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.',
+          'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
           '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
@@ -98,6 +99,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
           'La partie claire est ce que vous voyez : glissez-la, ou cliquez ailleurs sur la carte pour y aller.',
+          'Sur un téléphone, ouvrez-la par « Plus de commandes », « Aide », « Trouver une action », puis « Afficher la vue d’ensemble ».',
         ] },
       ],
       see: ['affichage', 'personnes'],
@@ -115,12 +117,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le bouton « Post-it » se glisse aussi vers le tableau : il pose le dernier format choisi.',
         ] },
         { title: 'En écrire plusieurs', lines: [
-          'À la fin d’un texte, `Tab` ouvre un nouveau post-it à côté.',
+          'Dans un post-it écrit, `Tab` ouvre le suivant à côté. Dans une liste, il change le niveau.',
           '« Post-it en série », dans « Plus d’outils », crée un post-it par ligne, ou par cellule copiée d’un tableur.',
           'Vous pouvez aussi coller ces lignes sur le tableau : « Options de collage » propose des post-it, un tableau ou des paragraphes.',
         ] },
         { title: 'Le modifier', lines: [
-          'Sélectionnez-le et tapez : le texte s’écrit dedans. Double-cliquez pour placer le curseur dans le texte.',
+          'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
           'La taille du texte s’adapte au papier tant que vous ne la réglez pas.',
           '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
         ] },
@@ -197,7 +199,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['formes', 'style'],
     },
     {
-      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe rogner recadrer emoji gif texte de remplacement',
+      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji gif texte de remplacement',
       summary: 'Illustrez le tableau, ou gardez-y les documents dont l’équipe a besoin.',
       parts: [
         { title: 'Ajouter une image', lines: [
@@ -239,12 +241,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
-          'Une zone posée ou tracée attend aussitôt son titre. Un double-clic dessus permet de le changer.',
+          'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
           '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement.',
-          'Quand vous supprimez une zone libre, vous choisissez de garder son contenu ou non. Une zone en grille se vide d’abord.',
+          'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
+          'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
         { title: 'S’en servir', lines: [
           'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',
@@ -279,8 +282,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
-          '`Tab` ajoute une idée qui en découle, `Entrée` une idée au même niveau.',
-          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une idée qui en découle, et « Ajouter un nœud voisin », pour une idée au même niveau.',
+          '`Tab` ajoute une sous-idée, `Entrée` une idée au même niveau.',
+          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
         ] },
         { title: 'La réorganiser', lines: [
           'Déplacez une idée où vous voulez : ses liens la suivent.',
@@ -370,7 +373,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Au clic droit, « Organiser » contient « Mettre au premier plan » et « Mettre à l’arrière-plan ».',
         ] },
         { title: 'Copier', lines: [
-          '`Mod` + `C` puis `Mod` + `V` copie, même d’un tableau à l’autre. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
           'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
@@ -505,18 +508,19 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['partage', 'presentation'],
     },
     {
-      id: 'commentaires', title: 'Commentaires et discussion', icon: 'comment', also: 'chat message conversation répondre mention notification prévenir activité résoudre fil arobase',
-      summary: 'Discutez à propos d’un objet sans écrire dessus.',
+      id: 'commentaires', title: 'Commentaires et discussion', icon: 'comment', also: 'chat message conversation répondre mention notification prévenir activité résoudre fil arobase bulle repère pastille épingle',
+      summary: 'Discutez à propos d’un objet ou d’un endroit du tableau, sans écrire dessus.',
       parts: [
         { title: 'Commenter', lines: [
-          'Sélectionnez un objet, ouvrez « Commentaires », écrivez, puis « Publier ». Une bulle reste accrochée à l’objet.',
-          'Sans sélection, ou avec plusieurs objets, le commentaire porte sur tout le tableau.',
+          '« Commentaire », à gauche, ou `C` sans rien de sélectionné : cliquez un objet ou un endroit vide, écrivez, puis `Entrée`. Une pastille reste là.',
+          'La pastille suit son objet, ou garde sa place dans le vide. Glissez-la pour déplacer toute la conversation.',
+          'Vous pouvez aussi écrire en bas de « Commentaires » : sur l’objet sélectionné, sinon au centre de la vue.',
           'Tapez @, puis choisissez la personne dans la liste : elle est prévenue dans « Activité ».',
         ] },
         { title: 'Suivre les échanges', lines: [
-          'Un clic sur une bulle ouvre « Commentaires » à la discussion de cet objet.',
-          '« Résoudre » ferme un fil et retire sa bulle, « Rouvrir » la ramène. Un commentateur ne ferme que les fils qu’il a ouverts.',
-          '« Suivre le fil » vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
+          'Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.',
+          'La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.',
+          'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
           '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
         ] },
         { title: 'Parler à tout le monde', lines: [
@@ -651,7 +655,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
           '« Plan de présentation », en haut, montre les étapes. Glissez-en une pour changer l’ordre, cliquez-la pour y amener la vue.',
           'Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation.',
-          'L’œil cache une étape à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
+          'L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
         ] },
         { title: 'Préparer les zones', lines: [
           '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
@@ -763,7 +767,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le bouton …, au bout de la barre de l’objet, remplace le clic droit.',
         ] },
         { title: 'Les commandes', lines: [
-          'En bas : « Post-it », « Dessiner », « Photo », « Texte » et les formes. « Plus d’outils » contient le reste.',
+          'En bas : « Post-it », « Dessiner », « Photo », « Texte » et « Commentaire ». « Plus d’outils » contient le reste.',
           '« Post-it » en pose un, prêt à écrire. Un appui long sur ce bouton propose les couleurs et les formats.',
           '« Photo » prend une photo ou en choisit une, et la pose sur le tableau.',
           '« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.',

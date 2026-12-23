@@ -172,6 +172,54 @@ async function closeBoardOptions(page) {
   await expect(options).toHaveCount(0);
 }
 
+// Rétrécit le tableau pas à pas et relève chaque image une fois affichée.
+async function narrowBoard(element) {
+  const context = element.getContext('2d');
+  const { activeElement } = document;
+  const { parentElement: area } = element;
+  const width = area.clientWidth;
+  const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = resolve;
+    port2.postMessage(null);
+  }));
+  const frames = [];
+  for (let step = 1; step <= 30; step++) {
+    area.style.width = `${width - 18 * step}px`;
+    await afterPaint();
+    frames.push({
+      narrowed: element.clientWidth === width - 18 * step,
+      drawn: context.getImageData(element.width / 2, element.height / 2, 1, 1).data[3] === 255,
+      focusKept: document.activeElement === activeElement,
+    });
+  }
+  return frames;
+}
+
+test('the board never shows an empty frame while its size changes, and its object bar keeps the focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await registerByApi(page, 'Nour Fenêtre');
+  const objects = [-150, -50].map(x => ({ id: randomUUID(), type: 'sticky', text: 'Idée', x, y: -100, w: 200, h: 200 }));
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Taille du tableau', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const everyFrame = Array.from({ length: 30 }, () => ({ narrowed: true, drawn: true, focusKept: true }));
+  await expect.poll(async () => (await pixelsAtWorldOrigin(canvas))[3]).toBe(255);
+  expect(await canvas.evaluate(narrowBoard)).toEqual(everyFrame);
+
+  await canvas.evaluate(element => { element.parentElement.style.width = ''; });
+  await canvas.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const move = page.getByRole('button', { name: 'Déplacer la sélection', exact: true });
+  await move.focus();
+  await expect(move).toBeFocused();
+  // En dessous de 692 pixels, la barre prend toute la largeur et rétrécit avec le tableau.
+  expect(await canvas.evaluate(narrowBoard)).toEqual(everyFrame);
+});
+
 test('an inter-tile live move clears only the affected overview pixels and matches a full redraw', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, reducedMotion: 'reduce' });
   let writer;

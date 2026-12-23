@@ -185,6 +185,10 @@ jobs:
       MONAPP_ALL_BROWSERS: '1'
       MONAPP_BROWSER: ${{ matrix.browser }}
       MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/6
+      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : la plus longue passe de 31 à 20 minutes.
+      # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
+      # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
+      PWTEST_SHARD_WEIGHTS: '198:292:337:254:282:288'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -277,7 +281,8 @@ jobs:
         run: |
           scanner="$RUNNER_TEMP/gitleaks"
           mkdir -p "$scanner"
-          curl --fail --silent --show-error --location 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' --output "$scanner/archive.tar.gz"
+          # Une panne passagère de GitHub se reprend ; une panne durable fait échouer le contrôle après une demi-minute.
+          curl --fail --retry 5 --silent --show-error --location 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' --output "$scanner/archive.tar.gz"
           printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$scanner/archive.tar.gz" | sha256sum -c
           tar -xzf "$scanner/archive.tar.gz" -C "$scanner" gitleaks
           "$scanner/gitleaks" git --redact --no-banner .

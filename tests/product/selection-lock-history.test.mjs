@@ -47,6 +47,24 @@ test('a confirmed recreation advances only the replacement target and never hide
   }
 });
 
+test('content brought back in one request advances the guard, unless someone else changed it since', () => {
+  const history = new SelectionLockHistory();
+  history.observe(3, 'a');
+  history.confirm({ firstRevision: 3, lastRevision: 3 }, [target('a')]);
+  // The page removed the content (4, 5), then brought it back (6, 7) before an unrelated change (8).
+  for (const [revision, id] of [[4, 'a'], [5, 'b'], [6, 'b'], [7, 'a'], [8, 'c']]) history.observe(revision, id);
+  assert.equal(history.guard(3, initial), 3);
+  assert.deepEqual([...history.confirmReturn(6, 7)], [['b', 6], ['a', 7]]);
+  assert.equal(history.guard(3, initial), 7);
+  // Other objects keep every change that is not this page's own.
+  assert.equal(history.guard(3, [...initial, target('c')]), 3);
+  history.observe(9, 'b');
+  assert.equal(history.guard(3, initial), 3);
+  // A gap hides the creations: nothing is confirmed, and the server decides.
+  history.reset(12);
+  assert.deepEqual([...history.confirmReturn(10, 11)], []);
+});
+
 test('gaps, contradictions and evicted observations never authorize skipping a competing change', () => {
   const history = new SelectionLockHistory();
   history.reset(4);

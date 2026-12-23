@@ -31,7 +31,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await selectFromSearch(page, 'Décision à relire Note');
     await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
 
-    const editor = page.getByRole('textbox', { name: 'Commentaire' });
+    const editor = page.getByRole('textbox', { name: 'Commentaire', exact: true });
     await editor.fill('Relire avec @emi');
     const suggestions = page.getByRole('listbox', { name: 'Suggestions de mention' });
     await expect(suggestions.getByRole('option', { name: 'Émilie Leroy' })).toHaveAttribute('aria-selected', 'true');
@@ -42,7 +42,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await editor.press('a');
     await expect(editor).toHaveValue('aRelire avec @Émilie Leroy ');
     await editor.press('Backspace');
-    await page.getByRole('button', { name: 'Publier', exact: true }).click();
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
 
     expect(new URL(reader.url()).searchParams.get('board')).toBe(earlierBoard);
     const account = reader.getByRole('button', { name: /^Mon compte/ });
@@ -73,7 +73,7 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await editor.fill('@tabl');
     await expect(suggestions.getByRole('option', { name: /@tableau/ })).toBeVisible();
     await editor.press('Enter');
-    await page.getByRole('button', { name: 'Publier', exact: true }).click();
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click();
     await expect(account).toHaveAccessibleName('Mon compte (2 notifications non lues)');
     await openActivity(' (2 notifications non lues)');
     await expect(inbox.getByRole('button', { name: /Camille Loiseau a mentionné le tableau/ })).toBeVisible();

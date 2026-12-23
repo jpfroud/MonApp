@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
+import { planBoard } from './planned-board.mjs';
 import { chooseContextCommand, expectBoardFocused, registerByApi, showObjectProperties } from './support.mjs';
+import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commentsPath = '/api/visitors/comments';
@@ -111,9 +113,9 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
     await guest.bringToFront();
-    await button(guest, 'Ouvrir pour contribuer').click();
+    await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
-    await expect(button(guest, 'Post-it')).toBeEnabled();
+    await expect(visitorTool(guest, 'sticky')).toBeEnabled();
     expect(await (await guest.request.get('/api/auth/me')).json()).toEqual({ user: null });
 
     async function openNoteMenu(page) {
@@ -341,9 +343,9 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
 
     async function openGuest(page) {
       await page.goto(link);
-      await button(page, 'Ouvrir pour contribuer').click();
+      await button(page, 'Entrer en visiteur').click();
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
-      await expect(button(page, 'Post-it')).toBeEnabled();
+      await expect(visitorTool(page, 'sticky')).toBeEnabled();
       expect(await (await page.request.get('/api/auth/me')).json()).toEqual({ user: null });
     }
 
@@ -482,7 +484,7 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await expect.poll(async () => (await (await owner.request.get(path, { headers: account })).json()).objects[0].x).toBe(movedX);
     await openThread(owner, true, movedX);
     await writer.reload();
-    await expect(button(writer, 'Post-it')).toBeEnabled();
+    await expect(visitorTool(writer, 'sticky')).toBeEnabled();
     const afterReload = await openThread(writer, false, movedX);
     await expect(afterReload.getByText(late, { exact: true })).toHaveCount(1);
     const older = button(afterReload, 'Voir les commentaires précédents');
@@ -491,6 +493,18 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await older.click();
     await expect(afterReload.getByRole('listitem').locator('p')).toHaveText(chronological);
     await expect(older).toHaveCount(0);
+
+    // Masquer l’étape du post-it ferme ses commentaires, chez les membres comme chez l’invité.
+    const { cover } = await planBoard(owner, board.id, [note]);
+    await expect(ownerThread).toBeVisible();
+    await cover('hide', note);
+    for (const [page, open] of [[owner, ownerThread], [writer, afterReload]]) {
+      await expect(open).toHaveCount(0);
+      await expectBoardFocused(page);
+    }
+    await cover('reveal', note);
+    await openThread(owner, true, movedX);
+
     const current = await (await owner.request.get(`${path}/visitor-link`, { headers: account })).json();
     expect((await owner.request.delete(`${path}/visitor-link/${current.link.id}`, { headers: account })).status()).toBe(200);
     await expect(writer.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();

@@ -26,9 +26,9 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `max` | en cours |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `high` | en cours |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
-| 24 Aucune commande perdue sur un réseau lent | T37 |  | `max` | en cours, fiche écrite par le lot |
+| [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `max` | en cours, fiche écrite par le lot |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
-| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `high` | en cours, point 1 livré ; points 2 à 8 pour une nouvelle session |
+| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `high` | points 1 à 4 livrés ; 6 et 7 en correctif, 5 et 8 à faire |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `max` | point 1 livré ; suite à reprendre, versions après le 09 |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `max` | à faire, point 1 en premier |
 | [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `max` | à faire, point 1 en premier |
@@ -85,7 +85,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 ## Tranche 4 · Accueil et visiteur
 
 - [x] T20 Accueil, salons, recherche, création
-- [ ] T21 Visiteur dans la même coquille
+- [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
 - [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités

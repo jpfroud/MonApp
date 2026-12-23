@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
+import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -70,7 +71,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
   }
   const { token } = await (await owner.page.request.post(`${path}/visitor-link`, { headers, data: { role: 'contribute', durationHours: 1 } })).json();
   await visitor.page.goto(`/visiteur#visiteur=${token}&contribution=1`);
-  await button(visitor.page, 'Ouvrir pour contribuer').click();
+  await button(visitor.page, 'Entrer en visiteur').click();
   await expect(visitor.page.getByTestId('board-canvas')).toBeVisible();
   for (const { page } of [owner, member, reader]) {
     await page.goto(`/?board=${board.id}`);
@@ -526,8 +527,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
     const write = async text => {
-      await button(visitor.page, 'Post-it').tap();
-      await button(visitor.page, 'Post-it Rose').tap();
+      await visitorTool(visitor.page, 'sticky').tap();
       await expect(editor).toBeFocused();
       await visitor.page.keyboard.type(text);
     };
@@ -548,8 +548,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     // La contribution du visiteur attend la fin : fermer son champ lui laisse le texte à copier.
     await expect(editor).toHaveJSProperty('readOnly', true);
     await visitor.page.keyboard.press('Escape');
-    // Ce bouton est en tête du message : la barre du mode privé ne le recouvre pas.
-    await button(visitor.page, 'Fermer le message').tap();
+    // Le brouillon reste sous la barre du mode privé, qui ne le recouvre pas.
     await expect(visitor.page.getByLabel('Texte non enregistré')).toHaveValue('Avant la pause');
     await button(visitor.page, 'Fermer le brouillon').tap();
     await revealAll(owner.page);
