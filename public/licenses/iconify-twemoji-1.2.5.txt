@@ -1,0 +1,13 @@
+Twemoji — dessins des émojis / emoji artwork
+Copyright (c) 2022–present Jason Sofonia & Justine De Caires
+Copyright (c) 2014–2021 Twitter, Inc and other contributors
+https://github.com/jdecked/twemoji
+
+Licence : Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+Modifications : dessins repris au format compact d’Iconify (@iconify-json/twemoji 1.2.5), déclarations inutiles retirées,
+une petite marge ajoutée autour de chaque dessin. Ces dessins sont fournis sans aucune garantie.
+Changes: artwork taken from the compact Iconify format (@iconify-json/twemoji 1.2.5), redundant declarations removed,
+a small margin added around each drawing. The artwork is provided without warranties of any kind.

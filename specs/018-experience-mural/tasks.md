@@ -134,12 +134,12 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [x] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports (émojis : reste à faire, voir la fiche)
-- [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
+- [x] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
 - [x] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
 - [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 - [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [ ] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples
-- [ ] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
+- [x] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
 - [ ] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
 - [x] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 

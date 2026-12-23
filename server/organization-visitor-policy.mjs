@@ -173,6 +173,7 @@ export function createOrganizationVisitorPolicy(db, {
       AND NOT EXISTS (SELECT 1 FROM scim_directory_users account WHERE account.user_id = b.owner_id AND account.active = 0)`);
   const binding = db.prepare('SELECT organization_id, stamp FROM board_visitor_link_organizations WHERE link_id = ?');
   const insertBinding = db.prepare('INSERT INTO board_visitor_link_organizations (link_id, organization_id, stamp) VALUES (?, ?, ?)');
+  const updateBinding = db.prepare('UPDATE board_visitor_link_organizations SET stamp = ? WHERE link_id = ? AND organization_id = ?');
   const registryExists = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE lower(name) = 'organization_sso_policies'");
 
   function ssoVersion(organizationId) {
@@ -258,6 +259,8 @@ export function createOrganizationVisitorPolicy(db, {
     basis,
     refusal: (boardId, ownerId, role) => judge(boardId, ownerId, role).refusal,
     bind(linkId, guard) { insertBinding.run(linkId, guard.organizationId, guard.stamp); },
+    /** Le droit d’un lien encore autorisé change : son empreinte le suit. */
+    rebind(linkId, guard) { updateBinding.run(guard.stamp, linkId, guard.organizationId); },
     authorized(linkId, boardId, ownerId, role) {
       const saved = binding.get(linkId);
       if (!saved) return false;

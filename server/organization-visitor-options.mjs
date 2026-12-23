@@ -49,6 +49,11 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
     installed,
     current,
     permits,
+    /** La personne qui a permis les visiteurs est suspendue : les liens donnés sous son accord ne rouvrent pas à son retour. */
+    retireGivenBy(accountId) {
+      if (!installed()) return;
+      for (const { id } of run('SELECT organization_id AS id FROM organization_visitor_options WHERE changed_by = ? AND sso_version IS NOT NULL').all(accountId)) retireLinks(id);
+    },
     read(organizationId, principal) {
       return transaction(() => {
         authorizeReader(principal, organizationId);

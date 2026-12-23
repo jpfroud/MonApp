@@ -739,7 +739,7 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
       const visitor = await view(viewport);
       const tracings = visitor.waitForResponse('**/api/icons?*');
       await visitor.goto('/visiteur#visiteur=' + token);
-      await button(visitor, 'Ouvrir en lecture seule').click();
+      await button(visitor, 'Entrer en visiteur').click();
       expect((await tracings).status()).toBe(200);
       return visitor;
     };

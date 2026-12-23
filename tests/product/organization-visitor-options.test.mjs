@@ -197,6 +197,25 @@ test('classification, archive and an owner out of order still close an allowed l
   assert.throws(() => archived.read(), ended);
 });
 
+test('links given under the permission of a suspended owner stay closed when the owner comes back', async t => {
+  const f = await installation(t);
+  f.configure({});
+  f.policy('read');
+  const issued = f.issue(f.boards[0], 24 * oneHour);
+  const guest = visit(f.store, issued);
+  assert.ok(guest.read());
+  const directory = { id: 'annuaire', organizationId: f.organization.id, oidcIssuer: issuer };
+  const iso = new Date(time).toISOString();
+  f.db.prepare('INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?)').run(directory.id, directory.organizationId, issuer);
+  f.db.prepare('INSERT INTO scim_directory_users (user_id, directory_id, external_id, active, created_at, last_modified) VALUES (?, ?, ?, 1, ?, ?)')
+    .run(f.owner.id, directory.id, `sujet-${f.owner.id}`, iso, iso);
+  f.store.scimDirectory.patch(directory, f.owner.id, { active: false });
+  assert.throws(() => guest.read(), ended);
+  f.store.scimDirectory.patch(directory, f.owner.id, { active: true });
+  assert.throws(() => guest.read(), ended);
+  assert.throws(() => f.store.visitorLinks.redeem(issued.token), closedLink);
+});
+
 test('the organization limits how long a link lasts; a personal board allows one year', async t => {
   const f = await installation(t);
   const [board] = f.boards;
@@ -224,6 +243,10 @@ test('the organization limits how long a link lasts; a personal board allows one
   // Le lien reste un an ; chaque visite, elle, se referme après sept jours et rend sa place.
   assert.equal(guest.expiresAt, new Date(time + 7 * day).toISOString());
   assert.equal(guest.maxAgeSeconds, 7 * day / 1000);
+  // Une image antérieure donne à la visite la durée du lien ; le ménage la ramène à sept jours.
+  f.db.prepare('UPDATE board_visitor_sessions SET expires_at = ?').run(time + 365 * day);
+  f.store.visitorLinks.prune();
+  assert.equal(guest.read().expiresAt, new Date(time + 7 * day).toISOString());
   f.advance(7 * day + 1);
   assert.throws(() => guest.read(), ended);
   assert.ok(visit(f.store, long).read());
@@ -301,6 +324,43 @@ test('one command installs both contracts, on a new database or after the admini
       assert.throws(() => open({ rolling: true }), incompatible);
     } finally { db.close(); }
   });
+});
+
+test('the right of an organization link changes under the same rules as its creation, and never reopens a closed one', async t => {
+  const f = await installation(t);
+  const [board] = f.boards;
+  f.configure({});
+  f.policy('contribute');
+  const issued = f.issue(board, 24 * oneHour, 'read');
+  const guest = visit(f.store, issued);
+  const change = (role, person = f.member) => f.store.visitorLinks.changeRole(board.id, person.id, issued.link.id, { role }, f.verified(person));
+  assert.equal(guest.read().role, undefined);
+  assert.throws(() => change('contribute', f.owner), { status: 404 }, 'le propriétaire de l’organisation ne possède pas ce tableau');
+  assert.equal(change('contribute').role, 'contribute');
+  assert.equal(guest.read().role, 'contribute');
+  assert.equal(change('read').role, undefined);
+  assert.equal(guest.read().role, undefined);
+  assert.equal(f.store.visitorLinks.redeem(issued.token).linkId, issued.link.id);
+
+  // La connexion obligatoire est réglée de nouveau : le lien est fermé, et changer son droit ne le rouvre pas.
+  f.enforce(true, 2);
+  assert.throws(() => guest.read(), ended);
+  for (const role of ['read', 'contribute']) assert.throws(() => change(role), { status: 404 });
+  f.enforce(false, 3);
+  assert.throws(() => change('contribute'), { code: 'visitor_link_replacement_required' });
+  assert.throws(() => guest.read(), ended);
+  assert.throws(() => f.store.visitorLinks.redeem(issued.token), closedLink);
+});
+
+test('an organization that allows reading only refuses to widen a link', async t => {
+  const f = await installation(t);
+  const [board] = f.boards;
+  f.configure({});
+  f.policy('read');
+  const issued = f.issue(board, 24 * oneHour, 'read');
+  const guest = visit(f.store, issued);
+  assert.throws(() => f.store.visitorLinks.changeRole(board.id, f.member.id, issued.link.id, { role: 'contribute' }, f.verified(f.member)), { status: 404 });
+  assert.equal(guest.read().role, undefined);
 });
 
 for (const commit of ['21e63d8', 'e45dd7c']) {

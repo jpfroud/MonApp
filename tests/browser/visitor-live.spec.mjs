@@ -30,7 +30,7 @@ test('a contribution link from the share dialog opens one visit on one live chan
     const address = await link.inputValue();
     const { origin: destination, pathname, search, hash } = new URL(address);
     expect({ destination, pathname, search }).toEqual({ destination: origin, pathname: '/visiteur', search: '' });
-    expect(hash).toMatch(/^#visiteur=[\w-]{43}&contribution=1&tableau=[\da-f-]{36}$/u);
+    expect(hash).toMatch(/^#visiteur=[\w-]{43}&tableau=[\da-f-]{36}$/u);
 
     const guest = await board.open();
     const sockets = [];

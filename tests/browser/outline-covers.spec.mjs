@@ -248,8 +248,8 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     };
     const enter = async (token, role) => {
       const received = visitor.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/board' && response.status() === 200);
-      await visitor.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
-      await button(visitor, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
+      await visitor.goto(`/visiteur#visiteur=${token}`);
+      await button(visitor, 'Entrer en visiteur').click();
       return (await received).text();
     };
 

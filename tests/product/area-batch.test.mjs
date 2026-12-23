@@ -92,6 +92,15 @@ test('creating an area takes its content in one gesture, and undoing it gives ev
   assert.deepEqual(await scene(), undone);
 });
 
+test('a note leaves with its text only while that text is the one read', { timeout: 12_000 }, async t => {
+  const table = { id: 'table', type: 'table', x: 0, y: 0, w: 600, h: 200, text: 'monapp-table/1\n[["Nom"],[""]]' };
+  const { apply, refuse } = await workshop(t, [table, note('a')]);
+  const take = expectedText => [{ id: randomUUID(), kind: 'update', objectId: 'table', patch: { text: 'monapp-table/1\n[["Nom"],["a"]]' }, expectedText: table.text },
+    { ...remove(note('a')), expectedText }];
+  await refuse(take('avant correction'), 'text_changed');
+  assert.deepEqual([...(await apply(take('a'))).keys()], ['table']);
+});
+
 test('a moved area carries its content, picks up what it covers and gives it back when undone', { timeout: 12_000 }, async t => {
   const zone = area('zone');
   const nested = area('nested', { x: 300, y: 40, w: 300, h: 300, frameParentId: zone.id });

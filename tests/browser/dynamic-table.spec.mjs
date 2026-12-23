@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, withoutGuides } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, withoutGuides } from './support.mjs';
+import { openPlan, plannedBoard } from './planned-board.mjs';
+import { canvasStage, enterVisit, visitorBoard, visitorCertificates } from './visitor-board.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -138,6 +140,51 @@ test('glisser une carte change son état pour tout le monde', async ({ page, bro
   await context.close();
 });
 
+test('une carte tenue reste la même quand quelqu’un trie, et se refuse si quelqu’un l’a déjà classée', async ({ page, browser }) => {
+  const id = await openBoard(page, [followUp([['Zèbre', 'À faire', '', ''], ['Affiche', 'À faire', '', '']], true)]);
+  const context = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const other = await context.newPage();
+  await withoutGuides(other);
+  await other.goto(`/?board=${id}`);
+  await expect(button(other, 'Trier par Tâche')).toBeVisible();
+  await page.getByRole('tab', { name: 'Tableau' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Colonnes' })).toBeFocused();
+  const hold = async name => {
+    const card = await page.getByRole('group', { name }).boundingBox(), target = await lane(page, 'Fait').boundingBox();
+    await page.mouse.move(card.x + 20, card.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 40, target.y + 30, { steps: 6 });
+  };
+  await hold(/^Zèbre/u);
+  await button(other, 'Trier par Tâche').click();
+  await expect(lane(page, 'À faire').getByRole('group').first()).toContainText('Affiche');
+  await page.mouse.up();
+  await expect.poll(async () => (await rows(page, id)).slice(1).map(row => row.slice(0, 2))).toEqual([['Affiche', 'À faire'], ['Zèbre', 'Fait']]);
+  await hold(/^Affiche/u);
+  await other.getByRole('tab', { name: 'Colonnes' }).click();
+  await lane(other, 'À faire').getByRole('group').focus();
+  await other.keyboard.press('ArrowRight');
+  await expect(lane(page, 'En cours')).toContainText('Affiche');
+  await page.mouse.up();
+  await expect(page.getByText(/vient d’être modifiée par quelqu’un d’autre/u).first()).toBeVisible();
+  expect((await rows(page, id))[1][1]).toBe('En cours');
+  await context.close();
+});
+
+test('Échap laisse la date d’avant', async ({ page }) => {
+  const table = followUp([['Affiche', '', '', '']]);
+  const id = await openBoard(page, [{ ...table, points: [at(9500, 1), at(9512, 3), ...letters('Équipe')] }]);
+  await cell(page, 1, 2, { rows: 2, columns: 4 });
+  await cell(page, 1, 2, { rows: 2, columns: 4 });
+  const date = page.getByTestId('table-picker').locator('input');
+  await date.fill('2026-12-24');
+  await date.press('Escape');
+  await expect(page.getByTestId('table-picker')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect((await rows(page, id))[1][2]).toBe('');
+});
+
 test('agrandir ouvre la grille entière, et le téléphone garde tout à portée', async ({ page }) => {
   await openBoard(page, [followUp([['Affiche', 'À faire', '', '']])]);
   await button(page, 'Agrandir Équipe').click();
@@ -158,4 +205,132 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await expect(button(page, 'Renommer le tableau Décisions')).toBeVisible();
   await expect.poll(async () => (await button(page, 'Renommer le tableau Décisions').boundingBox()).x).toBeGreaterThanOrEqual(0);
   await shot(page, 'telephone');
+});
+
+test('des post-it lâchés sur le tableau deviennent ses lignes, et une annulation rend tout', async ({ page }) => {
+  const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', x, y, w: 120, h: 120, text, color: '#ffe9a8' });
+  const table = { ...followUp([['Déjà là', '', '', ''], ['', '', '', '']]), y: 260 };
+  const notes = [note('Troisième', 0, 125), note('Deuxième', 125, 0), note('Premier', 0, 0)];
+  const id = await openBoard(page, [table, ...notes], { x: 480, y: 250, zoom: 1 });
+  await page.waitForTimeout(500);
+  const box = await layer(page).boundingBox();
+  const place = (x, y) => [box.x + x, box.y + y - 260];
+  await page.mouse.move(...place(-30, -30));
+  await page.mouse.down();
+  await page.mouse.move(...place(250, 248), { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.move(...place(60, 60));
+  await page.mouse.down();
+  await page.mouse.move(...place(460, 330), { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Déjà là', 'Premier', 'Deuxième', 'Troisième']);
+  expect(await objects(page, id)).toHaveLength(1);
+  await shot(page, 'deposes');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text, x, y }) => [text, x, y]).sort())
+    .toEqual(notes.map(({ text, x, y }) => [text, x, y]).sort());
+  expect(await rows(page, id)).toEqual([['Tâche', 'État', 'Qui', 'Vu'], ['Déjà là', '', '', ''], ['', '', '', '']]);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => (await objects(page, id)).length).toBe(1);
+});
+
+test('un post-it étiqueté reste posé, et l’annulation d’un dépôt attend la fin du mode privé', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const note = (text, x, fields) => ({ id: randomUUID(), type: 'sticky', x, y: 0, w: 120, h: 120, text, color: '#ffe9a8', ...fields });
+  const table = { ...followUp([['', '', '', ''], ['', '', '', '']]), y: 260 };
+  const id = await openBoard(page, [table, note('Étiqueté', 0, { tags: ['urgent'] }), note('Simple', 200)], { x: 480, y: 250, zoom: 1 });
+  await page.waitForTimeout(500);
+  const box = await layer(page).boundingBox();
+  const drop = async (x, onto) => {
+    await page.mouse.move(box.x + x, box.y - 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + onto, box.y + 90, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drop(60, 700);
+  await expect(page.getByText(/avec une étiquette ou un lien reste posé/u).first()).toBeVisible();
+  await drop(260, 260);
+  await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Simple');
+  await openFacilitation(page, 'Mode privé');
+  await button(page, 'Lancer le mode privé').click();
+  await expect(page.getByRole('region', { name: 'Mode privé en cours' })).toBeVisible();
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(page.getByText(/un texte commun ne change pas/u).first()).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+  expect((await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Étiqueté']);
+});
+
+test('le rideau du plan cache aussi le nom et les vues du tableau', async ({ page }) => {
+  await registerByApi(page, 'Anne Rideau');
+  const table = followUp([['Affiche', 'À faire', '', '']], true);
+  const area = { id: randomUUID(), type: 'frame', text: 'Suivi', x: -60, y: -120, w: 1080, h: 420 };
+  const board = await plannedBoard(page, [area, { ...table, frameParentId: area.id }], [area]);
+  const plan = await openPlan(page, board.id);
+  await expect(page.getByRole('tab', { name: 'Colonnes' })).toBeVisible();
+  await plan.getByRole('button', { name: /^Masquer / }).click();
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Colonnes' })).toHaveCount(0);
+  await plan.getByRole('button', { name: /^Révéler / }).click();
+  await expect(page.getByRole('tab', { name: 'Colonnes' })).toBeVisible();
+});
+
+test('un lecteur change de vue sans rien pouvoir écrire', async ({ page, browser }) => {
+  const id = await openBoard(page, [followUp([['Affiche', 'À faire', '', '']], true)]);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const reader = await context.newPage();
+  await withoutGuides(reader);
+  await grantByApi(page, id, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+  await reader.goto(`/?board=${id}`);
+  await expect(reader.getByRole('tab', { name: 'Tableau' })).toBeVisible();
+  await expect(layer(reader).getByRole('button', { name: /^(Trier|Type|Renommer|Ajouter|Retirer)/u })).toHaveCount(0);
+  await reader.getByRole('tab', { name: 'Colonnes' }).click();
+  await expect(lane(reader, 'À faire')).toContainText('Affiche');
+  await lane(reader, 'À faire').getByRole('group').focus();
+  await reader.keyboard.press('ArrowRight');
+  await expect(layer(reader).getByRole('button', { name: /^Ajouter/u })).toHaveCount(0);
+  expect((await rows(page, id))[1][1]).toBe('À faire');
+  await context.close();
+});
+
+test('pendant un mode privé, une carte ne change pas de colonne et rien ne s’ouvre par-dessus', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', 'À faire', '', '']], true)]);
+  await openFacilitation(page, 'Mode privé');
+  await button(page, 'Lancer le mode privé').click();
+  await expect(page.getByRole('region', { name: 'Mode privé en cours' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Colonnes' }).click();
+  await lane(page, 'À faire').getByRole('group').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByText(/Le mode privé est en cours/u).first()).toBeVisible();
+  await shot(page, 'mode-prive');
+  await expect(page.getByTestId('table-cell-editor')).toHaveCount(0);
+  await expect(lane(page, 'À faire')).toContainText('Affiche');
+  expect((await rows(page, id))[1][1]).toBe('À faire');
+});
+
+test.describe('visiteur', () => {
+  test.skip(!visitorCertificates, 'Certificats de test absents');
+  test('un visiteur contributeur classe une carte, sans voir la liste des membres', async ({ browser }) => {
+    const board = await visitorBoard(browser, { objects: [followUp([['Affiche', 'À faire', '', '']], true)] });
+    try {
+      const { address } = await board.link();
+      const guest = await board.open();
+      await enterVisit(guest, address, { name: 'Ana' });
+      await canvasStage(guest);
+      await expect(layer(guest)).toContainText('Équipe');
+      await guest.getByRole('tab', { name: 'Colonnes' }).click();
+      await expect(lane(guest, 'À faire')).toContainText('Affiche');
+      await lane(guest, 'À faire').getByRole('group').focus();
+      await guest.keyboard.press('ArrowRight');
+      await expect.poll(async () => JSON.parse((await board.scene()).objects[0].text.slice('monapp-table/1\n'.length))[1][1]).toBe('En cours');
+      await guest.getByRole('tab', { name: 'Tableau' }).click();
+      await guest.waitForTimeout(500);
+      await cell(guest, 1, 2, { rows: 2, columns: 4 });
+      await cell(guest, 1, 2, { rows: 2, columns: 4 });
+      await expect(guest.getByTestId('table-picker')).toBeVisible();
+      await expect(guest.getByTestId('table-picker').getByRole('button')).toHaveCount(0);
+      await shot(guest, 'visiteur');
+    } finally { await board.close(); }
+  });
 });

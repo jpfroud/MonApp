@@ -151,7 +151,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
     const response = await owner.request.post(`${boardPath}/visitor-link`, { headers, data: { durationHours: 24, role: 'contribute', ...options } });
     expect(response.status()).toBe(201);
     const { token, link: { id } } = await response.json();
-    return { id, address: `/visiteur#visiteur=${token}${options.role === 'read' ? '' : '&contribution=1'}` };
+    return { id, address: `/visiteur#visiteur=${token}` };
   }
   /** Une personne membre qui écrit au moment voulu, sans page à piloter : `write(objectId, patch)`, `erase`, `restore`. */
   async function member() {
@@ -218,7 +218,7 @@ export const phoneContext = { viewport: { width: 390, height: 844 }, hasTouch: t
 export async function enterVisit(page, address, { name } = {}) {
   await page.goto(address);
   if (name) await page.getByLabel('Votre nom (facultatif)').fill(name);
-  await page.getByRole('button', { name: /^(Entrer en visiteur|Ouvrir en lecture seule)$/u }).click();
+  await page.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click();
   await expect(page.getByTestId('board-canvas')).toBeVisible();
 }
 
