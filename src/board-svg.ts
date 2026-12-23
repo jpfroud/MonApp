@@ -5,6 +5,7 @@ import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../s
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
+import { placedEmoji } from './emoji/placed-emojis.ts';
 import { loadPlacedIcons, placedIcon, placedIconMarkup } from './icon-library/placed-icons.ts';
 import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
@@ -410,7 +411,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       const icon = object.w > 0 && object.h > 0 ? placedIcon(object.url) : undefined;
       const side = Math.min(object.w, object.h);
       content += icon ? `<g transform="translate(${n(object.x + (object.w - side) / 2)} ${n(object.y + (object.h - side) / 2)}) scale(${n(side / 24)})"${alternative}>${placedIconMarkup(icon)}</g>`
-        : `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${source}"${alternative}/>`;
+        : `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${placedEmoji(object.url)?.source ?? source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
       : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? 'Image non intégrée' : object.text ?? '', bpmn?.label, rich, textBackground);

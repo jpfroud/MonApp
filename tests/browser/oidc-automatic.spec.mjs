@@ -207,7 +207,7 @@ test('lien invité ouvert directement en lecture sans passer chez le fournisseur
     const grant = await post(owner, '/boards/' + board.id + '/visitor-link', { durationHours: 1 }, user.id);
     const visitor = await tab();
     await visitor.goto('/visiteur#visiteur=' + grant.token);
-    await button(visitor, 'Ouvrir en lecture seule').click();
+    await button(visitor, 'Entrer en visiteur').click();
     await expect(visitor.getByRole('heading', { name, exact: true })).toBeVisible();
     expect(await who(visitor)).toBeNull();
     expect(state.attempts).toBe(1);

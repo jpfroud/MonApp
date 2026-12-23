@@ -77,7 +77,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
     expect((await view.page.request.post('/api/invites/redeem', { headers: { Origin: origin }, data: { token: invited.token } })).status()).toBe(200);
   }
   const { token } = await (await owner.page.request.post(`${path}/visitor-link`, { headers, data: { role: 'contribute', durationHours: 1 } })).json();
-  await visitor.page.goto(`/visiteur#visiteur=${token}&contribution=1`);
+  await visitor.page.goto(`/visiteur#visiteur=${token}`);
   await button(visitor.page, 'Entrer en visiteur').click();
   await expect(visitor.page.getByTestId('board-canvas')).toBeVisible();
   for (const { page } of [owner, member, reader]) {

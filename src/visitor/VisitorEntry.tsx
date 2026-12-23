@@ -10,13 +10,12 @@ function Card({ children }: { children: ReactNode }) {
 }
 
 /** Entrée sans compte : un nom si l’on veut, la phrase secrète si le lien en demande une. */
-export default function VisitorEntry({ visit, signIn, account, contributes, identity, rename, children }: {
+export default function VisitorEntry({ visit, signIn, account, identity, rename, children }: {
   visit: Pick<VisitorVisit, 'token' | 'state' | 'busy' | 'failure' | 'needsPassphrase' | 'redeem' | 'retry'>;
   /** Page de connexion ; elle ramène au tableau quand le lien le nomme. */
   signIn: string;
   /** Compte ouvert dans ce navigateur, sans accès au tableau. */
   account: string | null;
-  contributes: boolean;
   identity: VisitorIdentity;
   rename: (name: string) => void;
   /** Textes que la visite n’a pas pu enregistrer. */
@@ -46,8 +45,8 @@ export default function VisitorEntry({ visit, signIn, account, contributes, iden
 
   const alert = failure && <p id="visitor-landing-feedback" className="form-error" role="alert">{failure}</p>;
   if (token) return <Card>
-    <h1>{contributes ? 'Rejoindre le tableau' : 'Ouvrir un tableau partagé'}</h1>
-    <p>{contributes ? 'Contribuez sans créer de compte.' : 'Accès en lecture seule par lien visiteur.'}</p>
+    <h1>Ouvrir un tableau partagé</h1>
+    <p>Entrez sans créer de compte. Si ce lien permet de modifier, les personnes présentes voient votre nom.</p>
     <form className="visitor-redeem" autoComplete="off" onSubmit={enter}>
       <div className="visitor-identity">
         <VisitorAvatar animal={identity.animal} size="large"/>
@@ -60,7 +59,7 @@ export default function VisitorEntry({ visit, signIn, account, contributes, iden
         <input ref={passphraseField} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false}
           aria-describedby={failure ? 'visitor-landing-feedback' : undefined} required disabled={busy}/>
       </label>}
-      <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : contributes ? 'Entrer en visiteur' : 'Ouvrir en lecture seule'}</button>
+      <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Ouverture…' : 'Entrer en visiteur'}</button>
     </form>
     {alert}
     {children}
