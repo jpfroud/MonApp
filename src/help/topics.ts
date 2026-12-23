@@ -70,7 +70,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
         ] },
         { title: 'Une commande introuvable', lines: [
-          '`Mod` + `/` ouvre « Actions » : tapez un mot du nom d’un outil, d’un import ou d’un export, puis `Entrée`.',
+          '`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.',
           '« Lecture seule » ou « Commentaire », à côté du nom du tableau, veut dire que vous ne pouvez pas le modifier : les outils d’ajout et « Annuler » sont absents. « Partager » permet de demander un autre rôle.',
           'Pendant un atelier, les personnes qui animent peuvent aussi retirer des outils aux autres.',
         ] },
