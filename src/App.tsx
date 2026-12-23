@@ -10388,6 +10388,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const diagramExportAvailable = useRef(canExportDiagramSelection);
   useLayoutEffect(() => { diagramExportAvailable.current = canExportDiagramSelection; }, [canExportDiagramSelection]);
   const canReplicateSelection = canEdit && canReplicateContent && status === 'live' && !presenting && !navigationFrame;
+  /** Copie tirée à la souris, style et vidage attendent aussi la fin d’une présentation commune, même sans la suivre. */
+  const canReworkSelection = canReplicateSelection && !privateRoundActive && !sharedPresentation && !presentationOffer;
   const styleObject = useCallback((object: BoardObject | undefined): object is BoardObject =>
     !!object && (object.type === 'text' || isShape(object) || sync.stickyStyleBatches && object.type === 'sticky' || sync.connectionStyleBatches && isConnectionLine(object) && !object.cardDependency)
     && !linkedCopyIds.has(object.id), [linkedCopyIds, sync]);
@@ -17530,11 +17532,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading} close={closeBoardPanel} focusBoard={focusBoardSurface}
           tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (canEdit && (!privateRoundActive || id === 'sticky')
             && canvasToolAllowed(hiddenFromMe, id)))}
-          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent,
-            style: canReplicateSelection && !privateRoundActive, lock: lockKeys, animatorLock: lockKeys && ownerLocks,
-            clearNotes: lockKeys && canReplicateSelection && sync.stickyClearBatches && !sharedPresentation && !presentationOffer,
-            notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
-            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat }}/>
+          can={{ edit: canEdit, voting: voting.joined, board: boardKeys, notesOnly: privateRoundActive, copy: canReplicateContent, rich: Boolean(richTextScope),
+            dragCopy: canReworkSelection && sync.noteDragCopies, style: canReworkSelection && !breakoutSession, clearNotes: canReworkSelection && lockKeys && sync.stickyClearBatches,
+            lock: lockKeys, animatorLock: lockKeys && ownerLocks, notes: offered('sticky'), text: offered('text'), mindMaps: offered('mindMaps'),
+            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat,
+            move: !viewIsHeld, present: !sharedMode && !navigationFrame && !viewIsHeld }}/>
           : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}

@@ -197,7 +197,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['formes', 'style'],
     },
     {
-      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe rogner recadrer emoji gif texte de remplacement',
+      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji gif texte de remplacement',
       summary: 'Illustrez le tableau, ou gardez-y les documents dont l’équipe a besoin.',
       parts: [
         { title: 'Ajouter une image', lines: [
@@ -279,8 +279,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
-          '`Tab` ajoute une idée qui en découle, `Entrée` une idée au même niveau.',
-          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une idée qui en découle, et « Ajouter un nœud voisin », pour une idée au même niveau.',
+          '`Tab` ajoute une sous-idée, `Entrée` une idée au même niveau.',
+          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
         ] },
         { title: 'La réorganiser', lines: [
           'Déplacez une idée où vous voulez : ses liens la suivent.',
@@ -370,7 +370,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Au clic droit, « Organiser » contient « Mettre au premier plan » et « Mettre à l’arrière-plan ».',
         ] },
         { title: 'Copier', lines: [
-          '`Mod` + `C` puis `Mod` + `V` copie, même d’un tableau à l’autre. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
           'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
