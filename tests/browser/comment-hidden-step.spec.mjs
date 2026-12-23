@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, drag, field, message, panel, pin, pins, screenPoint, viewport } from './comment-support.mjs';
 import { plannedBoard } from './planned-board.mjs';
-import { chooseContextCommand, grantByApi, openAtStartView, openFacilitation, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, openAtStartView, presentTogether, registerByApi } from './support.mjs';
 
 const curtains = view => view.getByRole('img', { name: 'Étape masquée', exact: true });
 const refused = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
@@ -102,7 +102,7 @@ test('pendant une présentation commune, les commentaires d’une étape masqué
     const { id, area, cover } = await planned(page, viewer, 'viewer');
     await openAtStartView(page, id);
     await openAtStartView(viewer, id, undefined, page);
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     await button(viewer, 'Rejoindre la présentation').click();
     await button(page, 'Commentaires des participants').click();
     await button(viewer, 'Commentaires de la zone').click();
@@ -124,7 +124,7 @@ test('pendant une présentation commune, rien ne se publie sous le rideau, et le
     const { id, area, cover, comments } = await planned(page, guest, 'commenter');
     await openAtStartView(page, id);
     await openAtStartView(guest, id, undefined, page);
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     await button(guest, 'Rejoindre la présentation').click();
     await button(page, 'Commentaires des participants').click();
     await button(guest, 'Commentaires de la zone').click();

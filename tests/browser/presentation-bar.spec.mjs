@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import {
-  chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, openFacilitation, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration,
-} from './support.mjs';
+import { chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -409,13 +407,13 @@ test('a guided view and a common show come before one’s own presentation, and 
 
     // Une présentation commune rejointe pendant cette lecture n’est pas remplacée : elle suit toujours qui présente.
     await plan.during(async () => {
-      await openFacilitation(owner, 'Lancer une présentation commune');
+      await presentTogether(owner);
       await button(page, 'Rejoindre la présentation').click();
-      await expect(zones(page)).toHaveValue(opening.id);
+      await shown(page, 'Bilan');
     });
-    await button(owner, 'Zone suivante').click();
-    await expect(zones(page)).toHaveValue(closing.id);
-    await button(owner, 'Arrêter la présentation commune').click();
+    await button(owner, 'Étape suivante').click();
+    await shown(page, 'Ouverture');
+    await button(owner, 'Terminer la présentation').click();
     for (const view of [owner, page]) await expect(bar(view)).toHaveCount(0);
 
     // En mode privé le plan ne se lit pas : les zones défilent dans leur ordre, et la page dit pourquoi.

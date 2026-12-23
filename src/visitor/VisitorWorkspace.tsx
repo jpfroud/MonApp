@@ -661,7 +661,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {following && <FollowFrame color={following.color}/>}
       <div className="board-banners">
         {stage.offered && !stage.offered.dismissed && <div className="board-attention">
-          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente les zones.` : 'Une présentation est en cours.'}</span>
+          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente ce tableau.` : 'Une présentation est en cours.'}</span>
           <button type="button" className="button button-primary" aria-label="Rejoindre la présentation" onClick={joinPresentation}>{compact ? 'Rejoindre' : 'Rejoindre la présentation'}</button>
           <button type="button" className="icon-button" aria-label="Masquer l’invitation à présenter" title="Masquer l’invitation à présenter" onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
         </div>}

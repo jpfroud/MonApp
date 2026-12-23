@@ -136,6 +136,8 @@ export interface SharedPresentation {
   canControl?: true;
   canvas?: true;
   veiled?: true;
+  /** Suit les étapes du plan, qui ne sont pas toutes des zones. */
+  plan?: true;
   veilSupported?: true;
   commentsSupported?: true;
   commentsAvailable?: true;
@@ -510,6 +512,7 @@ export interface Snapshot {
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
   presentationOutlineFrameVeil?: boolean;
+  presentationPlan?: boolean;
   stickySketches?: boolean;
   stickySketchClipboard?: boolean;
   noteDragCopies?: boolean;

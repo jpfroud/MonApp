@@ -234,8 +234,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   function presentationMessage(boardId, board) {
     const shown = members.presentation(boardId);
     if (!shown) return { type: 'visitor-presentation', presentation: null };
-    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host } = shown;
-    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(canvas && { canvas }), ...(veiled && { veiled }),
+    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host, plan } = shown;
+    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(plan && { plan }), ...(canvas && { canvas }), ...(veiled && { veiled }),
       ...(outlineTarget && { target: outlineTarget.id }), host: { id: board.byUser.get(host.id) ?? null, name: withoutAddress(host.name) } } };
   }
 

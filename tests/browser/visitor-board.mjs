@@ -188,7 +188,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   /** Une personne membre qui anime par sa liaison, sans page à piloter : présenter, pointer au laser, réagir. */
   async function animator() {
     const cookie = (await owner.context().cookies(origin)).map(({ name, value }) => `${name}=${value}`).join('; ');
-    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}&presentationVeil=1`, {
+    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}&presentationVeil=1&presentationOutline=1&presentationOutlineParagraphs=1&presentationOutlineFrames=1&presentationPlan=1`, {
       headers: { Cookie: cookie, Origin: origin }, rejectUnauthorized: false });
     members.push(socket);
     const frames = [];
