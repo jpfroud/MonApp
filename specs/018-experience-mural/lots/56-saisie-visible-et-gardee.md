@@ -27,3 +27,25 @@
 - Au-delà d’environ 1 000 octets, le texte d’un visiteur ne se voit qu’à l’enregistrement : sa liaison refuse les messages plus longs.
 - Deux visiteurs seuls, sans membre présent, ne se voient pas écrire.
 - Un refus de fond, comme un lien ajouté au texte, s’applique au plus tard un quart de seconde après. Mode privé, étape masquée, verrou et suppression s’appliquent dès l’envoi suivant.
+
+**Résultat, point 2 (23 décembre 2026).**
+- Recharger, fermer l’onglet ou perdre la page pendant une saisie ne perd plus le texte : au retour sur le tableau, dans les deux heures, le champ se rouvre avec ce qui était tapé.
+- Objet changé, disparu ou devenu impossible à écrire, ou mode privé en cours : le texte se propose à la copie, sans rien écraser.
+- Un onglet voisin ouvert sur le même tableau ne prend pas la saisie en cours.
+
+**Dans le code.** `src/typing/kept-typing.ts` chiffre et garde le texte dans le navigateur (base `monapp-typing`), avec un verrou par page ouverte ; `use-resumed-typing.ts` le rend ; `resumeText` (`src/Canvas.tsx`) rouvre le champ. Rien ne passe par le serveur.
+
+**Décisions prises en autonomie, point 2.**
+- Durée : deux heures. La clé est celle des brouillons, rendue par le serveur au seul compte connecté.
+- Un objet où l’on a écrit pendant une manche n’est plus gardé tant que son champ n’a pas été fermé hors d’elle : la règle de la frappe en direct.
+- La question du navigateur avant de quitter reste.
+- La saisie d’une cellule se propose à la copie, sans rouvrir la cellule : une ligne insérée entre-temps aurait déplacé sa place.
+
+**Limites, point 2.**
+- Membres seulement : un visiteur n’a pas de clé de compte. Sa page demande avant de se fermer.
+- Pas sur un tableau protégé par la connexion d’une organisation.
+- Une mise en forme non validée, seule, ne se garde pas. Un arrêt brutal peut perdre le dernier quart de seconde.
+
+**Relecture.** Une relecture par `enterprise-security-reviewer` : aucun constat bloquant, deux importants et des mineurs, tous corrigés. Les corrections n’ont pas été relues à leur tour.
+
+**Contrôles.** Types et construction réussis. Suite produit sur le code fusionné : 3 320 essais, 3 253 réussis, 0 échec, 67 sans objet ici. Point 1 : `typing-previews`, `visitor-presence`, `visitor-text` et `visitor-together`, 42 parcours réussis sous chacun des trois moteurs. Point 2 : `kept-typing`, `typing-previews`, `typing-together` et `private-workshop`, 60 réussis sous chacun. Dix-huit fichiers voisins sous Chromium : 152 réussis, 2 échecs dans `table-formula-sso`, présents aussi sur la branche sans ce lot (`881bc407`) et signalés à la session parente. Écrans regardés à 1440 et 390 px.
