@@ -733,6 +733,8 @@ export type CanvasCommentPin = {
   createdAt?: string;
   preview?: string;
   movable: boolean;
+  /** Un message que cette personne n’a pas encore lu. */
+  unread?: true;
 };
 
 /** Objet proposé par un panneau d’outil : cliqué, il arrive au centre ; glissé, à l’endroit du dépôt. */
@@ -778,6 +780,7 @@ export interface CanvasProps {
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (id: string) => void;
+  onCommentPinMenu?: (id: string, anchor: HTMLButtonElement) => void;
   onMoveCommentPin?: (id: string, place: CommentPlace) => void;
   /** Fil en cours de lecture ou de saisie, et sa carte, que le canevas garde à côté de la pastille. */
   commentCard?: { id: string; place?: CommentPlace; element: HTMLElement | null };
@@ -998,6 +1001,8 @@ export interface CanvasProps {
   onVideoRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onPresence: (point: Point | null) => void;
   onViewCenter?: (point: Point, zoom: number) => void;
+  /** Faux quand le tableau a des objets et que la vue n’en montre aucun. */
+  onContentInView?: (shown: boolean) => void;
   onManualNavigate?: () => void;
   /** Une personne guide la vue : seules ses positions déplacent la caméra. */
   viewLocked?: boolean;
@@ -1042,7 +1047,6 @@ export interface CanvasProps {
   alignObjects?: boolean;
   showCursors?: boolean;
   showMinimap?: boolean;
-  showShapeDimensions?: boolean;
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
