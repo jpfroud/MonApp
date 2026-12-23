@@ -89,7 +89,7 @@ test('open library and search clear their results if the browser now uses anothe
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     for (const response of await Promise.all(refreshed)) expect(response.status()).toBe(403);
     await expect(boards).toHaveCount(0);
-    await expectSpaces(['Tous les espaces']);
+    await expectSpaces(['Personnel']);
     await expect(search).toHaveCount(0);
     await expect(results).toHaveCount(0);
 

@@ -271,7 +271,8 @@ test('la saisie d’une cellule interrompue revient à copier', async ({ page })
   // Une cellule ouverte sans rien y changer ne garde rien.
   await page.waitForTimeout(400);
   expect(await count(page)).toBe(0);
-  await page.keyboard.type(' en cours');
+  // Une seule modification, comme un collage, suffit à la garder.
+  await page.keyboard.insertText(' en cours');
   await settled(page);
   await page.reload();
   await expect(returned(page).getByLabel('Votre texte')).toHaveValue(/en cours$/u);

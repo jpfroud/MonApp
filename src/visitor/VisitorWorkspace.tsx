@@ -57,7 +57,7 @@ import { visitorAbility, VisitorAvatar, visitorName, VisitorThemeContext, type V
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
-import { useScreenChange } from '../board-panels/use-followed-view';
+import { useScreenChange, type ShowFollowedView } from '../board-panels/use-followed-view';
 import { useVisitorPresence } from './use-visitor-presence';
 import { useVisitorStage } from './use-visitor-stage';
 import type { VisitorVisit } from './use-visitor-visit';
@@ -189,7 +189,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     return counts;
   }, [voting.joined, voting.closed, voting.mine]);
 
-  const showView = useCallback((view: BoardView) => moveCamera('follow', { view }), [moveCamera]);
+  const showView = useCallback<ShowFollowedView>((view, canApply) => moveCamera('follow', { view, canApply }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
   const stage = useVisitorStage({ connection, ended: useCallback(() => {
     say('La présentation est terminée.');

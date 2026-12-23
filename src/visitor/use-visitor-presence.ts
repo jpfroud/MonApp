@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { followEndedNotice, heldLeaveDelay } from '../board-panels/follow-state';
-import { useFollowedView } from '../board-panels/use-followed-view';
+import { useFollowedView, type ShowFollowedView } from '../board-panels/use-followed-view';
 import type { BoardView, CursorOverlay, Point } from '../model';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
@@ -49,7 +49,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   suspended: boolean;
   /** Un geste de cette page attend encore son enregistrement. */
   saving: () => boolean;
-  showView: (view: BoardView) => void;
+  showView: ShowFollowedView;
   say: (text: string) => void;
 }) {
   const channel = connection?.presence;
@@ -141,7 +141,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
         case 'visitor-follow-view':
           if (followed?.id !== message.id) return;
           followedView.current = message.view;
-          return showView(message.view);
+          return showView(message.view, () => followedView.current !== null);
         case 'visitor-follow-ended':
           if (followed?.id !== message.id) return;
           // La demande repart : une reprise du suivi, partie pendant que ce message arrivait, ne reste pas en cours côté serveur.

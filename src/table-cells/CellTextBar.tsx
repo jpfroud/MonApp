@@ -1,5 +1,6 @@
 import { Bold, Code, Italic, Link } from 'lucide-react';
 import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { secretLink } from '../links/link-card';
 import { completeWebAddress } from '../links/web-address';
 import type { BoardObject } from '../model';
 import type { TableCellSelection } from './table-cells-model';
@@ -26,7 +27,7 @@ export default function CellTextBar({ ref, table, selection, left, top, below, s
   back: () => void;
 }) {
   const [address, setAddress] = useState<string | null>(null);
-  const [wrong, setWrong] = useState(false);
+  const [wrong, setWrong] = useState('');
   const linking = address !== null;
   // Une cellule au bord droit de l’écran : la barre recule pour rester entière.
   useLayoutEffect(() => {
@@ -44,7 +45,9 @@ export default function CellTextBar({ ref, table, selection, left, top, below, s
   ] as const;
   function insert() {
     const href = completeWebAddress(address ?? '');
-    if (!href) { setWrong(true); return; }
+    if (!href) { setWrong('Adresse web incomplète.'); return; }
+    // L’adresse se lirait dans la cellule, avec l’accès qu’elle donne.
+    if (secretLink(href)) { setWrong('Ce lien donne un accès : il ne s’écrit pas dans un tableau.'); return; }
     setAddress(null);
     link(href);
   }
@@ -60,12 +63,12 @@ export default function CellTextBar({ ref, table, selection, left, top, below, s
     }}>
     {address === null ? <>
       {marks.map(({ id, label, icon, on }) => <button type="button" key={id} aria-label={label} title={label} aria-pressed={on} onClick={() => mark(id)}>{icon}</button>)}
-      <button type="button" aria-label="Ajouter un lien" title="Ajouter un lien" onClick={() => { setWrong(false); setAddress(''); }}><Link aria-hidden="true"/></button>
+      <button type="button" aria-label="Ajouter un lien" title="Ajouter un lien" onClick={() => { setWrong(''); setAddress(''); }}><Link aria-hidden="true"/></button>
     </> : <form onSubmit={event => { event.preventDefault(); insert(); }}>
-      <input autoFocus inputMode="url" aria-label="Adresse du lien" placeholder="exemple.fr" aria-invalid={wrong || undefined} value={address}
-        onChange={event => { setWrong(false); setAddress(event.currentTarget.value); }}/>
+      <input autoFocus inputMode="url" aria-label="Adresse du lien" placeholder="exemple.fr" aria-invalid={Boolean(wrong) || undefined} value={address}
+        onChange={event => { setWrong(''); setAddress(event.currentTarget.value); }}/>
       <button type="submit">Ajouter</button>
-      {wrong && <small role="alert">Adresse web incomplète.</small>}
+      {wrong && <small role="alert">{wrong}</small>}
     </form>}
   </div>;
 }

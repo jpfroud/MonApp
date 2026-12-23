@@ -178,7 +178,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     await rename(first, notes[0], 'Avant formule');
     await expect.poll(() => initialSent.length).toBe(1);
     await openBoardSearch(first);
-    await first.locator('.outline-list').getByRole('button', { name: /^Grille(?:\s+Grille)?$/u }).click();
+    await first.locator('.outline-list').getByRole('button', { name: /^Tableau(?:\s+Tableau)?$/u }).click();
     await showObjectProperties(first);
     const grid = first.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(grid, 'A * 3');

@@ -151,7 +151,7 @@ async function verifyReplay({ page, context }, mode) {
   const drafts = () => storedDrafts(page, draftKey);
   await expect.poll(async () => (await drafts()).legacyIds).toEqual([earlier.op.id]);
 
-  await pickFromOutline(page, /^Grille(?:\s+Grille)?$/u);
+  await pickFromOutline(page, /^Tableau(?:\s+Tableau)?$/u);
   await showObjectProperties(page);
   const grid = tablePanel(page);
   await expect(tableCells(grid)).toBeVisible();

@@ -73,6 +73,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
     let socket: WebSocket | undefined;
     let retry: number | undefined;
     let delay = 300;
+    let refused = false;
     let previous: VisitorLiveConnection | null = null;
     let stopWatchdog: (() => void) | undefined;
 
@@ -224,6 +225,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         const changed = first || previous?.revision !== next.revision || previous?.writable !== next.writable;
         previous = next;
         delay = 300;
+        refused = false;
         setConnection(next);
         if (channel && first) {
           renewBasis();
@@ -240,8 +242,9 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
         watchComments.current = null;
         readyEpoch.current = undefined;
         setConnection(null);
-        // Une liaison refusée ne fait pas relire le tableau à chaque essai : la lecture périodique suffit.
-        if (interrupted) refresh();
+        // Le premier refus relit le tableau : le lien a pu être retiré pendant l’ouverture. Les suivants laissent faire la lecture périodique.
+        if (interrupted || !refused) refresh();
+        refused = !interrupted;
         retry = window.setTimeout(connect, delay * (0.75 + Math.random() / 2));
         delay = Math.min(delay * 2, 10_000);
       };

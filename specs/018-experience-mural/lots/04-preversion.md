@@ -251,3 +251,11 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - Passe verte sur les trois moteurs : reprise par l’intégration. Tous les échecs Firefox et WebKit de la passe 51160758194 sont corrigés. Les autres fichiers n’ont pas été rejoués ici sous Firefox et WebKit après les fusions.
 
 **Refaire une préversion** : [marche à suivre](#préversion-suivante--marche-à-suivre).
+
+### Dernières corrections avant le gel, 23 décembre
+
+- **Relecture de sécurité des lots 56 et 57** : aucun défaut bloquant, trois à corriger, corrigés. Une invitation collée dans une cellule (menu, Ctrl+V, plage) devient « Tableau Canevif », et « Ajouter un lien » la refuse. La première modification d'une cellule est gardée au rechargement, comme les suivantes. Une commande demandée sur un texte refusé attend sa correction au lieu de toucher le texte de l'autre personne.
+- **Frappe perdue après Gras ou Ctrl+B** : reproduite sans retard réseau, environ une fois sur dix. La cellule repart maintenant du texte qu'elle vient d'envoyer.
+- **Lien visiteur retiré pendant l'ouverture** : la page restait affichée jusqu'à 10 secondes ; elle se ferme aussitôt.
+- **Fin d'un suivi** : la dernière vue reçue pouvait annuler le premier déplacement de la personne libérée.
+- **Passe 51361692274** : les autres rouges venaient d'essais qui cherchaient encore « Grille » ou l'ancien menu des espaces, et des pannes connues de Firefox. `new-area-table-typing:202` (Firefox, une fois) ne s'est pas reproduit en douze passages chargés.

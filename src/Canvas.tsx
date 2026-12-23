@@ -5217,7 +5217,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     focusedFrame.current = null;
     if (command.action === 'follow' || command.action === 'start') {
-      if (command.view) followView(command.view, command.action === 'follow');
+      if (command.view && command.canApply?.() !== false) followView(command.view, command.action === 'follow');
       return;
     }
     if (command.action === 'center') {
@@ -10949,7 +10949,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }} menu={tableMenu}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
-        typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
+        typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
