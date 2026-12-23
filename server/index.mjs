@@ -14,6 +14,7 @@ import { createPresentationQuizPublisher } from './presentation-quiz-publisher.m
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
 import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
+import { organizationFilePolicyInput } from './organization-file-policy.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -1145,7 +1146,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|file-policy|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1250,6 +1251,16 @@ export function createMonAppServer({
         const input = organizationActivityAudienceInput(await readJson(request, false, 512));
         requirePrincipalSession(request, principal);
         return json(response, 200, { policy: store.organizationActivityAudience.change(organizationId, principal, input) });
+      }
+      if (section === 'file-policy') {
+        if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { policy: store.organizationFilePolicy.read(organizationId, principal) });
+        const input = organizationFilePolicyInput(await readJson(request, false, 1024));
+        requirePrincipalSession(request, principal);
+        const { policy, boardIds } = store.organizationFilePolicy.change(organizationId, principal, input);
+        for (const boardId of boardIds) live.broadcast(boardId, { type: 'attachments-changed' });
+        return json(response, 200, { policy });
       }
       if (section === 'visitor-link-policy') {
         if (target || url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();

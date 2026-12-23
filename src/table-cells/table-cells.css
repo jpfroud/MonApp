@@ -21,6 +21,16 @@
   cursor: text;
 }
 
+/* Un rang figé suit le bord de la vue ; le reste du tableau passe dessous. */
+.table-cells [data-rows="stuck"] { --move-y: var(--stuck-y, 0px); }
+.table-cells [data-columns="stuck"] { --move-x: var(--stuck-x, 0px); }
+.table-cells [data-rows="under"] { --cut-y: calc(var(--edge-y, -9999px) - var(--top)); }
+.table-cells [data-columns="under"] { --cut-x: calc(var(--edge-x, -9999px) - var(--left)); }
+.table-cells [data-rows] {
+  transform: translate(var(--move-x, 0px), var(--move-y, 0px));
+  clip-path: inset(max(-9px, var(--cut-y, -9px)) -9px -9px max(-9px, var(--cut-x, -9px)));
+}
+
 .table-cells__field:focus-visible { outline: 0; }
 
 .table-cells__field[data-several] {

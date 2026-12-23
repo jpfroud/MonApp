@@ -23,6 +23,7 @@ import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } 
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
 import { tableCellActions } from './table-cells/table-cell-actions';
+import { tableCellLinks } from './table-cells/table-cell-links';
 import { settleTable } from './table-size';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
@@ -219,6 +220,9 @@ import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type Board
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { drawingChoiceFields } from './drawing-choices';
+import { turnedAngle, type TurnedPlace } from './turn-selection';
+import { TurnDialog, turnableObjects, turnLabel } from './TurnDialog';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { imageSizeBatchType, imageSizeWithinCanvas, isImageSizeTarget, proportionalImageSize, type ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -2572,6 +2576,7 @@ interface SyncState {
   /** Une grille entière se supprime et se rétablit comme une zone libre, avec ou sans ses post-it. */
   gridAreaRemovals: boolean;
   planners: boolean;
+  tableViews: boolean;
   gridAreaOthers: boolean;
   areaLockedContent: boolean;
   pasteChanges: boolean;
@@ -2640,6 +2645,7 @@ interface SyncState {
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
   shapeLinkChoices: boolean;
+  drawingChoices: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
@@ -3222,6 +3228,12 @@ function isImageSizeEdit(operation: BoardOperation | OperationBody | undefined) 
   return operation?.kind === 'update' && operation.expectedImageSizing !== undefined;
 }
 
+/** Réglages que seul un serveur annonçant `drawingChoices` accepte. */
+function usesDrawingChoices(operation: BoardOperation | OperationBody) {
+  const fields = operation.kind === 'create' ? operation.object : operation.kind === 'update' ? operation.patch : {};
+  return drawingChoiceFields.some(field => Object.hasOwn(fields, field));
+}
+
 function rotationAvailable(state: Pick<SyncState, 'shapeRotation' | 'labelRotation'>, type: BoardObject['type']) {
   return state.shapeRotation && (!isLabelRotationType(type) || state.labelRotation);
 }
@@ -3730,6 +3742,10 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
       patch.fontSize = previous.fontSize ?? null;
       continue;
     }
+    if (Object.hasOwn(operation.patch, 'turned') && (key === 'rotation' || key === 'turned' || key === 'rotationActive')) {
+      Object.assign(patch, turnedAngle(operation.patch, shapeRotationDegrees(previous)));
+      continue;
+    }
     let value = key === 'textColor' && paragraphInk !== undefined ? paragraphInk : previous[key] ?? defaults[key];
     if (key === 'text' && operation.expectedText !== undefined) value = operation.expectedText ?? '';
     if (key === 'imageAlt' && operation.expectedImageAlt !== undefined) value = operation.expectedImageAlt;
@@ -4201,6 +4217,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }>();
   const [shapeRotationTarget, setShapeRotationTarget] = useState<{ shape: RotatableObject; scope: string; observedRevision: number; trigger?: HTMLElement }>();
   const shapeRotationInput = useRef<HTMLInputElement>(null);
+  const [turning, setTurning] = useState<BoardObject[]>();
   const [stickySketchSaving, setStickySketchSaving] = useState(false);
   const restoreStickySketchFocus = useRef(false);
   const selectionToolbarFocusRequest = useRef<CanvasSelectionFocusRequest | null>(null);
@@ -4763,7 +4780,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectShapeParagraphs: false, noteConversionReleases: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
-    shapeLinkChoices: false,
+    shapeLinkChoices: false, drawingChoices: false,
     frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, strokeCuts: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
@@ -4776,7 +4793,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), tableViews: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -5093,7 +5110,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const wireframeChoices = useMemo(() => workshopShapesAllowed ? availableWireframes(part => creationAllowed(hiddenFromMe, part)) : [], [hiddenFromMe, workshopShapesAllowed]);
   const canInsertWordDocument = canImportDocument && offered('content');
   const canInsertDiagram = canImportDocument && workshopShapesAllowed;
-  const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
+  const canInsertSyncedCopy = canEdit && !board.guest && status === 'live' && !presenting && Boolean(sync.draftScope);
   const allowSyncedCopy = useCallback((id: string) => {
     if (!sync.objects.has(id)) return false;
     const pending = sync.pendingByObject.get(id);
@@ -5580,6 +5597,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const message = 'Reconnectez le tableau à un serveur compatible pour modifier cette apparence.';
         finishPending(state, op.id, undefined, message, 'appearance_unavailable');
         returnBranch.current(op.id);
+        setNotice(message);
+        refresh();
+        continue;
+      }
+      if (!state.drawingChoices && (atomic?.operations ?? [op]).some(usesDrawingChoices)) {
+        const message = 'Reconnectez le tableau à un serveur compatible pour appliquer ce réglage.';
+        if (batchId && atomic) rejectBatch(state, batchId, message, 'drawing_choice_unavailable');
+        else finishPending(state, op.id, undefined, message, 'drawing_choice_unavailable');
         setNotice(message);
         refresh();
         continue;
@@ -6284,6 +6309,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.mindMapStyleBatches = false;
         state.mindMapBranchStyles = false;
         state.shapeLinkChoices = false;
+        state.drawingChoices = false;
         state.connectionStyleBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
@@ -6341,6 +6367,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.gridNoteEdits = false;
         state.gridAreaRemovals = false;
         state.planners = false;
+        state.tableViews = false;
         state.gridAreaOthers = false;
         state.areaLockedContent = false;
         state.pasteChanges = false;
@@ -6729,6 +6756,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.gridNoteEdits = data.gridNoteEdits === true;
             state.gridAreaRemovals = data.gridAreaRemovals === true;
             state.planners = data.planners === true;
+            state.tableViews = data.tableViews === true;
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.pasteChanges = data.pasteChanges === true;
@@ -6757,6 +6785,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isMindMapLink)));
             }
             state.shapeLinkChoices = data.shapeLinkChoices === true;
+            state.drawingChoices = data.drawingChoices === true;
             state.connectionStyleBatches = data.connectionStyleBatches === true;
             if (!state.connectionStyleBatches) {
               setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isConnectionStyle)));
@@ -11837,12 +11866,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const selection = selectionWithGroups(boardObjects, selectedIds);
     if (selection.length > 200) { setNotice('Sélectionnez au maximum 200 objets pour les organiser.'); return; }
     if (selection.some(object => object.locked)) { setNotice('Déverrouillez tous les objets de la sélection pour les organiser.'); return; }
-    if (action === 'group' && selection.some(object => object.rotationActive === true)) {
+    if (action === 'group' && !sync.drawingChoices && selection.some(object => object.rotationActive === true)) {
       setNotice('Remettez les formes à zéro degré avant de les grouper.');
       return;
     }
     try {
-      const operations = arrange(boardObjects, selection, action).map(change => newOperation({ kind: 'update', ...change }));
+      const operations = arrange(boardObjects, selection, action).map(change => {
+        // Un objet tourné entre dans un groupe avec l’écriture que les groupes acceptent.
+        const object = action === 'group' ? selection.find(({ id }) => id === change.objectId) : undefined;
+        return newOperation({ kind: 'update', ...change,
+          ...(object?.rotationActive && { patch: { ...change.patch, ...turnedAngle(object, shapeRotationDegrees(object)) } }) });
+      });
       if (!isPackingArrangement(action)) {
         const sent = enqueueAtomic(operations);
         if (action !== 'front' && action !== 'back' || operations.length && !sent) return;
@@ -12518,7 +12552,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!edits.length) return;
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
-      const { cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text, base, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== text
@@ -13410,7 +13444,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const linked = syncedCopyLinkFromClipboard(text);
       if (linked) {
-        if (!canInsertSyncedCopy) throw new Error('Reconnectez-vous au tableau pour insérer une copie liée.');
+        if (!canInsertSyncedCopy) throw new Error(board.guest ? 'Un invité de l’espace ne pose pas de copie liée.' : 'Reconnectez-vous au tableau pour insérer une copie liée.');
         setSyncedPrefill(linked);
         setDialog('synced-copy');
         return true;
@@ -13484,6 +13518,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
     const object = sync.objects.get(objectId);
     const format = sync.richTextFormats.get(objectId);
+    if (object?.type === 'table') return tableCellLinks(object).some(link => !range || link.start === range.start && link.end === range.end && link.href === range.href);
     if (!object || !format) return false;
     return boardRichTextLinks(object.text ?? '', format).some(link => !range
       || (link.start === range.start && link.end === range.end && link.href === range.href));
@@ -15188,7 +15223,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canListSyncedCopies = Boolean(selected && supportsSyncedCopy(selected.type) && sync.objects.has(selected.id))
     && status === 'live' && !accessLost && !loggingOut && !presenting;
   const canCopyForSync = canListSyncedCopies && canInsertSyncedCopy && canReplicateContent && !selectedSyncedCopy
-    && selected?.rotationActive !== true;
+    && !(selected && shapeRotationDegrees(selected));
   const navigationActive = canListSyncedCopies && syncedNavigation?.objectId === selected?.id && syncedNavigation?.role === board.role;
   const markerActive = canCopyForSync && syncedMarker?.objectId === selected?.id && syncedMarker?.role === board.role;
   useEffect(() => {
@@ -17592,10 +17627,27 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && workshopShapesAllowed && isShapeConversionSource(object) && supportsConversion(object);
   }
 
+  const canTurnSelection = Boolean(sync.drawingChoices && canEdit && sync.ready && sync.writeAllowed && !sync.terminal
+    && !privateRoundActive && !navigationFrame && !declaredCanvasBounds && selectedIds.every(id => !getSyncedCopySource(id)));
+
+  function applyTurn(sources: readonly BoardObject[], places: ReadonlyMap<string, TurnedPlace>) {
+    if (!canTurnSelection || sources.some(source => {
+      const latest = getProjectedObject(sync, source.id);
+      return !latest || latest.locked || (['x', 'y', 'w', 'h', 'rotation', 'groupId', 'points'] as const).some(field => latest[field] !== source[field]);
+    })) {
+      setNotice('La sélection a changé. Rouvrez la rotation.');
+      return true;
+    }
+    const sent = enqueueAtomic(sources.map(({ id }) => newOperation({ kind: 'update', objectId: id, patch: places.get(id)! })));
+    // Un envoi trop lourd porte déjà son propre message.
+    if (!sent && status !== 'live') setNotice('Reconnectez le tableau avant de modifier la rotation.');
+    return Boolean(sent);
+  }
+
   function supportsRotation(object: BoardObject | undefined): object is RotatableObject {
     return Boolean(object && canEdit && rotationAvailable(sync, object.type) && sync.ready && sync.writeAllowed && !sync.terminal
       && !privateRoundActive && !navigationFrame && (!declaredCanvasBounds || object.rotationActive === true)
-      && !object.locked && !linkedCopyIds.has(object.id) && isShapeRotationTarget(object));
+      && !object.locked && !linkedCopyIds.has(object.id) && !object.turned && isShapeRotationTarget(object));
   }
 
   function canRotateShape(object: BoardObject | undefined): object is RotatableObject {
@@ -17720,7 +17772,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** `waiting` : une écriture en route sur l’image ne retire pas la commande, elle la fait attendre. */
   function canCropImage(object: BoardObject | undefined, waiting = false): object is BoardObject & { url: string } {
     return Boolean(imageCropScope && object?.type === 'image' && object.url && /^data:image\/(png|webp);base64,/iu.test(object.url)
-      && !object.locked && object.opacity !== 0 && !object.groupId && !object.rotationActive
+      && !object.locked && object.opacity !== 0 && !object.groupId && !shapeRotationDegrees(object)
       && !linkedCopyIds.has(object.id) && (waiting || !sync.pendingByObject.has(object.id))
       && (!declaredCanvasBounds || canvasBoundsContainTarget(declaredCanvasBounds, object)));
   }
@@ -17826,7 +17878,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
-  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
+  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
     write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   function contextActions(context: BoardContext): BoardContextAction[] {
@@ -17909,13 +17961,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const grouping = menuSources && eligibleArrangementSelection && selection.length === arrangementSelection.length
       && menuSourcesCurrent(sync, selection.map(object => object.id), menuSources)
       && arrangementSelection.every(object => !isGridArea(object) && !inGridArea(object));
-    if (grouping && arrangementUnits > 1 && arrangementSelection.every(object => object.rotationActive !== true)) {
+    if (grouping && arrangementUnits > 1 && (sync.drawingChoices || arrangementSelection.every(object => object.rotationActive !== true))) {
       organization.push(menuItem('Groupe', 'Grouper', 'frame', () => executeArrangement('group', menuSources), { shortcut: 'Control+G Meta+G' }));
     }
     if (grouping && arrangementSelection.some(object => object.groupId)) {
       organization.push(menuItem('Groupe', 'Dissocier', 'frame', () => executeArrangement('ungroup', menuSources), { shortcut: 'Control+Shift+G Meta+Shift+G' }));
     }
     if (supportsRotation(single)) organization.push(menuItem('Position', objectRotationLabel(single), 'redo', () => openSettledView('rotation', single)));
+    else if (canTurnSelection && menuSources && selection.length === selectedIds.length && selection.length <= 200) {
+      const turnable = selection.every(object => !inGridArea(object) && !linkedCopyIds.has(object.id)) ? turnableObjects(selection) : undefined;
+      if (turnable) organization.push(menuItem('Position', turnLabel(turnable), 'redo', () => setTurning(turnable)));
+    }
     if (single && single === movableLine) organization.push(menuItem('Position', 'Raccorder une extrémité', 'connector', () => openLineEnd(single)));
     if (context.enterContainer) {
       organization.push(menuItem('Position', context.enterContainer.kind === 'frame' ? 'Entrer dans la zone' : 'Entrer dans le groupe', 'keyboard', context.enterContainer.run));
@@ -18592,7 +18648,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const open = () => openVideo(tile, canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null);
     return <BarGroup>
       <BarAction label={kind === 'video' ? 'Lire la vidéo' : 'Ouvrir le fichier'} icon={kind === 'video' ? <Icon name="play" size={17}/> : <Eye size={17} aria-hidden="true"/>} expanded={openedFile?.id === tile.id} run={open}/>
-      {kind === 'pdf' && canPlacePdfPages && <BarAction label="Extraire les pages" icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
+      {kind === 'pdf' && canPlacePdfPages && !boardFiles.find(tile.attachmentId)?.blocked && <BarAction label="Extraire les pages" icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
     </BarGroup>;
   }
 
@@ -19691,6 +19747,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           prototypeLink={prototypeLink ?? undefined} onPrototypeLinkFinish={finishPrototypeLink} onMoveFinished={finishCanvasMove} onTextFinished={publishScene}
           prepareFrameShellDrag={privateRoundActive ? undefined : prepareFrameShellDrag}
           prepareObjectDragCopy={!privateRoundActive && !dialog && !coverPicking ? prepareObjectDragCopy : undefined}
+          turnsSelection={canTurnSelection && !dialog && !turning && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking}
           shapeRotationDrag={selectedIds.length === 1 && supportsRotation(selected) && !declaredCanvasBounds
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
@@ -20093,7 +20150,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           </fieldset> : selected && selected.rotationActive !== true && !isGridArea(selected) && presentationFrames.some(frame => !isGridArea(frame))
             ? <FrameParentControl key={`frame-parent:${selected.id}`} object={selected} objects={objects} frames={presentationFrames}
               limit={sync.areaBatches ? areaMemberLimit : undefined} editable={canEdit && !selected.locked} update={frameParentId => updateObject({ frameParentId })}/> : null}
-          prototypeTarget={selected && selected.rotationActive !== true && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
+          prototypeTarget={selected && !shapeRotationDegrees(selected) && !selectedSyncedCopy && !selected.prototypeControl && canBePrototypeHotspot(selected)
             && (presentationFrames.length > 0 || selected.prototypeTargetId || selected.prototypeBranch) ? <PrototypeLinkControl
             key={JSON.stringify([selected.id, board.role, sync.draftScope])} object={selected} confirmed={sync.objects.get(selected.id)}
             readSource={() => {
@@ -20198,6 +20255,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       event.currentTarget.value = '';
       if (file && canEdit) void addCsv(file);
     }}/>
+    {turning && <TurnDialog objects={turning} apply={places => applyTurn(turning, places)} close={() => { setTurning(undefined); focusBoardSurface(); }}/>}
     {shapeRotationTarget && <Dialog title={objectRotationLabel(shapeRotationTarget.shape)} icon="redo" initialFocus={shapeRotationInput}
       restoreFocus={shapeRotationTarget.trigger} onClose={closeShapeRotation}>
       <form className="stack-form" onSubmit={saveShapeRotation}>
@@ -20388,7 +20446,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       restoreFocus={boardOptionsButton.current} dismissible={!classificationSaving} onClose={() => setDialog(null)}>
       {BoardClassificationDialog ? <BoardClassificationDialog load={loadBoardClassification} save={changeBoardClassification}
         scan={scanBoardDiscovery} loadScheduled={loadScheduledBoardDiscovery} scanScope={sync.draftScope} boardRevision={revision}
-        revision={classificationRevision} editorRole={editorRole} canWrite={canEdit && status === 'live'}
+        revision={classificationRevision} editorRole={editorRole && !board.guest} canWrite={canEdit && !board.guest && status === 'live'}
         canLiftReplicationRestriction={board.role === 'owner'} onClose={() => setDialog(null)}/>
         : classificationLoadError ? <p className="form-error" role="alert">La classification n’a pas pu être chargée.</p>
           : <p className="field-hint" role="status">Chargement de la classification…</p>}

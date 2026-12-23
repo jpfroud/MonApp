@@ -429,7 +429,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     if (!changes.length) return;
     changeTable(id, (table, rows) => {
       const next = rows.map(row => [...row]);
-      const { cells: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      const { all: shown } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text: value, base, ...origin } of changes) {
         const cell = base === undefined ? origin : followCell(parseTableText(base), rows, origin);
         if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== value

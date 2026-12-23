@@ -531,7 +531,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const initial = await readBoard();
       expect(initial.objects).toEqual([]);
       const ownerFiles = await openOwnerFiles();
-      await button(ownerFiles, `Placer ${name} sur le tableau`).click();
+      await button(ownerFiles, `Placer sur le tableau ${name}`).click();
       await expect(ownerFiles).toHaveCount(0);
       await expect.poll(readBoard).toMatchObject({ revision: initial.revision + 1, objects: [
         expect.objectContaining({ type: 'video', text: name, attachmentId: fileId }),

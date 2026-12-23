@@ -28,6 +28,8 @@ export interface TableCellsControl {
   write: (id: string, edits: readonly TableCellEdit[]) => void | Promise<void>;
   /** Change le tableau tel qu’il est au moment d’écrire ; `next` peut être rejoué si quelqu’un a écrit entre-temps. */
   edit: (id: string, next: (table: BoardObject, rows: TableRows, fields?: readonly { formula?: unknown }[] | null) => TableContentChange | string) => void | Promise<void>;
+  /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */
+  views?: boolean;
   onDraft?: (dirty: boolean) => void;
   /** Double le tableau choisi. */
   duplicate?: () => void;

@@ -126,3 +126,8 @@ ul.admin-consequences { padding-left: 19px; list-style: disc; }
 .admin-invite-kind label { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-weight: 400; cursor: pointer; }
 .admin-invite-kind input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; }
 .admin-invite-kind span { display: grid; gap: 2px; }
+.admin-guest-files { display: grid; justify-items: start; gap: 14px; }
+.admin-file-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 16px; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-file-kinds legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+.admin-file-kinds label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 400; cursor: pointer; }
+.admin-file-kinds input { flex: none; width: 18px; height: 18px; margin: 0; }

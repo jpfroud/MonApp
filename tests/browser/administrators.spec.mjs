@@ -77,7 +77,7 @@ test('an owner names an administrator, who runs the space, then hands the space 
     await expect(menu.getByRole('menuitem', { name: 'Proposer de céder l’espace', exact: true })).toHaveCount(0);
     await admin.page.keyboard.press('Escape');
     await openAdminSection(admin.page, 'Partage et visiteurs');
-    await expect(admin.page.getByText('Seul le propriétaire de l’espace modifie ces réglages.', { exact: true })).toBeVisible();
+    await expect(admin.page.getByText('Seul le propriétaire de l’espace modifie les réglages suivants.', { exact: true })).toBeVisible();
     await look(admin.page, 'partage-administrateur');
 
     await choose(owner.page, 'Lina Petit', 'Proposer de céder l’espace');

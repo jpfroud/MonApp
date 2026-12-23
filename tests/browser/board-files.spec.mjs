@@ -206,6 +206,27 @@ test('un envoi coupé se réessaie sur place, sans doublon', async ({ page }) =>
   expect(files).toHaveLength(2);
 });
 
+test('coupée puis recollée avant que la liste des fichiers soit relue, une tuile tout juste déposée garde son fichier', async ({ page }) => {
+  const id = await boardWith(page, 'Lou Rapide');
+  // La liste ne répond pas : seule la page qui a envoyé le fichier peut le connaître.
+  await page.route(url => url.pathname === `/api/boards/${id}/attachments`, () => {});
+  await send(page, 'drop', [['Contrat.txt', 'Texte']]);
+  const tileFiles = async () => (await tilesOf(page, id)).map(({ attachmentId }) => attachmentId);
+  await expect.poll(async () => (await tileFiles()).length).toBe(1);
+  const [file] = await tileFiles();
+  const clip = await canvasOf(page).evaluateHandle(() => new DataTransfer());
+  const clipboard = type => canvasOf(page).evaluate((surface, { type, data }) => {
+    const event = new ClipboardEvent(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: data });
+    surface.dispatchEvent(event);
+  }, { type, data: clip });
+  await page.keyboard.press('Control+a');
+  await clipboard('cut');
+  await expect.poll(tileFiles).toEqual([]);
+  await clipboard('paste');
+  await expect.poll(tileFiles).toEqual([file]);
+});
+
 test('supprimer la tuile garde le fichier ; la liste dit lesquels sont posés et sait les reposer', async ({ page }) => {
   const id = await boardWith(page, 'Lou Liste');
   await send(page, 'drop', [['Contrat.txt', 'Texte']]);
@@ -251,7 +272,7 @@ test('supprimer la tuile garde le fichier ; la liste dit lesquels sont posés et
   const files = page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
   await expect(files.getByText('Contrat.txt', { exact: true })).toBeVisible();
   await expect(files.getByText('Posé sur le tableau')).toHaveCount(0);
-  await button(files, 'Placer Contrat.txt sur le tableau').click();
+  await button(files, 'Placer sur le tableau Contrat.txt').click();
   await expect.poll(async () => (await tilesOf(page, id)).length).toBe(1);
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Insérer et importer');

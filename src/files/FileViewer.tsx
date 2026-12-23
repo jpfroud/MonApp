@@ -4,7 +4,7 @@ import { downloadFile } from '../board-files';
 import type { BoardObject } from '../model';
 import type { LocalPdfImport } from '../pdf-import';
 import { Dialog } from '../ui';
-import { byteSize, fileFormat, knownFile } from './file-tiles';
+import { blockedFileMessage, byteSize, fileFormat, knownFile } from './file-tiles';
 import './files.css';
 
 /** Ouvre le fichier d’une tuile : un PDF page à page, un son à écouter, tout autre fichier à télécharger après son nom et sa taille. */
@@ -20,7 +20,8 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
   const file = knownFile(id);
   const name = file?.name ?? tile.text ?? 'Fichier';
   const { kind, label, mediaType } = fileFormat(tile);
-  const loads = kind === 'pdf' || kind === 'audio';
+  const blocked = file?.blocked === true;
+  const loads = !blocked && (kind === 'pdf' || kind === 'audio');
   const [content, setContent] = useState<Blob>();
   const [sound, setSound] = useState('');
   const [page, setPage] = useState<PdfPreview>();
@@ -119,12 +120,13 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
       {busy && !page && <p role="status">Ouverture du fichier…</p>}
       {page && <PdfPagePreview preview={page} busy={busy} disabled={busy} turnPage={direction => void turn(direction)}/>}
       {sound && <audio src={sound} controls aria-label={name} onError={() => setError('Ce navigateur ne peut pas lire ce son.')}/>}
+      {blocked && <p role="status">{blockedFileMessage}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      <div className="dialog-actions">
+      {!blocked && <div className="dialog-actions">
         {extract && kind === 'pdf' && <button type="button" className="button button-secondary" onClick={extract}>Extraire les pages</button>}
         <button type="button" className="button button-primary" onClick={() => void download()}>Télécharger</button>
-      </div>
+      </div>}
     </div>
   </Dialog>;
 }

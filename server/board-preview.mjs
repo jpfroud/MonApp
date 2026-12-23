@@ -133,12 +133,12 @@ function visibleTexts(objects, index, { scale, size }) {
   const texts = new Map();
   let { labels, letters, lines: scribbles } = limits;
   for (const { object, text, height, lines } of largestFirst(candidates, item => item.height)) {
-    const { type, w, h, rotationActive } = object;
+    const { type, w, h } = object;
     if (height * scale >= least && lines <= labels && text.length <= letters) {
       labels -= lines;
       letters -= text.length;
       texts.set(object, { text, ...pick(object, labelFields) });
-    } else if (paragraphs.has(type) && !rotationActive && size(object) >= visible.written && height * scale >= visible.line && scribbles > 0) {
+    } else if (paragraphs.has(type) && !shapeRotationDegrees(object) && size(object) >= visible.written && height * scale >= visible.line && scribbles > 0) {
       const rows = Math.min(text.length * 0.55 * height / (Math.max(1, w) * 0.85), Math.max(1, Math.floor(h / (height * 1.3))), size(object) < 5 ? 1 : size(object) < 8 ? 2 : 4);
       scribbles -= Math.ceil(rows);
       texts.set(object, { fontSize: Math.round(height), lines: Number(rows.toFixed(1)), ...pick(object, ['textColor', 'textAlign']) });
