@@ -218,7 +218,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         completion.reject();
         refreshProjection();
       } else if (status === 409) {
-        completion.reject('L’original a changé. Les cellules vont être actualisées.');
+        completion.reject(code === 'text_private_workshop' && failure instanceof Error ? failure.message : 'L’original a changé. Les cellules vont être actualisées.');
       } else if (status === 400) {
         completion.reject(failure instanceof Error ? failure.message : 'Vérifiez les cellules saisies.');
       } else {

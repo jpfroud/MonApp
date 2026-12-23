@@ -158,6 +158,31 @@ test('a reader opens only the confirmed cell link and sees its removal in the sa
     await link.press('Enter');
     await expect.poll(() => requests).toEqual([{ href, referer: '' }]);
 
+    // Une invitation s’utilise en s’ouvrant : la cellule avertit d’abord, comme une carte.
+    const invitation = new URL(`/#invite=${'a'.repeat(43)}`, view.page().url()).href;
+    await button(edit, 'Modifier la cellule B2').click();
+    await selectPortail();
+    await button(draft, 'Lien du texte').click();
+    await draft.getByRole('textbox', { name: 'Adresse du lien' }).fill(invitation);
+    await button(draft, 'Appliquer le lien').click();
+    await button(draft, 'Terminer').click();
+    await expect(draft).toHaveCount(0);
+    const pages = readerContext.pages().length;
+    if (await link.count() === 0) await readerLinks.press('Enter');
+    await link.press('Enter');
+    const warning = view.page().getByRole('dialog', { name: 'Ouvrir ce lien Canevif ?' });
+    await expect(warning).toBeVisible();
+    expect(readerContext.pages()).toHaveLength(pages);
+    await warning.press('Escape');
+    await expect(warning).toHaveCount(0);
+    await button(edit, 'Modifier la cellule B2').click();
+    await selectPortail();
+    await button(draft, 'Lien du texte').click();
+    await draft.getByRole('textbox', { name: 'Adresse du lien' }).fill(href);
+    await button(draft, 'Appliquer le lien').click();
+    await button(draft, 'Terminer').click();
+    await expect(draft).toHaveCount(0);
+
     await button(edit, 'Modifier la cellule B2').click();
     await selectPortail();
     await palette.selectOption({ label: 'Par défaut' });

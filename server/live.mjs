@@ -59,6 +59,8 @@ const documentMergeMessageLimit = 64 * 1024;
 const richTextMessageLimit = 128 * 1024;
 const atomicOperationLimit = 400;
 const areaOperationLimit = 2 * areaBatchLimit;
+/** Onglets d’un même compte, tous tableaux compris : chacun reçoit un tableau entier et compte son propre débit. */
+const accountConnectionLimit = 40;
 const lifecycleBatchKinds = new Map([['op-batch-create', 'create'], ['op-batch-delete', 'delete']]);
 const richCopyBatchKinds = new Map([['op-batch-create-rich-text', 'create'], ['op-batch-delete-rich-text', 'delete'], [noteDragBatchType, 'create']]);
 const richRemovalBatchKinds = new Map([
@@ -149,7 +151,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate = () => {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -1595,6 +1597,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (client.presentationCommentView !== presentationCommentKey(input)) {
         throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires de la zone avant de publier.');
       }
+      commentRate(user.id);
       flushOperations(room);
       const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
         text, parentId: null,
@@ -1806,8 +1809,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw new RequestError(409, 'mind_map_link_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer cette liaison.');
       }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
-      // Retirer un post-it peut en déplacer 198 autres : la connexion attend quand ces écritures ont épuisé sa seconde.
-      if (operation.kind !== 'update' && client.atomicOperations >= areaOperationLimit) {
+      // Retirer un post-it peut en déplacer 198 autres, déplacer un planificateur tout ce qu’il contient : la connexion attend quand ces écritures ont épuisé sa seconde.
+      if (client.atomicOperations >= areaOperationLimit && (operation.kind !== 'update' || store.movesPlanner(client.boardId, operation))) {
         throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
       }
       publishSingleOperation(client, operation,
@@ -1833,6 +1836,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (!session) return rejectUpgrade(socket, 401, 'Unauthorized');
       accounts = url.searchParams.getAll('account');
       if (accounts.length && (accounts.length !== 1 || accounts[0] !== session.user.id)) return rejectUpgrade(socket, 403, 'Forbidden');
+      if ((connectedUsers.get(session.user.id)?.size ?? 0) >= accountConnectionLimit) return rejectUpgrade(socket, 429, 'Too Many Requests');
       if (organizationSsoActive) {
         ssoPrincipal = { kind: 'member', accountId: session.user.id, sessionHash: session.hash, accountPins: accounts };
         ({ snapshot, ssoLease } = store.liveAdmission(boardId, ssoPrincipal));

@@ -1,3 +1,4 @@
+import { oversizedPicture } from './picture-size.mjs';
 import { decodeBoardChart } from './board-chart.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { boardTagsChange } from './board-tag-rules.mjs';
@@ -1201,7 +1202,10 @@ function cardAssignee(value) {
 function imageUrl(value) {
   const input = boundedString(value, 750_000);
   if (!input) return input;
-  if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/i.test(input)) return input;
+  if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/i.test(input)) {
+    if (oversizedPicture(input)) throw invalid('Cette image est trop grande. Réduisez-la avant de l’ajouter.');
+    return input;
+  }
   throw invalid('Importez un fichier image depuis votre appareil.');
 }
 

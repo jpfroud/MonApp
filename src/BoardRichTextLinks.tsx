@@ -47,7 +47,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
 
   function followLink(event: MouseEvent<HTMLAnchorElement>, range: TextLink) {
     if (!canFollowLink(range)) event.preventDefault();
-    else if (!range.navigationHref && secretLink(range.href) && event.button < 2) warnThenOpen?.(range.href, event);
+    else if (secretLink(range.href) && event.button < 2) warnThenOpen?.(range.href, event);
   }
 
   return <div className="monapp-text-links" onBlur={event => {
@@ -78,8 +78,11 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
       anchors[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
     }}>
       {expanded && (preview ? [preview] : links).map(link => <li key={link.key ?? `${link.start}:${link.end}`}>
-        {guardedActivation ? <button className="monapp-text-links__open" type="button" role="link" onClick={() => {
-          if (canFollowLink(link)) window.open(link.navigationHref ?? link.href, '_blank', 'noopener,noreferrer');
+        {guardedActivation ? <button className="monapp-text-links__open" type="button" role="link" onClick={event => {
+          if (!canFollowLink(link)) return;
+          // Une invitation s’utilise en s’ouvrant : l’avertissement vient d’abord, comme depuis une carte.
+          if (secretLink(link.href) && warnThenOpen) warnThenOpen(link.href, event);
+          else window.open(link.navigationHref ?? link.href, '_blank', 'noopener,noreferrer');
         }}>{link.label.trim() || 'Passage lié'}</button> :
           <a href={link.navigationHref ?? link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
             onAuxClick={event => followLink(event, link)} onPointerDown={event => {

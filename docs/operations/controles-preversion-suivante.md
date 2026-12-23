@@ -2,11 +2,11 @@
 
 @PARCOURS@
 
-**Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51309003302) :
+**Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51311676884) :
 
 - démarrage sans privilège et en lecture seule, comme sur OpenShift : réussi ;
 - passage depuis dix versions plus anciennes, dont `e45dd7c`, `21e63d8` et `856a63a`, avec les deux images reliées en même temps au même volume : réussi ;
-- retour à `e45dd7c`, à `21e63d8` et à `856a63a`, avec un vote ouvert ou terminé, un mode privé, puis ce que seule la nouvelle version sait écrire (rotation, planificateur, tableau figé, documents) : conforme aux tableaux de [retour](#revenir-à-la-version-davant), base relue à l’identique dans les deux sens ;
+- retour à `e45dd7c`, à `21e63d8` et à `856a63a`, avec un vote ouvert ou terminé, un mode privé, puis ce que seule la nouvelle version sait écrire (rotation, planificateur, tableau figé, silhouettes et liaisons, documents) : conforme aux tableaux de [retour](#revenir-à-la-version-davant), base relue à l’identique dans les deux sens ;
 - sauvegarde : réussie ;
 - commandes de ce guide, jouées à la suite sur un vrai conteneur de chacune des trois versions, mais avec `oc` et `skopeo` imités : réussies ;
 - vu à l’écran : texte visible jusqu’à 5 % de zoom, encre blanche sur papier foncé, image collée pendant un mode privé invisible pour l’animateur, puis posée après la révélation.

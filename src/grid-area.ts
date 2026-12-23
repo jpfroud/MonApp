@@ -27,7 +27,8 @@ export type GridAreaReceipt<Plan = GridAreaPlan> = { id: string; firstRevision: 
 export type GridAreaEdit =
   | { kind: 'create'; id: string; placement: AreaPlacement }
   | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number }
-  | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'> }
+  /** `noteIds` : l’ordre voulu quand la grille prend des post-it à sa nouvelle place. */
+  | { kind: 'geometry'; source: BoardObject; geometry: Pick<AreaPlacement, 'x' | 'y' | 'w'>; noteIds?: readonly string[] }
   | { kind: 'remove'; source: BoardObject }
   | { kind: 'note'; source: BoardObject; destination: { areaId: string; index: number; expectedArea?: AreaSnapshot } | { outside: OutsidePlacement } };
 export type GridAreaPreview = ReadonlyMap<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>;
@@ -94,7 +95,8 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observed
   if (edit.kind === 'create') {
     if (edit.placement.noteIds.length > gridAreaLimit) throw new Error(`Une zone peut contenir jusqu’à ${gridAreaLimit} post-it.`);
     for (const id of edit.placement.noteIds) {
-      if (readNote(objects, id).frameParentId != null) throw new Error('Choisissez des post-it libres pour créer cette zone.');
+      const { frameParentId } = readNote(objects, id);
+      if (frameParentId && isGridArea(objects.get(frameParentId))) throw new Error('Choisissez des post-it libres pour créer cette zone.');
     }
     areas.push({ id: edit.id, expected: null, next: edit.placement });
   } else {
@@ -112,8 +114,12 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observed
       const expected = gridAreaSnapshot(source);
       if (edit.kind === 'geometry') {
         const { x, y, w } = edit.geometry;
-        if (x === expected.x && y === expected.y && w === expected.w) return undefined;
-        areas.push({ id: source.id, expected, next: { ...nextArea(source, expected.noteIds), x, y, w } });
+        const seen = isGridArea(edit.source) ? edit.source.gridArea.noteIds : expected.noteIds;
+        const taken = new Set(edit.noteIds?.filter(id => !seen.includes(id)));
+        const noteIds = taken.size ? carriedOrder(seen, edit.noteIds!, expected.noteIds, taken) : expected.noteIds;
+        if (noteIds.length > gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+        if (x === expected.x && y === expected.y && w === expected.w && sameIds(noteIds, expected.noteIds)) return undefined;
+        areas.push({ id: source.id, expected, next: { ...nextArea(source, noteIds), x, y, w } });
       } else {
         for (const id of expected.noteIds) {
           const note = readNote(objects, id);

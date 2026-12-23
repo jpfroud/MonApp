@@ -357,3 +357,26 @@ test('a participant can post one ordinary thread from the exact open frame and r
   assert.equal(data.revision, host.snapshot.revision);
   assert.deepEqual(data.comments, [edited.data.comment]);
 });
+
+test('comments posted from a presentation share the limit of the comments page', { timeout: 14_000 }, async t => {
+  const f = await fixture(t, 'commenter');
+  const open = actor => f.open(actor, [...capability, ['presentationComments', '1'], ['presentationCommentPosting', '1'], ['account', actor.id]]);
+  const [host, writer] = [await open(f.owner), await open(f.editor)];
+  command(host, 'start');
+  command(host, 'comments', { ...field(await presentation(host, state => state?.step === 0)), enabled: true });
+  const shown = await presentation(writer, state => state?.commentsAvailable);
+  const place = { ...field(shown), frameId: shown.frameId };
+  writer.send({ type: 'shared-presentation-comment-view', ...place, open: true });
+  const post = () => {
+    const requestId = randomUUID();
+    const receipt = writer.after(item => item.type === 'shared-presentation-comment-result' && item.requestId === requestId);
+    writer.send({ type: 'shared-presentation-comment-post', ...place, requestId, text: 'Avis' });
+    return receipt;
+  };
+  assert.equal((await post()).accepted, true);
+  const { data: { comments: [{ id }] } } = await f.read();
+  for (let sent = 0; sent < 117; sent++) assert.notEqual((await f.changeComment(f.editor, id, { expectedVersion: 9, text: 'Encore' })).status, 429);
+  assert.deepEqual([(await post()).accepted, (await post()).accepted, (await post()).code], [true, true, 'rate_limited']);
+  assert.equal((await f.changeComment(f.editor, id, { expectedVersion: 0, text: 'Encore' })).status, 429);
+  assert.equal((await f.read()).data.comments.length, 3);
+});
