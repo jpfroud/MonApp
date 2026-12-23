@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const boardUrl = id => `/?board=${id}`;
@@ -19,7 +19,7 @@ function checkbox(view, name) {
 
 async function downloadNativeBoard(view) {
   await button(view, 'Options du tableau').click();
-  const options = await showBoardOptionsGroup(view, 'Exporter');
+  const options = await openExport(view, 'Exporter le tableau (JSON)');
   const [download] = await Promise.all([
     view.waitForEvent('download'), button(options, 'Exporter le tableau (JSON)').click(),
   ]);

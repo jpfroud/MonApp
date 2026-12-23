@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
-import { chooseLibraryImport, grantByApi, openAtStartView, registerByApi, selectFromSearch, showBoardOptionsGroup, undoReady } from './support.mjs';
+import { chooseLibraryImport, grantByApi, openAtStartView, registerByApi, selectFromSearch, openExport, undoReady } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -86,7 +86,7 @@ async function hoverTags(page, { x, y, h }, right) {
 const hovered = page => page.getByRole('tooltip').locator('.tag-chip');
 
 async function exportFile(page, name) {
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, name);
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
   return readFile(await file.path());
 }

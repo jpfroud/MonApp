@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, openExport } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -130,7 +130,7 @@ test('a member edits rich rectangle and ellipse labels that a reader actually se
     await expect(editor(reader)).toHaveCount(0);
 
     await button(page, 'Options du tableau').click();
-    const exportMenu = await showBoardOptionsGroup(page, 'Exporter');
+    const exportMenu = await openExport(page, 'Exporter le tableau (JSON)');
     const [download] = await Promise.all([page.waitForEvent('download'), button(exportMenu, 'Exporter le tableau (JSON)').click()]);
     const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
     expect(exported).toMatchObject({ format: 'canevif-board', version: 2, scene: {

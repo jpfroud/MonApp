@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { openExport, expectedDownloadFilename } from './support.mjs';
 
 const inlinePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAARSURBVBhXY3jfYPAfhhlwcgDMFxePR8t90gAAAABJRU5ErkJggg==';
 
@@ -25,7 +25,7 @@ test('the board menu exports a standalone SVG with vector paths, text and an emb
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),

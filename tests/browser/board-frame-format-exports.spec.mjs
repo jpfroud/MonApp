@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { expectedDownloadFilename, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseExport, expectedDownloadFilename, registerByApi, showObjectProperties } from './support.mjs';
 
 const svgCommand = 'Exporter la zone en SVG';
 const pdfCommand = 'Exporter les zones sélectionnées en PDF';
@@ -125,11 +125,8 @@ test('canvas export shortcuts open only the shared catalog and respect replicati
     const exportDialog = reader.getByRole('dialog', { name: 'Exporter', exact: true });
     for (const modifier of ['Control', 'Meta']) {
       await canvas(reader).press(`${modifier}+KeyE`);
-      await expect(exportDialog.getByRole('searchbox')).toBeFocused();
-      await expect(button(exportDialog, svgCommand)).toBeVisible();
-      await expect(button(exportDialog, pdfCommand)).toBeVisible();
-      await expect(button(exportDialog, 'Exporter le tableau (JSON)')).toBeVisible();
-      await expect(exportDialog.getByRole('button', { name: 'Sélection', exact: true })).toHaveCount(0);
+      await expect(exportDialog.getByRole('radio', { name: 'PNG', exact: true })).toBeFocused();
+      for (const command of ['Exporter la sélection en SVG', pdfCommand, 'Exporter le tableau (JSON)']) await chooseExport(exportDialog, command);
       expect(downloads).toEqual([]);
       await reader.keyboard.press('Escape');
       await expect(canvas(reader)).toBeFocused();
@@ -138,9 +135,9 @@ test('canvas export shortcuts open only the shared catalog and respect replicati
     await expect(exportDialog).toHaveCount(0);
 
     await canvas(reader).press('Control+KeyE');
-    await expect(button(exportDialog, svgCommand)).toBeVisible();
+    await expect(exportDialog.getByRole('radio', { name: 'PNG', exact: true })).toBeVisible();
     await publish(true);
-    await expect(exportDialog.getByText('Aucune action correspondante.')).toBeVisible();
+    await expect(exportDialog.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await reader.keyboard.press('Escape');
     await canvas(reader).press('Meta+KeyE');
     await expect(exportDialog).toHaveCount(0);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, registerByApi, openExport } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const label = (type, text, x) => ({ id: randomUUID(), type, text, x, y: 25, w: 188, h: 160 });
@@ -54,7 +54,7 @@ test('a downloaded rich board file imports through the library and restores styl
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => sockets.get(original.id)?.textFormats).toEqual(expect.arrayContaining(snapshot.textFormats));
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter le tableau (JSON)');
   const [download, exportRequest] = await Promise.all([
     page.waitForEvent('download'),
     page.waitForRequest(request => new URL(request.url()).pathname === `/api/boards/${original.id}/native-archive` && request.method() === 'GET'),

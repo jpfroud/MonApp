@@ -1,4 +1,4 @@
-import type { BoardOperation } from '../model.ts';
+import type { BoardObject, BoardOperation } from '../model.ts';
 
 export interface ActivityEntry {
   revision: number;
@@ -10,6 +10,8 @@ export interface ActivityEntry {
   restorable?: boolean;
   restoredFromRevision?: number;
   visitorHistoryAction?: 'undo' | 'redo';
+  /** Type de l’objet, donné par le serveur quand l’action le crée ou le supprime. */
+  object?: { type: BoardObject['type']; shape?: BoardObject['shape']; mindMap?: true };
 }
 
 /** Une ligne du journal : une action, ou plusieurs modifications de suite du même objet par la même personne, depuis la révision `since`. */

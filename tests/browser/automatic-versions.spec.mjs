@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { armTool, makeBoard, register, openVersionHistory, openVersionDetails } from './support.mjs';
+import { armTool, makeBoard, register, openVersionHistory, automaticVersionName, openVersionDetails } from './support.mjs';
 
 test('leaving the board after editing saves an automatic version beside named versions', async ({ page }) => {
   await register(page, 'Louise Caron');
@@ -38,6 +38,6 @@ test('leaving the board after editing saves an automatic version beside named ve
   await expect(slider).toHaveAttribute('max', '1');
   await expect(flag).toHaveCount(0);
   await expect(history.getByRole('button', { name: 'Enregistrer une version' })).toBeEnabled();
-  const frozen = await openVersionDetails(page, automatic.name);
+  const frozen = await openVersionDetails(page, await automaticVersionName(page, automatic));
   await expect(frozen.getByRole('button', { name: 'Repère de l’atelier' })).toBeVisible();
 });
