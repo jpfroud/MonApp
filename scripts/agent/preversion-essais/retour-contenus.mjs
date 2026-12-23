@@ -135,6 +135,9 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit', 'Lou Gir
   note('ancienne : Lou, par le lien', [answer(await enter(stranger)), await seen(stranger)]);
   note('ancienne : nouveau post-it', await create(member, { text: 'Écrit sous l’ancienne' }));
   const middle = await read();
+  // La précaution du guide : sans les liens visiteurs, le contenu masqué n'est plus servi.
+  await serve(older, { MONAPP_VISITOR_LINKS: '0', MONAPP_VISITOR_CONTRIBUTION: '0' });
+  note('ancienne, liens fermés : visiteur en lecture', await visit(reading.body.token, 'contenus-2-ferme'));
 
   // 3. La nouvelle version revient.
   await serve(newer);

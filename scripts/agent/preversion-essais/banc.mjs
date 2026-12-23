@@ -76,7 +76,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
 
   // Une page ouverte retiendrait l'arrêt du serveur.
   const leave = () => Promise.all(people.map(({ page }) => page.goto('/api/health').catch(() => {})));
-  const serve = async image => {
+  const serve = async (image, changed = {}) => {
     if (serving) {
       await leave();
       docker('stop', '--time', '40', tag);
@@ -85,7 +85,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
     }
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
       '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
-      ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
+      ...Object.entries({ HOST: '127.0.0.1', PORT: port, ...(secure && { MONAPP_PUBLIC_ORIGIN: base }), ...env, ...changed }).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image);
     serving = true;
     for (let tries = 0; tries < 120; tries += 1) {
       if (await healthy(port, new URL(base).host)) return leave();
