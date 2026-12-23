@@ -12,6 +12,8 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 
 ## Changements depuis e45dd7c
 
+- **Mode privé, faille corrigée** : dans `e45dd7c` et `21e63d8`, une image envoyée pendant la manche par une page en retard, ou modifiée exprès, se montrait à tous. **Ne pas y lancer de mode privé sensible**, ni avant la mise à jour, ni après un retour.
+- **Partager** : une fenêtre plus courte, et un seul lien à copier.
 - **Lire de loin** : les textes restent visibles quand on dézoome, puis deviennent des traits. Au-delà de quelques milliers d’objets, le tableau est un peu moins fluide.
 - **À plusieurs** : réactions en direct, vote annoncé à chacun, vues retenues par l’animateur.
 - **Documents** en tuiles, avec la première page des PDF.

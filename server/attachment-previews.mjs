@@ -45,7 +45,7 @@ export function createAttachmentPreviewStore(db) {
   };
 }
 
-export function createAttachmentPreviews(store, { requireBoard, requireWriteBoard, requireReplication, requirePdf, requireActive, transaction }) {
+export function createAttachmentPreviews(store, { requireBoard, requireWriteBoard, requireReplication, requirePdf, requireActive, requireOpenRound, transaction }) {
   return {
     /** Mêmes droits que le téléchargement du fichier : la vignette en montre une page. */
     read(boardId, userId, inputId, principal) {
@@ -65,6 +65,8 @@ export function createAttachmentPreviews(store, { requireBoard, requireWriteBoar
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
         requirePdf(boardId, userId, id, version);
+        // La vignette vient de la page de la personne : rien ne dit qu’elle montre ce fichier. Elle se refait après la manche.
+        requireOpenRound(boardId);
         return { changed: store.save(boardId, id, bytes) };
       });
     },
