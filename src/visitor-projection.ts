@@ -1,3 +1,4 @@
+import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import type { BoardObject } from './model';
 import type { VisitorSnapshot } from './visitor-board-api';
 
@@ -23,6 +24,7 @@ interface WideProjectionDelta extends VisitorProjectionDelta {
   removed: string[];
   textFormats: NonNullable<VisitorSnapshot['textFormats']>;
   textHighlights: NonNullable<VisitorSnapshot['textHighlights']>;
+  notes?: NonNullable<VisitorSnapshot['contribution']>['notes'];
   editable?: [id: string, createdRevision: number][];
   linkedTexts?: string[];
 }
@@ -62,13 +64,15 @@ const labelled = (value: unknown, field: string) => Array.isArray(value) && valu
   && value.every(entry => record(entry) && typeof entry.objectId === 'string' && Boolean(entry[field]));
 
 function wideProjectionDelta(input: Record<string, unknown>) {
-  const { fromRevision, revision: to, version, objects, history, editsHistory, ack, created, removed, textFormats, textHighlights, editable, linkedTexts } = input;
+  const { fromRevision, revision: to, version, objects, history, editsHistory, ack, created, removed, textFormats, textHighlights, notes, editable, linkedTexts } = input;
   return revision(fromRevision) && revision(to) && to > fromRevision && to - fromRevision <= wideLimit
     && projectionToken(version) && projectionToken(ack) && Array.isArray(objects) && objects.length <= wideLimit
     && objects.every(object => record(object) && typeof object.id === 'string' && typeof object.type === 'string'
       && [object.x, object.y, object.w, object.h].every(value => typeof value === 'number' && Number.isFinite(value)))
     && pair(history, historyHead) && (editsHistory === undefined || pair(editsHistory, historyHead))
     && identifiers(created) && identifiers(removed) && labelled(textFormats, 'format') && labelled(textHighlights, 'marks')
+    && (notes === undefined || Array.isArray(notes) && notes.length <= wideLimit
+      && notes.every(note => record(note) && typeof note.id === 'string' && Number.isSafeInteger(note.createdRevision) && typeof note.textEditable === 'boolean'))
     && (editable === undefined || Array.isArray(editable) && editable.every(entry => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && Number.isSafeInteger(entry[1])))
     && (linkedTexts === undefined || identifiers(linkedTexts));
 }
@@ -93,18 +97,23 @@ function applyWideProjection(snapshot: VisitorSnapshot, delta: WideProjectionDel
     const entries = [...(before ?? []).filter(({ objectId }) => !touched.has(objectId)), ...next];
     return entries.length ? entries : undefined;
   };
-  const { textFormats: formats, textHighlights: highlights, ...scene } = snapshot;
+  const { textFormats: formats, textHighlights: highlights, tagColors: colors, ...scene } = snapshot;
   const [textFormats, textHighlights] = [kept(formats, delta.textFormats), kept(highlights, delta.textHighlights)];
-  const next: VisitorSnapshot = { ...scene, version: delta.version, revision: delta.revision, objects: arrivals.length ? [...objects, ...arrivals] : objects,
+  if (arrivals.length) objects.push(...arrivals);
+  // La couleur d’une étiquette part avec le dernier post-it qui la porte.
+  const carried = colors && carriedTagColors(colors, objects);
+  const tagColors = carried?.length === colors?.length ? colors : carried;
+  const next: VisitorSnapshot = { ...scene, version: delta.version, revision: delta.revision, objects, ...(tagColors?.length && { tagColors }),
     ...(textFormats && { textFormats }), ...(textHighlights && { textHighlights }) };
   if (!contribution) return next;
   const { edits } = contribution;
-  if (!edits || !delta.editsHistory || !delta.editable || !delta.linkedTexts) return;
+  if (!edits || !delta.editsHistory || !delta.notes || !delta.editable || !delta.linkedTexts) return;
   const { linkedTexts: linked, ...permission } = edits;
   const before = new Map(edits.objects);
   const same = delta.editable.length === [...touched].filter(id => before.has(id)).length && delta.editable.every(([id, generation]) => before.get(id) === generation);
   const linkedTexts = [...(linked ?? []).filter(id => !touched.has(id)), ...delta.linkedTexts];
-  return { ...next, contribution: { ...contribution, history: delta.history, edits: { ...permission, history: delta.editsHistory,
+  return { ...next, contribution: { ...contribution, history: delta.history,
+    notes: [...contribution.notes.filter(({ id }) => !touched.has(id)), ...delta.notes], edits: { ...permission, history: delta.editsHistory,
     // La même liste tant qu’aucun droit ne change : la page ne refait pas ses calculs à chaque déplacement.
     objects: same ? edits.objects : [...edits.objects.filter(([id]) => !touched.has(id)), ...delta.editable],
     ...(linkedTexts.length && { linkedTexts: linked && linked.length === linkedTexts.length && linkedTexts.every((id, index) => id === linked[index]) ? linked : linkedTexts }) } } };

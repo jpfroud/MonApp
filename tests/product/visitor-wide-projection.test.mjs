@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
 import { applyVisitorProjection, visitorProjectionDelta } from '../../src/visitor-projection.ts';
+import { accepted, covers, sticky, visitorBoardPath, visitorWorkshop } from '../support/visitor-guests.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const lifetime = 60 * 60 * 1_000;
@@ -41,7 +42,7 @@ async function fixture(t, role = 'contribute') {
 function shown({ contribution, ...scene }) {
   const byId = list => [...list ?? []].sort((left, right) => JSON.stringify(left) < JSON.stringify(right) ? -1 : 1);
   return { ...scene, textFormats: byId(scene.textFormats), textHighlights: byId(scene.textHighlights),
-    ...(contribution && { edits: { ...contribution.edits, objects: byId(contribution.edits.objects), linkedTexts: byId(contribution.edits.linkedTexts) }, writable: contribution.writable }) };
+    ...(contribution && { notes: byId(contribution.notes), edits: { ...contribution.edits, objects: byId(contribution.edits.objects), linkedTexts: byId(contribution.edits.linkedTexts) }, writable: contribution.writable }) };
 }
 const token = 'b'.repeat(64);
 function receive(snapshot, { basis, projection }) {
@@ -125,4 +126,119 @@ test('a closed link, a changed right and an incomplete message never update the 
   assert.notEqual(f.delta(basis).kind, 'delta');
   f.store.visitorLinks.revoke(f.board.id, f.owner.id, f.link.link.id);
   assert.deepEqual(f.delta(basis), { kind: 'ended' });
+});
+
+test('the last tagged note takes its colour away, and a note given back can be commented again', async t => {
+  const f = await fixture(t);
+  let { snapshot, basis } = f.full();
+  const tagged = make('sticky', { text: 'Étiquetée', color: '#fff1a5' });
+  // La couleur connue de la page, comme si un post-it étiqueté y était déjà.
+  snapshot = { ...snapshot, objects: snapshot.objects.map(object => object.id === f.note.id ? { ...object, tags: ['Urgent'] } : object), tagColors: [{ label: 'Urgent', color: '#ff0000' }] };
+  f.write({ kind: 'update', objectId: f.shape.id, patch: { x: 420 } });
+  let answer = f.delta(basis);
+  snapshot = receive(snapshot, answer);
+  assert.deepEqual(snapshot.tagColors, [{ label: 'Urgent', color: '#ff0000' }]);
+  f.write({ kind: 'delete', objectId: f.note.id });
+  f.write({ kind: 'create', object: tagged });
+  answer = f.delta(answer.basis);
+  snapshot = receive(snapshot, answer);
+  assert.equal(Object.hasOwn(snapshot, 'tagColors'), false);
+  const { notes } = snapshot.contribution;
+  assert.equal(notes.some(({ id }) => id === f.note.id), false);
+  assert.deepEqual(notes.find(({ id }) => id === tagged.id), f.full().snapshot.contribution.notes.find(({ id }) => id === tagged.id));
+});
+
+/** Vraie liaison d’une page récente, tenue à jour par les seuls messages reçus. */
+async function page(server, link, contributes) {
+  const guest = await server.guest(link, { contributes });
+  const live = await guest.live();
+  const read = (extra = {}) => accepted(server.call(visitorBoardPath, { cookie: guest.cookie, headers: { ...guest.headers, 'X-MonApp-Visitor-Wide-Projection': '1', ...extra } }));
+  let snapshot;
+  let from = 0;
+  const attest = async () => {
+    snapshot = await read({ 'X-MonApp-Visit-Projection-Channel': live.ready.projectionChannel });
+    from = live.frames.length;
+    live.send({ type: 'projection-base', basis: snapshot.projectionBasis });
+  };
+  await attest();
+  return { live, read, attest,
+    async until(kind, revision = 0) {
+      for (;;) {
+        const frame = await live.next(({ type }) => type === 'projection-delta' || type === 'projection-refresh', from);
+        from = live.frames.indexOf(frame, from) + 1;
+        if (frame.type === 'projection-refresh') { assert.equal(kind, frame.type); return frame; }
+        assert.ok(visitorProjectionDelta(frame));
+        snapshot = applyVisitorProjection(snapshot, frame);
+        assert.ok(snapshot);
+        live.send({ type: 'projection-applied', ack: frame.ack });
+        if (kind === frame.type && snapshot.revision >= revision) return frame;
+      }
+    },
+    async same() {
+      const { projectionBasis: _basis, ...held } = snapshot;
+      assert.deepEqual(shown(held), shown(await read()));
+    } };
+}
+
+test('a live page follows shapes and creations, and a curtain hides its content from readers only', { timeout: 20_000 }, async t => {
+  const zone = make('frame', { x: 1000, w: 600, h: 400, text: 'Synthèse' });
+  const secret = sticky(1040, 80, { text: 'Montant réservé', frameParentId: zone.id });
+  const open = sticky(0, 0, { text: 'Contexte' });
+  for (const contributes of [true, false]) {
+    const { server, owner, boardId, link } = await visitorWorkshop(t, [zone, secret, open].map(object => ({ ...object })));
+    let used = link;
+    if (!contributes) {
+      await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));
+      used = await server.link(owner, boardId, 'read');
+    }
+    const member = await server.member(owner, boardId);
+    const visit = await page(server, used, contributes);
+    await member.write(open.id, { color: '#f5c8d3' });
+    assert.equal((await visit.until('projection-delta')).wide, true);
+    await visit.same();
+
+    const cover = covers({ server, owner, boardId });
+    await cover.pin(zone);
+    await cover.turn('hide', zone);
+    await visit.until('projection-refresh');
+    await visit.attest();
+    const covered = visit.live.frames.length;
+    await member.write(secret.id, { color: '#f5c8d3' });
+    await visit.until(contributes ? 'projection-delta' : 'projection-refresh');
+    if (contributes) await visit.same();
+    else assert.equal(JSON.stringify(visit.live.frames.slice(covered)).includes('Montant'), false);
+  }
+});
+
+test('a private round and a facilitator lock leave the same page as a whole reading', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const principal = { kind: 'member', accountId: f.owner.id, accountPins: [f.owner.id], sessionHash: 'a'.repeat(64) };
+  const settle = async () => {
+    let { snapshot, basis } = f.full();
+    f.write({ kind: 'update', objectId: f.note.id, patch: { color: '#f5c8d3' } });
+    f.write({ kind: 'update', objectId: f.shape.id, patch: { fill: '#ddeeff' } });
+    const answer = f.delta(basis);
+    assert.equal(answer.kind, 'delta');
+    snapshot = receive(snapshot, answer);
+    assert.deepEqual(shown(snapshot), shown(f.full().snapshot));
+    f.write({ kind: 'update', objectId: f.note.id, patch: { color: '#fff1a5' } });
+    f.write({ kind: 'update', objectId: f.shape.id, patch: { fill: '#ffffff' } });
+  };
+  const before = f.full().basis;
+  const { state } = f.store.privateWorkshop.change(f.board.id, f.owner.id, { action: 'start', anonymous: true, allowOthersToClose: false, allowSelfReveal: false }, principal);
+  assert.deepEqual(f.delta(before), { kind: 'refresh' });
+  await settle();
+  f.store.privateWorkshop.change(f.board.id, f.owner.id, { action: 'close', roundId: state.round.id }, principal);
+  await settle();
+
+  const { draftScope, revision } = f.store.snapshot(f.board.id, f.owner.id);
+  const lock = { draftScope, observedRevision: revision, objectIds: [f.linked.id] };
+  const { basis, snapshot: held } = f.full();
+  assert.ok(held.contribution.notes.some(({ id }) => id === f.linked.id));
+  const { preview } = f.store.facilitatorLockBatch(f.board.id, f.owner.id, lock, principal, false);
+  f.store.facilitatorLockBatch(f.board.id, f.owner.id, { ...lock, version: preview.version, mode: 'facilitator', requestId: randomUUID() }, principal, false);
+  const locked = receive(held, f.delta(basis));
+  assert.deepEqual(shown(locked), shown(f.full().snapshot));
+  assert.equal(f.full().snapshot.contribution.notes.some(({ id }) => id === f.linked.id), false);
+  await settle();
 });

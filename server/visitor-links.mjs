@@ -427,6 +427,12 @@ function storedTextFormat({ text_format: rawFormat, text_highlight: rawHighlight
   return rawHighlight == null ? savedFormat : joinHighlights(savedFormat, JSON.parse(rawHighlight), text);
 }
 
+/** Ce qu’un invité peut faire du texte d’un post-it ou d’un texte ouvert à la contribution, ou `null`. */
+function textAccess(object, row, storedFormat) {
+  if (object.groupId || object.locked || row.facilitator_locked || row.linked) return null;
+  return { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null, richTextWritable: !hasRichTextLinks(storedFormat) };
+}
+
 function isSimpleProjectionObject(object, change) {
   if (!change || !simpleProjectionTypes.has(object.type) || (change.type && change.type !== object.type)
     || object.groupId || object.locked || object.linkUrl || object.url || object.attachmentId
@@ -781,12 +787,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const touched = widelyTouchedObjects(projectionRevisions(boardId, basis.revision, revision, wideProjectionRevisions + 1), basis.revision, revision);
     if (!touched) return null;
     const missing = new Set(touched);
-    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(boardEdits && { editable: [], linkedTexts: [] }) };
+    const projection = { objects: [], created: [], textFormats: [], textHighlights: [], ...(boardEdits && { notes: [], editable: [], linkedTexts: [] }) };
     const rows = [];
     let bytes = 0;
     for (const row of projectionObjects(boardId, [...touched], wideProjectionPayloadBytes)) {
       if (row.payload === null) return null;
-      bytes += Buffer.byteLength(row.payload);
+      bytes += Buffer.byteLength(row.payload) + Buffer.byteLength(row.text_format ?? '') + Buffer.byteLength(row.text_highlight ?? '');
       if (bytes > wideProjectionPayloadBytes) return null;
       missing.delete(row.id);
       rows.push(row);
@@ -803,6 +809,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         projection.editable.push([row.id, row.created_revision]);
         if (hasRichTextLinks(storedFormat)) projection.linkedTexts.push(row.id);
       }
+      const access = boardEdits && object.type === 'sticky' ? textAccess(object, row, storedFormat) : null;
+      if (access) projection.notes.push(access);
       const { marks, format } = shownTextFormat(object, storedFormat);
       if (marks.length) projection.textHighlights.push({ objectId: row.id, marks });
       if (format) projection.textFormats.push({ objectId: row.id, format });
@@ -879,16 +887,15 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           styleCandidates.push({ id: object.id, createdRevision: row.created_revision, from: canonical.fromId, to: canonical.toId });
         }
         const permissions = object.type === 'sticky' ? notes : object.type === 'text' ? freeText?.objects : null;
-        if (contribution && permissions && !object.groupId && !object.locked && !row.facilitator_locked && !row.linked) {
-          const richTextWritable = !hasRichTextLinks(storedFormat);
-          const removable = noteRemoval && contribution.writable && richTextWritable && isVisitorRemovableNote(canonical);
+        const noteAccess = contribution && permissions ? textAccess(object, row, storedFormat) : null;
+        if (noteAccess) {
+          const removable = noteRemoval && contribution.writable && noteAccess.richTextWritable && isVisitorRemovableNote(canonical);
           const tagsWritable = contribution.stickyTags && contribution.writable && isVisitorStickyTagTarget(canonical);
           const strokeWritable = contribution.stickyStroke && contribution.writable && isVisitorStickyTagTarget(canonical);
           const strokeWidthWritable = contribution.stickyStrokeWidth && contribution.writable && isVisitorStickyTagTarget(canonical);
           const shapeWritable = contribution.stickyShape && contribution.writable && isVisitorStickyTagTarget(canonical)
             && isVisitorStickyShapeValue(visitorStickyShape(canonical));
-          const access = { id: object.id, createdRevision: row.created_revision, textEditable: storedFormat === null,
-            richTextWritable, ...(connectorAnchor && { connectorAnchor: true }), ...(removable && { removable: true }),
+          const access = { ...noteAccess, ...(connectorAnchor && { connectorAnchor: true }), ...(removable && { removable: true }),
             ...(tagsWritable && { tagsWritable: true }), ...(strokeWritable && { strokeWritable: true }), ...(strokeWidthWritable && { strokeWidthWritable: true }), ...(shapeWritable && { shapeWritable: true }) };
           countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
           permissions.push(access);
