@@ -238,8 +238,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
   useLayoutEffect(() => {
     if (commentTarget && connection && (connection.linkId !== commentTarget.linkId || connection.scope !== commentTarget.scope || !connection.writable
-      || readIsCurrent && !commentEpoch)) closeComments();
-  }, [closeComments, commentEpoch, commentTarget, connection, readIsCurrent]);
+      || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) closeComments();
+  }, [closeComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
 
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;

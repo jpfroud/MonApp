@@ -114,7 +114,6 @@
 **Reste**
 
 - Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
-- La fenêtre « Commentaires de la note » d’un visiteur reste ouverte quand l’étape de son post-it se masque (`commentTarget` dans `src/VisitorBoard.tsx`, lot 11).
 - Inviter une personne en la mentionnant dans un commentaire, nouveauté de Mural du 22 décembre 2026 : ici la mention ne propose que les membres du tableau. L’invitation passe par les droits de « Partager ».
 - Un brouillon de commentaire se perd si l’on recharge la page ; déplacer un fil ne s’annule pas avec Ctrl+Z.
 - Un objet créé ou importé, puis jamais modifié, n’a pas de dernier éditeur : la table existante n’attribue que les modifications.
