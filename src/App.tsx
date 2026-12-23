@@ -1439,9 +1439,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (administered) setRefusedSpace(place.organizationId);
     } else if (lostRoom || lostSettings) {
       go('rooms');
-      if (lostSettings) setNotice('L’administration de cet espace est réservée à son propriétaire et à ses administrateurs.');
+      if (lostSettings) setNotice(`L’administration de cet espace est réservée à son propriétaire${organization?.administrators ? ' et à ses administrateurs' : ''}.`);
     }
-  }, [go, lostOrganization, lostRoom, lostSettings, place.organizationId, place.view]);
+  }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.organizationId, place.view]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);

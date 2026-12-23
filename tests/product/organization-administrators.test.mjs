@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
+import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
@@ -197,6 +199,62 @@ test('the workspace changes hands only with the consent of the person chosen', a
   assert.equal(code(await f.call(f.second, `${ownership}/accept`, 'POST')), '409 organization_offer_unavailable');
   await f.restart();
   assert.equal((await f.ok(f.second, '/api/organizations')).organizations[0].role, 'owner');
+});
+
+test('under required single sign-on, the space goes only to a linked, active person, and the installation restarts', async t => {
+  const database = await temporaryDatabase();
+  const stores = [];
+  t.after(async () => { for (const store of stores) store.close(); await database.close(); });
+  const time = Date.UTC(2026, 11, 23, 9);
+  const issuer = 'https://identity.example.test/oidc';
+  const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ issuer, publicOrigin: 'https://boards.example.test', clientId: 'fixture-board' }) };
+  const seed = createStore(database.path);
+  const [owner, linked, unlinked] = ['Nour', 'Camille', 'Luc'].map(name => seed.createUser(name, `${name}@example.test`, 'fixture-unused'));
+  const organization = seed.organizations.create(owner.id, 'Atelier');
+  seed.close();
+  await migrateWorkspaceAdministration(database.path, database.path + '.avant', consent);
+  const db = new DatabaseSync(database.path);
+  t.after(() => db.close());
+  db.exec(organizationSsoPolicySchema);
+  db.prepare(`INSERT INTO organization_sso_policies (organization_id, enforced, issuer, profile_fingerprint, minimum_auth_time, max_auth_age_seconds)
+    VALUES (?, 1, ?, ?, ?, 120)`).run(organization.id, issuer, profile.fingerprint, time / 1000);
+  for (const person of [linked, unlinked]) db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')").run(organization.id, person.id);
+  for (const person of [owner, linked]) db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
+    .run(issuer, `sujet-${person.id}`, person.id, new Date(time).toISOString());
+  t.mock.method(Date, 'now', () => time);
+  const start = () => {
+    const store = createStore(database.path, undefined, undefined, undefined, { organizationSsoProfile: profile, organizationSsoRuntime: true, organizationSsoNow: () => time });
+    stores.push(store);
+    return store;
+  };
+  const store = start();
+  const commands = store.organizationAdministrators;
+  const session = (person, digit, verified) => {
+    const sessionHash = digit.repeat(64), expires = time + 86_400_000;
+    store.replaceSession(null, sessionHash, person.id, time, expires, 'password');
+    if (!verified) return { kind: 'member', accountId: person.id, sessionHash, accountPins: [person.id] };
+    const proved = String(Number(digit) + 4).repeat(64);
+    assert.ok(store.replaceVerifiedOidcSession(sessionHash, proved, person.id, time, expires, { issuer, authTime: time / 1000, verifiedAt: time,
+      profileFingerprint: profile.fingerprint, subjectFingerprint: organizationSsoSubjectFingerprint(issuer, `sujet-${person.id}`) }));
+    return { kind: 'member', accountId: person.id, sessionHash: proved, accountPins: [person.id] };
+  };
+  const unproved = session(owner, '1', false);
+  for (const attempt of [() => commands.offer(organization.id, unproved, linked.id), () => commands.setRole(organization.id, unproved, linked.id, { role: 'administrator', expectedRole: 'member' })]) {
+    assert.throws(attempt, { code: 'organization_sso_required' });
+  }
+  const giver = session(owner, '2', true), taker = session(linked, '3', true);
+  assert.throws(() => commands.offer(organization.id, giver, unlinked.id), { code: 'organization_owner_unavailable' });
+  commands.offer(organization.id, giver, linked.id);
+  // L’annuaire suspend la personne entre la proposition et l’accord : rien ne change de main.
+  const directory = '00000000-0000-4000-8000-000000000001', iso = new Date(time).toISOString();
+  db.prepare('INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?)').run(directory, organization.id, issuer);
+  db.prepare('INSERT INTO scim_directory_users (user_id, directory_id, active, created_at, last_modified) VALUES (?, ?, 0, ?, ?)').run(linked.id, directory, iso, iso);
+  assert.throws(() => commands.accept(organization.id, taker));
+  assert.throws(() => commands.offer(organization.id, giver, linked.id), { code: 'organization_owner_unavailable' });
+  assert.equal(store.organizations.roleOf(organization.id, owner.id), 'owner');
+  db.prepare('UPDATE scim_directory_users SET active = 1 WHERE user_id = ?').run(linked.id);
+  commands.accept(organization.id, taker);
+  assert.equal(start().organizations.roleOf(organization.id, linked.id), 'owner', 'l’installation redémarre avec son nouveau propriétaire');
 });
 
 test('no other server file decides alone who administers a workspace', async () => {
