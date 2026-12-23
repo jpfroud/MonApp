@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { readDelimitedRows } from '../../src/table.ts';
-import { createBoardByApi, openCommandPalette, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const exportLabel = 'Exporter l’organigramme en CSV';
 const importLabel = 'Importer un organigramme CSV';
@@ -64,7 +64,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     reader.on('download', file => downloads.push(file));
     await reader.getByTestId('board-canvas').press('ControlOrMeta+a');
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, exportLabel);
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).press('Enter')]);
     expect(download.suggestedFilename()).toBe('organigramme.csv');
     const csv = await readFile(await download.path(), 'utf8');

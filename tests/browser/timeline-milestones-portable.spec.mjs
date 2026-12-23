@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { grantByApi, registerByApi, openExport, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const boardPath = id => `/api/boards/${id}`;
@@ -39,7 +39,7 @@ test('the board JSON export carries current milestones and imports them into an 
     const current = await publish(1, [first, second]);
     expect(current.version).toBe(2);
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter le tableau (JSON)');
     const downloading = page.waitForEvent('download');
     await button(page, 'Exporter le tableau (JSON)').click();
     const download = await downloading;

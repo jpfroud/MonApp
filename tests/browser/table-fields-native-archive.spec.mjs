@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
+import { registerByApi, openExport, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -39,7 +39,7 @@ async function readFields(page, boardId, objectId) {
 
 async function downloadArchive(page) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter le tableau (JSON)');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     button(page, 'Exporter le tableau (JSON)').click(),

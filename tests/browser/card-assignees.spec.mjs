@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('a card assignee follows membership and remains private across portable exports', async ({ page, browser, baseURL }) => {
   const readers = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -58,7 +58,7 @@ test('a card assignee follows membership and remains private across portable exp
     await expect(propertyPicker).toHaveValue(assigneeId);
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter le tableau (JSON)');
     const [exported] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click(),
     ]);

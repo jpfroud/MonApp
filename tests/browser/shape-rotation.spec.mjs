@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { contextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi, openExport } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -75,7 +75,7 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   await expect.poll(readNote).toEqual(edited);
 
   await button(page, 'Options du tableau').click();
-  const exports = await showBoardOptionsGroup(page, 'Exporter');
+  const exports = await openExport(page, 'Exporter en SVG');
   const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
   const svg = await readFile(await file.path(), 'utf8');
   expect(svg).toContain('transform="rotate(60 0 -10)"');
@@ -148,7 +148,7 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
 
     const download = async name => {
       await button(page, 'Options du tableau').click();
-      const menu = await showBoardOptionsGroup(page, 'Exporter');
+      const menu = await openExport(page, name);
       const [file] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), button(menu, name).click()]);
       return readFile(await file.path());
     };

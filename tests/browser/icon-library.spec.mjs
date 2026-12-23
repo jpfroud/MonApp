@@ -8,7 +8,7 @@ import { iconPaths } from '../../server/icons/library.mjs';
 import { iconCategories } from '../../src/icon-library/catalog.ts';
 import { temporaryDatabase } from '../product/support.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
-import { createBoardByApi, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openAtStartView, registerByApi, openExport } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -474,7 +474,7 @@ test('une icône s’exporte en PNG, en PDF et en archive, comme une des 81 prem
   await open(page, objects);
   const download = async name => {
     await button(page, 'Options du tableau').click();
-    const action = button(await showBoardOptionsGroup(page, 'Exporter'), name);
+    const action = button(await openExport(page, name), name);
     const [file] = await Promise.all([page.waitForEvent('download'), action.click()]);
     return readFile(await file.path());
   };

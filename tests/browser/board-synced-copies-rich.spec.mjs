@@ -7,7 +7,7 @@ import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const neutral = 'Copie liée';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -226,7 +226,7 @@ test('rich linked copies render native previews and keep their persistent scene 
     await expectPaint(canvas, after, 0);
 
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, 'Exporter en SVG');
     const [download] = await Promise.all([
       reader.waitForEvent('download'),
       button(reader, 'Exporter en SVG').click(),

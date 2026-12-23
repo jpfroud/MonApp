@@ -98,7 +98,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T37 Aucune commande perdue sur un réseau lent
 - [x] T38 Guide de démarrage, aide, mini-carte
 - [x] T39 Zones et grilles
-- [ ] T40 Exports complets, versions et journal
+- [x] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
 - [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture

@@ -448,14 +448,14 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Vous pouvez remonter 50 gestes, tant que la page reste ouverte.',
         ] },
         { title: 'Revenir plus loin', lines: [
-          '« Journal d’activité », dans « Options du tableau », dit qui a changé quoi, et quand. Un clic sur une ligne mène à l’objet.',
+          '« Journal d’activité », dans « Options du tableau », dit qui a changé quoi, et quand. Un clic sur une ligne mène à l’objet. Il se filtre par personne et par type d’objet.',
           'La liste « Afficher l’activité » propose « Suppressions récupérables » : les 100 derniers objets supprimés, depuis moins de 30 minutes. « Récupérer » les remet à leur place.',
         ] },
         { title: 'Les versions', lines: [
           'Une version se garde toute seule pendant le travail, puis quand la dernière personne qui modifie s’en va. Les 90 plus récentes restent, 90 jours au plus.',
           '« Historique des versions », dans « Options du tableau », les range sur une frise en bas de l’écran : déplacez le curseur pour revoir le tableau tel qu’il était.',
           'Sélectionnez des objets d’une version, puis « Récupérer » : ils s’ajoutent au tableau actuel, là où vous cliquez.',
-          '« Enregistrer une version » en garde une sous un nom, 20 au plus.',
+          '« Enregistrer une version » en garde une sous un nom, 20 au plus : supprimez-en une pour faire de la place.',
           'Le menu … d’une version contient « Créer un tableau depuis cette version », qui ne touche pas au vôtre, et « Détails et partage de la version », qui la compare au tableau actuel.',
         ] },
       ],
@@ -690,16 +690,17 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Emportez le tableau dans le format qu’il vous faut.',
       parts: [
         { title: 'Tout le tableau', lines: [
-          'Dans « Options du tableau », ouvrez « Exporter », ou faites `Mod` + `E` : PNG pour une image, PDF pour imprimer, PowerPoint pour présenter, CSV pour un tableur. SVG garde une image nette à toute taille.',
-          '« Exporter les zones en PDF » et « Exporter les zones en PowerPoint » font une page par zone. Une zone placée dans une autre n’a pas la sienne.',
-          '« Exporter en PowerPoint modifiable » fait une diapositive par zone, avec des textes et des formes que l’on peut retoucher.',
+          'Dans « Options du tableau », ouvrez « Exporter », ou faites `Mod` + `E`. Choisissez le format : PNG pour une image, PDF pour imprimer, PowerPoint pour présenter, CSV pour un tableur, SVG pour une image nette à toute taille.',
+          'Un PNG se fait en taille normale ou haute : ses dimensions sont annoncées. Le fond est blanc, celui du tableau, ou transparent.',
+          'En PDF et en PowerPoint, vous pouvez demander une page par zone, dans l’ordre du plan. Une zone placée dans une autre n’a pas la sienne.',
+          'Le format « PowerPoint modifiable » fait une diapositive par zone, avec des textes et des formes que l’on peut retoucher.',
         ] },
         { title: 'Une partie', lines: [
-          'Au clic droit sur une sélection, « Télécharger » en fait une image PNG ou SVG.',
-          'Dans « Options du tableau », « Exporter » propose aussi la sélection en CSV, en Mermaid ou en Visio.',
+          'Au clic droit sur une sélection, « Télécharger » en fait une image PNG ou SVG. « Autres formats » y ouvre « Exporter » : PDF, PowerPoint, CSV, Mermaid ou Visio.',
+          'Dans « Exporter », « Une partie à cadrer » vous laisse tracer un cadre sur le tableau.',
         ] },
         { title: 'Garder ou transférer', lines: [
-          '« Exporter le tableau (JSON) » fait une copie de sauvegarde. Pour la rouvrir : sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer ».',
+          'Le format JSON fait une copie de sauvegarde. Pour la rouvrir : sur l’accueil, la flèche à côté de « Nouveau tableau », puis « Importer ».',
         ] },
       ],
       who: 'Dans une organisation, l’export peut être réservé au propriétaire du tableau.',

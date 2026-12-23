@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { openPdf } from './pdf-support.mjs';
-import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, openExport } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const green = '#1f9d55';
@@ -27,7 +27,7 @@ async function openScene(page, name, objects) {
 
 async function exportBoard(page, command) {
   await button(page, 'Options du tableau').click();
-  const menu = await showBoardOptionsGroup(page, 'Exporter');
+  const menu = await openExport(page, command);
   const [file] = await Promise.all([page.waitForEvent('download'), button(menu, command).click()]);
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 }
@@ -102,7 +102,7 @@ test('l’export par zone annonce ce qu’il laisse de côté, avant puis après
   await registerByApi(page, 'Inès Zones');
   await openScene(page, 'Exports par zone', scene.objects);
   await button(page, 'Options du tableau').click();
-  const menu = await showBoardOptionsGroup(page, 'Exporter');
+  const menu = await openExport(page, 'Exporter les zones en PDF');
   await expect(menu.getByText('Par zone : 2 objets restent en dehors du fichier.', { exact: true })).toBeVisible();
   const [file] = await Promise.all([page.waitForEvent('download'), button(menu, 'Exporter les zones en PDF').click()]);
   expect(file.suggestedFilename()).toBe(expectedDownloadFilename('Exports par zone-zones.pdf', browserName));

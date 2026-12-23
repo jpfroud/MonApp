@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { armTool, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView, openBoardSearch, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -25,7 +25,7 @@ async function showOutline(view) {
 
 async function downloadSvg(view) {
   await button(view, 'Options du tableau').click();
-  await showBoardOptionsGroup(view, 'Exporter');
+  await openExport(view, 'Exporter en SVG');
   const [download] = await Promise.all([view.waitForEvent('download'), button(view, 'Exporter en SVG').click()]);
   expect(download.suggestedFilename()).toMatch(/\.svg$/u);
   const xml = await readFile(await download.path(), 'utf8');

@@ -1674,7 +1674,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await page.keyboard.press('ArrowDown');
   await expect(items.nth(1)).toBeFocused();
   await page.keyboard.press('End');
-  await expect(boardMenu.getByRole('menuitemcheckbox', { name: 'Aligner sur la grille', exact: true })).toBeFocused();
+  await expect(boardMenu.getByRole('menuitem', { name: 'Télécharger', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(boardMenu).toHaveCount(0);
   await expect(canvas).toBeFocused();

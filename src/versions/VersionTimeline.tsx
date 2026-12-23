@@ -1,10 +1,9 @@
 import { Flag } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { BoardVersion } from '../model';
+import { datedVersionName, versionMoment } from './version-name';
 
-const moment = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' });
-export const versionMoment = (version: BoardVersion) => moment.format(new Date(version.createdAt));
 const thumb = 22;
 const shortestName = 64;
 const longestName = 190;
@@ -55,7 +54,7 @@ export default function VersionTimeline({ versions, position, choose, ref }: {
       {marks.map(({ version, x }) => <i key={version.id} style={{ left: x }} data-named={version.kind !== 'automatic' || undefined}/>)}
     </div>
     <input ref={ref} type="range" className="version-timeline-slider" min={0} max={last || 1} step={1} value={last ? position : 1} aria-label="Version affichée"
-      aria-valuetext={current ? `${current.name}, ${versionMoment(current)}` : 'Tableau actuel'}
+      aria-valuetext={!current ? 'Tableau actuel' : current.kind === 'automatic' ? datedVersionName(current) : `${current.name}, ${versionMoment(current)}`}
       onChange={event => choose(versions[event.currentTarget.valueAsNumber]?.id)}/>
     <div className="version-timeline-days" aria-hidden="true">
       {marks.map(({ version, x, day: label }) => label && <span key={version.id} style={{ left: x }}>{label}</span>)}

@@ -4,6 +4,8 @@
 .activity-log h4::first-letter { text-transform: uppercase; }
 .activity-filter { display: grid; gap: 4px; color: var(--muted); font-size: .78rem; }
 .activity-filter select { width: 100%; min-height: 36px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); background: var(--panel); font: inherit; }
+.activity-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.activity-more { justify-self: center; }
 .activity-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .activity-list li { display: flex; align-items: center; gap: 8px; border-block-end: 1px solid #edf2f5; }
 .activity-list li:last-child { border-block-end: 0; }

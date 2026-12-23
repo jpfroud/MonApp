@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, expectedDownloadFilename } from './support.mjs';
 
 const placeholder = 'Copie liée';
 const sketchInk = '#23475a';
@@ -261,7 +261,7 @@ test('a linked frame paints only its published visible branch and keeps the targ
     await expectStrokes(canvas, strokes);
 
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, 'Exporter en SVG');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
     expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${targetName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
