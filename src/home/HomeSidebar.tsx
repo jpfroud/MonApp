@@ -1,4 +1,4 @@
-import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, Plus, Settings, Star, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, LayoutTemplate, Plus, Settings, Star, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { administers, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
 import SpaceMenu from './SpaceMenu';
@@ -14,7 +14,7 @@ export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   </div>;
 }
 
-export default function HomeSidebar({ create, view, room, rooms, counts, organizations, suspended, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives }: {
+export default function HomeSidebar({ create, view, room, rooms, counts, organizations, suspended, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives, openTemplates }: {
   create: ReactNode; view: HomeView; room?: Room; rooms: readonly Room[] | null; counts: { favorites: number; boards: number };
   organizations: readonly Organization[] | null; suspended: readonly SuspendedSpace[]; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
   /** Ouvre l’invitation dans un espace dont ce compte est propriétaire. */
@@ -22,6 +22,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
   leave: (organization: Organization, trigger: HTMLButtonElement) => void;
   go: (view: HomeView, change?: { organizationId: string }) => void; openRoom: (room: Room) => void;
   /** Une tuile de tableau glissée peut être déposée sur ce salon. */ canDrop: (room: Room) => boolean; drop: (room: Room) => void; openArchives: (trigger: HTMLButtonElement) => void;
+  /** Absent si le serveur ne propose pas de modèles. */ openTemplates?: (trigger: HTMLButtonElement) => void;
 }) {
   const organization = organizations?.find(item => item.id === organizationId);
   const entry = (target: HomeView, text: string, Icon: LucideIcon, count?: number) => <li><button type="button" className="home-entry"
@@ -33,6 +34,8 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
       {entry('home', 'Accueil', House)}
       {entry('recent', 'Récents', Clock)}
       {entry('favorites', 'Favoris', Star, counts.favorites)}
+      {openTemplates && <li><button type="button" className="home-entry" aria-haspopup="dialog" onClick={event => openTemplates(event.currentTarget)}>
+        <LayoutTemplate size={18} aria-hidden="true"/><span>Modèles</span></button></li>}
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} suspended={suspended} organization={organization} choose={chooseOrganization} create={createOrganization}

@@ -41,6 +41,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
+          'Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
@@ -48,7 +49,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
-          '« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. « Se déconnecter » est au même endroit.',
+          '« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. La page d’une personne montre vos tableaux en commun : cliquez sur l’avatar d’une tuile, puis sur « Voir ses tableaux ». « Se déconnecter » est au même endroit.',
         ] },
       ],
       who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
@@ -96,7 +97,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Zoomer', lines: [
           'La molette zoome sous le pointeur. Sur un pavé tactile, pincez, ou faites `Mod` + défilement. Au clavier, `+` et `−`.',
           'Maintenez `Z` et entourez ce que vous voulez voir de près.',
-          '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom.',
+          '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom. Quand la vue ne montre plus aucun objet, « Cadrer le contenu » y ramène.',
           'Maintenez `X` et survolez un objet : il s’agrandit sur place comme sous une loupe, sans changer la vue.',
         ] },
         { title: 'La mini-carte', lines: [
@@ -251,7 +252,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec elle.',
       parts: [
         { title: 'En créer une', lines: [
-          'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
+          'Dans « Tableaux et zones », prenez « Zone ». Pour des post-it rangés tout seuls, choisissez ensuite « Disposition de la zone » dans sa barre, puis la grille.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez des objets : au clic droit, « Ajouter à » puis « Zone » les entoure.',
           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
@@ -363,7 +364,26 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
       ],
       who: 'Votre bibliothèque est personnelle. Elle vous suit d’un tableau à l’autre, et personne d’autre ne la voit.',
-      see: ['selection', 'zones'],
+      see: ['modeles', 'selection', 'zones'],
+    },
+    {
+      id: 'modeles', title: 'Modèles', icon: 'boards', also: 'template gabarit exemple partir départ publier réutiliser trame canevas type',
+      summary: 'Partez d’un tableau déjà prêt, et publiez les vôtres.',
+      parts: [
+        { title: 'Partir d’un modèle', lines: [
+          'À l’accueil, ouvrez « Modèles », ou « Partir d’un modèle » dans la fenêtre « Nouveau tableau » : le modèle devient un nouveau tableau.',
+          'Sur un tableau, ouvrez « Modèles » : premier outil de la barre, ou « Plus d’outils » sur un téléphone. Le modèle choisi se pose au centre de la vue. « Annuler » le retire en une fois.',
+          'L’étoile d’un modèle le garde en tête, dans « Favoris ».',
+        ] },
+        { title: 'Publier le vôtre', lines: [
+          'Dans le menu du tableau, choisissez « Publier comme modèle », puis un nom, une catégorie, et qui le verra : vous, ou les membres de votre espace.',
+          'Commentaires, votes, réactions, noms des participants, contenu masqué ou privé, vidéos et copies liées restent sur le tableau.',
+          'Vérifiez vos textes et vos images avant de publier : un nom écrit sur le tableau est repris.',
+          'Le menu ⋮ d’un modèle sert à le modifier ou à le retirer. Les tableaux déjà créés avec lui ne changent pas.',
+        ] },
+      ],
+      who: 'Chacun publie pour soi les tableaux qu’il peut copier. Pour l’espace, il faut en être membre, et modifier ce tableau de l’espace ou posséder ce tableau personnel. Un invité ne publie pas. Un modèle de l’espace se retire par son auteur ou un administrateur.',
+      see: ['bibliotheque', 'tableaux'],
     },
     {
       id: 'importer', title: 'Importer', icon: 'import', also: 'fichier excel csv word pdf mermaid draw.io json powerpoint mural migration',
@@ -425,6 +445,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Tout se règle dans la barre au-dessus de l’objet, pour un seul ou pour toute la sélection.',
       parts: [
         { title: 'Changer l’apparence', lines: [
+          'Plusieurs post-it choisis : « Thèmes de couleurs », sous la palette, les teinte d’un coup. Ceux d’une même couleur restent d’une même couleur.',
           'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres ; « Couleurs de l’espace » montre celles que l’administration a choisies.',
           '« Propriétés », au clic droit dans « Informations », donne tous les réglages, avec la taille et la position exactes.',
         ] },
@@ -537,11 +558,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Rassembler', lines: [
           '« Personnes » donne la liste complète, avec le rôle de chacun.',
-          'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ».',
+          'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ». Votre propre avatar, en bas, propose les mêmes commandes.',
           'Quand on vous suit et que vous animez, « Garder les vues avec moi » retient tout le monde sur votre vue. « Les libérer » laisse de nouveau chacun se déplacer.',
         ] },
         { title: 'Les curseurs', lines: [
-          'Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
+          'Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre. Votre avatar, en bas, les propose aussi.',
           'Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.',
         ] },
       ],
@@ -562,6 +583,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.',
           'La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.',
           'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.',
+          'Un point bleu signale un fil où quelqu’un a écrit depuis votre dernière lecture, dans ce navigateur. Un clic droit sur la pastille résout le fil, le remet en non lu, copie son lien ou masque les commentaires pour vous. `Maj`+`C` les masque et les affiche.',
           '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
         ] },
         { title: 'Parler à tout le monde', lines: [
@@ -577,6 +599,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [{ title: 'Réagir', lines: [
         '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
         'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
+        '« Couper les réactions », au même endroit pour tout le monde, cache celles des autres sur votre écran seulement.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
         'À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.',
       ] }],
@@ -592,7 +615,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Qui anime', lines: [
           'Le propriétaire du tableau anime toujours. Il peut donner ce rôle à des éditeurs : dans « Personnes », il clique un nom, puis coche « Peut animer ».',
           'Une étoile signale les personnes qui animent.',
-          'Les autres n’ont pas le menu « Animer ». La rubrique « Atelier » des « Réglages du tableau » leur donne les activités et les résultats des votes.',
+          'Les autres n’ont pas le menu « Animer ». La rubrique « Atelier » des « Réglages du tableau » donne à tout le monde les activités et les résultats des votes.',
         ] },
         { title: 'Avant de commencer', lines: [
           '« Verrouillage » fixe le décor pour que personne ne le déplace.',
@@ -600,9 +623,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Vue de départ », dans les « Réglages du tableau », rubrique « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.',
         ] },
         { title: 'Pendant', lines: [
-          '« Minuteur », « Vote », « Mode privé » et « Activités » se lancent quand vous en avez besoin.',
-          '« Groupes d’atelier » répartit entre au moins deux zones les personnes qui peuvent modifier le tableau.',
-          '« Rassembler les participants ici » amène tout le monde sur votre vue.',
+          '« Minuteur », « Mode privé » et « Vote » se lancent quand vous en avez besoin. « Activités » est dans les « Réglages du tableau », rubrique « Atelier ».',
+          '« Groupes d’atelier », dans la même rubrique, répartit entre au moins deux zones les personnes qui peuvent modifier le tableau.',
+          '« Rassembler les participants ici », dans le menu de votre avatar, en bas, amène tout le monde sur votre vue.',
         ] },
       ],
       see: ['minuteur', 'vote', 'mode-prive', 'verrou'],
@@ -673,7 +696,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Posez une question à tout le monde, puis comparez les réponses.',
       parts: [
         { title: 'En ouvrir une', lines: [
-          'Ouvrez « Activités » : dans « Animer » si vous animez, sinon dans les « Réglages du tableau », rubrique « Atelier ».',
+          'Ouvrez « Activités », dans les « Réglages du tableau », rubrique « Atelier ».',
           '« Créer une activité » propose un sondage, un quiz, un nuage de mots, une échelle, un classement, une matrice ou un texte libre.',
           '« Démarrer l’activité » l’ouvre aux participants, une seule à la fois.',
         ] },

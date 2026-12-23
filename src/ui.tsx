@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
 export type IconName = 'boards' | 'chevron' | 'chevrons' | 'plus' | 'minus' | 'close' | 'undo' | 'redo' | 'share' | 'more' | 'select' | 'hand' | 'note' | 'text' | 'alignText' | 'rectangle' | 'ellipse' | 'connector' | 'pen' | 'comment' | 'discussion' | 'frame' | 'layers' | 'settings' | 'history' | 'search' | 'expand' | 'keyboard' | 'arrow' | 'link' | 'logout' | 'check' | 'trash' | 'download' | 'upload' | 'copy' | 'edit' | 'people' | 'spark' | 'panel' | 'play' | 'star' | 'map' | 'bell' | 'marker' | 'eraser' | 'laser' | 'code' | 'document' | 'chart' | 'video' | 'ruler' | 'move' | 'shield' | 'lock' | 'unlock' | 'tag' | 'duplicate' | 'paste' | 'image';
 
@@ -85,6 +85,8 @@ function OpenFirst() {
 /** `guarded` : un clic à côté ne ferme pas la fenêtre ; Échap et « Fermer » le font toujours. */
 export function Dialog({ title, icon, onClose, dismissible = true, guarded = false, restoreFocus, initialFocus, wide = false, side = false, children }: { side?: boolean; title: string; icon?: IconName; onClose: () => void; dismissible?: boolean; guarded?: boolean; restoreFocus?: HTMLElement | null; initialFocus?: RefObject<HTMLElement | null>; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Une fenêtre peut s’ouvrir au-dessus d’une autre : chacune garde son titre.
+  const titleId = useId();
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
@@ -94,10 +96,10 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
       if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
     };
   }, [initialFocus, restoreFocus]);
-  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby="active-dialog-title" onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && !guarded && event.target === event.currentTarget) onClose(); }}>
+  return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && !guarded && event.target === event.currentTarget) onClose(); }}>
     <OpenFirst/>
     <div className="dialog-content">
-      <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id="active-dialog-title">{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
+      <div className="dialog-heading"><div>{icon && <span className="dialog-icon"><Icon name={icon}/></span>}<h2 id={titleId}>{title}</h2></div><IconButton icon="close" label="Fermer" disabled={!dismissible} onClick={onClose}/></div>
       {children}
     </div>
   </dialog>;

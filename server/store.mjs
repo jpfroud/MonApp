@@ -124,6 +124,9 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
+import { createBoardTemplates } from './board-templates.mjs';
+import { templateScene } from './template-scene.mjs';
+import { portableScene } from './portable-scene.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema, describedObject, historyPage } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
@@ -198,6 +201,8 @@ import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 import { createOrganizationVisitorOptions } from './organization-visitor-options.mjs';
 import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema, visitorOptionsSchemaIncrement } from './organization-visitor-options-schema.mjs';
+import { createJoinRegister, createSpaceOpenings } from './space-openings.mjs';
+import { inspectSpaceOpeningsObjects, spaceOpeningsContract, spaceOpeningsSchema, spaceOpeningsSchemaIncrement } from './space-openings-schema.mjs';
 import { createVisitorLinkKey } from './visitor-link-key.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
   workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
@@ -590,8 +595,10 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
 }
 
 const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
-  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement };
+  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement, hasSpaceOpenings: spaceOpeningsSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
+/** Installés dans cet ordre par une seule commande : un processus peut n’en voir que le résultat. */
+const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings'];
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = new DatabaseSync(':memory:');
@@ -600,14 +607,16 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
     function record(features) {
-      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, definition: schemaDefinition(reference) });
+      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
       if (!features.hasPalette) return;
       reference.exec('SAVEPOINT administration_reference');
       try {
         reference.exec(workspaceAdministrationSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
         reference.exec(visitorOptionsSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
+        reference.exec(spaceOpeningsSchema);
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: true, definition: schemaDefinition(reference) });
       } finally {
         reference.exec('ROLLBACK TO administration_reference; RELEASE administration_reference');
       }
@@ -719,6 +728,14 @@ export function inspectVisitorOptionsMigration(db, { requireWal = true } = {}) {
   if (!current.hasAdministration) throw rollingSchemaError();
   requireFacilitatorSchemaContract(db, current);
   return { hasVisitorOptions: current.hasVisitorOptions, visitorOptionsDefinition: schemaWithFeature(variants, current, 'hasVisitorOptions') };
+}
+
+/** Les espaces à rejoindre suivent les réglages des visiteurs, par la même commande. */
+export function inspectSpaceOpeningsMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasVisitorOptions) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasSpaceOpenings: current.hasSpaceOpenings, spaceOpeningsDefinition: schemaWithFeature(variants, current, 'hasSpaceOpenings') };
 }
 
 function requireReactionCompensation(db) {
@@ -835,6 +852,20 @@ export function installVisitorOptionsMigration(db) {
   });
 }
 
+export function installSpaceOpeningsMigration(db) {
+  return runTransaction(db, () => {
+    const { hasSpaceOpenings, spaceOpeningsDefinition } = inspectSpaceOpeningsMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasSpaceOpenings) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(spaceOpeningsSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + spaceOpeningsSchemaIncrement
+      || schemaDefinition(db) !== spaceOpeningsDefinition) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
 export function installAccountColorPaletteMigration(db) {
   return runTransaction(db, () => {
     const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
@@ -888,6 +919,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Le contrat facultatif de l’administration avancée est installé : ses tables peuvent être lues.
   let administrationInstalled = false;
   let visitorOptionsInstalled = false;
+  let spaceOpeningsInstalled = false;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -914,6 +946,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         function recognize(variant, generation) {
           administrationInstalled = variant.hasAdministration;
           visitorOptionsInstalled = variant.hasVisitorOptions;
+          spaceOpeningsInstalled = variant.hasSpaceOpenings;
           if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
           if (variant.hasV3) facilitatorV3Generation = generation;
           if (variant.hasV13) visitorV13Generation = generation;
@@ -935,9 +968,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           // require the palette first and cannot be removed or combined in one generation jump.
           const candidates = variants.filter(variant => {
             const changed = rollingSchemaFeatures.filter(feature => accepted[feature] !== variant[feature]);
-            // Une seule commande installe l’administration puis les réglages des visiteurs : un processus peut ne voir que le résultat.
-            const paired = changed.length === 2 && changed.includes('hasAdministration') && changed.includes('hasVisitorOptions');
-            return (changed.length === 1 || paired) && changed.every(feature => variant[feature])
+            return (changed.length === 1 || changed.every(feature => administrationFeatures.includes(feature))) && changed.every(feature => variant[feature])
               && current === expected + changed.reduce((total, feature) => total + rollingSchemaIncrements[feature], 0);
           });
           const definition = candidates.length && schemaDefinition(db);
@@ -961,6 +992,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const visitorOptions = inspectVisitorOptionsObjects(db);
       if (visitorOptions === 'invalid' || visitorOptions === visitorOptionsContract && !administrationInstalled) throw rollingSchemaError();
       visitorOptionsInstalled = visitorOptions === visitorOptionsContract;
+      const spaceOpenings = inspectSpaceOpeningsObjects(db);
+      if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw rollingSchemaError();
+      spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
@@ -969,7 +1003,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
           || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
           || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled
-          || variant.hasVisitorOptions !== visitorOptionsInstalled) throw rollingSchemaError();
+          || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
@@ -1176,6 +1210,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     keepAnonymous: 'INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id) VALUES (?, ?)',
     sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
+    objectPlaces: `SELECT id, json_extract(payload, '$.x') AS x, json_extract(payload, '$.y') AS y, json_extract(payload, '$.w') AS w, json_extract(payload, '$.h') AS h
+      FROM board_objects WHERE board_id = ? AND deleted = 0 AND id IN (SELECT value FROM json_each(?))`,
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
         AND coalesce(json_extract(payload, '$.objectId'), json_extract(payload, '$.object.id')) IN (SELECT id FROM targets)
@@ -1185,6 +1221,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE board_id = ? AND json_extract(payload, '$.objectId') = ? AND revision > ?
         AND (json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL) LIMIT 1`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
+    boardOwner: 'SELECT owner_id FROM boards WHERE id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
     restoreObject: 'UPDATE board_objects SET payload = ?, created_revision = ?, deleted = 0 WHERE board_id = ? AND id = ?',
@@ -1427,6 +1464,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
 
+  /** Le rôle et l’avis qui l’annonçait partent ensemble. */
+  function forgetFacilitator(boardId, userId) {
+    facilitation.forget(boardId, userId);
+    notifications.discardNotice(boardId, 'facilitator', userId);
+  }
+
   function projectMember(boardId, userId, role) {
     if (!role) {
       const notificationsChanged = notifications.discardRecipient(boardId, userId);
@@ -1441,7 +1484,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else {
       statement.deleteDraftScope.run(boardId, userId);
       privateWorkshop.discardMember(boardId, userId);
-      facilitation.forget(boardId, userId);
+      forgetFacilitator(boardId, userId);
     }
     accessRequests.discardFulfilled(boardId, userId, role);
     return { notificationsChanged: false };
@@ -1467,10 +1510,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  /** Une seule fois par personne et par tableau, pour le propriétaire. Une personne ajoutée par lui, ou par un salon, n’en crée pas. */
+  function noticeArrival(boardId, kind, userId) {
+    const { owner_id: ownerId } = access(boardId, userId);
+    if (ownerId !== userId && access(boardId, ownerId)) notifications.deliverNotice({ boardId, kind, authorId: userId, recipientId: ownerId, time: now() });
+  }
+
   function updateMembership(boardId, userId, role, { auditActorId, preserveStronger } = {}) {
     const change = organizations.setDirectGrant(boardId, userId, role, { preserveStronger });
     // Un groupe peut maintenir le droit de modifier : le rôle, lui, part avec l’accès donné en propre.
-    if (change.previousDirectRole !== change.directRole && change.directRole !== 'editor') facilitation.forget(boardId, userId);
+    if (change.previousDirectRole !== change.directRole && change.directRole !== 'editor') forgetFacilitator(boardId, userId);
     if (auditActorId && change.previousDirectRole !== change.directRole) {
       recordBoardEvent(boardId, 'board.member.role_changed', auditActorId, {
         subjectId: userId, previousRole: change.previousDirectRole, role: change.directRole,
@@ -3289,7 +3338,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
   const notifications = createNotifications(db, {
-    canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
+    canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
   objectThreads = createObjectThreads(db, {
@@ -3308,6 +3357,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const administrators = createAdministratorRegister(db, () => administrationInstalled);
   const suspended = createSuspensionRegister(db, () => administrationInstalled);
   const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
+
+  function boardsOf(userId, principal) {
+    const scope = ssoVisibilityFor(userId, principal);
+    const rows = scope === null ? statement.boardsByUser.all(userId) : statement.ssoBoardsByUser.all(userId, scope);
+    const organizationsWithLabels = new Set(rows.filter(row => row.classification_label_id !== null).map(row => row.organization_id));
+    const labels = boardClassification.publishedLabels(organizationsWithLabels);
+    return rows.map(row => {
+      const catalog = labels.get(row.organization_id);
+      const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
+      // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
+      const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
+      return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
+        ...(author && { lastEditor: { id: author.id, name: author.name } }) };
+    });
+  }
 
   function members(boardId, userId, role) {
     const rows = statement.boardMembers.all(boardId);
@@ -3810,13 +3874,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister: createJoinRegister(db, () => spaceOpeningsInstalled),
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,
     boardScope: boardId => organizations.boardScope(boardId), canJoinBoard: (boardId, userId) => organizations.canJoinFreely(boardId, userId),
     updateMembership, roleLevels, recordEvent: recordBoardEvent, missingBoard,
+    entered: (boardId, userId) => noticeArrival(boardId, 'board-entered', userId),
   });
   const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
   const noteClusterReceipts = createNoteClusterReceipts(db);
@@ -4265,8 +4330,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationColorPalette = createOrganizationColorPalette(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
   });
+  const spaceOpenings = createSpaceOpenings(db, {
+    transaction, installed: () => spaceOpeningsInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
+  });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const expireOwnerInvites = db.prepare(`DELETE FROM board_invites WHERE board_id IN (SELECT id FROM boards WHERE owner_id = ?) AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
     transaction, installed: () => administrationInstalled, suspended, organizations, audit: organizationAudit, requireCurrentSession, receipts: spaceMoveReceipts, projectMember, now: archiveNow,
     organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
@@ -4294,6 +4364,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       statement.demoteOwner.run(boardId, fromId);
       projectMember(boardId, fromId, null);
       projectMember(boardId, toId, 'owner');
+      notifications.discardNotice(boardId, 'facilitator', toId);
       facilitation.transfer(boardId, [fromId, toId], () => {
         statement.changeOwner.run(toId, boardId);
         statement.recordOwnershipTransfer.run(boardId, fromId, toId, time);
@@ -5521,7 +5592,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const visitorLinks = createVisitorLinks(db, {
     transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -5561,6 +5632,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
     revokeOwnedVisitorLinks(userId) {
+      organizations.closeInvitesOf(userId);
+      expireOwnerInvites.run(userId);
       visitorLinks.revokeOwner(userId);
       organizationVisitorOptions.retireGivenBy(userId);
       activityAudience.revokeOwner(userId);
@@ -6625,6 +6698,55 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const syncedCopyIds = db.prepare('SELECT DISTINCT id FROM board_synced_copies WHERE board_id = ?');
+  const boardTemplates = createBoardTemplates(db, {
+    transaction, requireCurrentSession, requireOrganizationSso, requireMembership: organizations.requireMembership,
+    administers: organizations.administers, roleOf: organizations.roleOf, spaces: organizations.visibleTo,
+    requireCopy(boardId, userId, principal) {
+      requireLibraryCopy(boardId, userId, principal);
+      return access(boardId, userId);
+    },
+    reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    audit: organizationAudit.record,
+    /** Une vidéo garde son fichier et une copie liée sa source : elles restent sur le tableau, comme ce que le plan masque. */
+    capture(board) {
+      const objects = snapshotObjects(board);
+      const linked = new Set(syncedCopyIds.all(board.id).flatMap(({ id }) => {
+        const row = statement.objectById.get(board.id, id);
+        return row && !row.deleted && boardSyncedCopies.isLinked(board.id, id, row.created_revision) ? [id] : [];
+      }));
+      const curtain = presentationOutline.curtain(board.id);
+      const byId = new Map(objects.map(object => [object.id, object]));
+      const layouts = Array.from(tableFields.active(board.id), ([objectId, layout]) => ({ objectId, ...layout }));
+      return {
+        ...templateScene({
+          objects, layouts, textFormats: boardTextFormatsForSnapshot(board.id, objects, { shapeLabels: true, highlights: true }),
+          tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
+          stickyTags: boardTags.read(board.id).tags,
+          textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
+        }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
+        background: boardAppearance.read(board.id),
+      };
+    },
+    createBoard(userId, name, stored, { spaceId, organizationId, sourceId, background, origin, principal }) {
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
+      const id = randomUUID();
+      const relink = sourceId ? boardCopyLinks(sourceId, id, origin) : value => value;
+      const scene = portableScene(stored);
+      const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
+        id, placement, auditType: 'board.created', background, bulkSearchIndex: true, allowMissingBranches: false,
+        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
+        columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
+        richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
+        richCellFormats: scene.tableTextFormats.length ? new Map(scene.tableTextFormats.map(({ objectId, format }) => [objectId, relink(format)])) : undefined,
+      });
+      for (const { objectId, color } of scene.textBackgrounds) {
+        statement.setTextBackground.run(id, objectId, statement.objectById.get(id, objectId).created_revision, 0, color);
+      }
+      return board;
+    },
+  });
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
@@ -6683,7 +6805,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
-    organizationVisitorOptions,
+    boardTemplates,
+    organizationVisitorOptions, spaceOpenings,
     administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
@@ -6755,9 +6878,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     presentationOutline,
     /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
     sharedPresentationPlan(boardId) {
-      const steps = presentationOutline.sharedDeck(boardId);
+      const plan = presentationOutline.sharedDeck(boardId);
       const { bounds } = boardCanvasBounds.read(boardId);
-      return bounds ? steps.filter(({ id }) => centeredOnCanvas(bounds, JSON.parse(statement.objectById.get(boardId, id).payload))) : steps;
+      if (!bounds || !plan.steps.length) return plan;
+      const places = new Map(statement.objectPlaces.all(boardId, JSON.stringify(plan.steps.map(({ id }) => id))).map(place => [place.id, place]));
+      return { ...plan, bounded: true, steps: plan.steps.filter(({ id }) => places.has(id) && centeredOnCanvas(bounds, places.get(id))) };
     },
     typingTargets, motionTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
@@ -7052,7 +7177,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     boardPeople: createBoardPeople(db, {
       requireBoard: requireBoardWithSso, members, isGuest: (boardId, memberId) => organizations.isBoardGuest(boardId, memberId),
-      accountActive: memberId => Boolean(accountActive(memberId)), transaction,
+      accountActive: memberId => Boolean(accountActive(memberId)), transaction, boardsOf,
     }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
@@ -7077,10 +7202,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       now: versionOptions.now, limits: versionOptions.limits,
     }),
     userByEmail: (email) => statement.userByEmail.get(email),
+    /** Pour prévenir sa page : n’accorde rien. */
+    boardOwner: boardId => statement.boardOwner.get(boardId)?.owner_id,
     setNotificationPreferences(userId, sessionHash, cardAssignments) {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         return notifications.setPreferences(userId, cardAssignments);
+      });
+    },
+    setNotificationChoice(userId, sessionHash, choice) {
+      return transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        return notifications.setChoice(userId, choice);
       });
     },
     createUser(name, email, passwordHash) {
@@ -7270,22 +7403,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}`);
       }
     },
-    boards(userId, principal) {
-      return transaction(() => {
-        const scope = ssoVisibilityFor(userId, principal);
-        const rows = scope === null ? statement.boardsByUser.all(userId) : statement.ssoBoardsByUser.all(userId, scope);
-        const organizationsWithLabels = new Set(rows.filter(row => row.classification_label_id !== null).map(row => row.organization_id));
-        const labels = boardClassification.publishedLabels(organizationsWithLabels);
-        return rows.map(row => {
-          const catalog = labels.get(row.organization_id);
-          const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
-          // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
-          const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
-          return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
-            ...(author && { lastEditor: { id: author.id, name: author.name } }) };
-        });
-      }, 'DEFERRED');
-    },
+    boards: (userId, principal) => transaction(() => boardsOf(userId, principal), 'DEFERRED'),
     archivedBoards: boardArchive.list,
     /** Lecture d’un tableau archivé et encore récupérable, par son seul propriétaire. Rien ne s’y écrit. */
     archivedBoard(boardId, userId, principal) {
@@ -8142,7 +8260,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'facilitator_editor_required', 'Donnez d’abord le droit de modification à cette personne.');
         }
         const changed = target.role === 'editor' && facilitation.designate(boardId, targetId, target.draft_scope, facilitator);
-        if (changed) recordBoardEvent(boardId, facilitator ? 'board.facilitator.added' : 'board.facilitator.removed', actorId, { subjectId: targetId });
+        if (changed) {
+          recordBoardEvent(boardId, facilitator ? 'board.facilitator.added' : 'board.facilitator.removed', actorId, { subjectId: targetId });
+          notifications.discardNotice(boardId, 'facilitator', targetId);
+          if (facilitator) notifications.deliverNotice({ boardId, kind: 'facilitator', authorId: actorId, recipientId: targetId, time: now() });
+        }
         return { members: members(boardId, actorId, board.role), changed };
       });
     },
@@ -8184,6 +8306,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.demoteOwner.run(boardId, actorId);
         updateMembership(boardId, actorId, 'editor');
         projectMember(boardId, targetId, 'owner');
+        for (const kind of ['board-entered', 'invitation-used']) notifications.discardNotice(boardId, kind, actorId);
+        notifications.discardNotice(boardId, 'facilitator', targetId);
         facilitation.transfer(boardId, [actorId, targetId], () => {
           statement.updateOwner.run(targetId, time, boardId);
           statement.recordOwnershipTransfer.run(boardId, actorId, targetId, time);
@@ -8305,6 +8429,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           updateMembership(invite.board_id, userId, invite.role);
         }
         useInvite.run(tokenHash);
+        if (!member) noticeArrival(invite.board_id, 'invitation-used', userId);
         const updated = access(invite.board_id, userId);
         recordBoardEvent(invite.board_id, 'board.invite.redeemed', userId, {
           subjectId: userId, previousRole: member?.role, role: updated.role,
@@ -9055,13 +9180,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           objectId = parent.object_id;
         } else requireCommentPlace(boardId, objectId);
-        const recipients = notifications.recipientsFor(board, userId, { mentions, mentionBoard });
+        // Une mention refusée laisse sa place à l’avis de réponse, s’il est accepté.
+        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }));
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
         librarySearch.setComment(boardId, id, text);
-        notifications.deliver(boardId, id, recipients);
+        notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
         return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
       });
     },

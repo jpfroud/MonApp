@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { oversizedPicture } from '../../server/picture-size.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
 import { checkDrawioXml } from '../../src/drawio-xml.ts';
+import { prepareExternalBoardPaste } from '../../src/external-board-paste.ts';
 import { vectorFromText } from '../../src/image-formats.ts';
+import { parseMermaidClass } from '../../src/mermaid-class.ts';
+import { parseMermaidEr } from '../../src/mermaid-er.ts';
+import { parseMermaidState } from '../../src/mermaid-state.ts';
 
 const url = (bytes, type = 'png') => `data:image/${type};base64,${Buffer.from(bytes).toString('base64')}`;
 const u16 = value => [value >> 8, value & 255], le16 = value => [value & 255, value >> 8], le24 = value => [value & 255, value >> 8 & 255, value >> 16];
@@ -51,4 +55,14 @@ test('a drawing or a diagram made to freeze the page is read in one pass', t => 
   vectorFromText(named);
   assert.equal(parsed.at(-1), named);
   assert.doesNotThrow(() => checkDrawioXml('<mxfile><!-- <refusé/> --><diagram/></mxfile>'));
+});
+
+test('a pasted text or a Mermaid label made of blanks is read in one pass', () => {
+  const blanks = ' '.repeat(65_000);
+  const started = performance.now();
+  prepareExternalBoardPaste('a\nb' + '\n'.repeat(200_000) + 'c');
+  assert.throws(() => parseMermaidClass(`classDiagram\nA:${blanks}\u2028x`));
+  assert.throws(() => parseMermaidEr(`erDiagram\nA||--||B:${blanks}a"`));
+  assert.throws(() => parseMermaidState(`stateDiagram\na:${blanks}\u2028x`));
+  assert.ok(performance.now() - started < 1500);
 });

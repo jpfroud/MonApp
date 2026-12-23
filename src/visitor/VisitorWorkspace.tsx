@@ -79,7 +79,7 @@ type Dialog = 'shortcuts' | 'name' | 'leave';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
-const lens = new Map<Tool, string>([['frame', 'Zone libre'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
+const lens = new Map<Tool, string>([['frame', 'Zone'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
 const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
 
@@ -123,6 +123,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [labelRequest, setLabelRequest] = useState<{ object: BoardObject }>();
   const [grid, setGrid] = useState(() => readGridPreferences(''));
   const [minimap, setMinimap] = useState(false);
+  const [contentInView, setContentInView] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const focusTrigger = useRef<HTMLButtonElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -631,7 +632,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
-          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
@@ -667,7 +668,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
         </PresenceBar>
-        <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
+        <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} lost={!contentInView} zoomIn={() => command('in')} zoomOut={() => command('out')}
           setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
           focusMode={paused ? undefined : { active: focused, ref: focusTrigger, toggle: () => {
             if (focused) { leaveFocusMode(); return; }

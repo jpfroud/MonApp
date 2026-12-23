@@ -10,16 +10,17 @@ export function organizationInviteId(tokenHash) {
 /**
  * Retirer quelqu’un ferme les invitations qu’il avait créées : il reviendrait seul par l’une d’elles. L’auteur d’une invitation
  * de membre n’est connu que du journal, dont les lignes anciennes partent : sans auteur connu, elle se ferme aussi.
+ * Une suspension par l’annuaire touche tout compte, sans geste d’un administrateur : elle ne ferme que ce dont l’auteur est connu.
  * À appeler dans la transaction du retrait.
  */
-export function revokeInvitesFrom(db, { organizationId, authorId, actorId, guests, audit }) {
+export function revokeInvitesFrom(db, { organizationId, authorId, actorId, guests, audit, unknownAuthor = true }) {
   const creation = db.prepare("SELECT actor_id FROM organization_audit WHERE organization_id = ? AND type = 'organization.invite.created' AND subject_id = ? LIMIT 1");
   const members = db.prepare('SELECT token_hash FROM organization_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now());
   for (const [rows, role, table] of [[members, 'member', 'organization_invites'], [guests, 'guest', 'organization_guest_invites']]) {
     for (const { token_hash: tokenHash, invited_by: invitedBy } of rows) {
       const inviteId = organizationInviteId(tokenHash);
       const author = invitedBy ?? creation.get(organizationId, inviteId)?.actor_id;
-      if (author && author !== authorId) continue;
+      if (author ? author !== authorId : !unknownAuthor) continue;
       db.prepare(`DELETE FROM ${table} WHERE token_hash = ?`).run(tokenHash);
       audit.record(organizationId, { type: 'organization.invite.revoked', actorId, subjectId: inviteId, previousRole: role });
     }

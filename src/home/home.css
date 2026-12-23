@@ -182,6 +182,8 @@ a.home-entry { text-decoration: none; }
 .board-card-person-details .avatar { flex: none; }
 .board-card-person-details > span:last-child { display: grid; min-width: 0; }
 .board-card-person-details strong { overflow-wrap: anywhere; }
+.board-card-person-details [role="status"] { display: grid; }
+.board-card-person-details a { justify-self: start; margin-top: 4px; color: var(--accent-strong); font-weight: 600; }
 .spaces-verify { justify-self: start; margin-bottom: 14px; }
 .spaces-list { display: grid; max-width: 900px; border: 1px solid var(--home-line); border-radius: 12px; background: #fff; }
 .spaces-list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--home-line); }
@@ -189,6 +191,9 @@ a.home-entry { text-decoration: none; }
 .spaces-list h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .spaces-list p { margin: 2px 0 0; color: #5f6e7c; font-size: 13px; }
 .spaces-list span { display: flex; gap: 8px; }
+.spaces-joinable { display: grid; gap: 12px; max-width: 900px; margin-top: 26px; }
+.spaces-joinable h2 { font-size: 18px; }
+.spaces-joinable > p { margin: 0; }
 @media (max-width: 640px) { .spaces-list > li { grid-template-columns: auto minmax(0, 1fr); } .spaces-list span { grid-column: 1 / -1; } .spaces-list .button { min-height: 44px; flex: 1; } }
 .departure-list { display: grid; gap: 7px; margin: 14px 0 6px; padding-left: 19px; list-style: disc; font-size: 14px; line-height: 1.45; }
 .departure-boards { max-height: 132px; margin: 5px 0; padding-left: 16px; overflow: auto; list-style: circle; overflow-wrap: anywhere; }

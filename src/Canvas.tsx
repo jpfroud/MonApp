@@ -549,6 +549,15 @@ function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObje
   return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))));
 }
 
+const noObjects = new Map<string, BoardObject>();
+
+function enclosingBox(objects: readonly BoardObject[]): FrameBounds | undefined {
+  if (!objects.length) return;
+  const x = Math.min(...objects.map(object => object.x));
+  const y = Math.min(...objects.map(object => object.y));
+  return { x, y, w: Math.max(...objects.map(object => object.x + object.w)) - x, h: Math.max(...objects.map(object => object.y + object.h)) - y };
+}
+
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
   if (lineObject(object) || shapeRotationDegrees(object) || gridTitleBand(object)) return intersects(objectBounds(object, objects, zoom), view);
   const label = outsideLabelBounds(object);
@@ -2681,6 +2690,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
   const memberConnectionLabelRequest = useRef<CanvasProps['connectionLabelEditRequest']>(undefined);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
+  const reportedContent = useRef(true);
   const hoverResize = useRef<{ screen: Vector; shift: boolean } | null>(null);
   const touched = useRef(false);
   const current = useRef(props);
@@ -3170,7 +3180,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;
-    let measuredShape: BoardObject | undefined;
+    let measuredShape: FrameBounds | undefined;
     for (const { ghosts } of waiting.current.held) {
       // Une liaison copiée joint les copies, pas leurs originaux.
       const scene = ghosts.length > 1 ? new Map([...objects, ...ghosts.map(ghost => [ghost.id, ghost] as const)]) : objects;
@@ -3192,7 +3202,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           ? drawnPaletteSticky(action, action.stickyGeometry, isCreationClick(action, camera.zoom))
           : makeObject(action.type, action.id, action.start, action.end, action.path, false, shape, action.strokeStyle);
       if (action.type === 'connector' && !from) Object.assign(preview, current.current.connectorStyle, connectorAnchors(action, preview));
-      if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
+      if ((preview.type === 'rect' || preview.type === 'ellipse') && !isCreationClick(action, camera.zoom)) measuredShape = preview;
       context.globalAlpha = 0.72;
       drawObject(context, preview, objects, false, makeImage);
       if (from) {
@@ -3222,13 +3232,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         context.restore();
       }
-    } else if (dimensionsLabel && action?.kind === 'resize' && !action.selection) {
-      measuredShape = objects.get(action.object.id);
+    } else if (action?.kind === 'resize') {
+      measuredShape = action.selection ? enclosingBox(selectedIds.flatMap(id => objects.get(id) ?? [])) : objects.get(action.object.id);
     }
     if (dimensionsLabel) {
-      const hint = canEdit && measuredShape && (measuredShape.type === 'rect' || measuredShape.type === 'ellipse')
-        && !measuredShape.locked && !isMindMapNode(measuredShape) && !current.current.linkedCopyIds?.has(measuredShape.id)
-        ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;
+      const hint = measuredShape ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;
       if (hint) {
         const transform = `translate(${hint.x}px, ${hint.y}px) translateX(-50%)`;
         if (dimensionsLabel.style.transform !== transform) dimensionsLabel.style.transform = transform;
@@ -3585,6 +3593,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return settled ? tiles : null;
   }
 
+  /** Dit quand la vue s’est perdue loin de tout objet, pour proposer d’y revenir. */
+  function reportContentInView(camera: Viewport) {
+    const update = current.current.onContentInView;
+    const { width, height } = dimensions.current;
+    if (!update || !width || !height) return;
+    const view = { ...toWorld({ x: 0, y: 0 }, camera), width: width / camera.zoom, height: height / camera.zoom };
+    const { objects } = current.current;
+    let known: Map<string, BoardObject> | undefined;
+    const shown = !objects.length || objects.some(object => object.opacity !== 0
+      && objectIsVisible(object, view, lineObject(object) ? known ??= new Map(objects.map(item => [item.id, item])) : noObjects, camera.zoom));
+    if (shown === reportedContent.current) return;
+    reportedContent.current = shown;
+    update(shown);
+  }
+
   function reportViewCenter(camera: Viewport) {
     const update = current.current.onViewCenter;
     const { width, height } = dimensions.current;
@@ -3752,6 +3775,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           tiles, camera: { ...camera }, dimensions: dimensions.current, gridStyle, background, selectedIds, canEdit,
         } : null;
         if (motion?.kind !== 'follow' || !cameraMotion.current) reportViewCenter(camera);
+        if (!cameraMotion.current) reportContentInView(camera);
         const map = minimap.current;
         if (map) {
           const { width, height } = dimensions.current;
@@ -4773,7 +4797,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   useEffect(() => {
     requestDraw();
-  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
+  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.canEdit, props.shape,
     props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
@@ -10767,7 +10791,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
-        surface={() => surface.current} open={props.onOpenCommentPin} move={props.onMoveCommentPin} aim={aimComment}
+        surface={() => surface.current} open={props.onOpenCommentPin} menu={props.onCommentPinMenu} move={props.onMoveCommentPin} aim={aimComment}
         reposition={() => {
           commentPinsNeedPosition.current = true;
           requestDraw(false);
@@ -10821,8 +10845,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       </div>}
       <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={stepSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
       {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
-      {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
-        data-testid="shape-dimensions" aria-hidden="true" hidden/>}
+      <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel} data-testid="shape-dimensions" aria-hidden="true" hidden/>
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
         position: 'absolute', top: 0, left: 0, width: eraserSize(), height: eraserSize(), pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',

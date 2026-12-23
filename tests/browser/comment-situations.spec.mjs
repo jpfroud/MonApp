@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { answer, button, card, drag, expectTip, message, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { presentTogether } from './support.mjs';
+import { choosePaletteCommand, presentTogether } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -26,7 +26,7 @@ test('déplacer un fil pendant qu’une autre personne y répond garde son texte
     await expect(message(card(other), 'Je prends la suite.')).toBeVisible();
     await expect.poll(async () => (await comments()).map(({ text, position }) => [text, position]))
       .toEqual([[thread.text, moved], ['Je prends la suite.', moved]]);
-    await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
+    await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages, non lu');
   } finally { await context.close(); }
 });
 
@@ -94,8 +94,7 @@ test('une pastille suit son post-it quand une autre personne range la zone en gr
     await open(page, other);
 
     const scene = async () => new Map((await (await other.request.get(path)).json()).objects.map(object => [object.id, object]));
-    await button(page, 'Tableaux et zones').click();
-    await button(page.locator('#tables-panel'), 'Zone en grille').click();
+    await choosePaletteCommand(page, 'Zone en grille');
     const readGrid = async () => [...(await scene()).values()].find(object => object.gridArea);
     await expect.poll(async () => (await readGrid())?.gridArea.noteIds).toEqual([]);
     await page.keyboard.press('Escape');

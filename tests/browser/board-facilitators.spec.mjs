@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, marimba, openBoardMenu, openBoardSettings, openFacilitation, playedNotes, recordNotes, registerByApi, sharingView, showBoardOptionsGroup } from './support.mjs';
+import { armTool, marimba, openBoardMenu, openFacilitation, playedNotes, recordNotes, registerByApi, sharingView, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const check = (scope, name) => scope.getByRole('checkbox', { name, exact: true });
@@ -64,12 +64,10 @@ async function entries(view) {
   return names.map(name => name.split('\n')[0]);
 }
 
-/** Qui anime a tout dans « Animer » : les réglages n’ont pas de rubrique « Atelier ». */
-async function noWorkshopSection(view) {
-  const section = await openBoardSettings(view);
-  await expect(view.getByRole('navigation', { name: 'Rubriques des réglages', exact: true }).getByRole('button', { name: 'Atelier', exact: true })).toHaveCount(0);
-  await view.keyboard.press('Escape');
-  await expect(section).toHaveCount(0);
+/** Qui anime a six outils dans « Animer » ; les activités et les groupes sont dans les réglages, comme pour tout le monde. */
+async function leadsWorkshop(view) {
+  expect(await commands(view)).toEqual(['Minuteur', 'Mode privé', 'Vote', 'Verrouillage', 'Pointeur laser', 'Outils des participants']);
+  expect(await entries(view)).toEqual(expect.arrayContaining(['Activités', 'Groupes d’atelier']));
 }
 
 /** Tient la connexion d’une page au tableau : elle permet d’y envoyer la commande qu’un ancien onglet enverrait. */
@@ -103,7 +101,8 @@ test('the owner designates a facilitator who runs the workshop until the role is
       await expect(button(view, 'Animer')).toHaveCount(0);
     }
     expect(await entries(guide)).toEqual(expect.arrayContaining(['Résultats des votes', 'Question à choix', 'Activités']));
-    await noWorkshopSection(owner);
+    expect(await entries(guide)).not.toContain('Groupes d’atelier');
+    await leadsWorkshop(owner);
 
     // Seul le propriétaire voit la case, et seulement pour un éditeur.
     const options = (view, name) => button(presence(view), name).click({ button: 'right' });
@@ -120,8 +119,7 @@ test('the owner designates a facilitator who runs the workshop until the role is
 
     // Le menu suit sans recharger la page ; le participant n’y gagne rien.
     await expect(button(guide, 'Animer')).toBeVisible();
-    expect(await commands(guide)).toEqual(expect.arrayContaining(['Minuteur', 'Vote', 'Mode privé', 'Outils des participants', 'Verrouillage', 'Groupes d’atelier']));
-    await noWorkshopSection(guide);
+    await leadsWorkshop(guide);
     await expect(button(guest, 'Animer')).toHaveCount(0);
 
     await openFacilitation(guide, 'Outils des participants');

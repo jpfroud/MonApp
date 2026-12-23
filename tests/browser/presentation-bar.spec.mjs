@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseBarCommand, chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, leaveFullscreen, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
+import { acknowledgePrivateMode, chooseBarCommand, chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, leaveFullscreen, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -50,7 +50,7 @@ test('presenting fills the screen, and its bar rests until the pointer or the ke
   await open(page, board.id);
   await button(page, 'Présenter').click();
   await shown(page, 'Ouverture');
-  expect(await page.evaluate(() => document.fullscreenElement?.matches('.board-app'))).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.matches('.board-app'))).toBe(true);
 
   const controls = bar(page).locator('.presentation__controls');
   const point = async bottom => {
@@ -380,6 +380,7 @@ test('a board that changes while its plan is being read says so, and nothing sta
 
 test('a guided view and a common show come before one’s own presentation, and a private round or groups leave the plan aside', async ({ page: owner, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await acknowledgePrivateMode(context);
   try {
     const page = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(page, 'Ari Équipe')]);
@@ -593,6 +594,29 @@ test('an address written in a step instruction opens its site in a new window', 
   await expect(await opened).toHaveURL('https://exemple.fr/guide');
 });
 
+test('an instruction whose address may imitate another site warns before it opens', async ({ page }) => {
+  await registerByApi(page, 'Lou Prudence');
+  const step = zone('Ouverture', 0);
+  const board = await plannedBoard(page, [step], [step]);
+  await board.instruct(step, 'Lisez https://ex\u0430mple.org/guide puis https://exemple.fr/suite.');
+  await open(page, board.id);
+  await presentInWindow(page);
+  const card = page.getByRole('region', { name: 'Consigne de l’étape', exact: true });
+  await card.getByRole('link', { name: /guide$/u }).click();
+  const warning = page.getByRole('dialog', { name: 'Ouvrir ce site ?', exact: true });
+  await expect(warning.locator('.link-warning__site')).toHaveText(/^xn--/u);
+  await expect(warning).toContainText('peuvent imiter celui d’un autre site');
+  await button(warning, 'Annuler').click();
+  await expect(warning).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
+  // Une adresse ordinaire, lue en entier, s’ouvre sans détour.
+  await page.context().route('https://exemple.fr/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Suite</title>' }));
+  const opened = page.context().waitForEvent('page');
+  await card.getByRole('link', { name: /suite$/u }).click();
+  await (await opened).close();
+  await expect(warning).toHaveCount(0);
+});
+
 for (const [size, viewport, tools, tucked] of [
   ['grand écran', { width: 1440, height: 900 }, ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation'], []],
   ['téléphone', { width: 390, height: 844 }, [], ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation']],
@@ -661,3 +685,54 @@ for (const [size, viewport, tools, tucked] of [
     } finally { await context.close(); }
   });
 }
+
+test('ending before the server answers « Faire suivre » opens nothing again, for anyone', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Lou Animation'), registerByApi(reader, 'Zoé Lecture')]);
+    const steps = [zone('Ouverture', 0), zone('Atelier', 520)];
+    const board = await plannedBoard(page, steps, steps);
+    await grantByApi(page, board.id, email, 'commenter');
+    // Réseau lent : l’annonce de la présentation commune attend.
+    let held = [];
+    let stops = 0;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(wire => { if (String(wire).includes('"shared-presentation-stop"')) stops++; server.send(wire); });
+      server.onMessage(wire => {
+        if (held && String(wire).includes('"type":"shared-presentation"')) held.push(() => socket.send(wire));
+        else socket.send(wire);
+      });
+    });
+    await Promise.all([open(page, board.id), open(reader, board.id)]);
+    await button(page, 'Présenter').click();
+    await shown(page, 'Ouverture');
+    await button(page, 'Faire suivre').click();
+    await expect(button(reader, 'Rejoindre la présentation')).toBeVisible();
+    await button(page, 'Terminer la présentation').click();
+    await expect(bar(page)).toHaveCount(0);
+    const waiting = held;
+    held = null;
+    for (const deliver of waiting) deliver();
+    await expect.poll(() => stops).toBe(1);
+    await expect(button(reader, 'Rejoindre la présentation')).toHaveCount(0);
+    await expect(bar(page)).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('the quiz ranking only offers zones, not the other steps of the plan', async ({ page }) => {
+  await registerByApi(page, 'Lou Animation');
+  const zones = [zone('Ouverture', 0), zone('Atelier', 520), zone('Bilan', 1040)];
+  const note = { id: randomUUID(), type: 'sticky', text: 'Une idée du plan', x: 0, y: 600, w: 200, h: 200 };
+  const board = await plannedBoard(page, [...zones, note], [...zones, note]);
+  await board.cover('hide', note);
+  await open(page, board.id);
+  await expect(curtains(page)).toHaveCount(1);
+  await presentTogether(page);
+  await chooseBarCommand(page, 'Quiz de la présentation', 'keyboard');
+  const quiz = page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
+  await button(quiz, 'Nouveau classement de quiz').click();
+  const choices = await quiz.getByRole('combobox', { name: 'Zone à ajouter', exact: true }).locator('option').allTextContents();
+  expect(choices).toEqual(['Sélectionner une zone de quiz', 'Ouverture', 'Atelier', 'Bilan']);
+});

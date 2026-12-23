@@ -258,7 +258,7 @@ test('mind map, table and area: branches, cells and content stay together', asyn
 
     await guest.keyboard.press('Escape');
     await visitorTool(guest, 'tables').click();
-    await button(panel, 'Zone libre').click();
+    await button(panel, 'Zone').click();
     // Le post-it dépasse de la zone posée au centre : il reste au tableau.
     await expect.poll(async () => (await objects('frame')).length).toBe(1);
     const [area] = await objects('frame');
@@ -452,7 +452,7 @@ test('a new area adopts the notes it covers, and undoing it leaves them where th
   await visit(browser, { objects: [covered, apart] }, async ({ guest, writes, objects, panel, stage }) => {
     const parents = async () => (await objects('sticky')).map(({ id, frameParentId }) => [id, frameParentId ?? null]).sort();
     await visitorTool(guest, 'tables').click();
-    await button(panel, 'Zone libre').click();
+    await button(panel, 'Zone').click();
     await expect.poll(async () => (await objects('frame')).length).toBe(1);
     const [area] = await objects('frame');
     expect(await parents()).toEqual([[covered.id, area.id], [apart.id, null]].sort());

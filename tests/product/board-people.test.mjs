@@ -66,4 +66,6 @@ test('a page opened under another account removes nobody', async t => {
 test('a name never becomes a formula in the exported list', () => {
   const csv = peopleCsv([{ userId: 'a', name: '=HYPERLINK("x")', email: '+a@example.test', role: 'viewer', type: 'guest', active: true, lastEdit: '2026-12-23' }]);
   assert.match(csv, /"'=HYPERLINK\(""x""\)";"'\+a@example\.test";"Invité";"Actif";"2026-12-23";"Peut voir"/u);
+  for (const sign of '＝＋－＠') assert.ok(peopleCsv([{ userId: 'a', name: `${sign}1`, email: 'a@example.test', role: 'viewer', type: 'guest', active: true, lastEdit: null }])
+    .includes(`"'${sign}1"`), 'un signe pleine chasse compte aussi');
 });

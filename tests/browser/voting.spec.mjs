@@ -137,7 +137,7 @@ for (const size of Object.keys(sizes)) {
       await button(bar(owner), 'Terminer').click();
       await expect(closing).toContainText('Personne n’a encore voté.');
       await expect(closing).toContainText(warning);
-      await button(closing, 'Continuer').click();
+      await button(closing, 'Annuler').click();
 
       // Chacun est prévenu avant de voter, visiteur compris.
       for (const view of [member, visitor]) {
@@ -193,7 +193,7 @@ for (const size of Object.keys(sizes)) {
       await button(bar(owner), 'Terminer').click();
       await expect(closing).toContainText('2 votants jusqu’ici');
       await expect(closing).toContainText(warning);
-      await button(closing, 'Continuer').click();
+      await button(closing, 'Annuler').click();
       for (const view of [owner, member, visitor]) await expect(bar(view)).toContainText(warning);
       await press(owner, home);
       for (const view of [owner, member, visitor]) {
@@ -463,7 +463,7 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     // Une fenêtre ouverte sur un vote ne se rouvre pas sur le suivant.
     await button(bar(owner), 'Terminer').click();
     const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
-    await expect(button(closing, 'Continuer')).toBeFocused();
+    await expect(button(closing, 'Annuler')).toBeFocused();
     const act = data => owner.request.post(`${path}/voting`, { headers: account, data });
     expect((await act({ action: 'close', id: active.id })).status()).toBe(200);
     await expect(closing).toHaveCount(0);

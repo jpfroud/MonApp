@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from '../model';
 import { Dialog } from '../ui';
 import { administers, proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
+import { createBoardFromTemplate, templateMessage, type BoardTemplate } from '../templates/template-data';
+import TemplatesWindow from '../templates/TemplatesWindow';
 import { organizationsPath, request as workspaceRequest, useWorkspaces } from './workspace-api';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Une erreur est survenue.';
@@ -11,6 +13,7 @@ type CreateBoardProps = {
   /** Espace choisi dans la colonne : le premier salon où l’on y crée est proposé, ou l’espace lui-même. */ organizationId?: string;
   /** Espaces où un tableau peut naître sans salon ; absent si le serveur ne le propose pas. */ spaces?: readonly Organization[];
   /** Tableau à dupliquer : même fenêtre, avec son nom et son salon proposés. */ copyOf?: Pick<BoardSummary, 'id' | 'name' | 'organizationId'>;
+  /** Le serveur propose des modèles ; `first` : choisir le modèle avant le nom. */ templates?: 'offered' | 'first';
   /** Ce qui empêche de quitter le tableau ouvert. */ obstacle?: () => string | undefined; close: () => void; /** Rend `false` si l’ouverture est refusée. */ openBoard: (id: string, board?: BoardSummary) => boolean | void;
 };
 
@@ -31,8 +34,12 @@ function PlaceOptions({ spaces, rooms }: { spaces: readonly Organization[]; room
 }
 
 /** Création, ou copie, par nom et emplacement. */
-export function CreateBoardDialog({ request, accountId, rooms, roomId, organizationId, spaces, copyOf, restoreFocus, obstacle, close, openBoard }: CreateBoardProps) {
+export function CreateBoardDialog({ request, accountId, rooms, roomId, organizationId, spaces, copyOf, templates, restoreFocus, obstacle, close, openBoard }: CreateBoardProps) {
   const name = useRef<HTMLInputElement>(null);
+  const [choosing, setChoosing] = useState(templates === 'first');
+  const [template, setTemplate] = useState<BoardTemplate>();
+  /** Nom saisi avant d’aller choisir un modèle. */
+  const typed = useRef('');
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -65,16 +72,20 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
       const { board } = await (copyOf
         ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { ...(title && { name: title }), spaceId: place || null },
           AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
+        : template ? createBoardFromTemplate(accountId, template.id, { name: title || template.name, ...(space ? { organizationId: space.id } : place && { spaceId: place }) }).then(board => ({ board }))
         : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(space ? { organizationId: space.id } : place && { spaceId: place }) },
           AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
       if (!mounted.current) return;
       // Un serveur revenu à une version précédente range le tableau ailleurs : la personne l’apprend avant de l’ouvrir.
       if (space && board.organizationId !== space.id) { setElsewhere(true); setCreated(board.id); return; }
       if (openBoard(board.id, board) === false) setCreated(board.id);
-    } catch (failure) { setError(message(failure)); }
+    } catch (failure) { setError(template ? templateMessage(failure) : message(failure)); }
     finally { setBusy(false); }
   }
 
+  if (choosing) return <TemplatesWindow accountId={accountId} restoreFocus={restoreFocus} hint="Choisissez un modèle : il devient le point de départ d’un nouveau tableau."
+    choose={chosenTemplate => { setTemplate(chosenTemplate); setChoosing(false); setError(''); }}
+    close={() => { if (templates === 'first' && !template) close(); else setChoosing(false); }}/>;
   if (created) return <Dialog title={noun} icon="boards" restoreFocus={restoreFocus} onClose={close}>
     <p role="status">{elsewhere ? 'Votre tableau est créé, mais dans vos tableaux personnels : l’espace n’a pas pu le recevoir.'
       : 'Votre tableau est créé. Des modifications de celui-ci restent à enregistrer avant de le quitter.'}</p>
@@ -83,8 +94,13 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   </Dialog>;
   return <Dialog title={noun} icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={create}>
-      <label>Nom du tableau<input name="name" ref={name} maxLength={120} autoComplete="off" placeholder={untitledBoard}
-        defaultValue={copyOf && `${copyOf.name.slice(0, 111)} (copie)`} onFocus={copyOf && (event => event.currentTarget.select())}/></label>
+      <label>Nom du tableau<input name="name" ref={name} maxLength={120} autoComplete="off" placeholder={template?.name ?? untitledBoard}
+        defaultValue={copyOf ? `${copyOf.name.slice(0, 111)} (copie)` : typed.current} onFocus={copyOf && (event => event.currentTarget.select())}
+        onChange={event => { typed.current = event.currentTarget.value; }}/></label>
+      {templates && !copyOf && (template ? <div className="create-template"><span>Modèle : <strong>{template.name}</strong></span>
+        <button type="button" className="text-button" disabled={busy} onClick={() => setChoosing(true)}>Changer</button>
+        <button type="button" className="text-button" disabled={busy} onClick={() => { setTemplate(undefined); name.current?.focus(); }}>Tableau vierge</button></div>
+        : <button type="button" className="button button-secondary" disabled={busy} onClick={() => setChoosing(true)}>Partir d’un modèle</button>)}
       <label>Emplacement<select value={missing ? 'missing' : place} disabled={!rooms || busy} onChange={event => setChosen(event.currentTarget.value)}>
         {missing && <option value="missing" disabled>Choisir un emplacement</option>}
         <option value="">{copyOf?.organizationId ? 'Sans salon' : 'Tableaux personnels'}</option>

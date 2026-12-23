@@ -89,6 +89,7 @@ export function createOrganizationSuspensions(db, {
     const owned = ownedBoards(organizationId, userId);
     for (const { id } of owned) closeOwnedBoard(id, userId);
     const change = organizations.dropMember(organizationId, userId);
+    organizations.revokeInvites(organizationId, userId, actorId);
     run('INSERT INTO organization_member_suspensions (organization_id, user_id, suspended_by, suspended_at, access) VALUES (?, ?, ?, ?, ?)')
       .run(organizationId, userId, actorId, time, JSON.stringify(access));
     audit.record(organizationId, { type: 'organization.member.suspended', actorId, subjectId: userId, previousRole: role });

@@ -204,3 +204,13 @@ test('creating the first space leaves the keyboard on the next step', async ({ p
   await expect(heading).toBeFocused();
   await chooseOrganization(page, { label: 'Atelier Nord' });
 });
+
+test('a home left open is emptied when the person signs out in another window', async ({ page }) => {
+  await registerByApi(page, 'Camille Partie');
+  expect((await page.request.post('/api/boards', { data: { name: 'Plan confidentiel' } })).status()).toBe(201);
+  await page.goto('/');
+  await expect(page.getByText('Plan confidentiel').first()).toBeVisible();
+  // L’autre fenêtre partage la session. Celle-ci ne reçoit ni clic ni retour du focus.
+  expect((await page.request.post('/api/auth/logout')).ok()).toBe(true);
+  await expect(page.getByText('Plan confidentiel')).toHaveCount(0, { timeout: 15_000 });
+});

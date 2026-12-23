@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, freeAreaCenter, grantByApi, registerByApi } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, freeAreaCenter, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -217,9 +217,7 @@ test.describe('tactile', () => {
     const boardId = await createBoardByApi(page, 'Zone compacte');
     await page.goto(`/?board=${boardId}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Plus d’outils').tap();
-    await page.locator('#more-tools-panel').getByRole('button', { name: /^Tableaux et zones/ }).tap();
-    await button(page.locator('#tables-panel'), 'Zone en grille').tap();
+    await choosePaletteCommand(page, 'Zone en grille');
     const readBoard = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects;
     // Le titre d’une zone neuve est en taille 36 : l’agrandir passe à la taille suivante.
     await expect.poll(readBoard).toMatchObject([{ type: 'frame', gridArea: { noteIds: [] }, fontSize: 36 }]);

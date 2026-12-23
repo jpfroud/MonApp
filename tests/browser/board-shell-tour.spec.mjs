@@ -68,7 +68,7 @@ test('les barres gardent leur place et leur ordre, et un seul volet flotte sans 
   expect(await names(page, '.board-header')).toEqual(['Mes tableaux', 'Atelier de rentrée', 'Options du tableau', 'Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)',
     'Actions (Ctrl+/)', 'Animer', 'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager', 'Aide', 'Mon compte']);
   expect(await names(page, '.board-toolbar__block:nth-child(1)')).toEqual(['Sélection (V)', 'Déplacer la vue (H)']);
-  expect(await names(page, '.board-toolbar__block:nth-child(2)')).toEqual(['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes',
+  expect(await names(page, '.board-toolbar__block:nth-child(2)')).toEqual(['Modèles', 'Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes',
     'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (D)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
   const canvas = await surface(page).boundingBox();
   const tools = await page.locator('.board-toolbar').boundingBox();
@@ -135,5 +135,5 @@ test('chaque panneau d’outil pose son objet et une annulation le retire', asyn
     await chooser.setFiles({ name: 'repere.png', mimeType: 'image/png', buffer: pixel });
   }, 'image');
   await place('Tableaux et zones', panel => button(panel, 'Tableau').click(), 'table');
-  await place('Tableaux et zones', panel => button(panel, 'Zone libre').click(), 'frame');
+  await place('Tableaux et zones', panel => button(panel, 'Zone').click(), 'frame');
 });

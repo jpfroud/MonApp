@@ -161,7 +161,7 @@ test('selecting a sticky opens no panel and keeps an explicitly opened search', 
   await canvas.click();
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
   await expect(page.getByRole('complementary')).toHaveCount(0);
-  await canvas.click({ position: { x: 30, y: 120 } });
+  await canvas.click({ position: { x: 200, y: 120 } });
 
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toHaveCount(0);
 

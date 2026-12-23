@@ -8,7 +8,7 @@ export default function VisitorShortcuts({ tools, close }: { tools: VisitorEditi
   const groups: [title: string, shortcuts: Shortcut[]][] = [
     ['Outils', [['Sélection', 'V'], ['Déplacer la vue', 'H'],
       ...(tools?.sticky ? [['Post-it', 'N']] satisfies Shortcut[] : []), ...(tools?.text ? [['Texte', 'T']] satisfies Shortcut[] : []),
-      ...(tools?.tables ? [['Zone libre', 'F']] satisfies Shortcut[] : []),
+      ...(tools?.tables ? [['Zone', 'F']] satisfies Shortcut[] : []),
       ...(tools?.shapes ? [['Rectangle', 'R'], ['Ellipse', 'O'], ['Connecteur', 'L']] satisfies Shortcut[] : []),
       ...(tools?.drawing ? [['Dessiner', 'P'], ['Alterner le crayon et la sélection', 'D'], ['Gomme', 'E']] satisfies Shortcut[] : [])]],
     ...(tools ? [['Ajouter', [

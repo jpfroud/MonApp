@@ -33,6 +33,8 @@ export interface PresentationQuizProps {
   canPublishAudienceRanking?: boolean;
   audienceOrganization?: boolean;
   frames: BoardObject[];
+  /** Titres montrés dans la barre : une étape masquée n’y dit pas le sien. */
+  titles?: ReadonlyMap<string, string>;
   /** Le menu de la barre demande le panneau. */
   asked?: boolean;
   onAsked?: () => void;
@@ -216,7 +218,7 @@ function QuizEnrollment({ available, expired, busy, join }: {
   </div>;
 }
 
-function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy: boolean;
+function Configure({ frames, titles, busy, save, cancel }: { frames: BoardObject[]; titles?: ReadonlyMap<string, string>; busy: boolean;
   save: (command: Command) => Promise<boolean>; cancel: () => void;
 }) {
   const [picked, setPicked] = useState<string[]>([]);
@@ -226,11 +228,11 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   const attempt = useRef<{ id: string; key: string } | null>(null);
   const { named, labels } = useMemo(() => {
     const named = frames.map((frame, position) => {
-      const label = frame.text?.trim().replace(/\s+/gu, ' ') || `Zone ${position + 1}`;
+      const label = titles?.get(frame.id) ?? (frame.text?.trim().replace(/\s+/gu, ' ') || `Zone ${position + 1}`);
       return { id: frame.id, label, search: label.toLocaleLowerCase('fr-FR') };
     });
     return { named, labels: new Map(named.map(frame => [frame.id, frame.label])) };
-  }, [frames]);
+  }, [frames, titles]);
   const term = filter.trim().toLocaleLowerCase('fr-FR');
   const matched = named.filter(frame => frame.search.includes(term));
   const visible = matched.slice(0, 100);
@@ -275,7 +277,7 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   </form>;
 }
 
-export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator, asked, onAsked, onClose,
+export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, titles, moderator, asked, onAsked, onClose,
   audienceRankingEnabled, canPublishAudienceRanking, audienceOrganization = false }: PresentationQuizProps) {
   const query = new URLSearchParams({ presentation: presentationId, frame: frameId, step: String(step) });
   const api = `/api/boards/${encodeURIComponent(boardId)}`;
@@ -343,7 +345,8 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     };
   }, [path, accountId]);
 
-  useEffect(() => {
+  // Aussitôt affiché, le panneau a le clavier : une frappe rapide ne tombe pas à côté.
+  useLayoutEffect(() => {
     if (!asked) return;
     if (show) panel.current?.focus({ preventScroll: true });
     else wantsFocus.current = true;
@@ -351,7 +354,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     onAsked?.();
   }, [asked, onAsked, show]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (show && wantsFocus.current) {
       wantsFocus.current = false;
       panel.current?.focus({ preventScroll: true });
@@ -446,7 +449,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     }
   }
 
-  const rootFrames = useMemo(() => frames.filter(item => item.frameParentId == null), [frames]);
+  const rootFrames = useMemo(() => frames.filter(item => item.type === 'frame' && item.frameParentId == null), [frames]);
   if (!moderator && !frame) return null;
   const canConfigure = moderator && run?.status !== 'draft' && rootFrames.length >= 3;
   return <div className="presentation-quiz" onKeyDown={event => { if (event.key === 'Escape' && show) { event.preventDefault(); event.stopPropagation(); close(); } }}>
@@ -456,7 +459,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
       {error && <p role="alert" className="workshop-error">{error}</p>}
       {!snapshot && !error && <p role="status" className="workshop-muted">Chargement du classement…</p>}
       {moderator && run?.status === 'draft' && <p className="workshop-muted" role="status">{run.closed} manche{run.closed !== 1 ? 's' : ''} clôturée{run.closed !== 1 ? 's' : ''} sur {run.total}.</p>}
-      {canConfigure && snapshot && (configuring ? <Configure frames={rootFrames} busy={busy} cancel={() => { setConfiguring(false); panel.current?.focus({ preventScroll: true }); }}
+      {canConfigure && snapshot && (configuring ? <Configure frames={rootFrames} titles={titles} busy={busy} cancel={() => { setConfiguring(false); panel.current?.focus({ preventScroll: true }); }}
         save={async command => { const changed = await mutate(command); if (changed) { setConfiguring(false); panel.current?.focus({ preventScroll: true }); } return changed; }}/>
         : <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfiguring(true)}>Nouveau classement de quiz</button>)}
       {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois zones racines.</p>}
@@ -499,9 +502,9 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
         </div>
       </section>}
       {moderator && run?.status === 'draft' && (abandoning ? <div className="activity-actions">
-        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>Continuer la préparation</button>
+        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>Annuler</button>
         <button type="button" className="button button-secondary" disabled={busy}
-          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Confirmer l’abandon</button>
+          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Abandonner le classement</button>
       </div> : <button className="workshop-text-button" type="button" disabled={busy} onClick={() => setAbandoning(true)}>Abandonner ce classement</button>)}
     </section>}
     {(show || !onClose) && <button ref={trigger} type="button" className="presentation-quiz-toggle" aria-expanded={show} aria-controls={show ? panelId : undefined}
