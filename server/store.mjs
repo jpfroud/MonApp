@@ -1719,6 +1719,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
       });
       const stored = assignment === undefined ? object : stripCardAssignee(object);
+      coverGuard?.watch(null, stored);
       if (previous) {
         const recoverable = stored.type === 'table' || (stored.type === 'card' && stored.cardMirrorOf === undefined);
         const deletedRevision = recoverable && !verifiedRecovery ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -1728,7 +1729,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
-        presentationOutline.restoreCover(boardId, object.id, previous.created_revision, revision);
+        presentationOutline.restoreCover(boardId, userId, object.id, previous.created_revision, revision);
         // Les colonnes tiennent à la création retirée et à l’empreinte de son texte : elles reviennent même sans la sauvegarde de l’objet.
         if (stored.type === 'table') {
           const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);

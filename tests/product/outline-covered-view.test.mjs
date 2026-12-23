@@ -63,6 +63,21 @@ test('deux étapes masquées à la même place, ou une zone et sa sous-zone de m
   assert.deepEqual(ids(coveredView(nestedTwins, nestedTwins.map(({ id }) => ({ id, generation: 0 }))).panels), ['dehors']);
 });
 
+test('ce qui touche le bord d’une étape reste caché quand on les déplace ensemble, malgré l’arrondi', () => {
+  const [step, edge] = [item('étape', 'rect', 0.1, 0, 341.7, 200), item('bord', 'text', 0.1 + 341.7 - 100.2, 0, 100.2, 20)];
+  const right = ({ x, w }) => x + w;
+  assert.ok(right(edge) <= right(step));
+  const moved = [step, edge].map(object => ({ ...object, x: object.x + 10.1 }));
+  assert.ok(right(moved[1]) > right(moved[0]), 'l’arrondi sépare les deux bords');
+  for (const objects of [[step, edge], moved]) assert.deepEqual([...coveredView(objects, [{ id: 'étape', generation: 0 }]).hidden], ['étape', 'bord']);
+  // Un vrai débord, même mince, reste visible.
+  const over = [moved[0], { ...moved[1], x: moved[1].x + 0.01 }];
+  assert.deepEqual([...coveredView(over, [{ id: 'étape', generation: 0 }]).hidden], ['étape']);
+  // Deux étapes confondues à l’arrondi près gardent un seul rideau.
+  const twins = [moved[0], { ...moved[0], id: 'jumelle', x: moved[0].x + 1e-9 }];
+  assert.deepEqual(ids(coveredView(twins, twins.map(({ id }) => ({ id, generation: 0 }))).panels), ['étape']);
+});
+
 test('un post-it masqué ne cache que lui, et rien ne change sans cache', () => {
   assert.deepEqual([...coveredView(board, [{ id: 'ailleurs', generation: 0 }]).hidden].sort(), ['ailleurs', 'liaison', 'trait']);
   for (const covers of [undefined, [], [{ id: 'supprimé', generation: 0 }]]) {
@@ -94,14 +109,17 @@ test('un objet visible ne nomme aucun objet masqué', () => {
     item('question', 'rect', 600, 200, 80, 80, { prototypeBranch: { yesId: 'autre', noId: 'zone' } }),
     item('grille', 'frame', 600, 300, 200, 200, { gridArea: { columns: 2, noteIds: ['secret', 'autre'] } }),
     item('branche', 'mind', 600, 600, 80, 40, { mindMapParentId: 'secret', mindMapBranchStyle: 'curve' }),
+    item('renvoi', 'connector', 600, 700, 80, 10, { fromId: 'fil', toId: 'autre' }),
   ];
+  const wire = item('fil', 'connector', 600, 650, 80, 10, { toId: 'secret' });
   const kept = [item('lien', 'rect', 900, 100, 80, 80, { prototypeTargetId: 'autre' }), item('feuille', 'mind', 900, 200, 80, 40, { mindMapParentId: 'branche' })];
-  const { objects, hidden } = concealCovered([area, secret, other, ...linked, ...kept], [{ id: 'zone', generation: 0 }]);
-  assert.deepEqual([...hidden], ['zone', 'secret']);
+  const { objects, hidden } = concealCovered([area, secret, other, wire, ...linked, ...kept], [{ id: 'zone', generation: 0 }]);
+  assert.deepEqual([...hidden], ['zone', 'secret', 'fil']);
   const sent = new Map(objects.map(object => [object.id, object]));
-  assert.equal(/"(zone|secret)"/u.test(JSON.stringify(objects)), false);
+  assert.equal(/"(zone|secret|fil)"/u.test(JSON.stringify(objects)), false);
   assert.deepEqual(['cardMirrorOf', 'prototypeTargetId', 'prototypeBranch'].filter(field => objects.some(object => object.id !== 'lien' && field in object)), []);
   assert.deepEqual([sent.get('grille').gridArea, sent.get('branche').mindMapParentId], [{ columns: 2, noteIds: ['autre'] }, null]);
+  assert.deepEqual([sent.get('renvoi').fromId, sent.get('renvoi').toId], [undefined, 'autre']);
   for (const object of kept) assert.deepEqual(sent.get(object.id), object);
   assert.deepEqual(linked[3].gridArea.noteIds, ['secret', 'autre'], 'la scène d’origine reste intacte');
 });

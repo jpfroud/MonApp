@@ -308,12 +308,16 @@ test('the whole board stays in view when the screen changes size, until someone 
   await expect(bar(page)).toHaveCount(0);
   await expect.poll(async () => (await painted()).x[0]).toBeGreaterThan(40);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect.poll(async () => { const { screen, x } = await painted(); return screen === 1280 && x[0] > 40 && x[1] < 1270 && x[1] - x[0] > 900; }).toBe(true);
-  const whole = await painted();
+  /** Première image peinte qui convient : la suivante peut être vide, le temps d’un changement de taille. */
+  const paintedWhen = async suits => {
+    let seen;
+    await expect.poll(async () => { seen = await painted(); return seen.x[0] >= 0 && suits(seen); }).toBe(true);
+    return seen;
+  };
+  const whole = await paintedWhen(({ screen, x }) => screen === 1280 && x[0] > 40 && x[1] < 1270 && x[1] - x[0] > 900);
   await button(page, 'Tout afficher (0)').click();
   await canvas.press('ArrowRight');
-  await expect.poll(async () => (await painted()).x[0]).toBeLessThan(whole.x[0]);
-  const { y } = await painted();
+  const { y } = await paintedWhen(({ x }) => x[0] < whole.x[0]);
   expect(Math.abs(y[1] - y[0] - (whole.y[1] - whole.y[0]))).toBeLessThan(3);
   await page.setViewportSize({ width: 1100, height: 700 });
   await expect.poll(async () => { const moved = await painted(); return moved.screen === 1100 && Math.abs(moved.y[1] - moved.y[0] - (y[1] - y[0])) < 3; }).toBe(true);

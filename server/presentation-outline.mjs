@@ -342,7 +342,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
           const removed = live.find(step => step.id === objectId);
           const saved = save(steps.filter(step => step !== removed));
           if (!removed.hidden) return saved;
-          recordEvent(boardId, 'board.outline_step.revealed', userId);
+          recordEvent(boardId, 'board.outline_step.revealed', userId, { subjectId: objectId });
           return { ...saved, covers: covers.list(boardId) };
         }
         // An explicit pin after conversion replaces the old type, even in a full outline.

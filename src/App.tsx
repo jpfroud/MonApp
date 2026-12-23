@@ -257,6 +257,7 @@ import { outlineSources, type OutlineRow } from './outline-branches';
 import { coveredView, readableElsewhereNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
+import { onCurrentPlan } from './outline/current-plan';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags';
@@ -4511,6 +4512,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (texts.length) setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], ...texts] }));
     else setNotice(reason);
   }, [sync]);
+  const giveBackInstruction = (text: string) => setRefusedText(current => ({ reason: 'La consigne s’est fermée avant d’être enregistrée.', texts: [...current?.texts ?? [], text] }));
   /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
   const votingPrivately = useRef(false);
   votingPrivately.current = voting.joined;
@@ -8022,10 +8024,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error('Rouvrez le Plan avant de modifier cette consigne.');
     }
     try {
-      const result = await request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
-        { objectId: target.id, generation: target.generation, text, expectedVersion: current.instruction.version,
-          expectedOutlineVersion: current.outlineVersion, observedRevision: sync.revision, draftScope },
-        AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+      const result = await onCurrentPlan(current.outlineVersion,
+        async () => (await readOutlineInstruction(target.id, target.generation, signal)).outlineVersion,
+        expectedOutlineVersion => request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
+          { objectId: target.id, generation: target.generation, text, expectedVersion: current.instruction.version,
+            expectedOutlineVersion, observedRevision: sync.revision, draftScope },
+          AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
       signal.throwIfAborted();
       if (outlineScope.current !== scope) throw new Error('Le Plan actif a changé.');
       setOutlineRefresh(value => value + 1);
@@ -8055,14 +8059,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       throw new Error('Rouvrez le Plan avant de modifier ce titre.');
     }
     try {
-      const { outline } = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH', {
-        action: 'rename', objectId: target.id, generation: target.generation, text, expectedTitleVersion: proof.titleVersion,
-        expectedVersion: proof.outlineVersion, observedRevision: sync.revision, draftScope,
-      }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+      const { outline } = await onCurrentPlan(proof.outlineVersion, async () => (await readPresentationOutline(signal)).outline.version,
+        expectedVersion => request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH', {
+          action: 'rename', objectId: target.id, generation: target.generation, text, expectedTitleVersion: proof.titleVersion,
+          expectedVersion, observedRevision: sync.revision, draftScope,
+        }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
       signal.throwIfAborted();
       if (outlineScope.current !== scope) throw new Error('Le Plan actif a changé.');
       const updated = outline.steps.find(step => step.id === target.id && step.generation === target.generation);
-      if (updated) setPresentationOutline(previous => previous?.version === proof.outlineVersion ? {
+      if (updated) setPresentationOutline(previous => previous?.version === outline.version ? {
         ...previous, steps: previous.steps.map(step => step.id === target.id && step.generation === target.generation
           && (step.titleVersion ?? null) === proof.titleVersion ? { ...step, title: updated.title, titleVersion: updated.titleVersion } : step),
       } : previous);
@@ -16647,7 +16652,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ? JSON.stringify([scopedOutline.version, outlineRefresh]) : undefined}
     stepAddress={!remoteOutline && canReplicateContent ? outlineStepAddress : undefined}
     orderStatus={outlineOrderStatus} onMove={canEditOutline && sync.presentationOutlineOrder ? movePresentationOutlineStep : undefined}
-    instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction,
+    instructionAccess={scopedOutline?.instructionsSupported ? { refresh: outlineRefresh, read: readOutlineInstruction, giveBack: giveBackInstruction,
       save: canEditOutline ? saveOutlineInstruction : undefined } : undefined}
     titleAccess={canEditOutline && scopedOutline?.titlesSupported ? { outlineVersion: scopedOutline.version,
       read: readOutlineTitle, save: saveOutlineTitle } : undefined}

@@ -271,7 +271,15 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
       await button(visitor, 'Fermer le message').click();
       await expect(refusal).toHaveCount(0);
     }
-    expect(await added()).toHaveLength(1);
+    // Sa propre note n’y glisse pas non plus : elle revient à sa place.
+    await armTool(visitor, 'v');
+    const [{ x, y }] = await added();
+    await visitor.mouse.move(covered.x + (x + w / 2) * zoom, covered.y + (y + h / 2) * zoom);
+    await visitor.mouse.down();
+    await visitor.mouse.move(covered.x + covered.width / 2, covered.y + covered.height / 2, { steps: 8 });
+    await visitor.mouse.up();
+    await expect(refusal).toBeVisible();
+    expect((await added()).map(note => [note.x, note.y])).toEqual([[x, y]]);
 
     await board.cover('reveal', area);
     await expect(curtains(visitor)).toHaveCount(0);

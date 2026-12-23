@@ -4,7 +4,7 @@ import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, C
 import { canonicalFillColor, objectBodyFill, textStyle } from './canvas-object-style';
 import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { isGridArea } from './grid-area';
-import { coveredView, underCover, underCoverNotice } from './outline/covers';
+import { coveredView, slipsUnderCover, underCover, underCoverNotice } from './outline/covers';
 import { nextStickyX, stickyFormatPatch, type StickyFormat } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
   type CanvasRichTextResult, type StickyGeometry } from './model';
@@ -525,12 +525,14 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
       : operation.kind === 'update' ? objectPermission(objectId)?.objectType ?? localCreation(objectId)?.objectType : undefined;
     if (objectType && !canWriteObject(objectType)) return false;
     const pending: PendingNote = { kind: 'note', operation, objectId, scope, objectType };
+    const { snapshot } = runtime.current;
+    const objects = snapshot?.objects ?? [];
+    const { panels } = coveredView(objects, snapshot?.outlineCovers);
+    if (operation.kind === 'create' ? underCover(panels, operation.object) : slipsUnderCover(objects, panels, new Map([[objectId, operation.patch]]))) {
+      setNotice(underCoverNotice);
+      return false;
+    }
     if (operation.kind === 'create') {
-      const { snapshot } = runtime.current;
-      if (underCover(coveredView(snapshot?.objects ?? [], snapshot?.outlineCovers).panels, operation.object)) {
-        setNotice(underCoverNotice);
-        return false;
-      }
       const { id, type, x, y, w, h, text, color, stroke, fill, shape, points, strokeWidth } = operation.object;
       const bounds = { id, x, y, w, h };
       let object: VisitorCreation;
