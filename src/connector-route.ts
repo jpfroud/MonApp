@@ -1,8 +1,10 @@
 import type { BoardObject, Point } from './model';
-import { bpmnObjectGeometry, bpmnOutlineAnchor } from './bpmn-shape.ts';
+import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
 import { shownShape } from './figure-shapes.ts';
 import { shapeVertices } from './shape-geometry.ts';
 import { rotatedShapeBounds, rotateShapePoint } from '../server/shape-rotation.mjs';
+import { shownHandRoute } from '../server/drawing-looks.mjs';
+import { handRoutePoints } from './hand-route.ts';
 
 export type ConnectionSide = 'n' | 'e' | 's' | 'w';
 type Box = { x: number; y: number; w: number; h: number };
@@ -39,36 +41,75 @@ export function sideMiddle({ x, y, w, h }: Box, side: ConnectionSide): Point {
   return { x: side === 'w' ? x : side === 'e' ? x + w : x + w / 2, y: side === 'n' ? y : side === 's' ? y + h : y + h / 2 };
 }
 
-// Le milieu d'un côté ne touche pas toujours la forme, comme sur les flancs d'un triangle.
-function outlineMiddle(node: BoardObject, side: ConnectionSide): Point {
-  const symbol = bpmnObjectGeometry(node);
+/**
+ * Point du contour en face de cette part d'un côté, comptée depuis la gauche ou le haut de l'objet non tourné.
+ * Un côté ne touche pas toujours la forme, comme les flancs d'un triangle.
+ */
+function outlinePoint(node: BoardObject, side: ConnectionSide, share: number): Point {
   const normal = normals[side];
-  if (symbol) return bpmnOutlineAnchor(symbol, { x: symbol.center.x + normal.x, y: symbol.center.y + normal.y });
-  const middle = sideMiddle(node, side);
+  const symbol = bpmnObjectGeometry(node);
+  if (symbol) return symbolPoint(symbol, normal, share);
+  const edge = sideMiddle(node, side);
+  const place = normal.x ? { x: edge.x, y: node.y + node.h * share } : { x: node.x + node.w * share, y: edge.y };
   const shape = shownShape(node);
+  if (share !== .5 && (shape === 'ellipse' || node.type === 'ellipse' && shape === undefined)) {
+    const depth = .5 - Math.sqrt(Math.max(0, .25 - (share - .5) ** 2));
+    return { x: place.x - normal.x * node.w * depth, y: place.y - normal.y * node.h * depth };
+  }
   const vertices = shape && (node.type === 'rect' || shape !== node.shape)
     ? (shapeVertices as Record<string, readonly (readonly [number, number])[] | undefined>)[shape] : undefined;
-  if (!vertices) return middle;
+  if (!vertices) return place;
   const [along, across] = normal.x ? [0, 1] : [1, 0];
   const crossings = vertices.flatMap((start, index) => {
     const end = vertices[(index + 1) % vertices.length];
-    const before = start[across] - .5, after = end[across] - .5;
+    const before = start[across] - share, after = end[across] - share;
     return before === after || before * after > 0 ? [] : [start[along] + (end[along] - start[along]) * before / (before - after)];
   });
-  if (!crossings.length) return middle;
+  if (!crossings.length) return place;
   const position = side === 'n' || side === 'w' ? Math.min(...crossings) : Math.max(...crossings);
-  return normal.x ? { x: node.x + node.w * position, y: middle.y } : { x: middle.x, y: node.y + node.h * position };
+  return normal.x ? { x: node.x + node.w * position, y: place.y } : { x: place.x, y: node.y + node.h * position };
 }
 
-function attachments(node: BoardObject | undefined, side: ConnectionSide | undefined, free: Point): End[] {
-  if (!node) return [{ point: free }];
-  const box = rotatedShapeBounds(node);
-  return (side ? [side] : connectionSides).map(candidate => {
-    const middle = outlineMiddle(node, candidate);
-    const point = rotateShapePoint(node, middle);
-    const tip = rotateShapePoint(node, { x: middle.x + normals[candidate].x, y: middle.y + normals[candidate].y });
-    return { point, normal: { x: tip.x - point.x, y: tip.y - point.y }, box };
+/** Un symbole BPMN ne connaît son bord que dans une direction depuis son centre : on cherche celle qui mène à la part voulue. */
+function symbolPoint(symbol: BpmnGeometry, normal: Point, share: number): Point {
+  const { body, center } = symbol;
+  if (share === .5) return bpmnOutlineAnchor(symbol, { x: center.x + normal.x, y: center.y + normal.y });
+  const across = normal.x ? 'y' : 'x';
+  const wanted = normal.x ? body.y + body.h * share : body.x + body.w * share;
+  const toward = (offset: number) => bpmnOutlineAnchor(symbol, normal.x
+    ? { x: center.x + normal.x * body.w / 2, y: center.y + offset * body.h / 2 } : { x: center.x + offset * body.w / 2, y: center.y + normal.y * body.h / 2 });
+  let low = -1, high = 1;
+  for (let step = 0; step < 24; step += 1) {
+    const middle = (low + high) / 2;
+    if (toward(middle)[across] < wanted) low = middle;
+    else high = middle;
+  }
+  return toward((low + high) / 2);
+}
+
+/** Point d'attache d'un objet, sa direction de sortie et l'étendue de l'objet, rotation comprise. */
+export function attachment(node: BoardObject, side: ConnectionSide, share = .5) {
+  const place = outlinePoint(node, side, share);
+  const point = rotateShapePoint(node, place);
+  const tip = rotateShapePoint(node, { x: place.x + normals[side].x, y: place.y + normals[side].y });
+  return { point, normal: { x: tip.x - point.x, y: tip.y - point.y }, box: rotatedShapeBounds(node) as Box };
+}
+
+/** Place du bord sous ce point, à cette distance au plus : son côté, et la part de ce côté. */
+export function edgePlace(node: BoardObject, point: Point, reach: number): { side: ConnectionSide; share: number } | undefined {
+  const { x, y } = rotateShapePoint(node, point, true);
+  const share = (value: number) => Math.round(Math.min(.95, Math.max(.05, value)) * 1e4) / 1e4;
+  const places = connectionSides.map(side => {
+    const part = share(normals[side].x ? (y - node.y) / node.h : (x - node.x) / node.w);
+    return { side, share: part, gap: distance(outlinePoint(node, side, part), { x, y }) };
   });
+  const { gap, ...nearest } = places.reduce((best, place) => place.gap < best.gap ? place : best);
+  return gap <= reach ? nearest : undefined;
+}
+
+function attachments(node: BoardObject | undefined, side: ConnectionSide | undefined, free: Point, share?: number): End[] {
+  if (!node) return [{ point: free }];
+  return side ? [attachment(node, side, share)] : connectionSides.map(candidate => attachment(node, candidate));
 }
 
 function distance(a: Point, b: Point) {
@@ -84,13 +125,15 @@ function between(a: Point, b: Point): Point {
 }
 
 /** Retire les points confondus et les étapes d'une même ligne droite. */
-function tidy(points: readonly Point[]) {
+export function tidy(points: readonly Point[]) {
   const path: Point[] = [];
   for (const point of points) {
     const last = path.at(-1);
     if (last && Math.abs(last.x - point.x) < .01 && Math.abs(last.y - point.y) < .01) continue;
     const before = path.at(-2);
-    if (last && before && (last.x - before.x) * (point.y - last.y) === (last.y - before.y) * (point.x - last.x)
+    // Deux attaches à la même hauteur ne le sont qu'à un arrondi près.
+    const level = last && before && (['x', 'y'] as const).some(axis => Math.abs(before[axis] - last[axis]) < .01 && Math.abs(point[axis] - last[axis]) < .01);
+    if (last && before && (level || (last.x - before.x) * (point.y - last.y) === (last.y - before.y) * (point.x - last.x))
       && (last.x - before.x) * (point.x - last.x) + (last.y - before.y) * (point.y - last.y) > 0) path.pop();
     path.push(point);
   }
@@ -160,19 +203,23 @@ function halfway(points: readonly Point[]): Point {
 
 const known = new WeakMap<BoardObject, { from?: BoardObject; to?: BoardObject; route: ConnectorRoute }>();
 
-/** Tracé d'un connecteur dont au moins un côté d'attache est fixé. Un côté libre prend la face la mieux placée. */
+/** Tracé d'un connecteur façonné à la main, ou dont au moins un côté d'attache est fixé. Un côté libre prend la face la mieux placée. */
 export function sidedConnectorRoute(object: BoardObject, from: BoardObject | undefined, to: BoardObject | undefined): ConnectorRoute | undefined {
-  const sides = connectorSides(object);
+  const hand = shownHandRoute(object);
+  const sides = connectorSides(object) ?? (hand?.turns ? [undefined, undefined] as const : undefined);
   if (!sides) return undefined;
   const cached = known.get(object);
   if (cached && cached.from === from && cached.to === to) return cached.route;
-  const [start, end] = object.points!.map(point => ({ x: object.x + point.x, y: object.y + point.y }));
-  const starts = attachments(from, sides[0], start);
-  const ends = attachments(to, sides[1], end);
+  const [first = { x: 0, y: 0 }, second = { x: object.w, y: object.h }] = object.points ?? [];
+  const [start, end] = [first, second].map(point => ({ x: object.x + point.x, y: object.y + point.y }));
+  const starts = attachments(from, sides[0], start, hand?.from);
+  const ends = attachments(to, sides[1], end, hand?.to);
   const kind = object.lineRoute ?? 'straight';
   const trace: (from: End, to: End) => { points: readonly Point[]; cost: number } = kind === 'elbow' ? elbow : kind === 'curve' ? curve : straight;
-  let best: ReturnType<typeof trace> | undefined;
-  for (const a of starts) for (const b of ends) {
+  const shaped = kind === 'elbow' && hand && starts.length === 1 && ends.length === 1 ? handRoutePoints(hand, starts[0], ends[0]) : undefined;
+  const drawn = shaped && tidy(shaped);
+  let best: ReturnType<typeof trace> | undefined = drawn && { points: drawn, cost: 0 };
+  if (!best) for (const a of starts) for (const b of ends) {
     const candidate = trace(a, b);
     if (!best || candidate.cost < best.cost) best = candidate;
   }

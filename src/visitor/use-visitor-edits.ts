@@ -1,3 +1,4 @@
+import { withoutHandRoute } from '../drawing-choices';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { projectEditableLabelFormat, type BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { participantTools, type ParticipantToolId } from '../../server/participant-tools.mjs';
@@ -359,6 +360,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const { snapshot: board, connection: peer } = live.current;
     if (!board?.contribution?.edits?.writable || !peer?.writable || peer.linkId !== board.linkId) return false;
     const { objects, formats } = sceneRef.current;
+    if (!board.contribution.handRoutes) edits = edits.map(withoutHandRoute);
     const fitted = live.current.fit?.(edits, { objects: visitorView(objects, editableRef.current), formats }) ?? edits;
     runtime.current.entries.push({ id: crypto.randomUUID(), kind, scope: peer.scope,
       edits: fitted, ...(fitted.length && resizesText(fitted[0]) && !resizesText(edits[0]) && { plain: edits }), since: performance.now(), attempts: 0, rereads: 0, ...extra });
@@ -443,7 +445,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, shownFormats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, canvasBounds: permission?.canvasBounds,
+    scope, objects: scene.objects, formats: scene.formats, shownFormats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, shapes: snapshot?.contribution?.handRoutes === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     /** Le tableau affiché ne contient pas encore un geste ou le résultat d’une annulation, même si le serveur les a reçus. */

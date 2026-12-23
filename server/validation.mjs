@@ -6,7 +6,7 @@ import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-appearance.mjs';
-import { bendLimit, figureShapes, lineLookFields, lineTips, omitEmptyLooks } from './drawing-looks.mjs';
+import { bendLimit, figureShapes, handRouteTurnLimit, lineLookFields, lineTips, omitEmptyLooks } from './drawing-looks.mjs';
 import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
@@ -1278,6 +1278,18 @@ function bend(value) {
   return { x: coordinate(x, bendLimit), y: coordinate(y, bendLimit) };
 }
 
+/** Tracé façonné : deux places d’attache, puis les segments intermédiaires avec la direction du premier. */
+function handRoute(value) {
+  if (value === null) return null;
+  const { from, to, axis, turns, ...unknown } = requireRecord(value);
+  const shaped = turns !== undefined;
+  if (Object.keys(unknown).length || shaped !== (axis !== undefined) || !shaped && from === undefined && to === undefined
+    || shaped && (axis !== 'x' && axis !== 'y' || !Array.isArray(turns) || turns.length > handRouteTurnLimit
+      || turns.some(turn => !Array.isArray(turn) || turn.length !== 2))) throw invalid('Tracé de liaison invalide.');
+  return { ...(from !== undefined && { from: styleNumber(from, 1) }), ...(to !== undefined && { to: styleNumber(to, 1) }),
+    ...(shaped && { axis, turns: turns.map(([share, offset]) => [styleNumber(share, 1), coordinate(offset, 1e6)]) }) };
+}
+
 export function mindMapBranchLabelInput(input) {
   if (input === null) return null;
   const { text, labelPosition: position, ...unknown } = requireRecord(input);
@@ -1301,7 +1313,7 @@ const fieldValidators = new Map([
   ['startTip', (value) => value === null ? null : styleOption(value, knownTips)],
   ['endTip', (value) => value === null ? null : styleOption(value, knownTips)],
   ['dashGap', (value) => value === null ? null : styleOption(value, new Set(['wide']))],
-  ['bend', bend],
+  ['bend', bend], ['handRoute', handRoute],
   ['figure', (value) => value === null ? null : styleOption(value, new Set(Object.keys(figureShapes)))],
   ['lineStartArrow', (value) => styleOption(value, lineArrows)],
   ['lineEndArrow', (value) => styleOption(value, lineArrows)],

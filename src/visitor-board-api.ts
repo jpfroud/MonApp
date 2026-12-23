@@ -89,6 +89,8 @@ export interface VisitorSnapshot {
     noteComments?: true;
     /** Bouts variés, tirets espacés, courbure, bulles, cylindre et nuage. */
     drawingChoices?: true;
+    /** Tracé d’un connecteur façonné à la main. */
+    handRoutes?: true;
     /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
     edits?: { writable: boolean; appearance: boolean;
       /** Bords du tableau blanc ; absents, il n’en a pas. */

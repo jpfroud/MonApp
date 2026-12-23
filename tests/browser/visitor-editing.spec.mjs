@@ -71,6 +71,25 @@ test('a guest writes, moves, colours and undoes without an account while a membe
   });
 });
 
+test('a guest shapes a connector twice by pulling its segments, and one undo takes back one gesture', async ({ browser }) => {
+  const from = sticky('', -360, -120), to = sticky('', 160, 60);
+  const line = { id: newId(), type: 'connector', x: -280, y: -40, w: 520, h: 180, points: [{ x: 0, y: 0 }, { x: 520, y: 180 }],
+    fromId: from.id, toId: to.id, lineAnchors: 'outline', lineRoute: 'elbow', stroke: '#176a56', strokeWidth: 2.5 };
+  await visit(browser, { objects: [from, to, line] }, async ({ stage, object, guest, writes }) => {
+    const turns = async () => (await object(line.id)).handRoute?.turns?.length ?? 0;
+    await stage.drag([-20, 40], [60, 40]);
+    await expect.poll(turns).toBe(1);
+    const first = (await object(line.id)).handRoute;
+    await stage.drag([60, 40], [-90, 40]);
+    await expect.poll(async () => JSON.stringify((await object(line.id)).handRoute)).not.toBe(JSON.stringify(first));
+    expect(await object(line.id)).toMatchObject({ fromId: from.id, toId: to.id });
+    expect(writes.filter(({ kind }) => kind === 'edit')).toHaveLength(2);
+    await expectBoardFocused(guest);
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await object(line.id)).handRoute).toEqual(first);
+  });
+});
+
 for (const moment of ['typing', 'dragging', 'placing a note']) test(`withdrawing the link while a guest is ${moment} ends every right at once`, async ({ browser }) => {
   const note = sticky('Avant', -80, -80);
   await visit(browser, { objects: [note] }, async ({ board, guest, writes, stage, linkId }) => {

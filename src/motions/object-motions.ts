@@ -1,6 +1,9 @@
 import type { BoardObject, Point } from '../model';
 import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
 import { scaledSelection, type SelectionHandle } from '../selection-scale.ts';
+import { isConnectionLine } from '../connection-line.ts';
+import { canShapeConnector } from '../shape-connector.ts';
+import { isRoute, routedLine, sameRouteShape } from './route-motion.ts';
 import { turnedAngle, turnedSelection } from '../turn-selection.ts';
 
 /** Place d’un objet : x, y, largeur, hauteur, angle, puis taille de sa lettre si elle change. */
@@ -8,8 +11,9 @@ export type MotionPlace = [number, number, number, number, number, number | null
 /**
  * Mouvement commun à tous les objets d’un geste, ou place de chacun quand ils sont peu nombreux.
  * `at` : place du premier objet, les autres suivent. `turn` : milieu et angle. `scale` : coin tiré, place voulue, cadre du départ.
+ * `route` : tracé d’un seul connecteur, façonné à la main.
  */
-export type MotionShape = { kind: 'at' | 'turn' | 'scale'; values: number[] } | { kind: 'places'; values: MotionPlace[] };
+export type MotionShape = { kind: 'at' | 'turn' | 'scale' | 'route'; values: number[] } | { kind: 'places'; values: MotionPlace[] };
 /** `from` : place du premier objet au départ, sans laquelle un mouvement déjà enregistré s’appliquerait deux fois. */
 export type Motion = { ids: string[]; from: number[] } & MotionShape;
 type StartedMotion = Motion & { id: number; key: number };
@@ -32,6 +36,7 @@ const lines = new Set(['pen', 'line', 'arrow', 'connector']);
 
 /** Une suite qui n’a pas la forme de son geste s’ignore. */
 function matches({ kind, ids }: Motion, values: MotionShape['values']) {
+  if (kind === 'route') return Array.isArray(values) && ids.length === 1 && isRoute(values as number[]);
   return Array.isArray(values) && values.length === (kind === 'places' ? ids.length : lengths[kind])
     && (kind !== 'places' || (values as MotionPlace[]).every(place => Array.isArray(place) && place.length === 6));
 }
@@ -53,6 +58,12 @@ function nearer({ kind, values }: MotionShape, target: MotionShape['values'], sh
       const wanted = places[index][field];
       return value === null || wanted === null ? wanted : approach(value, wanted, share, field === 4);
     }) as MotionPlace) };
+  }
+  // Un segment de plus ou de moins, un autre côté : le tracé change de forme, il ne glisse pas.
+  if (kind === 'route') {
+    const wanted = target as number[];
+    if (!sameRouteShape(values, wanted)) return { kind, values: wanted };
+    return { kind, values: values.map((value, index) => Math.abs(wanted[index] - value) < 1e-4 ? wanted[index] : value + (wanted[index] - value) * share) };
   }
   return { kind, values: values.map((value, index) => approach(value, (target as number[])[index], share, kind === 'turn' && index === 2)) };
 }
@@ -157,6 +168,12 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
         }
         if (!anchor) continue;
         const { values } = shown;
+        if (shown.kind === 'route') {
+          if (mine.has(anchor.id) || changed.has(anchor.id) || !isConnectionLine(anchor) || !canShapeConnector(anchor)) continue;
+          positions.set(anchor.id, routedLine(anchor, values));
+          changed.add(anchor.id);
+          continue;
+        }
         if (shown.kind === 'at') {
           const [dx, dy] = [values[0] - anchor.x, values[1] - anchor.y];
           if (!dx && !dy) continue;

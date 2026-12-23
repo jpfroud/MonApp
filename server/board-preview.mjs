@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
-import { lineLookFields } from './drawing-looks.mjs';
+import { handRouteReach, lineLookFields } from './drawing-looks.mjs';
 import { frameAppearance, frameTitleText, shownFrame } from './frame-appearance.mjs';
 import { mindMapBranchStyles } from './mind-map-branch-style.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
@@ -55,7 +55,10 @@ function drawnArea(object, index) {
   if (from && from === to) return { x: from.x, y: from.y, w: from.w + 44, h: from.h };
   const a = from ? { x: from.x + from.w / 2, y: from.y + from.h / 2 } : { x: x + (start?.x ?? 0), y: y + (start?.y ?? 0) };
   const b = to ? { x: to.x + to.w / 2, y: to.y + to.h / 2 } : { x: x + (end?.x ?? w), y: y + (end?.y ?? h) };
-  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  const reach = handRouteReach(object, a, b);
+  const [across, down] = [[a.x, b.x, ...reach.x], [a.y, b.y, ...reach.y]];
+  const left = Math.min(...across), top = Math.min(...down);
+  return { x: left, y: top, w: Math.max(...across) - left, h: Math.max(...down) - top };
 }
 
 /** Échelle de la tuile, taille de chaque objet à cette échelle, et objets qui touchent le bord du contenu. */
@@ -247,7 +250,7 @@ export function boardPreviewObjects(content) {
     const drawn = { ...base, ...pick(object, boxFields), ...label };
     switch (type) {
       case 'line': case 'arrow': case 'connector':
-        return { ...drawn, ...pick(object, lineFields), strokeWidth: outline(object.strokeWidth ?? 2.5), points: object.points?.slice(0, 2),
+        return { ...drawn, ...pick(object, lineFields), strokeWidth: outline(object.strokeWidth ?? 2.5), points: object.points?.slice(0, object.handRoute ? 6 : 2),
           fromId: names.get(object.fromId), toId: names.get(object.toId) };
       case 'pen':
         return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 2.5),

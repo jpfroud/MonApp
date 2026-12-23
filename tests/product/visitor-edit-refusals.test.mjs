@@ -216,6 +216,8 @@ test('malformed or oversized values are refused before anything is written', asy
   await accepted(guest.edit([await update(drawn, { points: ends(400) })]));
   await accepted(guest.edit([await update(drawn, { lineRoute: 'curve', bend: { x: 0, y: 0.2 } })]));
   await refused(async () => guest.edit([await update(drawn, { bend: { x: 0, y: -20 } })]), 'visitor_edit_bounds', 'courbe tirée hors du canevas');
+  await accepted(guest.edit([await update(drawn, { lineRoute: 'elbow', bend: null, handRoute: { axis: 'x', turns: [[0.3, 0]] } })]));
+  await refused(async () => guest.edit([await update(drawn, { handRoute: { axis: 'x', turns: [[0, 1e6]] } })]), 'visitor_edit_bounds', 'segment tiré hors du canevas');
   const turned = extra => create(shape(1790, 0, { w: 200, h: 200, ...extra }));
   await refused(() => guest.edit([turned({ rotation: 45, rotationActive: true })]), 'visitor_edit_bounds', 'coin tourné hors du canevas');
   await accepted(guest.edit([turned()]));

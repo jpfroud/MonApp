@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { carryHighlights, hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { highlightBytes } from './board-text-highlights.mjs';
 import { fitsOnCanvas } from './canvas-area.mjs';
-import { shownBend } from './drawing-looks.mjs';
+import { handRouteReach, shownBend } from './drawing-looks.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
@@ -43,7 +43,7 @@ function exact(input, fields) {
 }
 
 /** L’état attendu sert à comparer, jamais à écrire : il ne dépasse pas la profondeur d’un champ du tableau. */
-function shallow(value, depth = 3) {
+function shallow(value, depth = 4) {
   return value === null || typeof value !== 'object' || depth > 0 && Object.values(value).every(item => shallow(item, depth - 1));
 }
 
@@ -270,6 +270,13 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       area.right = Math.max(area.right, middle.x);
       area.bottom = Math.max(area.bottom, middle.y);
     }
+    if (traced.length === 2) {
+      const reach = handRouteReach(object, traced[0], traced[1]);
+      area.left = Math.min(area.left, ...reach.x.map(value => x + value));
+      area.top = Math.min(area.top, ...reach.y.map(value => y + value));
+      area.right = Math.max(area.right, ...reach.x.map(value => x + value));
+      area.bottom = Math.max(area.bottom, ...reach.y.map(value => y + value));
+    }
     const ink = type === 'pen' ? (strokeWidth ?? 0) / 2 : 0;
     return { left: area.left - ink, top: area.top - ink, right: area.right + ink, bottom: area.bottom + ink };
   }
@@ -384,7 +391,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     if (has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw tableCellsHeld();
     const next = { ...object, ...patch };
-    const placed = moves || lineTypes.has(object.type) && ['points', 'bend', 'lineRoute'].some(field => has(patch, field));
+    const placed = moves || lineTypes.has(object.type) && ['points', 'bend', 'handRoute', 'lineRoute'].some(field => has(patch, field));
     if (placed && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;

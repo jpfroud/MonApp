@@ -22,7 +22,7 @@ export const figureShapes = Object.freeze({
   ribbon: 'rectangle', 'banner-wave': 'rectangle', 'banner-notched': 'rectangle',
 });
 
-export const lineLookFields = Object.freeze(['startTip', 'endTip', 'dashGap', 'bend']);
+export const lineLookFields = Object.freeze(['startTip', 'endTip', 'dashGap', 'bend', 'handRoute']);
 export const drawingLookFields = Object.freeze([...lineLookFields, 'figure']);
 
 /** Au-delà, une courbe quitterait la vue sans rien montrer d’utile. */
@@ -40,6 +40,28 @@ export function shownTip(object, end) {
 
 export function shownBend(object) {
   return object.lineRoute === 'curve' && object.bend && (!object.fromId || object.fromId !== object.toId) ? object.bend : undefined;
+}
+
+/** Segments intermédiaires d’un tracé façonné : bien plus qu’une main n’en fait, assez peu pour rester lisible. */
+export const handRouteTurnLimit = 16;
+
+/**
+ * Tracé façonné à la main. `from` et `to` placent l’attache le long de son côté, de 0 à 1 (0,5 sans eux). `axis` donne la direction du premier
+ * segment, `turns` la place de chaque segment intermédiaire : une part du chemin entre les deux bouts, puis un écart.
+ */
+export function shownHandRoute(object) {
+  return object.handRoute && (!object.fromId || object.fromId !== object.toId) ? object.handRoute : undefined;
+}
+
+/** Coordonnées des segments intermédiaires entre ces deux bouts : ce qu’un tracé façonné peut occuper en plus d’eux. */
+export function handRouteReach(object, start, end) {
+  const { axis, turns } = object.lineRoute === 'elbow' && shownHandRoute(object) || {};
+  const reach = { x: [], y: [] };
+  for (const [index, [share, offset]] of (turns ?? []).entries()) {
+    const fixed = axis === 'x' === (index % 2 === 0) ? 'x' : 'y';
+    reach[fixed].push(start[fixed] + (end[fixed] - start[fixed]) * share + offset);
+  }
+  return reach;
 }
 
 /** Un champ remis à zéro voyage à `null` et ne se garde pas. */

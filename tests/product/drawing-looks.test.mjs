@@ -165,7 +165,7 @@ test('les exports dessinent la silhouette et le bout, ou refusent de les perdre'
 
 test('les valeurs reçues sont une liste fermée, chacune sur ses objets', () => {
   const update = patch => operationInput({ id: randomUUID(), kind: 'update', objectId: 'a', patch });
-  const values = { startTip: 'bar', endTip: 'circle', dashGap: 'wide', bend: { x: 0.2, y: -20 }, figure: 'cloud' };
+  const values = { startTip: 'bar', endTip: 'circle', dashGap: 'wide', bend: { x: 0.2, y: -20 }, handRoute: { from: 0.2, axis: 'x', turns: [[0.5, 12]] }, figure: 'cloud' };
   assert.deepEqual(Object.keys(values), drawingLookFields);
   for (const [field, value] of Object.entries(values)) {
     const [own, wrong] = field === 'figure' ? [rect, line] : [line, rect];

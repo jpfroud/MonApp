@@ -105,7 +105,7 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
 }
 
 /** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise ; un tableau, parfois par une cellule. */
-function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
+export function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
   const id = end === 'from' ? line.fromId : line.toId;
   const node = id ? objects.get(id) : undefined;
   const cell = node?.type === 'table' ? connectorCells(line)[end === 'from' ? 0 : 1] : undefined;
@@ -246,6 +246,21 @@ function cubicPoint([a, b, c, d]: CurvePoints, t: number) {
   const third = 3 * u * t * t, last = t * t * t;
   return { x: first * a.x + second * b.x + third * c.x + last * d.x,
     y: first * a.y + second * b.y + third * c.y + last * d.y };
+}
+
+/** Un angle droit s’arrondit un peu ; deux coudes proches se partagent la place. */
+const cornerRadius = 8;
+export type LineCorner = { point: Point; radius: number };
+
+/** Sommets d’un trait brisé, chacun avec son arrondi. Seuls les coudes à angle droit en ont un. */
+export function lineCorners(points: readonly Point[]): LineCorner[] {
+  return points.map((point, index) => {
+    const before = points[index - 1], after = points[index + 1];
+    if (!before || !after) return { point, radius: 0 };
+    const first = distance(before, point), second = distance(point, after);
+    const turn = (point.x - before.x) * (after.x - point.x) + (point.y - before.y) * (after.y - point.y);
+    return { point, radius: Math.abs(turn) > .01 * first * second ? 0 : Math.min(cornerRadius, first / 2, second / 2) };
+  });
 }
 
 /** Sommets du trait. Une courbe est suivie d’assez près pour que l’écart ne se voie pas. */

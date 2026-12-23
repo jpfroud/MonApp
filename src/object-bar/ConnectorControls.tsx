@@ -1,7 +1,8 @@
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Waypoints } from 'lucide-react';
 import { canonicalFillColor } from '../canvas-object-style';
 import { connectionStyle } from '../connection-line';
 import { bendOf, canChooseBend } from '../line-bend';
+import { automaticRoute } from '../shape-connector';
 import type { BoardObject, ConnectionLook } from '../model';
 import ColorControl from './ColorControl';
 import { allDashes, allEnds, dashOf, dashPatch, endOf, endPatch } from './line-choices';
@@ -9,13 +10,15 @@ import { BendControl, EndControl, LabelPlaceControl, PatternControl, RouteContro
 import { BarAction, BarGroup } from './ObjectBar';
 
 export type ConnectionAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'lineRoute' | 'linePattern'
-  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>> & ConnectionLook;
+  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor' | 'points'>> & ConnectionLook;
 
 /** Trajet, trait et extrémités d’un connecteur ; une liaison de carte mentale garde le trajet de sa carte. */
-export default function ConnectorControls({ line, branch, labels, looks, busy, change }: {
+export default function ConnectorControls({ line, branch, shapes, labels, looks, busy, change }: {
   line: BoardObject;
   /** Rétablit l’apparence d’une liaison de carte mentale. */
   branch?: { reset?: () => void };
+  /** Tracé façonné à la main : le serveur l’annonce. */
+  shapes?: boolean;
   /** Le libellé peut quitter le milieu du trait. */
   labels?: boolean;
   /** Bouts variés, tirets espacés et courbure : le serveur les annonce. */
@@ -27,6 +30,7 @@ export default function ConnectorControls({ line, branch, labels, looks, busy, c
   return <>
     <BarGroup>
       {!branch && (!line.fromId || line.fromId !== line.toId) && <RouteControl value={style.lineRoute} busy={busy} change={lineRoute => change({ lineRoute })}/>}
+      {shapes && !branch && line.handRoute && <BarAction label="Tracé automatique" icon={<Waypoints size={16} aria-hidden="true"/>} busy={busy} run={() => change(automaticRoute(line))}/>}
       {looks && !branch && canChooseBend(line) && <BendControl value={bendOf(line)} busy={busy} change={bend => change({ bend })}/>}
       <WidthControl label="Épaisseur du trait" value={line.strokeWidth ?? 2.5} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
       <PatternControl label="Style du trait" value={dashOf(line)} choices={looks && !branch ? allDashes : undefined} busy={busy} change={dash => change(dashPatch(line, dash))}/>
