@@ -25,7 +25,7 @@ test('avec moins d’animations, la barre de dessin remplace les autres d’un c
       requestAnimationFrame(() => resolve(Array.from(document.querySelectorAll('.board-header *'))
         .filter(node => getComputedStyle(node).visibility !== 'hidden').map(node => node.getAttribute('aria-label') ?? node.localName)));
     }).observe(app, { attributes: true, attributeFilter: ['class'] });
-    document.querySelector('[aria-label="Dessiner (P)"]').click();
+    document.querySelector('[aria-label="Dessiner (D)"]').click();
   }));
   expect(leftovers).toEqual([]);
 });

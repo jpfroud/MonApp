@@ -202,7 +202,7 @@ test('withdrawn tools leave the board: their commands disappear and what exists 
     await close(menu);
 
     await hide('sticky', 'drawing', 'tables');
-    for (const name of ['Post-it (N)', 'Dessiner (P)']) await expect(button(guest, name)).toHaveCount(0);
+    for (const name of ['Post-it (N)', 'Dessiner (D)']) await expect(button(guest, name)).toHaveCount(0);
     menu = await commands(note);
     await expect(await contextCommand(menu, 'Dupliquer')).toHaveCount(1);
     await expect(await sketch(menu)).toHaveCount(0);

@@ -1,0 +1,8 @@
+.multi-select-bar { position: absolute; z-index: 5; bottom: calc(var(--shell-gap) + env(safe-area-inset-bottom)); left: 50%; translate: -50%; display: flex; box-sizing: border-box; min-width: min(300px, calc(100% - 24px)); max-width: calc(100% - 24px); align-items: center; justify-content: space-between; gap: 16px; padding: 6px 6px 6px 18px; border-radius: 14px; background: var(--graphite); color: #f0fafb; box-shadow: 0 1px 3px #1a28354a, 0 10px 24px #1a283533; }
+.multi-select-bar p { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.multi-select-bar button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #f0fafb; color: var(--graphite); font: inherit; font-weight: 680; cursor: pointer; }
+.multi-select-bar button:focus-visible { outline: 3px solid #8fb4ff; outline-offset: 2px; }
+
+@media (max-width: 839px) {
+  .is-choosing :is(.board-tools, .board-bottom) { visibility: hidden; }
+}

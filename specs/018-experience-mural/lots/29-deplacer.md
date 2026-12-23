@@ -41,12 +41,6 @@ Dix fichiers de parcours vérifient au point près où un geste dépose un objet
 
 ## Reprise
 
-Le lot est livré. Trois travaux confiés à la même session restent à faire, dans des commits à part :
+Le lot est livré, et les trois travaux confiés ensuite à la même session aussi.
 
-1. **Fin du lot 33** : canevas borné centré sur le contenu, sélection d’un objet sorti ; voir « Reprise » de [33](33-zones.md). Non commencé. T39 reste ouverte.
-2. **Point 5 du lot 28** : `docs/plans/pause/lot-28-clavier.patch`. Non commencé. T38 reste ouverte. `shortcuts-panel.spec.mjs` et `src/help/shortcuts.ts` ont encore changé ici (« glisser la zone »).
-3. **`area-content`, « redimensionner un objet le fait entrer dans la zone »**, sous WebKit. Reproduit 3 fois sur 200 environ, avec 4 à 8 passes simultanées (`--repeat-each`), avant et après ce lot ; cause non trouvée.
-   - Le premier redimensionnement part et son accusé arrive. Le clic suivant a lieu 3 ms après cet accusé, puis le second glisser.
-   - Ce second glisser n’envoie aucune opération. Sept secondes plus tard, rien n’est sélectionné, le curseur est `default` et aucun message n’est affiché.
-   - Écarté : l’accusé tardif. Retenu puis rendu avant le clic, après le clic, à l’appui ou pendant le glisser, l’essai passe sous Chromium et WebKit.
-   - À regarder : où vont le clic et l’appui (canevas ou barre d’objet, qui se replace alors), et quel chemin de `onPointerDown` vide la sélection.
+**Geste perdu sous WebKit, corrigé le 23 décembre 2026** (`area-content`, « redimensionner un objet le fait entrer dans la zone »). C’était un vrai défaut, visible aussi sous Chromium et Firefox quand une image tarde. Après un redimensionnement, l’objet n’arrivait au canevas qu’à l’image suivante. Un clic donné avant ouvrait la saisie à l’ancienne taille, par-dessus la poignée ; le geste suivant tombait dans le champ de texte et se perdait. La scène est maintenant rendue dès la fin du geste, comme après un déplacement ; de même pour l’écart entre objets. Un essai retient les images : il échouait sur les trois moteurs avant la correction. Sous WebKit, sept passes de douze tours : cinq à sept échouaient avant, aucune après.

@@ -68,6 +68,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
+import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
@@ -1588,8 +1589,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         formattedNotes.push(object);
         if (current.created_revision > stickyFormat.observedRevision) throw objectReplaced();
         if (boardSyncedCopies.isLinked(boardId, operation.objectId, current.created_revision)) throw syncedCopyReadOnly();
-        if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (fixedBounds
-          && (Math.abs(object.x + object.w / 2) > fixedBounds.width / 2 || Math.abs(object.y + object.h / 2) > fixedBounds.height / 2))) {
+        if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(fixedBounds, object)) {
           throw frameLayoutChanged();
         }
         if (stickyFormat.guard === 'stickyFill') {
@@ -1650,8 +1650,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
       if (object.type !== 'rect' || object.mindMapParentId === undefined || object.mindMapParentId !== guard.mindMapParentId
         || (object.groupId ?? null) !== guard.groupId || object.w !== guard.w || object.h !== guard.h
-        || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (bounds
-          && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(bounds, object)) {
         throw frameLayoutChanged();
       }
       checkFrameLayout(object, operation.expectedFrameLayout);
@@ -1683,7 +1682,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (incompatible
         || (object.groupId ?? null) !== item.groupId
         || object.w !== item.w || object.h !== item.h || object.opacity === 0 || object.w <= 0 || object.h <= 0
-        || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        || !centeredOnCanvas(bounds, object)) {
         throw frameLayoutChanged();
       }
       checkFrameLayout(object, item);
@@ -2856,12 +2855,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireVisitorPenBounds(boardId, { x, y, w, h, points, strokeWidth }) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (!bounds) return;
     const inkRadius = strokeWidth / 2;
     // Canvas draws a single point as a short horizontal segment with round caps.
     const inkWidth = points.length === 1 ? 0.1 : w;
-    if (x - inkRadius < -bounds.width / 2 || y - inkRadius < -bounds.height / 2
-      || x + inkWidth + inkRadius > bounds.width / 2 || y + h + inkRadius > bounds.height / 2) {
+    if (!fitsOnCanvas(bounds, { x, y, w: inkWidth, h }, -inkRadius)) {
       throw new RequestError(409, 'visitor_pen_bounds', 'Déposez le trait entièrement dans le canevas.');
     }
   }
@@ -4354,7 +4351,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     coordinate(y);
     coordinate(x + w);
     coordinate(y + h);
-    if (bounds && (x < -bounds.width / 2 || y < -bounds.height / 2 || x + w > bounds.width / 2 || y + h > bounds.height / 2)) {
+    if (!fitsOnCanvas(bounds, { x, y, w, h })) {
       throw invalid('Collez toute la sélection à l’intérieur du canevas.');
     }
   }
@@ -4515,7 +4512,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     coordinate(x + w);
     coordinate(y + h);
     const canvas = boardCanvasBounds.read(boardId).bounds;
-    if (canvas && (x < -canvas.width / 2 || y < -canvas.height / 2 || x + w > canvas.width / 2 || y + h > canvas.height / 2)) {
+    if (!fitsOnCanvas(canvas, { x, y, w, h })) {
       throw imageCropConflict();
     }
   }
@@ -4820,8 +4817,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireTableCopyBounds(boardId, object) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (bounds && (object.x < -bounds.width / 2 || object.y < -bounds.height / 2
-      || object.x + object.w > bounds.width / 2 || object.y + object.h > bounds.height / 2)) throw tableCopyConflict();
+    if (!fitsOnCanvas(bounds, object)) throw tableCopyConflict();
   }
 
   function requireTableCopyRemovable(board, object, generation, fields) {
@@ -5811,8 +5807,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!row || row.deleted || row.created_revision > observedRevision) throw stickyClearChanged();
       const object = JSON.parse(row.payload);
       if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
-      if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (bounds
-        && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+      if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(bounds, object)) {
         throw stickyClearChanged();
       }
       facilitatorLocks.requireMutable(boardId, objectId);
@@ -6026,8 +6021,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const [{ frameParentId, ...shape }, connector] = operations.map(operation => operation.object);
         if (frameParentId !== undefined && !areaHolds(boardId, frameParentId, shape)) throw frameLayoutChanged();
         const bounds = drop && boardCanvasBounds.read(boardId).bounds;
-        if (bounds && (shape.x < -bounds.width / 2 || shape.y < -bounds.height / 2
-          || shape.x + shape.w > bounds.width / 2 || shape.y + shape.h > bounds.height / 2)) {
+        if (bounds && !fitsOnCanvas(bounds, shape)) {
           throw connectorDropOutsideCanvas();
         }
         const expected = connectedShapePair(source, drop ?? direction, shape.id, connector.id);
@@ -6325,12 +6319,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId) || replicationRestricted(board)) return null;
         const source = presentationOutline.pinnedObject(boardId, id, generation, kind);
         if (!source || !Number.isFinite(source.w) || !Number.isFinite(source.h) || source.w <= 0 || source.h <= 0) return null;
-        const limits = boardCanvasBounds.read(boardId).bounds;
-        if (limits) {
-          const box = rotatedShapeBounds(source);
-          const { width, height } = limits;
-          if (box.x < -width / 2 || box.y < -height / 2 || box.x + box.w > width / 2 || box.y + box.h > height / 2) return null;
-        }
+        if (!fitsOnCanvas(boardCanvasBounds.read(boardId).bounds, rotatedShapeBounds(source))) return null;
         return { id, generation, sourceRevision: board.revision, ...(kind !== 'sticky' && { kind }) };
       }, 'DEFERRED');
     },
@@ -8360,7 +8349,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, objectId);
           const object = row && JSON.parse(row.payload);
           return object && (object.type === 'sticky' || (object.opacity !== 0 && !boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-            && (!bounds || (Math.abs(object.x + object.w / 2) <= bounds.width / 2 && Math.abs(object.y + object.h / 2) <= bounds.height / 2))));
+            && centeredOnCanvas(bounds, object)));
         }) };
       }, 'DEFERRED');
     },
@@ -8381,7 +8370,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (native) {
           const { bounds } = boardCanvasBounds.read(boardId);
           if (!['text', 'rect', 'ellipse'].includes(object.type)
-            || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) throw missingObject();
+            || !centeredOnCanvas(bounds, object)) throw missingObject();
           const [editor] = noteLastEditor.read(boardId, board.revision, false, id, true);
           return { scope: 'native-object-information-v1', revision: board.revision,
             object: { id, type: object.type, text: object.text ?? '' }, editor: editor ?? null };
@@ -8426,7 +8415,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const object = JSON.parse(row.payload);
         const { bounds } = boardCanvasBounds.read(boardId);
         if (object.opacity === 0 || object.cardMirrorOf !== undefined || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-          || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+          || !centeredOnCanvas(bounds, object)) {
           throw missingObject();
         }
         if (row.created_revision > query.observedRevision || query.observedRevision > board.revision

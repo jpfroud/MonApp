@@ -62,7 +62,8 @@ test('someone who votes finds the gestures of the vote, and nothing that would s
   const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, replicate: false, laser: false, chat: false }, viewTools);
   assert.deepEqual(titles(sections), ['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
   assert.deepEqual(labels(sections.filter(({ id }) => id === 'vote' || id === 'reader')),
-    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Menu du tableau', 'Revenir au tableau', 'Résumer le tableau']);
+    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Menu du tableau', 'Revenir au tableau', 'Objet suivant ou précédent', 'Premier ou dernier objet',
+      'Ne parcourir qu’un type d’objet', 'Changer l’ordre de lecture', 'Entrer dans une zone ou un groupe', 'En sortir', 'Parcourir à plat ou par niveau', 'Dire l’objet sélectionné', 'Dire tout son texte', 'Résumer le tableau']);
   assert.ok(!labels(sections).includes('Voir la sélection de près'));
   assert.ok(!titles(shortcutSections(everything, tools)).includes('Voter'));
 });

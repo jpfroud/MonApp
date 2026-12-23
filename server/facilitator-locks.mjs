@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { centeredOnCanvas } from './canvas-area.mjs';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { facilitatorLockTargetSql, facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
 
@@ -192,8 +193,7 @@ export function createFacilitatorLocks(db) {
       const items = rows.slice(0, 50).map(({ id, generation, payload }) => {
         const object = JSON.parse(payload);
         return { id, generation, label: typeof object.text === 'string' ? object.text.trim().slice(0, 100) : '',
-          x: Math.round(object.x), y: Math.round(object.y), outside: Boolean(bounds
-            && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2)) };
+          x: Math.round(object.x), y: Math.round(object.y), outside: !centeredOnCanvas(bounds, object) };
       });
       return { items, nextAfter: rows.length > 50 ? items.at(-1).id : null };
     },

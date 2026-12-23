@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { centeredOnCanvas } from './canvas-area.mjs';
 import { stickyLockBatchLimit } from './sticky-lock-batch.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
@@ -31,7 +32,7 @@ function hash(value) {
 
 function visibleNote(note, bounds) {
   return note.type === 'sticky' && note.opacity !== 0 && !Object.hasOwn(note, 'mindMapParentId')
-    && (!bounds || Math.abs(note.x + note.w / 2) <= bounds.width / 2 && Math.abs(note.y + note.h / 2) <= bounds.height / 2);
+    && centeredOnCanvas(bounds, note);
 }
 
 const changed = () => new RequestError(409, 'sticky_unlock_all_changed', 'Les verrous ou le périmètre ont changé. Relisez les post-it concernés.');
