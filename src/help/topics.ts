@@ -41,6 +41,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
+          'Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
@@ -175,6 +176,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sélectionnez un objet, puis tirez un des quatre points qui l’entourent jusqu’à un autre objet.',
           'Lâché dans le vide, le trait propose de créer l’objet qui manque.',
           'Maintenez `C` et glissez d’un objet à l’autre pour en relier plusieurs à la suite.',
+          'Sur un tableau, lâchez le trait dans une cellule : il la suit quand les lignes et les colonnes changent. Sur un point du bord, il tient le tableau entier.',
           'Une zone, un objet verrouillé ou une idée de carte mentale n’ont pas ces points. Ailleurs, vérifiez « Points de connexion », en bas de « Formes et connecteurs ».',
         ] },
         { title: 'Tracer librement', lines: [

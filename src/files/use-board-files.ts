@@ -6,7 +6,7 @@ import { byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, 
 
 /** Un fichier en route vers le tableau, montré à la place où sa tuile viendra. */
 export type FileUpload = {
-  id: string; file: File; name: string; x: number; y: number; w: number; h: number;
+  id: string; file: File; name: string; aimed: boolean; x: number; y: number; w: number; h: number;
   state: 'waiting' | 'sending' | 'failed' | 'refused'; progress: number; message?: string;
 };
 type Quota = { maxFiles: number; maxBytes: number; maxFileBytes: number };
@@ -70,7 +70,8 @@ export function useBoardFiles(options: {
   /** Portée d’écriture, ou rien quand ce tableau ne peut pas recevoir de fichier pour l’instant. */
   scope: () => string | null;
   /** Pose une tuile ; « false » si le tableau refuse d’être modifié. */
-  create: (tile: BoardObject) => boolean;
+  /** `aimed` : la personne a choisi cette place. */
+  create: (tile: BoardObject, aimed: boolean) => boolean;
 }) {
   const { boardId, accountId, objects, revision, connected, canRead } = options;
   const host = useRef(options);
@@ -168,7 +169,7 @@ export function useBoardFiles(options: {
     const controller = new AbortController();
     sending.current = { id: next.id, controller };
     const sent = AbortSignal.any([signal, controller.signal]);
-    const { id, file, name, x, y, w, h } = next;
+    const { id, file, name, aimed, x, y, w, h } = next;
     patch(id, { state: 'sending', progress: 0, message: undefined });
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -186,7 +187,7 @@ export function useBoardFiles(options: {
       }
       const format = attachmentFormat(name);
       if (format) knowSentFile({ id, name, byteLength: file.size, mediaType: format.mediaType, version: 1 });
-      if (!host.current.create({ id: crypto.randomUUID(), type: 'video', attachmentId: id, text: name, x, y, w, h })) {
+      if (!host.current.create({ id: crypto.randomUUID(), type: 'video', attachmentId: id, text: name, x, y, w, h }, aimed)) {
         throw new AttachmentError(0, undefined, 'Le fichier est envoyé, mais le tableau n’est pas modifiable pour l’instant.');
       }
       change(list => list.filter(item => item.id !== id));
@@ -209,7 +210,7 @@ export function useBoardFiles(options: {
   advanceNext.current = advance;
 
   /** Reçoit des fichiers à cet endroit ; chaque refus se lit sur place, avec le nom et la raison. */
-  const add = useCallback((files: readonly File[], point: Point) => {
+  const add = useCallback((files: readonly File[], point: Point, aimed = true) => {
     const batch = files.slice(0, filesAtOnce);
     const named = batch.map(file => ({ file, name: tidyAttachmentName(file.name) }));
     const places = sideBySide(named.map(({ name }) => tileSize(attachmentFormat(name)?.kind ?? 'text')), point);
@@ -217,7 +218,7 @@ export function useBoardFiles(options: {
     change(list => [...list, ...named.map(({ file, name }, index): FileUpload => {
       const message = refusedAttachmentName(name) ?? (!file.size ? 'Ce fichier est vide.'
         : file.size > maxFileBytes ? `Ce fichier dépasse la limite de ${byteSize(maxFileBytes)} par fichier.` : undefined);
-      return { id: crypto.randomUUID(), file, name, ...places[index], state: message ? 'refused' : 'waiting', progress: 0, message };
+      return { id: crypto.randomUUID(), file, name, aimed, ...places[index], state: message ? 'refused' : 'waiting', progress: 0, message };
     })]);
     void advanceNext.current();
     return files.length - batch.length;

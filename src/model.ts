@@ -299,13 +299,19 @@ export type InboxNotification = {
 } & (
   | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null; position?: Point }
   | { kind: 'card-assignment'; commentId: null; objectId: string }
+  | { kind: 'board-entered' | 'invitation-used' | 'facilitator'; commentId: null; objectId: null }
 );
 
 export interface ReceivedRequest { id: string; boardId: string; boardName: string; requestedRole: Exclude<Role, 'owner'>; requester: { name: string; email: string }; createdAt: string }
 export interface AcceptedRequest { id: string; boardId: string; boardName: string; role: Role; decidedAt: string }
 export interface AccessNotices { received: ReceivedRequest[]; accepted: AcceptedRequest[] }
 
+/** Demandes à trancher dans un espace que l’on administre : un nombre, sans nom. */
+export interface SpaceRequests { organizationId: string; organizationName: string; count: number }
+
 export interface InboxPage {
+  /** Absent sans demande, ou sans l’option des espaces à rejoindre. */
+  spaceRequests?: SpaceRequests[];
   /** Absent sans demande, au-delà de la première page, ou d’un serveur plus ancien. */
   accessRequests?: AccessNotices;
   notifications: InboxNotification[];
@@ -491,7 +497,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -743,6 +749,8 @@ export type CanvasPlacement = {
   h: number;
   /** L’objet entier doit tenir dans les limites du canevas, pas seulement son origine. */
   contained?: boolean;
+  /** Les post-it qu’il recouvre y entrent : il ne les évite pas. */
+  gathers?: boolean;
   refusal: string;
   create: (origin: Point) => boolean;
 };
@@ -763,6 +771,8 @@ export type CanvasPlacementSurface = {
   takeText: (id: string) => string | undefined;
   /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
   moving: () => ReadonlySet<string>;
+  /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
+  shownArea: () => NonNullable<CameraCommand['bounds']>;
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
@@ -776,6 +786,8 @@ export type CanvasPlacementSurface = {
 export interface CanvasProps {
   /** Cellules ouvertes à la saisie dans un tableau. */
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
+  /** Le serveur garde la cellule visée par une liaison. */
+  connectorCells?: boolean;
   dynamicTables?: { people: readonly string[]; expand?: (id: string) => void; /** Tableau caché par un rideau du plan. */ covered?: (table: BoardObject) => boolean };
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
@@ -846,6 +858,8 @@ export interface CanvasProps {
   world?: ReactNode;
   /** Les calques de `world` en objets simples, pour la mini-carte. */
   worldObjects?: BoardObject[];
+  /** Objets en cours d’enregistrement, pas encore montrés : un ajout sans viser les évite aussi. */
+  arriving?: () => readonly BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */

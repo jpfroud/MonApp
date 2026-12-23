@@ -52,6 +52,7 @@ import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotat
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
 import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
@@ -139,6 +140,7 @@ import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject
 import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
+import { attachmentPoints, connectedCell } from './connector-cells';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
@@ -1873,7 +1875,7 @@ type Interaction =
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; turned?: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
-      targetId?: string; targetSide?: ConnectionSide }
+      targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
   | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
@@ -1897,7 +1899,7 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
-      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; targetId?: string; targetSide?: ConnectionSide; fromPoint?: boolean;
+      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number }; areas?: AreaScene };
 
 type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
@@ -3425,7 +3427,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (action?.kind === 'create' && action.type === 'connector' || action?.kind === 'line-end') {
       const aimed = action.targetId ? objects.get(action.targetId) : undefined;
-      const target = aimed && shownFrame(aimed);
+      const target = aimed && (action.targetCell && connectedCell(aimed, action.targetCell) || shownFrame(aimed));
       if (target) {
         const angle = shapeRotationDegrees(target);
         const box = { ...toScreen(target, camera), width: target.w * camera.zoom, height: target.h * camera.zoom };
@@ -3433,7 +3435,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (angle) rotateContext(context, box.x + box.width / 2, box.y + box.height / 2, angle);
         drawSelection(context, box, false);
         context.restore();
-        drawConnectionPoints(context, target, camera, action.targetSide);
+        if (!action.targetCell) drawConnectionPoints(context, target, camera, action.targetSide);
       }
     }
     if (action?.kind === 'prototype-link') {
@@ -4346,9 +4348,29 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (camera) setCamera(camera, animate ? 'command' : undefined);
   }
 
-  /** Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. */
-  function approachPlaced(target: FrameBounds) {
-    if (viewport.current.zoom >= farZoom) return;
+  /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
+  function shownArea() {
+    const { x, y, width, height } = freeArea();
+    const { zoom } = viewport.current;
+    return { ...toWorld({ x: x + 8, y: y + 8 }, viewport.current), w: (width - 16) / zoom, h: (height - 16) / zoom };
+  }
+
+  /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
+  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
+    const { arriving } = current.current;
+    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
+    return place.x === corner.x && place.y === corner.y ? corner : place;
+  }
+
+  /**
+   * Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. Sans place libre dans la vue, un objet posé sans viser
+   * (`elsewhere`) se trouve plus loin : la vue y va.
+   */
+  function approachPlaced(target: FrameBounds, elsewhere = false) {
+    if (viewport.current.zoom >= farZoom) {
+      if (elsewhere && !current.current.viewLocked && !inside(shownArea(), target)) centerObject(target);
+      return;
+    }
     const camera = centeredView(target, readableZoom);
     if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
   }
@@ -6105,7 +6127,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     createStickyOnCanvas({ x: note.x + note.w / 2, y: note.y + note.h / 2 }, note);
   }
 
-  /** Des clics répétés dans un panneau empilent les objets en cascade au lieu de les superposer. */
+  /** Des notes ajoutées à la même cellule s’y décalent en cascade au lieu de se superposer. */
   function cascade(corner: Vector, step: number) {
     const taken = orderedObjects.current;
     let next = corner;
@@ -6121,15 +6143,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     // La vue revient peut-être encore de la note précédente : la suivante se pose au centre de la vue d’arrivée.
-    const before = cameraTarget('command');
+    let before = cameraTarget('command');
     if (cameraMotion.current) setCamera(before);
+    const seen = shownArea();
     // Un téléphone n’ouvre son clavier que si le champ prend le curseur pendant le geste.
     flushSync(() => placePaletteSticky(choice, undefined, true, true));
     const note = (editing.current as Edit | null)?.object;
+    // Plus de place dans la vue : après la saisie, on reste près de la note au lieu de revenir là où elle ne se voit pas.
+    if (note && !inside(seen, note)) before = cameraTarget('command');
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6142,9 +6167,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? (contained ? canvasBounds : activeBoardBounds());
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
+    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, { zones: contained, gathers });
+    if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
       if (commit) onInteractionError?.(refusal);
       return;
     }
@@ -6157,7 +6182,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h });
+      approachPlaced({ ...corner, w, h }, corner !== aligned);
     } else initialViewEstablished.current = viewed;
   }
 
@@ -6175,9 +6200,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? activeBoardBounds();
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
+    const corner = position ? aligned : beside(aligned, size, spacing, limit);
+    if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
       if (commit) onInteractionError?.('Déposez le texte à l’intérieur du canevas.');
       return;
     }
@@ -6187,7 +6212,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
       if (onPlaceText(corner, choice)) {
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: size.w, h: size.h });
+        approachPlaced({ ...corner, w: size.w, h: size.h }, corner !== aligned);
       }
       return;
     }
@@ -6234,8 +6259,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const area = gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position || area ? aligned : cascade(aligned, spacing || 24);
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
+    const corner = position || area ? aligned : beside(aligned, choice, spacing, limit);
+    if (limit && ((position || area) && !canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
       if (commit) onInteractionError?.('Déposez le post-it à l’intérieur du canevas.');
       return;
     }
@@ -6247,7 +6272,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: choice.w, h: choice.h });
+        approachPlaced({ ...corner, w: choice.w, h: choice.h }, corner !== aligned);
       }
       return;
     }
@@ -8256,13 +8281,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return side && { object, side };
   }
 
-  /** L'objet visé, touché directement ou par l'un de ses points de connexion, et le côté retenu. */
-  function connectorTargetAt(point: Vector, sourceId?: string): { object: BoardObject; side?: ConnectionSide } | undefined {
+  /** Cellule à relier sous ce point ; rien si le serveur ne la garderait pas, ou si le tableau montre une autre vue que sa grille. */
+  function linkedCellAt(object: BoardObject | undefined, point: Vector) {
+    return object?.type === 'table' && current.current.connectorCells && !current.current.notePermissions && !lanesOf.current.has(object.id) ? cellAt(object, point) : undefined;
+  }
+
+  /** L'objet visé, touché directement ou par l'un de ses points de connexion, et le côté ou la cellule retenus. */
+  function connectorTargetAt(point: Vector, sourceId?: string): { object: BoardObject; side?: ConnectionSide; cell?: TableCell } | undefined {
     const camera = viewport.current;
     const screen = toScreen(point, camera);
     const snaps = current.current.connectionPoints !== false && !current.current.notePermissions;
     const touched = hitTest(point, true, false, true);
-    if (touched) return touched.id === sourceId ? undefined : { object: touched, side: snaps ? connectionSnapAt(shownFrame(touched), camera, screen) : undefined };
+    if (touched) {
+      if (touched.id === sourceId) return undefined;
+      const side = snaps ? connectionSnapAt(shownFrame(touched), camera, screen) : undefined;
+      return { object: touched, side, cell: side ? undefined : linkedCellAt(touched, point) };
+    }
     if (!snaps) return undefined;
     const reach = connectionPointReach * 2 / camera.zoom;
     for (let index = orderedObjects.current.length - 1; index >= 0; index--) {
@@ -8275,9 +8309,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return undefined;
   }
 
-  function connectorAnchors({ sourceId, sourceSide, targetId, targetSide }: Extract<Interaction, { kind: 'create' }>, line: BoardObject): Partial<BoardObject> {
+  function connectorAnchors({ sourceId, sourceSide, sourceCell, targetId, targetSide, targetCell }: Extract<Interaction, { kind: 'create' }>, line: BoardObject): Partial<BoardObject> {
     if (!sourceId && !targetId) return {};
-    const sides = connectorSidePoints(sourceId ? sourceSide : undefined, targetId ? targetSide : undefined);
+    const sides = attachmentPoints(connectorSidePoints(sourceId ? sourceSide : undefined, targetId ? targetSide : undefined), [sourceId ? sourceCell : undefined, targetId ? targetCell : undefined]);
     return { ...(sourceId && { fromId: sourceId }), ...(targetId && { toId: targetId }), lineAnchors: 'outline',
       ...(line.points && sides.length && { points: [...line.points, ...sides] }) };
   }
@@ -8305,6 +8339,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const target = connectorTargetAt(pointer, edge === 'from' ? object.toId : object.fromId);
     action.targetId = target?.object.id;
     action.targetSide = target?.side;
+    action.targetCell = target?.cell;
     action.end = target ? pointer
       : constrain ? lineEndAtAngle(fixed, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
         : spacing ? snapGridPoint(pointer, spacing) : pointer;
@@ -8758,7 +8793,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           stickyEpoch: current.current.notePermissions?.stickyEpoch }),
         ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
         penEpoch: currentPenEpoch, memberDrop,
-        ...(connector && from && { connector: { epoch: connector.epoch, from } }), sourceId: source?.id,
+        ...(connector && from && { connector: { epoch: connector.epoch, from } }), sourceId: source?.id, sourceCell: linkedCellAt(source, start),
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
       return;
@@ -9274,6 +9309,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const target = connectorTargetAt(point, action.sourceId);
       action.targetId = target?.object.id;
       action.targetSide = target?.side;
+      action.targetCell = target?.cell;
     }
     if (action.kind === 'erase') {
       if (current.current.canEdit && current.current.tool === 'eraser') {
@@ -9862,7 +9898,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const to = target?.object;
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
         if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
-        Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side }, object));
+        Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side, targetCell: target?.cell }, object));
         if (action.memberDrop) {
           if (!suggestionCurrent(action.memberDrop) || from?.id !== action.memberDrop.source.id) return;
           const screen = toScreen(action.end, viewport.current);
@@ -10403,7 +10439,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;

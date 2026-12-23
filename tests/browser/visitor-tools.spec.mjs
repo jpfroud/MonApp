@@ -40,6 +40,19 @@ const pasteExternal = (page, plain, html = '') => page.evaluate(({ plain, html }
   document.activeElement.dispatchEvent(event);
 }, { plain, html });
 
+test('un visiteur qui colle deux textes sans viser les retrouve côte à côte', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest, objects }) => {
+    await guest.getByTestId('board-canvas').focus();
+    for (const [index, text] of ['Première idée', 'Seconde idée'].entries()) {
+      await pasteExternal(guest, text);
+      await expect.poll(async () => (await objects('text')).length).toBe(index + 1);
+      await guest.keyboard.press('Escape');
+    }
+    const [a, b] = await objects('text');
+    expect(a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h).toBe(true);
+  });
+});
+
 test('the sticky panel creates by click, by drag and in a chosen colour, without reading an account palette', async ({ browser }) => {
   const area = { id: newId(), type: 'frame', text: 'Idées', x: 100, y: -300, w: 420, h: 300 };
   await visit(browser, { objects: [area] }, async ({ guest, objects, panel, requests, stage, writes }) => {
@@ -255,12 +268,16 @@ test('mind map, table and area: branches, cells and content stay together', asyn
     await expect.poll(async () => (await objects('frame')).length).toBe(0);
     expect((await objects('sticky'))[0].frameParentId ?? null).toBeNull();
 
+    // Un tableau vide : le suivant se pose au milieu de la vue, où qu’elle soit.
+    await stage.canvas.press('Control+a');
+    await stage.canvas.press('Delete');
+    await expect.poll(async () => (await objects()).length).toBe(0);
     await visitorTool(guest, 'tables').click();
     await button(panel, 'Tableau').click();
     await expect.poll(async () => (await objects('table')).length).toBe(1);
     const [table] = await objects('table');
     const cells = async () => JSON.parse((await objects('table'))[0].text.split('\n').slice(1).join('\n'));
-    await stage.dblclick(table.x + 40, table.y + table.h - 30);
+    await stage.dblclick(40 - table.w / 2, table.h / 2 - 30);
     const cell = guest.getByRole('textbox', { name: 'Cellule A3', exact: true });
     await expect(cell).toBeFocused();
     await guest.keyboard.type('Ana');
@@ -394,6 +411,13 @@ test('images come from a file and stay within the limits; tools closed by the me
 test('content copied from another application asks how to arrive, and a copied object keeps its place and style', async ({ browser }) => {
   const note = { id: newId(), type: 'sticky', text: 'Original', x: -460, y: -300, w: 160, h: 160, color: '#bde9e1' };
   await visit(browser, { objects: [note] }, async ({ guest, objects, stage, writes }) => {
+    // Avant les collages : ils peuvent déplacer la vue, d’où part ce clic.
+    await stage.click(-380, -220);
+    await guest.keyboard.press('Control+d');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(2);
+    expect((await objects('sticky')).find(({ id }) => id !== note.id)).toMatchObject({ text: 'Original', w: 160, h: 160, color: '#bde9e1' });
+    await guest.keyboard.press('Control+z');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(1);
     await stage.click(300, 300);
     await pasteExternal(guest, 'Une idée collée');
     await expect.poll(() => objects('text')).toMatchObject([{ text: 'Une idée collée' }]);
@@ -418,12 +442,6 @@ test('content copied from another application asks how to arrive, and a copied o
     await expect.poll(() => writes.at(-1)?.operations).toHaveLength(3);
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await objects('sticky')).length).toBe(1);
-
-    await guest.keyboard.press('Escape');
-    await stage.click(-380, -220);
-    await guest.keyboard.press('Control+d');
-    await expect.poll(async () => (await objects('sticky')).length).toBe(2);
-    expect((await objects('sticky')).find(({ id }) => id !== note.id)).toMatchObject({ text: 'Original', w: 160, h: 160, color: '#bde9e1' });
   });
 });
 
@@ -505,7 +523,11 @@ for (const locked of [false, true]) test(locked ? 'a locked grid refuses the not
     const added = async () => (await objects()).find(({ id }) => id !== grid.id && id !== inside.id);
     const before = await layout();
     await visitorTool(guest, 'sticky').click();
-    await button(panel, 'Post-it Bleu').click();
+    const source = await button(panel, 'Post-it Bleu').boundingBox();
+    await guest.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await guest.mouse.down();
+    await guest.mouse.move(stage.at(0, 0).x, stage.at(0, 0).y, { steps: 8 });
+    await guest.mouse.up();
     if (locked) {
       const refusal = guest.getByText('Cette zone en grille est verrouillée.', { exact: true });
       await expect(refusal).toBeVisible();

@@ -16,6 +16,7 @@ import AdminOverview, { type Overview } from './AdminOverview';
 import AuditLog from './AuditLog';
 import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
+import SpaceOpening from './SpaceOpening';
 import SpaceColorSettings from './SpaceColorSettings';
 import VisitorOptions from './VisitorOptions';
 import '../workspace-library.css';
@@ -55,6 +56,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
           members.update(items => items.filter(member => !userIds.includes(member.userId)));
           members.refresh();
         }}/>
+      {organization.administrators && <SpaceOpening path={`${path}/openings`} accountId={accountId} open={section === 'membres'} admitted={members.refresh}/>}
     </Kept>
     <Kept open={section === 'connexion'}>
       {section === 'connexion' && <DirectoryGroups organizationId={organization.id} accountId={accountId}/>}

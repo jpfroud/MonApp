@@ -12,11 +12,26 @@ const onTable = (table, { x, y, w, h }) => {
   return point.x >= table.x - slack && point.x <= table.x + table.w + slack && point.y >= table.y - slack && point.y <= table.y + table.h + slack;
 };
 
+const lines = new Set(['line', 'arrow', 'connector']);
+/** Vrai si cette liaison, attachée au tableau écrit par le lot, change seulement de cellule : ses bouts et ses côtés restent. */
+export function relinksTo(object, patch, tableId) {
+  if (!lines.has(object.type) || tableId === undefined || object.fromId !== tableId && object.toId !== tableId) return false;
+  const kept = points => JSON.stringify([0, 1, 2, 3].map(index => [points?.[index]?.x ?? 0, points?.[index]?.y ?? 0]));
+  return kept(patch.points) === kept(object.points);
+}
+
 /**
  * Un objet verrouillé garde sa place dans le tableau qui le porte, comme dans une zone : il ne bouge qu’avec lui. Le tableau glisse, et lui du
  * même pas ; ou ses rangs changent, et l’objet reste dessus. Il ne prend que la zone où il tombe alors.
  */
 export function followsTable(object, patch, batch, readObject) {
+  if (Object.hasOwn(patch, 'points')) {
+    const { points, ...place } = patch;
+    // Le tableau écrit est le seul du lot à changer sans dire sa place d’avant.
+    if (![...batch.values()].some(operation => !operation.expectedFrameLayout && relinksTo(object, { points }, operation.objectId))) return false;
+    if (Object.keys(place).every(field => place[field] === (object[field] ?? null))) return true;
+    patch = place;
+  }
   if (Object.keys(patch).some(field => !placeFields.has(field))) return false;
   const after = item => ({ ...item, ...batch.get(item.id)?.patch });
   const next = after(object);
