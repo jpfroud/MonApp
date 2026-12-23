@@ -88,7 +88,7 @@ La suite navigateur complète n’a pas été rejouée ici sur la dernière vers
 
 ## Reste à faire
 
-**À suivre** : sous WebKit, `shortcuts-panel:189` a échoué une fois sur cinq à « Revenir au tableau » (`Alt` + `=` juste après l’ouverture de la recherche). Cause non établie ; ce chemin n’a pas changé ici.
+**À suivre** : sous WebKit, `shortcuts-panel:189` a échoué une fois sur huit à « Revenir au tableau » (`Alt` + `=` juste après l’ouverture de la recherche), et le parcours sur la présentation commune une fois sur sept, à « Quitter la présentation ». Causes non établies.
 
 **Écarts des points 1 à 4**
 
