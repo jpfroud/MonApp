@@ -1,7 +1,9 @@
 # Plan actif et passage de relais
-## 23 décembre 2026, 2 h 30 UTC · Reprise jusqu’à 98 % du quota
+## 23 décembre 2026, 2 h 40 UTC · Quota réinitialisé, sept sessions au travail
 
-**Pause de 1 h 43 à 2 h 31 UTC, à 93 % ; tout était sur GitHub.** Le propriétaire a ensuite écrit : « Continue jusqu’à 98 % ». Repris : 08, 19, 09, 24 et 33. Au repos : 20 (contrôlé par la CI), 11, 28 et l’intégration. « PAUSE » repartira à 97 %. Après la réinitialisation : sept sessions au plus, les plus proches de la fin d’abord, chacune depuis la section « Reprise » de sa fiche.
+**Pause de 1 h 43 à 2 h 31 UTC, à 93 % ; tout était sur GitHub.** Le propriétaire a ensuite écrit : « Continue jusqu’à 98 % ». Le quota est passé de 93 % à 1 % entre 2 h 28 et 2 h 36 UTC ; la prochaine remise à zéro est le dimanche 27 décembre à 22 h UTC. Sept sessions actives : 08, 19, 09, 24, 33, 11 et l’intégration. Au repos : 20 (contrôlé par la CI) et 28 (relais à ouvrir à la première place libre). « PAUSE » repartira à 97 %.
+
+**Prochaine préversion** : premier commit vert sous les trois moteurs avec les lots 08, 09, 19 et 20 finis.
 
 **Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 16 collage (70), 21 icônes (30), 17 audit ; point 1 du 35, export de tout le tableau (4).
 
@@ -21,7 +23,7 @@
 | 33 Zones et grilles | `session_01MM9mMXMeQJLyZozfHgtP1M` | points 1 à 4 | `lot-33.patch` (points 6 et 7), puis 5 et 8 ; à la place d’une session finie |
 | 28 Aide et mini-carte | `session_01MM9mMa6oXBKGdTdhwJkvWp`, relais nécessaire | points 1 à 4 | `lot-28.patch` ; `lot-28-clavier.patch` après le lot 29 ; à la place d’une session finie |
 
-La branche a reçu les lots 11, 33 et la bibliothèque sans suite navigateur complète depuis : première chose à relever.
+Passe 51223295954 sur `00f76c4e`, tous les lots de la nuit réunis : Chromium 1 785 réussis et un échec (`first-steps:489`, confié à l’intégration) ; Firefox et WebKit en cours à 2 h 37 UTC.
 
 **À reprendre plus tard.** 35 : points 2 à 6. 25 : garder la couleur des étiquettes en collant dans un autre tableau. 31 : Ctrl+D sans effet quand une cellule est ouverte. 29 : Alt ne copie ni un groupe ni une image ; Maj+clic sur le fond d’une zone ne l’ajoute pas à la sélection.
 
