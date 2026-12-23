@@ -1077,6 +1077,7 @@ const objectTypes = new Set([
 const shapes = new Set(['rectangle', 'rounded-rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'star',
   'parallelogram', 'trapezoid', 'pentagon', 'chevron', 'octagon', 'block-arrow',
   'bpmn-start', 'bpmn-intermediate', 'bpmn-end', 'bpmn-timer', 'bpmn-task', 'bpmn-user-task', 'bpmn-exclusive', 'bpmn-parallel']);
+export const isShapeKind = value => shapes.has(value);
 const lineTypes = new Set(['line', 'arrow', 'connector']);
 const lineRoutes = new Set(['straight', 'elbow', 'curve']);
 const lineAnchors = new Set(['center', 'outline']);

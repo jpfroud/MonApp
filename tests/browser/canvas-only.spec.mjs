@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -70,4 +70,60 @@ test('a reader can restore the compact controls and open a keyboard search', asy
     await expect(reader.getByRole('menu', { name: 'Vos options de présence', exact: true })).toBeVisible();
     await expect(reader.locator('.presence-card')).toHaveText(/\(vous\)Lecteur$/u);
   } finally { await context.close(); }
+});
+
+test('le mode concentration réduit la barre, range le reste dans « Plus d’outils » et s’annonce à l’entrée et à la sortie', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await registerByApi(page, 'Malo Concentration');
+  const id = await createBoardByApi(page, 'Concentration');
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const bar = page.getByRole('toolbar', { name: 'Outils de tableau' });
+  const names = () => bar.getByRole('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')));
+  const whole = await names();
+  await canvas.press('Shift+F');
+  await expect(page.getByText('Mode concentration. Appuyez sur Échap pour retrouver les barres.')).toBeVisible();
+  await expect.poll(names).toEqual(['Sélection (V)', 'Déplacer la vue (H)', 'Post-it (N)', 'Formes et connecteurs', 'Icônes', 'Dessiner (D)', 'Plus d’outils']);
+  await page.screenshot({ path: test.info().outputPath('concentration.png') });
+  await button(bar, 'Plus d’outils').click();
+  const more = page.getByRole('group', { name: 'Plus d’outils', exact: true });
+  for (const name of ['Texte', 'Images', 'Carte mentale', 'Tableaux et zones', 'Importer']) await expect(more.getByRole('button', { name, exact: true })).toBeVisible();
+  await more.getByRole('button', { name: 'Tableaux et zones' }).click();
+  await expect(page.getByRole('group', { name: 'Tableaux et zones', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await canvas.focus();
+  await canvas.press('Shift+F');
+  await expect(page.getByText('Mode concentration terminé.')).toBeVisible();
+  await expect.poll(names).toEqual(whole);
+  expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects).toEqual([]);
+});
+
+test('le clic droit sur le fond annule, importe et ouvre le verrouillage', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await registerByApi(page, 'Malo Fond');
+  const id = await createBoardByApi(page, 'Clic droit');
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const menu = page.getByRole('menu', { name: 'Actions du tableau', exact: true });
+  const open = () => canvas.click({ button: 'right', position: { x: 600, y: 300 } });
+  const objects = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.length;
+  await open();
+  await expect(await contextCommand(menu, 'Annuler')).toBeDisabled();
+  await (await contextCommand(menu, 'Ajouter une zone')).click();
+  await expect.poll(objects).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await canvas.click({ button: 'right', position: { x: 300, y: 200 } });
+  await page.screenshot({ path: test.info().outputPath('fond.png') });
+  await (await contextCommand(menu, 'Annuler')).click();
+  await expect.poll(objects).toBe(0);
+  await open();
+  await (await contextCommand(menu, 'Fichiers du tableau', 'Importer')).click();
+  await expect(page.getByRole('dialog', { name: /Fichiers/u })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await open();
+  await (await contextCommand(menu, 'Verrouiller des objets…')).click();
+  await expect(page.getByRole('dialog', { name: 'Verrouiller des objets', exact: true })).toBeVisible();
 });

@@ -1,7 +1,7 @@
 import { focusPanel as focusPanelContent } from '../board-shell/focus-panel';
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Plus, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -22,7 +22,7 @@ import MultiSelectBar from '../board-shell/MultiSelectBar';
 import { touchHint } from '../board-shell/touch-hint';
 import { pickPhoto } from '../images/pick-photo';
 import { useTapSelection } from '../board-shell/use-tap-selection';
-import NavigationBar from '../board-shell/NavigationBar';
+import NavigationBar, { focusModeEnd, focusModeStart } from '../board-shell/NavigationBar';
 import PasteOptions from '../board-shell/PasteOptions';
 import PresenceBar, { type PresencePerson } from '../board-shell/PresenceBar';
 import type { LastChoices } from '../board-shell/quick-place';
@@ -355,11 +355,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const boardActions = (point: Point): BoardContextAction[] => [
     ...choosingActions(),
     ...(canEdit ? [
-      ...(tools?.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
-      ...(tools?.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
-      ...(tools?.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
+      ...(tools?.sticky || tools?.text || tools?.tables ? [{ group: 'Ajout', label: 'Ajouter du contenu', icon: <Plus size={16}/>, submenu: [
+        ...(tools.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
+        ...(tools.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
+        ...(tools.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
+      ] }] : []),
       { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) },
       ...(tools?.images ? [{ group: 'Copie', label: 'Coller comme image', icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : []),
+      { group: 'Copie', label: 'Annuler', icon: <Undo2 size={16}/>, shortcut: 'Control+Z Meta+Z', disabled: !editing.canUndo, run: () => void editing.undo() },
       ...(touch ? [{ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: !editing.canRedo, run: () => void editing.redo() }] : [])] : []),
     { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
     { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
@@ -528,6 +531,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const react = presence.connected && !paused && contributes ? stage.react : undefined;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
+    say(focusModeEnd);
     focusTrigger.current?.focus({ preventScroll: true });
   };
   const openBarMenu = (id: 'help' | 'visitor' | 'more') => (event: { currentTarget: HTMLButtonElement }) => {
@@ -645,7 +649,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <Celebration reactions={stage.reactions}/>
       {stage.shown && <VisitorPresentation presentation={stage.shown} scene={scene} covered={covered} timer={liveTimer} react={react} reactionError={stage.reactionError}
         moveCamera={moveCamera} dock={setDock} leave={leavePresentation}/>}
-      <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={objects}
+      <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} focused={focused} objects={objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
         arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
@@ -672,7 +676,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             setPanel(null);
             closeContext(false);
             setFocusMode(true);
-            say(`Mode concentration. ${touchScreen ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`);
+            say(focusModeStart(touchScreen));
             focusCanvas();
           } }}/>
       </div>

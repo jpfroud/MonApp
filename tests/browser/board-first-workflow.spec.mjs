@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectBoardFocused, makeBoard, register, registerByApi, share } from './support.mjs';
+import { chooseContextCommand, expectBoardFocused, makeBoard, register, registerByApi, share } from './support.mjs';
 
 for (const width of [390, 1280]) {
   test(`a new user creates and shares a board from the normal interface at ${width}px`, async ({ page, browser, baseURL }) => {
@@ -23,7 +23,7 @@ for (const width of [390, 1280]) {
         return { x: Math.round(bounds.width * x), y: Math.round(bounds.height * y) };
       };
       await canvas.click({ position: await canvasPoint(.26, .34), button: 'right' });
-      await page.getByRole('menuitem', { name: 'Ajouter un post-it', exact: true }).click();
+      await chooseContextCommand(page.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Ajouter un post-it');
       const note = page.getByTestId('canvas-text-editor');
       await expect(note).toBeFocused();
       await page.keyboard.type('Décider ensemble');

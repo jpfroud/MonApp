@@ -23,7 +23,7 @@ import type { VisitorEditing } from './use-visitor-edits';
 export type VisitorPanel = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'import' | 'more';
 
 /** Barre d’outils et panneaux des membres, sans l’animation, les composants réservés aux membres ni les imports qu’ils ouvrent. */
-export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, objects, surface, placement, bar, host, connectionPoints,
+export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, focused, objects, surface, placement, bar, host, connectionPoints,
   chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center, landing, view }: {
   module: typeof import('../Canvas');
   editing: VisitorEditing;
@@ -33,6 +33,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   connector: ConnectorChoice;
   panel: VisitorPanel | null;
   compact: boolean;
+  focused: boolean;
   objects: BoardObject[];
   surface: HTMLElement | null;
   placement: RefObject<CanvasPlacementSurface | null>;
@@ -168,7 +169,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   ];
 
   return <div className="board-tools">
-    <BoardToolbar ref={bar} surface={surface} horizontal={compact} navigation={navigation} tools={creation}
+    <BoardToolbar ref={bar} surface={surface} horizontal={compact} focused={focused} navigation={navigation} tools={creation}
       more={{ expanded: panel === 'more', toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
     <div className="tool-panel-host" ref={host}>
       {photoMenu && compact && <PhotoMenu anchor={photoMenu} pick={pickImage} close={restoreFocus => {

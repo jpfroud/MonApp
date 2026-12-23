@@ -119,7 +119,7 @@ import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { workshopAction } from './workshop.mjs';
 import { hiddenToolsInput, workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
-import { objectConversionInput } from './board-object-conversion.mjs';
+import { objectConversionBatchInput, objectConversionInput } from './board-object-conversion.mjs';
 
 const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const bodyLimit = 32 * 1024;
@@ -1785,10 +1785,17 @@ export function createMonAppServer({
         return json(response, 200, { receipt });
       }
       case 'object-conversion': {
-        if (!itemId || method !== 'POST' || url.search) break;
+        if (method !== 'POST' || url.search) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'object_conversion_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        if (!itemId) {
+          const inputs = objectConversionBatchInput(await readJson(request, false, 1024 * 1024));
+          requirePrincipalSession(request, principal);
+          const results = store.convertBoardObjects(boardId, user.id, inputs, principal);
+          live.publishObjectConversions(boardId, results.filter(({ commit }) => commit));
+          return json(response, results.some(({ commit }) => commit) ? 201 : 200, { receipts: results.map(({ receipt }) => receipt) });
         }
         const objectId = identifier(segment(itemId));
         const input = objectConversionInput(await readJson(request, false, 96 * 1024));

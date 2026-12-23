@@ -35,19 +35,25 @@ function ToolButton({ tool, ...drag }: { tool: BoardTool } & ComponentProps<'but
  * Barre d’outils du tableau : un bloc pour naviguer, un bloc pour créer.
  * Les outils qui ne tiennent pas dans la fenêtre passent dans « Plus d’outils ».
  */
-export default function BoardToolbar({ navigation, tools, more, horizontal, surface, ref }: {
+/** Ce qui reste en mode concentration ; les autres outils passent dans « Plus d’outils ». */
+const focusTools = ['sticky', 'shapes', 'icons', 'draw'];
+
+export default function BoardToolbar({ navigation, tools, more, focused, horizontal, surface, ref }: {
   navigation: BoardTool[];
   tools: BoardTool[];
   /** Absent quand la barre n’a rien d’autre à offrir. */
   more?: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
+  /** Mode concentration. */
+  focused?: boolean;
   horizontal: boolean;
   /** Zone du tableau où l’aperçu d’un glisser se dessine. */
   surface: HTMLElement | null;
   ref: RefObject<HTMLDivElement | null>;
 }) {
   const [room, setRoom] = useState(Infinity);
-  const visible = tools.length > room ? tools.slice(0, Math.max(0, room)) : tools;
-  const hiddenIds = tools.slice(visible.length).map(tool => tool.id).join(' ');
+  const kept = focused && more ? tools.filter(({ id }) => focusTools.includes(id)) : tools;
+  const visible = kept.length > room ? kept.slice(0, Math.max(0, room)) : kept;
+  const hiddenIds = tools.filter(tool => !visible.includes(tool)).map(tool => tool.id).join(' ');
   const onOverflow = more?.onOverflow;
 
   useLayoutEffect(() => {

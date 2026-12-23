@@ -7,9 +7,9 @@ import type { BoardObject, DrawnShape } from '../model';
 import { countKinds, objectKind, objectKindLabels } from '../object-kinds';
 import { offeredShapes, shapeGroups, shapeOptions } from '../shape-options';
 import { usePressAction } from '../use-press-action';
-import { navigateChoiceGrid } from '../board-shell/grid-navigation';
+import { navigateByPlace } from '../board-shell/grid-navigation';
 import ShapeIcon from '../board-shell/ShapeIcon';
-import { BarMenu, BarPanel, ChoiceList, moveInMenu, typePanel, useReadyChoices, useWhenReady, type BarChoice } from './ObjectBar';
+import { BarMenu, BarPanel, ChoiceGrid, typePanel, useReadyChoices, useWhenReady, type BarChoice } from './ObjectBar';
 
 const commandIcons: Partial<Record<Arrangement, LucideIcon>> = {
   'pack-row': Columns3, 'pack-column': Rows3, 'pack-grid': Grid3x3, 'pack-type': Shapes,
@@ -49,15 +49,21 @@ export function ResizeControl({ choices, busy, disabled, description }: { choice
 }
 
 export function TypeControl({ choices, busy }: { choices: readonly BarChoice[]; busy?: boolean }) {
-  return <BarMenu id={typePanel} label="Changer de type" icon={<Shapes size={17} aria-hidden="true"/>} endsText busy={busy} choices={choices}/>;
+  return <BarMenu id={typePanel} label="Changer de type" icon={<Shapes size={17} aria-hidden="true"/>} endsText busy={busy} grid choices={choices}/>;
 }
 
 /** Contour réduit d’un format, pour les listes de types. */
 export const typeIcon = (shape: DrawnShape, w = 1, h = 1) => <ShapeIcon shape={shape} w={w} h={h}/>;
 
-/** Changement de forme sur place ; les autres types suivent la grille. */
+/** Titre commun des post-it et du texte dans la grille des types. */
+export const writtenTypes = 'Post-it et texte';
+
+export const noteIcon = (shape: DrawnShape, w = 1, h = 1) => <span className="shape-switch__note">{typeIcon(shape, w, h)}</span>;
+
+/** Changement de forme sur place ; les autres types précèdent les formes. */
 export function ShapeControl({ shape, figures = false, busy, change, choices }: {
-  shape: DrawnShape;
+  /** `null` : les objets choisis n’ont pas tous la même. */
+  shape: DrawnShape | null;
   /** Bulles, cylindre et nuage. */
   figures?: boolean;
   busy?: boolean;
@@ -69,16 +75,15 @@ export function ShapeControl({ shape, figures = false, busy, change, choices }: 
   const others = useReadyChoices(choices, { busy });
   return <BarPanel id={typePanel} label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
     panelClass="shape-switch">
-    {close => <>
+    {close => <div onKeyDown={navigateByPlace}>
+      {others.length > 0 && <div className="shape-switch__types" role="menu" aria-label="Autres types"><ChoiceGrid choices={others} tabbable done={() => close(true)}/></div>}
       {shapeGroups.map(group => ({ ...group, values: offeredShapes(group.values, figures) })).filter(group => group.values.length).map(group => <div key={group.label} className="shape-switch__group">
         <p>{group.label}</p>
-        <div className="shape-switch__grid" role="group" aria-label={group.label} onKeyDown={navigateChoiceGrid}>
+        <div className="shape-switch__grid" role="group" aria-label={group.label}>
           {group.values.map(value => <button key={value} type="button" className="object-bar__button" aria-label={shapeOptions[value]} title={shapeOptions[value]}
             aria-pressed={value === shape} {...press(() => { close(true); apply(value); })}><ShapeIcon shape={value}/></button>)}
         </div>
       </div>)}
-      {others.length > 0 && <div className="shape-switch__types" role="group" aria-label="Autres types" onKeyDown={moveInMenu}>
-        <ChoiceList choices={others} tabbable done={() => close(true)}/></div>}
-    </>}
+    </div>}
   </BarPanel>;
 }

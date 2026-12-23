@@ -220,12 +220,13 @@
 
 /* Formes */
 .shape-switch { width: 262px; padding: 10px; }
-.shape-switch__group + .shape-switch__group { margin-block-start: 8px; }
+.shape-switch__group + .shape-switch__group, .shape-switch__types + .shape-switch__group { margin-block-start: 8px; }
 .shape-switch__group p { margin: 0 2px 4px; color: #5d6f7d; font-size: 12px; font-weight: 620; }
 .shape-switch__grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .shape-switch__grid .object-bar__button { width: 100%; height: 42px; }
 .shape-switch__grid .shape-icon { width: 28px; height: 28px; }
-.shape-switch__types { margin-block-start: 8px; padding-block-start: 8px; border-block-start: 1px solid #e6ebf0; }
+/* Un post-it se reconnaît à sa couleur : son contour est aussi celui d’un rectangle. */
+.shape-switch__note .shape-icon > * { fill: #fce27d; stroke: #29363f; }
 
 @media (pointer: coarse), (max-width: 839px) {
   .object-bar__button { min-width: 44px; height: 44px; }

@@ -20,7 +20,7 @@ import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
-import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
+import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
@@ -66,7 +66,7 @@ import { emojiImage, emojiWaits } from './emoji/emoji-image';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
 import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
-import NavigationBar from './board-shell/NavigationBar';
+import NavigationBar, { focusModeEnd, focusModeStart } from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
 import SearchPanel from './board-panels/SearchPanel';
@@ -84,7 +84,7 @@ import { shapeSections } from './shape-options';
 import PlannerControls from './object-bar/PlannerControls';
 import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
-import { shapeCreation, shapeFields, shownShape } from './figure-shapes';
+import { shapeCreation, shapeFields, shapeLook, shownShape } from './figure-shapes';
 import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, endPatch, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './object-bar/line-choices';
 import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
@@ -253,8 +253,8 @@ import { hasWorkshopMixedTypes, isWorkshopCopySource, isWorkshopMixedCopySource,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { copyOperationId, copySourceId, type ParticipantToolId } from '../server/participant-tools.mjs';
-import { isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
-  type ConversionObject } from '../server/board-object-conversion.mjs';
+import { isConversionShapeType, isConvertibleBoardObject, isReshapableBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
+  type ConversionLook, type ConversionObject } from '../server/board-object-conversion.mjs';
 import { noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
@@ -2361,8 +2361,8 @@ interface HistoryEntry {
   pictogramSeries?: PictogramSeries;
   imageCrop?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
-  objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
-    previousType: ConversionObject['type']; shapeTargetConversion?: true };
+  objectConversion?: { draftScope: string; shapeTargetConversion?: true;
+    items: { requestId: string; objectId: string; type: ConversionObject['type']; previousType: ConversionObject['type'] }[] };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint; parentArea?: true };
   gridArea?: { draftScope: string; plan: GridAreaPlan | AreaLayoutPlan; noteChange?: GridAreaNoteChange };
   pasteChange?: PasteChangeStep;
@@ -2371,7 +2371,9 @@ interface HistoryEntry {
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
-type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'];
+type ConversionTarget = { id: string; type: ConversionObject['type'] };
+type ConversionDestination = { type: ConversionObject['type']; look?: ConversionLook };
+type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionDestination;
   /** La personne accepte de perdre les réactions du post-it. */
   dropReactions?: boolean };
 /** Refus qui retirent une conversion de l’historique : une étape refusée bloquerait les précédentes. */
@@ -2383,7 +2385,10 @@ const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock
 /** Un changement de niveau passe par plusieurs écritures : `before` et `order` en font une seule étape d’historique. */
 type LockLevelChange = { ids: string[]; order: number; before?: LockMode[]; action?: OpenAction };
 type SelectionLockAttempt = { input: StickyLockBatchInput; order: number; history?: HistoryEntry; direction?: 'undo' | 'redo'; change?: LockLevelChange };
-type ConversionAttempt = { input: BoardObjectConversionInput; order: number; options: ConversionOptions };
+type ConversionAttempt = { inputs: BoardObjectConversionInput[]; order: number; options: ConversionOptions };
+const conversionTargets = ({ items }: NonNullable<HistoryEntry['objectConversion']>) => items.map(({ objectId, type }) => ({ id: objectId, type }));
+const countNoteTags = (inputs: readonly BoardObjectConversionInput[]) =>
+  inputs.reduce((total, { currentObject }) => total + (currentObject.type === 'sticky' ? currentObject.tags?.length ?? 0 : 0), 0);
 type TableIndependentCopyAttempt = {
   command: TableIndependentCopyCommand | TableIndependentCopyGroupCommand;
   objectIds: string[];
@@ -2699,6 +2704,8 @@ interface SyncState {
   objectShapeConversionTargets: boolean;
   objectShapeParagraphs: boolean;
   noteConversionReleases: boolean;
+  /** Changer de type vers toutes les formes, et pour plusieurs objets. */
+  objectConversionLooks: boolean;
   /** Textes jusqu’à 256 : un serveur plus ancien refuse au-delà de 128 sur un nœud et sur un texte à taille d’origine. */
   largeText: boolean;
   frameAppearance: boolean;
@@ -4904,7 +4911,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false, noteConversionReleases: false, largeText: false,
+    objectShapeParagraphs: false, noteConversionReleases: false, objectConversionLooks: false, largeText: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false, drawingChoices: false,
@@ -6117,6 +6124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.objectShapeConversionTargets = false;
       state.objectShapeParagraphs = false;
       state.noteConversionReleases = false;
+      state.objectConversionLooks = false;
       state.shapeRotation = false;
       state.labelRotation = false;
       state.textResize = false;
@@ -6220,7 +6228,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
         mindMapRichFontBatches: '1', stickyRichFontBatches: '1', objectRichFontBatches: '1', connectionStyleBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
-        objectShapeConversionTargets: '1', objectShapeParagraphs: '1', noteConversionReleases: '1',
+        objectShapeConversionTargets: '1', objectShapeParagraphs: '1', noteConversionReleases: '1', objectConversionLooks: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
         outlineCovers: '1',
@@ -6513,6 +6521,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.objectShapeConversionTargets = false;
         state.objectShapeParagraphs = false;
         state.noteConversionReleases = false;
+        state.objectConversionLooks = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
@@ -6897,6 +6906,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.noteConversionReleases = data.noteConversionReleases === true;
+            state.objectConversionLooks = data.objectConversionLooks === true;
             state.largeText = data.largeText === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
@@ -9677,7 +9687,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const leaveCanvasOnly = useCallback(() => {
     restoreCanvasControlsFocus.current = true;
     setCanvasOnly(false);
+    setNotice(focusModeEnd);
   }, []);
+  const toggleCanvasOnly = useCallback(() => {
+    if (canvasOnlyActive) { leaveCanvasOnly(); return; }
+    setMenu(false);
+    setBarMenu(undefined);
+    setToolPanel(null);
+    setBoardContext(null);
+    setCanvasOnly(true);
+    setNotice(focusModeStart(touchScreen));
+    focusBoardSurface();
+  }, [canvasOnlyActive, focusBoardSurface, leaveCanvasOnly]);
   useLayoutEffect(() => {
     if (canvasOnlyActive || !restoreCanvasControlsFocus.current) return;
     restoreCanvasControlsFocus.current = false;
@@ -10865,59 +10886,73 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return sendWorkshopCopy({ order: ++sync.historyOrder, origin: commands.origin, sourceIds, input, redo });
   }, [commands, sendWorkshopCopy, sync]);
 
-  const [reactionLoss, setReactionLoss] = useState<{ note: ConversionObject; destination: ConversionObject['type'] }>();
-  const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], options: ConversionOptions) => {
+  const [reactionLoss, setReactionLoss] = useState<{ targets: ConversionTarget[]; destination: ConversionDestination; tags: number }>();
+  /** Un objet, ou plusieurs qui changent de type ensemble et reviennent en une seule annulation. */
+  const convertObjects = useCallback(async (targets: readonly ConversionTarget[], options: ConversionOptions) => {
     const { direction, history, destination } = options;
     const saved = history?.objectConversion;
     const scope = sync.draftScope;
-    const target = saved?.previousType ?? destination;
-    if (!target) return;
-    const shapeTargetConversion = isConversionShapeType(destination) || Boolean(saved?.shapeTargetConversion);
-    const shapeConversion = isConversionShapeType(expectedType) || isConversionShapeType(target);
-    const shapeParagraphConversion = !shapeTargetConversion && shapeConversion && (target === 'text' || expectedType === 'text');
+    const plan = targets.flatMap(({ id, type }) => {
+      const step = saved?.items.find(item => item.objectId === id);
+      const target = step?.previousType ?? (destination && (destination.look && isConversionShapeType(type) ? type : destination.type));
+      return target ? [{ id, type, target, previousId: step?.requestId }] : [];
+    });
+    if (!plan.length) return;
+    const targetsShapes = isConversionShapeType(destination?.type) || Boolean(saved?.shapeTargetConversion);
+    const shapeConversion = plan.some(({ type, target }) => isConversionShapeType(type) || isConversionShapeType(target));
+    const shapeParagraphConversion = !targetsShapes && plan.some(({ type, target }) => isConversionShapeType(type) && target === 'text'
+      || type === 'text' && isConversionShapeType(target));
     if (!canEdit || !sync.objectTypeConversions || !sync.ready || !sync.writeAllowed || !scope || sync.terminal
       || cursorChatPrivate.current || navigationFrame || presenting || breakoutNavigation.current || logoutPending.current
       || !checkOrganizationProof.current() || socket.current?.readyState !== WebSocket.OPEN || (saved && saved.draftScope !== scope)) {
-      setNotice('Rouvrez le tableau en édition pour changer le type de l’objet.');
+      setNotice(plan.length > 1 ? 'Rouvrez le tableau en édition pour changer le type des objets.' : 'Rouvrez le tableau en édition pour changer le type de l’objet.');
       return;
     }
     if (shapeConversion && (!sync.objectShapeConversions || !sync.richTextLists || !sync.richTextLinks
-      || (shapeTargetConversion && !sync.objectShapeConversionTargets) || (shapeParagraphConversion && !sync.objectShapeParagraphs))) {
+      || (targetsShapes && !sync.objectShapeConversionTargets) || (shapeParagraphConversion && !sync.objectShapeParagraphs))
+      || plan.length > 1 && !sync.objectConversionLooks) {
       setNotice('Rouvrez le tableau avec les outils de formes et le texte enrichi pour convertir cet objet.');
       return;
     }
-    if (direction !== 'undo' && (!workshopCreationAllowed(target) || shapeConversion && !workshopToolAllowed('shapes'))) {
+    if (direction !== 'undo' && (plan.some(({ target }) => !workshopCreationAllowed(target)) || shapeConversion && !workshopToolAllowed('shapes'))) {
       setNotice(workshopToolUnavailable);
       return;
     }
     if (shapeCopyFlight.current || conversionFlight.current) return;
-    if (hasRichTextWork() || sync.pendingByObject.has(objectId)) {
+    if (hasRichTextWork() || plan.some(({ id }) => sync.pendingByObject.has(id))) {
       setNotice('Enregistrez le texte et attendez la synchronisation de l’objet avant de le convertir.');
       return;
     }
-    const currentObject = sync.objects.get(objectId);
     const moveFrom = direction === 'undo' ? setUndoHistory : setRedoHistory;
     let attempt = conversionAttempt.current;
     const resuming = Boolean(attempt);
-    if (attempt && (attempt.input.draftScope !== scope || attempt.input.currentObject.id !== objectId
-      || attempt.input.currentObject.type !== expectedType || attempt.input.target !== target
+    if (attempt && (attempt.inputs[0].draftScope !== scope || attempt.inputs.length !== plan.length
+      || attempt.inputs.some((input, index) => input.currentObject.id !== plan[index].id || input.currentObject.type !== plan[index].type || input.target !== plan[index].target)
+      || attempt.options.destination?.look?.shape !== destination?.look?.shape || attempt.options.destination?.look?.figure !== destination?.look?.figure
       || attempt.options.history !== history || attempt.options.direction !== direction)) {
       setNotice('Confirmez d’abord la dernière conversion.');
       return;
     }
     if (!attempt) {
-      if (!isConvertibleBoardObject(currentObject) || currentObject.type !== expectedType || linkedCopyIds.has(currentObject.id)
-        || (isConversionShapeType(target) && !isShapeConversionSource(currentObject))) {
-        setNotice('L’objet a changé ou ne peut plus être converti.');
-        return;
+      const inputs: BoardObjectConversionInput[] = [];
+      for (const { id, type, target, previousId } of plan) {
+        const currentObject = sync.objects.get(id);
+        const reshaping = sync.objectConversionLooks && target === type;
+        if (!currentObject || !(reshaping ? isReshapableBoardObject(currentObject) : isConvertibleBoardObject(currentObject, sync.objectConversionLooks))
+          || currentObject.type !== type || linkedCopyIds.has(id)
+          || (!reshaping && isConversionShapeType(target) && !isShapeConversionSource(currentObject))) {
+          setNotice(plan.length > 1 ? 'Un des objets a changé ou ne peut plus être converti.' : 'L’objet a changé ou ne peut plus être converti.');
+          return;
+        }
+        inputs.push({ requestId: crypto.randomUUID(), draftScope: scope, observedRevision: sync.revision, currentObject: currentObject as ConversionObject,
+          currentFormat: sync.richTextFormats.get(id) ?? null, target, ...(previousId && { previousId }),
+          ...(sync.objectConversionLooks && { look: !previousId && isConversionShapeType(target) ? destination?.look ?? null : null }),
+          ...(sync.noteConversionReleases && type === 'sticky' && direction !== 'undo'
+            && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) });
       }
-      attempt = { order: ++sync.historyOrder, options, input: { requestId: crypto.randomUUID(), draftScope: scope,
-        observedRevision: sync.revision, currentObject, currentFormat: sync.richTextFormats.get(objectId) ?? null,
-        target, ...(saved && { previousId: saved.requestId }),
-        ...(sync.noteConversionReleases && currentObject.type === 'sticky' && direction !== 'undo'
-          && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) } };
+      attempt = { order: ++sync.historyOrder, options, inputs };
     }
-    const { input, order } = attempt;
+    const { inputs, order } = attempt;
     const flight = new AbortController();
     const connection = socket.current;
     conversionAttempt.current = attempt;
@@ -10928,25 +10963,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       for (let retry = true; ; retry = false) {
         try {
-          const { receipt } = await request<{ receipt: BoardObjectConversionReceipt }>(
-            noteClusterPath + '/object-conversion/' + encodeURIComponent(objectId), 'POST', input,
-            AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]), { 'X-MonApp-Account': user.id });
+          const signal = AbortSignal.any([flight.signal, AbortSignal.timeout(6500)]);
+          const headers = { 'X-MonApp-Account': user.id };
+          const receipts = inputs.length === 1
+            ? [(await request<{ receipt: BoardObjectConversionReceipt }>(noteClusterPath + '/object-conversion/' + encodeURIComponent(inputs[0].currentObject.id),
+              'POST', inputs[0], signal, headers)).receipt]
+            : (await request<{ receipts: BoardObjectConversionReceipt[] }>(noteClusterPath + '/object-conversion', 'POST', { items: inputs }, signal, headers)).receipts;
           if (!current()) return;
-          if (!receipt || receipt.requestId !== input.requestId || receipt.objectId !== objectId || receipt.type !== input.target
-            || !Number.isSafeInteger(receipt.revision) || receipt.revision <= input.observedRevision) {
-            throw new Error('La conversion n’a pas pu être confirmée.');
-          }
+          if (receipts?.length !== inputs.length || inputs.some((input, index) => {
+            const receipt = receipts[index];
+            return !receipt || receipt.requestId !== input.requestId || receipt.objectId !== input.currentObject.id || receipt.type !== input.target
+              || !Number.isSafeInteger(receipt.revision) || receipt.revision <= input.observedRevision;
+          })) throw new Error('La conversion n’a pas pu être confirmée.');
           conversionAttempt.current = undefined;
-          const entry: HistoryEntry = { order, afterRevision: receipt.revision, undo: [], redo: [], atomic: false,
-            objectConversion: { requestId: input.requestId, draftScope: scope, objectId, type: receipt.type,
-              previousType: input.currentObject.type, ...(shapeTargetConversion && { shapeTargetConversion: true }) } };
+          const entry: HistoryEntry = { order, afterRevision: Math.max(...receipts.map(({ revision }) => revision)), undo: [], redo: [], atomic: false,
+            objectConversion: { draftScope: scope, items: inputs.map(({ requestId, currentObject: { id, type }, target }) => ({
+              requestId, objectId: id, type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }) } };
           if (history) moveFrom(entries => entries.filter(item => item !== history));
           if (direction === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
           } else {
             setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
-            const tags = input.currentObject.type === 'sticky' ? input.currentObject.tags?.length ?? 0 : 0;
+            const tags = countNoteTags(inputs);
             if (tags) setNotice(`${tags === 1 ? 'L’étiquette est retirée' : 'Les étiquettes sont retirées'}. Annuler ${tags === 1 ? 'la rend' : 'les rend'}${options.dropReactions ? ', mais pas les réactions' : ''}.`);
           }
           return;
@@ -10962,7 +11001,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             conversionAttempt.current = undefined;
             if (code === 'object_conversion_note_reactions' && !history && destination) {
-              setReactionLoss({ note: input.currentObject, destination });
+              setReactionLoss({ targets: inputs.map(({ currentObject: { id, type } }) => ({ id, type })), destination, tags: countNoteTags(inputs) });
               return;
             }
             // Sans cela, une étape refusée resterait en haut de la pile et bloquerait les précédentes.
@@ -11665,7 +11704,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if ((entry.afterRevision ?? 0) > sync.revision) { setNotice('Attendez la synchronisation de l’objet avant d’annuler.'); return; }
     if (entry.objectConversion) {
-      void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'undo', history: entry });
+      void convertObjects(conversionTargets(entry.objectConversion), { direction: 'undo', history: entry });
       return;
     }
     if (entry.stickyClear) {
@@ -11769,7 +11808,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
+    changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, sendTableCopy,
     resumeScenePlacement, undoScenePlacement, changeAreaReleaseHistory, cutUnavailable, enqueueOperations, members, sync, undoGridNoteCreation, undoHistory]);
 
   const redoStep = useCallback(() => {
@@ -11813,7 +11852,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.connectorStep) { void changeConnectorStepHistory(entry, 'redo'); return; }
     if (entry.objectConversion) {
       if ((entry.afterRevision ?? 0) <= sync.revision) {
-        void convertSelectedObject(entry.objectConversion.objectId, entry.objectConversion.type, { direction: 'redo', history: entry });
+        void convertObjects(conversionTargets(entry.objectConversion), { direction: 'redo', history: entry });
       }
       return;
     }
@@ -11921,7 +11960,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, cutUnavailable, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
-    resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
+    resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertObjects, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, changeAreaReleaseHistory, presenting, privateRoundActive, redoHistory, sync]);
 
   /** Un déplacement simple se défait tout de suite, même hors ligne ; une étape gardée se rejoue sur l’état confirmé. */
@@ -14401,6 +14440,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       if (event.key === '/') { event.preventDefault(); setDialog('commands'); return; }
+      if (event.shiftKey && event.key.toLowerCase() === 'f' && !event.getModifierState('AltGraph')) {
+        if (!canvasOnlyAvailable) return;
+        event.preventDefault();
+        if (!event.repeat) toggleCanvasOnly();
+        return;
+      }
       if (event.key === '0') { event.preventDefault(); command('fit'); return; }
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
       if (event.key === '-') { event.preventDefault(); command('out'); return; }
@@ -18280,7 +18325,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function supportsConversion(object: BoardObject | undefined): object is ConversionObject {
     return canEdit && sync.objectTypeConversions && sync.ready && sync.writeAllowed && !privateRoundActive && !navigationFrame
-      && isConvertibleBoardObject(object) && !linkedCopyIds.has(object.id)
+      && isConvertibleBoardObject(object, sync.objectConversionLooks) && !linkedCopyIds.has(object.id)
       && !(object.frameParentId && isGridArea(sync.objects.get(object.frameParentId)))
       && (!isConversionShapeType(object.type) || (sync.objectShapeConversions && sync.richTextLists && sync.richTextLinks && workshopShapesAllowed));
   }
@@ -18670,7 +18715,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (canEditLinkCard(single)) drawing.push(menuItem('Contenu', 'Modifier le titre', 'edit', () => setLinkCardTitleId(single.id)));
       drawing.push(menuItem('Contenu', 'Copier l’adresse', 'copy', () => void copyLinkAddress(linkCard.href)));
       if (supportsConversion(single) && offered('text') && sync.objectShapeParagraphs) {
-        drawing.push(menuItem('Contenu', 'Convertir en texte', 'text', () => void convertSelectedObject(single.id, single.type as ConversionObject['type'], { destination: 'text' })));
+        drawing.push(menuItem('Contenu', 'Convertir en texte', 'text', () => void convertObjects([{ id: single.id, type: single.type as ConversionObject['type'] }], { destination: { type: 'text' } })));
       }
     }
     if (canFormatObjectText(single) && !linkCard) drawing.push(menuItem('Contenu', 'Modifier le texte', 'edit', () => setRichTextEditRequest({ id: single.id })));
@@ -18776,15 +18821,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ? [menuItem('Ajout', 'Ajouter un commentaire', 'comment', () => addComment({ position: commentPoint(context.point) }))] : [];
     if (!canEdit) actions.push(...comment);
     if (canEdit) {
-      if (offered('sticky')) actions.push(menuItem('Ajout', 'Ajouter un post-it', 'note', () => insertContextSticky(context.point)));
-      if (offered('text') && (!privateRoundActive || privateKeepsObjects)) actions.push(menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
-      actions.push(...comment);
+      const content: BoardContextAction[] = [];
+      if (offered('sticky')) content.push(menuItem('Ajout', 'Ajouter un post-it', 'note', () => insertContextSticky(context.point)));
+      if (offered('text') && (!privateRoundActive || privateKeepsObjects)) content.push(menuItem('Ajout', 'Ajouter un titre', 'text', () => insertCanvasObject(context.point, 'heading')));
       if (offered('tables') && canPlaceNote && !breakoutSession && !sharedPresentation && !presentationOffer) {
-        actions.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));
-        if (gridAreaAvailable) actions.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => addGridArea([], context.point)));
+        content.push(menuItem('Ajout', 'Ajouter une zone', 'frame', () => insertCanvasObject(context.point, 'frame')));
+        if (gridAreaAvailable) content.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => addGridArea([], context.point)));
       }
+      actions.push(...comment, ...menuFolder('Ajout', 'Ajouter du contenu', 'plus', content));
+      if (facilitating && !privateRoundActive) actions.push(menuItem('Ajout', 'Verrouiller des objets…', 'lock', () => openFacilitationTool('lock')));
       actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
       if (offered('images')) actions.push(menuItem('Copie', 'Coller comme image', 'image', () => void pasteBoardContext(context, true)));
+      actions.push({ group: 'Copie', label: 'Annuler', icon: <Undo2 size={16}/>, shortcut: 'Control+Z Meta+Z', disabled: undoBlocked, run: performUndo });
       if (canvasTouchInput) actions.push({ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: redoBlocked, run: performRedo });
     }
     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
@@ -18793,6 +18841,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
         icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
     if (canReplicateContent) actions.push(menuItem('Export', 'Télécharger', 'download', () => openExport(), { shortcut: 'Control+E Meta+E' }));
+    if (canEdit && offered('import') && !privateRoundActive) {
+      const imports = importActions().map(({ label, icon, disabled, run }): BoardContextAction => ({ label, icon, disabled, run }));
+      if (imports.length) actions.push({ group: 'Export', label: 'Importer', icon: <Upload size={16}/>, submenu: imports });
+    }
     actions.push(...unlockAllActions());
     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
@@ -19033,6 +19085,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     level => untouchedRule(`verrou ${level}`));
   const chooseLockLevel = chooseLockLevelNow && requestLockLevel;
   const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
+  const undoBlocked = !(privateRoundActive && privateMode.canUndo) && !canUndo;
   const redoBlocked = !(privateRoundActive && privateMode.canRedo) && !canRedo;
   useLayoutEffect(() => { lockLevelChanging.current = lockLevelBusy; });
   const canToggleLock = Boolean(lockTarget || groupSelection);
@@ -19160,23 +19213,61 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function conversionChoices(object: BoardObject): BarChoice[] {
     if (!supportsConversion(object)) return [];
-    const convert = (label: string, icon: ReactNode, destination: NonNullable<ConversionOptions['destination']>): BarChoice => ({ label, icon, group: 'type', run: () => {
+    const convert = (destination: ConversionDestination) => {
       focusBoardSurface();
-      void convertSelectedObject(object.id, object.type, { destination });
-    } });
+      void convertObjects([object as ConversionTarget], { destination });
+    };
     return [
-      ...(object.type !== 'sticky' && offered('sticky') ? [convert('Post-it', <StickyNote size={18} aria-hidden="true"/>, 'sticky')] : []),
-      ...(offered('text') && (object.type === 'sticky' || isConversionShapeType(object.type) && sync.objectShapeParagraphs)
-        ? [convert('Paragraphe', <Type size={18} aria-hidden="true"/>, 'text')] : []),
-      ...(supportsShapeConversion(object) ? [convert('Rectangle', typeIcon('rectangle', 5, 3), 'rect'), convert('Ellipse', typeIcon('ellipse'), 'ellipse')] : []),
+      ...(object.type !== 'sticky' && offered('sticky') ? [noteType(convert)] : []),
+      ...(object.type === 'text' ? [{ ...paragraphType(() => {}), checked: true }]
+        : offered('text') && (object.type === 'sticky' || sync.objectShapeParagraphs) ? [paragraphType(convert)] : []),
+      ...(supportsShapeConversion(object) ? shapeTypes(convert) : []),
     ];
+  }
+
+  type Convert = (destination: ConversionDestination) => void;
+  const noteType = (convert: Convert): BarChoice => ({ label: 'Post-it', icon: noteIcon('rectangle'), group: writtenTypes, run: () => convert({ type: 'sticky' }) });
+  const paragraphType = (convert: Convert): BarChoice => ({ label: 'Paragraphe', icon: <Type size={22} aria-hidden="true"/>, group: writtenTypes, run: () => convert({ type: 'text' }) });
+  /** Toutes les formes du panneau ; un serveur qui ne les annonce pas n’en connaît que deux. */
+  const shapeTypes = (convert: Convert): BarChoice[] => shapeGroups.flatMap(({ label: group, values }) =>
+    offeredShapes(values, sync.drawingChoices).filter(shape => sync.objectConversionLooks || shape === 'rectangle' || shape === 'ellipse').map(shape => ({
+      label: shapeOptions[shape], group, icon: typeIcon(shape),
+      run: () => convert({ type: shape === 'ellipse' ? 'ellipse' : 'rect', ...(sync.objectConversionLooks && { look: shapeLook(shape) }) }),
+    })));
+
+  /** Type commun d’une sélection de post-it, de textes et de formes, qui en changent tous ensemble. */
+  function groupTypeControl(objects: readonly BoardObject[], formats: readonly BarChoice[] = []) {
+    const busy = groupBusy || selectionFormatPending;
+    const shapes = objects.every(supportsShapeChange);
+    const able = sync.objectConversionLooks && objects.every(object => supportsConversion(object));
+    const drawable = sync.objectConversionLooks && objects.every(object => isConversionShapeType(object.type)
+      ? supportsShapeChange(object) && isReshapableBoardObject(object) : supportsShapeConversion(object));
+    const convert: Convert = destination => {
+      if (selectionContext.current.selectedIds !== selectedIds) return;
+      const targets = objects.filter(object => destination.look ? !isConversionShapeType(object.type) || shapeOf(object) !== (destination.look.figure ?? destination.look.shape)
+        : object.type !== destination.type);
+      focusBoardSurface();
+      if (targets.length) void convertObjects(targets as ConversionTarget[], { destination });
+    };
+    const all = (type: BoardObject['type']) => objects.every(object => object.type === type);
+    const written = [
+      ...(formats.length ? formats : able && offered('sticky') ? [noteType(convert)] : []),
+      ...(all('text') ? [{ ...paragraphType(() => {}), checked: true }] : able && offered('text') ? [paragraphType(convert)] : []),
+    ];
+    if (shapes) {
+      const shape = shapeOf(objects[0]);
+      return <ShapeControl shape={objects.every(object => shapeOf(object) === shape) ? shape : null} figures={sync.drawingChoices} busy={busy} choices={able ? written : []}
+        change={next => formatObjects(object => shapeOf(object) === next ? undefined : shapeFields(next, object))}/>;
+    }
+    const choices = [...written, ...(drawable ? shapeTypes(convert) : [])];
+    return choices.some(({ checked }) => !checked) ? <TypeControl choices={choices} busy={busy}/> : null;
   }
 
   function stickyFormatChoices(notes: readonly BoardObject[], gridManaged: boolean, apply: (patches: StickyAppearancePatch[]) => void): BarChoice[] {
     return ([['square', 'Post-it carré', 1, 1], ['rectangle', 'Post-it rectangulaire', 5, 3], ['round', 'Post-it rond', 1, 1]] as const).map(([format, label, w, h]) => {
       const checked = notes.every(note => stickyFormat(note) === format);
       const patches = notes.map(note => stickyFormat(note) === format ? { shape: note.shape ?? 'rounded-rectangle' } : stickyFormatPatch(note, format));
-      return { label, group: 'format', checked, icon: typeIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
+      return { label, group: writtenTypes, checked, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
         disabled: gridManaged && patches.some(patch => 'w' in patch), run: () => { if (!checked) apply(patches); } };
     });
   }
@@ -19426,7 +19517,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           error={quickNoteTags?.error} open={openSelectionTags} change={changeSelectionTags} changeEverywhere={changeBoardTag}/>}
       </BarGroup>
       {appearanceSelection && <BarGroup>
-        <TypeControl busy={selectionFormatPending} choices={stickyFormatChoices(notes, gridManaged, applyStickySelectionAppearance)}/>
+        {groupTypeControl(notes, stickyFormatChoices(notes, gridManaged, applyStickySelectionAppearance))}
         <ResizeControl busy={selectionFormatPending} disabled={gridManaged} description={gridManaged ? 'La zone en grille gère les dimensions.' : undefined} choices={[
           { label: 'Taille par défaut', run: () => applyStickySelectionAppearance(notes.map(note => stickySize(stickyFormat(note), 'original'))) },
           { label: 'Comme le plus grand', run: () => resizeLike(largest) },
@@ -19473,6 +19564,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return objects.every(object => read(object) === value) ? value : null;
     };
     const written = objects.every(object => object.type === 'sticky' || object.type === 'text' || isShape(object));
+    const types = written && objects.length === groupSelection?.length && groupTypeControl(objects);
     const filled = objects.every(object => object.type === 'sticky' || isShape(object));
     const outlined = objects.every(isShape);
     const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
@@ -19510,6 +19602,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {drawn && <WidthControl label="Épaisseur du trait" busy={groupBusy} value={common(object => object.strokeWidth ?? 2.5)}
           change={strokeWidth => formatObjects(() => ({ strokeWidth }))}/>}
       </BarGroup>
+      {types && <BarGroup>{types}</BarGroup>}
     </>;
   }
 
@@ -19637,7 +19730,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const confirmLock = pendingSelectionLock && pendingSelectionLock.input.draftScope === sync.draftScope && sync.selectionLockBatches
     && canPlaceNote && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? pendingSelectionLock : undefined;
-  const confirmConversion = pendingConversion && pendingConversion.input.draftScope === sync.draftScope
+  const confirmConversion = pendingConversion && pendingConversion.inputs[0].draftScope === sync.draftScope
     && !dialog && !privateRoundActive ? pendingConversion : undefined;
   const confirmCopy = unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope
     && !dialog && canReplicateSelection && !privateRoundActive ? unconfirmedCopy : undefined;
@@ -20248,7 +20341,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     { id: 'import', label: 'Importer', icon: <Upload size={18}/> },
   ];
 
-  function importActions(): PanelAction[] {
+  function importActions(): (PanelAction & { run: () => void })[] {
     const origin = toolPanelTrigger.current;
     const leaving = (run: () => void) => () => {
       setToolPanel(null);
@@ -20735,7 +20828,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           laserActive={temporaryLaser || tool === 'laser'} onLaser={canLaser ? () => setTool(current => current === 'laser' ? 'select' : 'laser') : undefined}/>}
       </div>
       {!presenting && <div className="board-tools">
-        <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
+        <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} focused={canvasOnlyActive} navigation={navigationTools} tools={creationTools}
           more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} placeIcon={offered('icons') && !privateRoundActive ? placeIcon : undefined} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
@@ -20767,16 +20860,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <NavigationBar percent={zoomPercent} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
           setZoom={level => level === 100 ? command('reset') : command({ zoom: level / 100 })}
           minimap={{ shown: showMinimap, toggle: () => setShowMinimap(value => !value) }}
-          focusMode={canvasOnlyAvailable ? { active: canvasOnlyActive, ref: canvasOnlyTrigger, toggle: () => {
-            if (canvasOnlyActive) { leaveCanvasOnly(); return; }
-            setMenu(false);
-            setBarMenu(undefined);
-            setToolPanel(null);
-            setBoardContext(null);
-            setCanvasOnly(true);
-            setNotice(`Mode concentration. ${touchScreen ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`);
-            focusBoardSurface();
-          } } : undefined}/>
+          focusMode={canvasOnlyAvailable ? { active: canvasOnlyActive, ref: canvasOnlyTrigger, toggle: toggleCanvasOnly } : undefined}/>
       </div>}
       <div className={`side-panel-column${presentationBar && desktopOutlineOpen ? ' is-plan' : ''}`} ref={sidePanelColumn}>
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
@@ -21075,8 +21159,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         onClick={() => {
           if (conversionAttempt.current !== confirmConversion) return;
           setNotice('');
-          const { id, type } = confirmConversion.input.currentObject;
-          void convertSelectedObject(id, type, confirmConversion.options);
+          void convertObjects(confirmConversion.inputs.map(({ currentObject: { id, type } }) => ({ id, type })), confirmConversion.options);
         }}>Confirmer la conversion</button>}{' '}
       {confirmCopy && <button type="button" className="button button-secondary" disabled={Boolean(conversionFlight.current)}
         onClick={() => {
@@ -21320,11 +21403,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </button>
       </div>
     </Dialog>}
-    {reactionLoss && canEdit && !accessLost && !loggingOut && <ReactionLossDialog tags={reactionLoss.note.tags?.length ?? 0} close={() => closeToBoard(() => setReactionLoss(undefined))} convert={() => {
-      const { note, destination } = reactionLoss;
+    {reactionLoss && canEdit && !accessLost && !loggingOut && <ReactionLossDialog tags={reactionLoss.tags} notes={reactionLoss.targets.filter(({ type }) => type === 'sticky').length} close={() => closeToBoard(() => setReactionLoss(undefined))} convert={() => {
+      const { targets, destination } = reactionLoss;
       setReactionLoss(undefined);
       focusBoardSurface();
-      void convertSelectedObject(note.id, note.type, { destination, dropReactions: true });
+      void convertObjects(targets, { destination, dropReactions: true });
     }}/>}
     {stickyContentLoss && canEdit && !accessLost && !loggingOut && <StickyContentDialog kind={stickyContentLoss.kind}
       close={() => closeToBoard(() => setStickyContentLoss(undefined))} confirm={() => {
