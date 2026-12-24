@@ -69,7 +69,7 @@ Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après un
 - Suite produit : 3 678 essais, 67 sautés, 17 tombés pendant que d’autres suites tournaient ; leurs 14 fichiers rejoués seuls passent, 147 sur 147.
 - Chromium, Firefox et WebKit, 1440 et 390 px : dernière vue, fenêtre Partager, administration générale, 27 parcours par moteur, puis dernière vue rejouée après la relecture.
 - Chromium : les 174 fichiers qui rechargent un tableau. Trois parcours attendaient l’ancienne vue et ont été adaptés. `board-mermaid-export` (branches d’une carte mentale) dépasse son temps ici, et de la même façon sur la version d’avant ce lot.
-- `canevif.ps1`, avec la vraie image : installation neuve, mise à jour depuis `7d206f3` et `c2e490e`, retour ; échec puis coupure à chaque commande, à la mise à jour et au retour ; les treize blocs du guide ; `https-postgres.sh`.
+- `canevif.ps1`, avec la vraie image : installation neuve, mise à jour depuis `7d206f3` et `c2e490e`, retour ; échec puis coupure à chaque commande, à la mise à jour et au retour (coupé après sa toute dernière commande, un retour est complet : le relancer ramène la nouvelle version) ; les treize blocs du guide ; `https-postgres.sh`.
 - Écrans regardés aux deux largeurs : accueil, fenêtre Partager, administration d’un espace.
 
 ## Décisions prises en autonomie

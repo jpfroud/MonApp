@@ -198,7 +198,9 @@ try {
       const cut = play(['-Retour'], { DEJA: 1, COUPURE: rank });
       const step = readFileSync(join(work, 'journal'), 'utf8').trim().split('\n').at(-1).slice(0, 90);
       const resumed = play(['-Retour'], { DEJA: 1 });
-      check(`retour, coupure ${step} → relancé, version d’avant et tableau identique`, cut.status !== 0 && resumed.status === 0 && await ready(plain) && await read(plain, await signIn(plain, who), board) === before
+      // Coupé après la dernière commande, le retour est complet : la même commande ramène alors la nouvelle version.
+      const [served, name] = rank === last - 1 ? [secure, 'la nouvelle'] : [plain, 'celle d’avant'];
+      check(`retour, coupure ${step} → relancé, ${name} et tableau identique`, cut.status !== 0 && resumed.status === 0 && await ready(served) && await read(served, await signIn(served, who), board) === before
         && containers().length === 3 && inVolume() === 'monapp.sqlite', `${cut.status} ${resumed.text}\n${containers().join('\n')}\n${inVolume()}`);
     }
   } else {
