@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request as send } from 'node:http';
 import { test } from 'node:test';
-import { DatabaseSync } from 'node:sqlite';
 import { createStore } from '../../server/store.mjs';
-import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { oidcOptions } from '../../server/oidc.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
+import { installContractsAt } from '../support/contracts.mjs';
 import { startServer, temporaryDatabase } from './support.mjs';
 
 const origin = 'https://127.0.0.1:4897';
@@ -29,18 +28,16 @@ async function fixture(t, options = {}) {
     redirectUri: origin + login + 'callback', metadataChanges: options.metadata });
   let time = Date.now();
   const database = await temporaryDatabase();
-  if (options.rollingWithRegistry) {
+  if (options.registry) {
     createStore(database.path).close();
-    const db = new DatabaseSync(database.path);
-    try { db.exec(organizationSsoPolicySchema); }
-    finally { db.close(); }
+    installContractsAt(database.path, 'organization-sso');
   }
   const prior = process.env.NODE_ENV;
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   process.env.NODE_ENV = 'test';
   try {
-    app = await startServer(database.path, { secureCookies: true, ...(options.rollingWithRegistry && { rollingAsset: () => undefined }), oidcTest: { env, now: () => time,
+    app = await startServer(database.path, { secureCookies: true, oidcTest: { env, now: () => time,
       fetch: (url, init) => new URL(url).pathname === '/realm/userinfo' && options.info
         ? options.info(init) : provider.fetch(url, init) } });
   } finally {
@@ -219,8 +216,8 @@ test('unverified address collision needs a fresh proof of the same subject and t
   }
 });
 
-test('OIDC accounts retain private palette through a new session on the extended rolling schema', async t => {
-  const { call, ready, complete } = await fixture(t, { rollingWithRegistry: true });
+test('OIDC accounts retain private palette through a new session with the organization registry installed', async t => {
+  const { call, ready, complete } = await fixture(t, { registry: true });
   const user = await complete(await ready());
   assert.equal(user.status, 200);
   const palettePath = '/api/account/color-palette';

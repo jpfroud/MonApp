@@ -9,7 +9,7 @@ const secretName = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0
 const imageRef = /^(?=.{1,512}$)[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$/u;
 const baseKinds = { PersistentVolumeClaim: 'v1', Service: 'v1', Deployment: 'apps/v1', Route: 'route.openshift.io/v1' };
 const baseEnv = {
-  NODE_ENV: 'production', HOST: '0.0.0.0', PORT: '4173', MONAPP_DB: '/var/lib/monapp/monapp.sqlite', MONAPP_SECURE_COOKIES: '1',
+  NODE_ENV: 'production', HOST: '0.0.0.0', PORT: '4173', MONAPP_DB: 'rendre-avec-render-postgres', MONAPP_SECURE_COOKIES: '1',
 };
 
 class InvalidRender extends Error {}
@@ -35,7 +35,7 @@ function validateBase(resources) {
     'Toutes les ressources doivent viser le même projet.');
   const database = byKind.get('PersistentVolumeClaim').spec;
   requireShape(database?.accessModes?.length === 1 && database.accessModes[0] === 'ReadWriteOnce'
-    && database.volumeMode === 'Filesystem', 'Volume SQLite ReadWriteOnce requis.');
+    && database.volumeMode === 'Filesystem', 'Volume de fichiers ReadWriteOnce requis.');
   const service = byKind.get('Service').spec;
   const monappSelector = selector => selector?.['app.kubernetes.io/name'] === 'monapp' && Object.keys(selector).length === 1;
   requireShape(service?.type === 'ClusterIP' && service.clusterIP !== 'None' && monappSelector(service.selector)

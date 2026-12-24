@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { copyBase } from '../support/copies.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 const path = '/api/account/color-palette';
@@ -91,7 +92,7 @@ test('account palette is private to the pinned active account and has bounded, a
   assert.equal((await call(first, owner)).status, 401);
   assert.deepEqual((await call(second, same)).data, cleared);
   const backup = await temporary();
-  await backupMonApp(db.path, backup.path);
+  await copyBase(db.path, backup.path);
   const restored = await launch(backup);
   assert.deepEqual((await call(restored, same)).data, cleared);
   assert.deepEqual((await call(restored, other)).data, viewerPalette);

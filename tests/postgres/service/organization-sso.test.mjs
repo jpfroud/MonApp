@@ -73,7 +73,7 @@ test('propriétaire, version, profil et liaison sont vérifiés avant toute écr
     [{ 'max-auth-age-seconds': 604801 }, {}, 'invalid_arguments'],
     [{ 'expected-version': 3 }, { MONAPP_SECURE_COOKIES: '0' }, 'organization_sso_runtime_config_invalid'],
     [{ 'expected-version': 3 }, { MONAPP_OIDC_ISSUER: `${issuer}-autre` }, 'organization_sso_runtime_owner_unavailable'],
-    [{ 'expected-version': 3 }, { MONAPP_DB: '/tmp/monapp.sqlite' }, 'invalid_arguments'],
+    [{ 'expected-version': 3 }, { MONAPP_DB: '/tmp/monapp.sqlite' }, 'postgres_location_invalid'],
     [{ 'expected-version': 3 }, { MONAPP_DB: f.base.owner }, 'postgres_account_too_powerful'],
     [{}, {}, 'policy_version_conflict'],
   ]) {

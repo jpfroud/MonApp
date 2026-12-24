@@ -9,6 +9,8 @@
 # SLOW_HTTP=250 : chaque réponse de /api aussi, journaux dans .local/logs/browser-250-http. Le parcours n’apprend alors rien avant la page.
 # Les navigateurs refusent certains ports (5060, 5061, 6000…) : une plage qui en contient un est refusée d’emblée, au lieu d’échouer à l’ouverture.
 cd "$(dirname "$0")/../.." || exit 1
+# Tous les serveurs de la passe partagent un PostgreSQL jetable, une base par fichier.
+if [ -z "${CANEVIF_TEST_POSTGRES:-}" ]; then exec tests/postgres/with.sh scripts/agent/browser-suite.sh "$@"; fi
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
 browsers=${BROWSERS:-chromium}
 if [ "$browsers" = all ]; then browsers="chromium firefox webkit"; fi

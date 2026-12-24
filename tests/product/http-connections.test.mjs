@@ -34,7 +34,7 @@ test('an idle connection outlives the OpenShift router, and neither it nor a Web
   await closed;
 });
 
-test('before a handover, answers still succeed but give their connection back', { timeout: 10_000 }, async t => {
+test('a stopping service answers 503 and gives its connection back', { timeout: 10_000 }, async t => {
   const db = await temporaryDatabase();
   const app = createMonAppServer({ dbPath: db.path });
   app.server.listen(0, '127.0.0.1');
@@ -48,13 +48,8 @@ test('before a handover, answers still succeed but give their connection back', 
     return [answer.statusCode, answer.headers.connection, asked.reusedSocket];
   };
   assert.deepEqual(await ask(), [200, 'keep-alive', false]);
-  const parted = app.part();
-  assert.deepEqual(await ask(), [200, 'close', true], 'the idle connection serves once more, then ends');
-  await parted;
   await app.drain();
   assert.deepEqual((await ask()).slice(0, 2), [503, 'close']);
-  app.resume();
-  assert.deepEqual((await ask()).slice(0, 2), [200, 'keep-alive'], 'a cancelled handover keeps connections again');
 });
 
 test('SIGTERM ends the process cleanly while silent and half-sent connections stay open',

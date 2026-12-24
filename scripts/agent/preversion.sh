@@ -49,14 +49,13 @@ sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s~\]\(([
 if grep -nE '@[A-Z]+@' "$out/GUIDE-ESSAI-BASCULE.md"; then echo 'Un repère du guide reste à remplir.'; exit 1; fi
 
 cd "$source"
-cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,render-oidc.mjs,render-rolling.mjs,render-group-calls.mjs,group-call-init.mjs} \
-  server/organization-sso-proof.mjs docs/operations/{rolling,sso-installation,runbook}.md \
+cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,render-oidc.mjs,render-group-calls.mjs,group-call-init.mjs} \
+  server/organization-sso-proof.mjs docs/operations/{sso-installation,runbook}.md \
   specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
 # Un commit d’avant le lot 68 n’a pas l’IA.
 if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs docs/operations/ia-installation.md "$package"; fi
-# Un commit d’avant le lot 44 n’a que SQLite.
-if [ -f openshift/render-postgres.mjs ]; then cp --parents compose.postgres.yaml openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"; fi
+cp --parents openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"
 cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
 cd "$package"
 find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS

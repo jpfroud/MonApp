@@ -81,7 +81,7 @@ async function fixture(t, objects, textFormats = [], classified = false, gridAre
   }
   async function replica(modulePath) {
     const { createMonAppServer } = await import(pathToFileURL(modulePath).href);
-    const server = createMonAppServer({ dbPath: database.path, ...options, rollingAsset: async () => undefined });
+    const server = createMonAppServer({ dbPath: database.path, ...options });
     server.server.listen(0, '127.0.0.1');
     await once(server.server, 'listening');
     const app = { url: 'http://127.0.0.1:' + server.server.address().port, close: server.close };

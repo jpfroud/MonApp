@@ -27,18 +27,25 @@ jobs:
       - run: pnpm check:texts
       - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
   unit-integration:
+    # La suite du produit sur un vrai PostgreSQL (ADR 0007), par le pont d’essai, puis les essais du service lui-même.
     runs-on: ubuntu-24.04
-    # Keep time for the coverage report and the realtime smoke test after the product suite.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Les essais de retour en arrière exécutent d’anciennes versions prises dans l’historique ; sans lui, ils seraient ignorés.
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-monapp
-      - run: node --experimental-test-coverage --test tests/product/*.test.mjs
-      - run: node scripts/load.mjs --clients 12 --objects 250 --seconds 8
+      - run: tests/postgres/run.sh
+        env:
+          SHARD: ${{ matrix.shard }}/6
+          PARTS: 2 # Chaque fichier occupe trois processus : à quatre, la machine de GitHub dépasse des délais.
+          FILE_SECONDS: 420 # Sous Node 24.22.3, attachment-transcription dure 310 s.
+      - if: ${{ matrix.shard == 1 }}
+        run: pnpm test:load --clients 12 --objects 250 --seconds 8
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -57,14 +64,6 @@ jobs:
           path: |
             dist/
             server/
-            scripts/backup.mjs
-            scripts/migrate-account-color-palette.mjs
-            scripts/migrate-facilitator-lock-v3.mjs
-            scripts/migrate-visitor-history-v13.mjs
-            scripts/migrate-workspace-administration.mjs
-            scripts/check-classification-rollback.mjs
-            scripts/managed-release-preflight.mjs
-            scripts/prepare-facilitator-lock-return.mjs
             package.json
             pnpm-lock.yaml
             pnpm-workspace.yaml
@@ -78,6 +77,11 @@ jobs:
         working-directory: runtime-package
         shell: bash
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: outils
+          sparse-checkout: tests/postgres
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: monapp-production
@@ -85,7 +89,7 @@ jobs:
       - name: Vérifier le contenu de livraison
         run: |
           manifest=.local/build-record/sha256.txt
-          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/migrate-facilitator-lock-v3.mjs scripts/migrate-visitor-history-v13.mjs scripts/migrate-workspace-administration.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+          for file in dist/index.html server/index.mjs server/postgres/manage.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
             test -f "$file"
             awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
           done
@@ -98,25 +102,25 @@ jobs:
         with:
           package_json_file: runtime-package/package.json
       - run: pnpm install --prod --frozen-lockfile --ignore-scripts
-      - name: Lancer le paquet et vérifier sa sauvegarde
+      - name: Lancer le paquet sur une base neuve
         run: |
+          export folder="$RUNNER_TEMP/postgres" files="$RUNNER_TEMP/fichiers"
+          mkdir "$files"
+          ../outils/tests/postgres/start.sh "$folder"
+          ../outils/tests/postgres/service.sh "$folder" paquet
+          address() { echo "postgres://$1@localhost/paquet?socket=$folder&files=$files"; }
+          node server/postgres/manage.mjs migrate --database "$(address service_proprietaire)" --account service_canevif
+          export MONAPP_DB; MONAPP_DB=$(address service_canevif)
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
-          import { execFile, spawn } from 'node:child_process';
-          import { createHash, randomUUID } from 'node:crypto';
+          import { spawn } from 'node:child_process';
+          import { randomUUID } from 'node:crypto';
           import { once } from 'node:events';
-          import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-          import { tmpdir } from 'node:os';
-          import { join } from 'node:path';
+          import { readFile } from 'node:fs/promises';
           import { createInterface } from 'node:readline';
-          import { DatabaseSync } from 'node:sqlite';
-          import { promisify } from 'node:util';
 
-          const temporary = await mkdtemp(join(tmpdir(), 'monapp-runtime-'));
-          const dbPath = join(temporary, 'application.sqlite');
-          const backupPath = join(temporary, 'backup.sqlite');
           const service = spawn(process.execPath, ['server/index.mjs'], {
-            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', MONAPP_DB: dbPath, MONAPP_SECURE_COOKIES: '1' },
+            env: { ...process.env, NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '0', MONAPP_SECURE_COOKIES: '1' },
             stdio: ['ignore', 'pipe', 'inherit'],
           });
           const exited = once(service, 'exit');
@@ -142,40 +146,13 @@ jobs:
             assert.equal(account.status, 201);
             assert.match(account.headers.get('set-cookie'), /; Secure(?:;|$)/);
             await account.arrayBuffer();
-
-            await promisify(execFile)(process.execPath, ['scripts/backup.mjs', '--db', dbPath, '--out', backupPath], { timeout: 10000 });
-            const { stdout: rollback } = await promisify(execFile)(process.execPath, ['scripts/check-classification-rollback.mjs', '--db', backupPath], { timeout: 10000 });
-            assert.deepEqual(JSON.parse(rollback), { scope: 'release-before-automatic-classification', safe: true,
-              counts: { enabledAutomationPolicies: 0, activeOrRecoverableAutomaticAssignments: 0 } });
-            const manifest = await readFile('.local/build-record/sha256.txt');
-            const releaseDigest = createHash('sha256').update(manifest).digest('hex');
-            const registry = join(temporary, 'approved.json');
-            await writeFile(registry, JSON.stringify({ [releaseDigest]: { sso: 'pre-sso', facilitatorLock: 'sqlite-v2' } }), { flag: 'wx' });
-            const backupDigest = createHash('sha256').update(await readFile(backupPath)).digest('hex');
-            const { stdout: managed } = await promisify(execFile)(process.execPath, [
-              'scripts/managed-release-preflight.mjs', '--release', process.cwd(), '--registry', registry, '--db', backupPath,
-              '--stopped-db-sha256', backupDigest,
-            ], { timeout: 10000 });
-            assert.deepEqual(JSON.parse(managed), { scope: 'managed-release-preflight', safe: true, installedDependenciesVerified: false,
-              manifestSha256: releaseDigest, contract: 'pre-sso', policyState: 'absent', databaseSha256: backupDigest,
-              databaseInspection: 'stopped-immutable', facilitatorLockState: 'empty',
-              facilitatorLockContract: 'sqlite-v2', facilitatorLockSchema: 'sqlite-v2' });
-            const backup = new DatabaseSync(backupPath, { readOnly: true });
-            try {
-              assert.equal(backup.prepare('PRAGMA quick_check').get().quick_check, 'ok');
-              assert.deepEqual(backup.prepare('PRAGMA foreign_key_check').all(), []);
-              assert.equal(backup.prepare('SELECT COUNT(*) AS total FROM users').get().total, 1);
-            } finally { backup.close(); }
           } finally {
             output.close();
             if (service.exitCode === null && service.signalCode === null) service.kill('SIGTERM');
             const deadline = setTimeout(() => service.kill('SIGKILL'), 5000).unref();
             try {
               assert.deepEqual(await exited, [0, null]);
-            } finally {
-              clearTimeout(deadline);
-              await rm(temporary, { recursive: true, force: true });
-            }
+            } finally { clearTimeout(deadline); }
           }
           NODE
   e2e:

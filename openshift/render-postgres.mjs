@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { postgresLocation } from '../server/postgres/location.mjs';
 import { destination } from './render-ai.mjs';
 
-// Tout dernier rendu de la chaîne, après celui de l’IA : Canevif quitte SQLite pour PostgreSQL. Par défaut la base vit dans son propre pod et
+// Tout dernier rendu de la chaîne, après celui de l’IA, et le seul obligatoire : le modèle attend ici l’adresse de sa base PostgreSQL. Par défaut la base vit dans son propre pod et
 // son propre volume, joignable par Canevif seul ; avec --host, c’est une base que l’organisation fournit déjà. Guide : docs/operations/postgresql.md.
 const image = 'quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457';
 const name = 'monapp-postgres';
@@ -32,8 +32,7 @@ export function renderPostgres(resources, { secretName, storageClass, dataSize =
   const app = pod.containers?.find(container => container.name === 'monapp');
   const setting = app?.env?.find(entry => entry.name === 'MONAPP_DB');
   requireShape(setting && Array.isArray(pod.volumes), 'Le conteneur monapp du modèle est requis.');
-  requireShape(setting.value?.startsWith('/'), 'PostgreSQL est déjà rendu dans ce manifeste.');
-  requireShape(!app.env.some(entry => entry.name === 'MONAPP_ROLLING'), 'Le mode roulant partage un fichier SQLite entre deux processus : il ne s’applique pas à PostgreSQL.');
+  requireShape(setting.value === 'rendre-avec-render-postgres', 'PostgreSQL est déjà rendu dans ce manifeste.');
   requireShape(typeof secretName === 'string' && dnsName.test(secretName), 'Indiquez --secret-name : le Secret qui contient owner-password et service-password.');
   requireShape(!pod.volumes.some(volume => volume.secret?.secretName === secretName), 'Un Secret distinct de ceux du SSO, des appels et de l’IA est requis.');
   requireShape(account.test(serviceUser) && account.test(ownerUser) && account.test(database) && serviceUser !== ownerUser, 'Noms de base et de comptes invalides, ou les deux comptes sont le même.');

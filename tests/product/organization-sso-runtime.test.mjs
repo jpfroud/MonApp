@@ -144,7 +144,6 @@ test('explicit organization SSO startup requires an active provisioned registry,
   t.after(close);
   const start = () => productionStart(path, { [runtimeFlag]: '1' });
   assert.throws(start, code('active_registry_required'));
-  assert.equal(existsSync(path), false);
   const { owner, other, organization } = seeded(path, 'https://autre-idp.recette.example.test');
   function failUnchanged(expected) {
     const original = fileHash(path);

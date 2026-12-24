@@ -1,12 +1,12 @@
 /** Pose un contrat facultatif du schéma sur une base d’essai ; `node server/postgres/manage.mjs migrate --contract` le fait sur une vraie base. */
 import { openDatabase, runTransaction } from '../../server/database.mjs';
-import { plan, step } from '../../server/postgres/frozen.mjs';
+import { contracts, plan, step } from '../../server/postgres/frozen.mjs';
 
 /** Rend vrai si quelque chose manquait. Les contrats dont dépendent `names` suivent ; ceux que la base porte restent tels quels. */
 export function installContracts(db, ...names) {
   const present = db.prepare('SELECT 1 FROM sqlite_schema WHERE name = ? AND sql = ?');
   // Chaque contrat finit par un objet qui n’appartient qu’à lui.
-  const missing = plan(names).slice(1).map(step).filter(({ statements }) => {
+  const missing = plan(names).filter(name => contracts.includes(name)).map(step).filter(({ statements }) => {
     const [, name] = /^CREATE (?:UNIQUE )?\w+ (\w+)/u.exec(statements.at(-1));
     return !present.get(name, statements.at(-1));
   });

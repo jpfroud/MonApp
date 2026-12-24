@@ -33,7 +33,7 @@ async function fixture(t) {
   });
   app = await startServer(database.path, { staticDir: null, secureCookies: false });
   async function openReplica() {
-    replica = await startServer(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined });
+    replica = await startServer(database.path, { staticDir: null, secureCookies: false });
   }
 
   async function call(actor, path, { method = 'GET', body, frames, rich, relations, tag, status = 200, code, manual = false, pin = true, onReplica = false } = {}) {

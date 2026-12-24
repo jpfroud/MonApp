@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pour compose.postgres.yaml seulement : fabrique une fois les mots de passe et le certificat, et ne donne à chaque conteneur que les siens.
+# Pour compose.yaml seulement : fabrique une fois les mots de passe et le certificat, et ne donne à chaque conteneur que les siens.
 # Sur OpenShift, les mots de passe viennent d’un Secret et le certificat du cluster.
 set -euo pipefail
 umask 027

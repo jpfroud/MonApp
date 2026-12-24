@@ -88,7 +88,7 @@ async function fixture(t, { classified = false, seeded = objects } = {}) {
       return { revision, objects };
     },
     async openReplica(factory = startServer) {
-      const replica = await factory(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined });
+      const replica = await factory(database.path, { staticDir: null, secureCookies: false });
       replicas.push(replica);
       return replica;
     },

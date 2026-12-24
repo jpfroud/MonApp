@@ -1,15 +1,14 @@
 /**
- * Fige le schéma PostgreSQL dans server/postgres/schema/, à partir de celui que le serveur donne à une base SQLite neuve.
+ * Fige le schéma PostgreSQL dans server/postgres/schema/, à partir de celui que déclare le serveur (declareSchema, store.mjs).
  *   node scripts/postgres-schema.mjs            compare, et sort en erreur s’il manque une étape
  *   node scripts/postgres-schema.mjs --write    réécrit les fichiers, tant qu’aucune base PostgreSQL n’est en service
  * Une fois une base en service, ces fichiers ne changent plus : écrire une étape de plus et l’ajouter à frozen.mjs.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applicationAdministrationSchema } from '../server/application-administration-schema.mjs';
-import { openDatabase } from '../server/database.mjs';
+import { openScratchDatabase } from '../server/database.mjs';
 import { facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { facilitatorLockClaimSchema } from '../server/facilitator-locks.mjs';
 import { objectHoldGuard } from '../server/object-holds.mjs';
@@ -23,7 +22,7 @@ import { heldContentGuard } from '../server/private-held-content.mjs';
 import { spaceOpeningsSchema } from '../server/space-openings-schema.mjs';
 import { stickyReactionCompensationSchema } from '../server/sticky-reaction-compensation-schema.mjs';
 import { stickyReactionCounterSchema } from '../server/sticky-reaction-counter-schema.mjs';
-import { createStore } from '../server/store.mjs';
+import { declareSchema } from '../server/store.mjs';
 import { visitorNoteHistoryV13Schema } from '../server/visitor-note-history.mjs';
 import { workspaceAdministrationSchema } from '../server/workspace-administration-schema.mjs';
 
@@ -55,33 +54,29 @@ const catalogOf = db => db.prepare("SELECT name, type, sql FROM sqlite_schema WH
 const ordered = rows => ['table', 'index', 'view', 'trigger'].flatMap(type => rows.filter(row => row.type === type).map(row => row.sql));
 
 export function frozenFiles() {
-  const directory = mkdtempSync(join(tmpdir(), 'canevif-schema-'));
+  const db = openScratchDatabase();
   try {
-    const path = join(directory, 'neuve.sqlite');
     // Le classement du quiz fait partie du socle : ses tables ne servent que si l’option est active.
-    createStore(path, {}, {}, undefined, { audienceQuizRankingEnabled: true }).close();
-    const db = openDatabase(path);
-    try {
-      const files = new Map();
-      const temporary = [heldContentGuard, objectHoldGuard].flatMap(statementsOf).map(({ sql }) => ({ name: /EXISTS (\w+)/u.exec(sql)[1], sql }));
-      const base = catalogOf(db);
-      files.set('0001-socle.sql', `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${readFileSync(new URL('../server/postgres/compatibility.sql', import.meta.url), 'utf8')}${service}\n${text(scriptOf(db, schemaOf(db), temporary))}`);
-      files.set('0001-socle.sqlite.json', `${JSON.stringify({ statements: ordered(base), temporary }, null, 1)}\n`);
-      for (const [name, sql] of Object.entries(contracts)) {
-        const before = new Map(catalogOf(db).map(row => [row.name, row.sql]));
-        db.exec(sql);
-        const after = catalogOf(db);
-        const changed = after.filter(row => before.has(row.name) && before.get(row.name) !== row.sql);
-        if (changed.some(row => row.type !== 'trigger') || after.length < before.size) throw new Error(`${name} : seul un déclencheur peut être remplacé`);
-        const skipped = new Set([...before.keys()].filter(item => !changed.some(row => row.name === item)));
-        const schema = schemaOf(db);
-        const drops = changed.map(row => `DROP TRIGGER ${row.name}`);
-        files.set(`${name}.sql`, `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...scriptOf(db, schema, [], skipped)])}`);
-        files.set(`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`);
-      }
-      return files;
-    } finally { db.close(); }
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+    declareSchema(db);
+    const files = new Map();
+    const temporary = [heldContentGuard, objectHoldGuard].flatMap(statementsOf).map(({ sql }) => ({ name: /EXISTS (\w+)/u.exec(sql)[1], sql }));
+    const base = catalogOf(db);
+    files.set('0001-socle.sql', `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${readFileSync(new URL('../server/postgres/compatibility.sql', import.meta.url), 'utf8')}${service}\n${text(scriptOf(db, schemaOf(db), temporary))}`);
+    files.set('0001-socle.sqlite.json', `${JSON.stringify({ statements: ordered(base), temporary }, null, 1)}\n`);
+    for (const [name, sql] of Object.entries(contracts)) {
+      const before = new Map(catalogOf(db).map(row => [row.name, row.sql]));
+      db.exec(sql);
+      const after = catalogOf(db);
+      const changed = after.filter(row => before.has(row.name) && before.get(row.name) !== row.sql);
+      if (changed.some(row => row.type !== 'trigger') || after.length < before.size) throw new Error(`${name} : seul un déclencheur peut être remplacé`);
+      const skipped = new Set([...before.keys()].filter(item => !changed.some(row => row.name === item)));
+      const schema = schemaOf(db);
+      const drops = changed.map(row => `DROP TRIGGER ${row.name}`);
+      files.set(`${name}.sql`, `-- Produit par scripts/postgres-schema.mjs ; ne pas modifier à la main.\n${text([...drops.flatMap(drop => translate(drop, { schema }).statements), ...scriptOf(db, schema, [], skipped)])}`);
+      files.set(`${name}.sqlite.json`, `${JSON.stringify({ statements: [...drops, ...ordered(after.filter(row => !skipped.has(row.name)))] }, null, 1)}\n`);
+    }
+    return files;
+  } finally { db.close(); }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

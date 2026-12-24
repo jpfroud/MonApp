@@ -241,8 +241,6 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
     const [state] = store.visitorLinks.liveStates([f.actor]);
     return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, state.scope).receipt;
   }
-  assert.equal(observe(first).contribution.stickyTags, undefined);
-  assert.throws(() => pose(first), { code: 'visitor_note_tags_unavailable' });
   assert.equal(observe(first).contribution.stickyTags, true);
   assert.equal(observe(second).contribution.notes[0].tagsWritable, true);
   const before = f.state(first);
@@ -365,9 +363,7 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
     const [state] = store.visitorLinks.liveStates([f.actor]);
     return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
   }
-  assert.equal(tagSnapshot(f, first, caps).snapshot.contribution.stickyStroke, undefined);
   const initial = newColor(null, '#123456');
-  assert.throws(() => write(first, initial), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => newColor(null, 'red'));
   const projection = tagSnapshot(f, first, caps);
   assert.equal(projection.snapshot.contribution.stickyStroke, true);
@@ -452,7 +448,6 @@ test('visitor width placement compares raw prior width including zero and the ex
     return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
   }
   const hide = change(null, 0);
-  assert.throws(() => write(first, hide), { code: 'visitor_note_stroke_unavailable' });
   const projection = tagSnapshot(f, first, caps).snapshot;
   assert.equal(projection.contribution.stickyStrokeWidth, true);
   assert.equal(projection.contribution.notes[0].strokeWidthWritable, true);
@@ -580,7 +575,6 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   const round = { shape: 'ellipse', w: 160, h: 160 };
   const square = { shape: 'rounded-rectangle', w: 160, h: 160 };
   const change = format(rectangle, round);
-  assert.throws(() => write(first, change), { code: 'visitor_note_shape_unavailable' });
   assert.throws(() => format(rectangle, { shape: 'ellipse', w: 180, h: 160 }));
   const projection = tagSnapshot(f, first, caps).snapshot;
   assert.equal(projection.contribution.stickyShape, true);

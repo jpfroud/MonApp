@@ -1,21 +1,105 @@
+# Canevif et sa base PostgreSQL, chacune dans son conteneur et son volume : docker compose up --build
+# Les mots de passe et le certificat sont fabriqués au premier démarrage, dans des volumes. Voir docs/operations/postgresql.md.
+# L’ancien volume d’une installation SQLite n’est ni lu ni effacé.
+x-postgres: &postgres
+  image: quay.io/sclorg/postgresql-16-c9s@sha256:25837922bc9dd86c3d77214079a6c9aaffea63443ad9a649f1bf2151c740d457
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
+  postgres-cles:
+    <<: *postgres
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["bash", "/cles.sh"]
+    tmpfs: [/tmp]
+    volumes:
+      - ./openshift/postgres/cles.sh:/cles.sh:ro
+      - postgres-cles:/cles/base
+      - sauvegardes:/cles/sauvegardes
+      - schema-cles:/cles/schema
+      - monapp-cles:/cles/service
+
+  postgres:
+    <<: *postgres
+    user: "26:0"
+    # L’image exige un mot de passe d’administration : un tirage oublié aussitôt, puisque ce compte n’entre que de l’intérieur.
+    command: ["bash", "-c", "POSTGRESQL_ADMIN_PASSWORD=$$(openssl rand -hex 32) exec run-postgresql"]
+    stop_signal: SIGINT # Arrêt immédiat et propre ; SIGTERM attendrait le départ de Canevif.
+    stop_grace_period: 60s
+    restart: unless-stopped
+    depends_on:
+      postgres-cles: { condition: service_completed_successfully }
+    networks: [base]
+    shm_size: 256m
+    tmpfs:
+      - /tmp
+      - /run/postgresql:uid=26,gid=0,mode=0770
+      - /var/lib/pgsql:uid=26,gid=0,mode=0770
+    volumes:
+      - postgres-data:/var/lib/pgsql/data
+      - postgres-cles:/run/canevif-postgres:ro
+      - ./openshift/postgres/canevif.conf:/opt/app-root/src/postgresql-cfg/canevif.conf:ro
+      - ./openshift/postgres/canevif.hba:/opt/app-root/src/postgresql-cfg/canevif.hba:ro
+      - ./openshift/postgres/comptes.sh:/opt/app-root/src/postgresql-start/canevif.sh:ro
+      - ./openshift/postgres/sauvegarder.sh:/outils/sauvegarder.sh:ro
+      - ./openshift/postgres/restaurer.sh:/outils/restaurer.sh:ro
+      - sauvegardes:/sauvegardes
+    healthcheck:
+      # Pendant sa préparation, l’image n’écoute que sur sa prise locale : l’adresse prouve que le service est ouvert.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "canevif", "-d", "canevif"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      retries: 12
+
+  schema:
+    image: "${CANEVIF_IMAGE:-canevif-schema}"
+    build: { context: ., target: production }
+    command: ["node", "server/postgres/manage.mjs", "migrate"]
+    environment:
+      MONAPP_POSTGRES_OWNER: postgres://canevif_proprietaire@postgres:5432/canevif?passwordFile=/run/canevif/owner-password&ca=/run/canevif/ca.crt
+      MONAPP_POSTGRES_ACCOUNT: canevif
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [base]
+    volumes:
+      - schema-cles:/run/canevif:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   monapp:
-    build:
-      context: .
-      target: production
+    build: { context: ., target: production }
+    restart: unless-stopped # Il s’arrête de lui-même s’il n’est plus le seul à servir la base.
     environment:
       MONAPP_SECURE_COOKIES: "0"
+      MONAPP_DB: postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=/var/lib/monapp
+      MONAPP_BOARD_DESKS: "${MONAPP_BOARD_DESKS:-}"
+    depends_on:
+      schema: { condition: service_completed_successfully }
+    networks: [default, base]
     ports:
       - "127.0.0.1:4173:4173"
     volumes:
       - monapp-data:/var/lib/monapp
-    tmpfs:
-      - /tmp
+      - monapp-cles:/run/canevif:ro
+    tmpfs: [/tmp]
     read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  # Sans sortie vers l’extérieur : PostgreSQL n’est joignable que par Canevif.
+  base: { internal: true }
 
 volumes:
+  # Ce que l’application garde hors de la base, comme la clé des liens visiteurs.
   monapp-data:
+  postgres-data:
+  sauvegardes:
+  postgres-cles:
+  schema-cles:
+  monapp-cles:

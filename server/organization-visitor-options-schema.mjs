@@ -1,5 +1,5 @@
 // Contrat facultatif des réglages de visiteurs d’un espace : absent par défaut, installé seulement par
-// scripts/migrate-workspace-administration.mjs, après l’administration avancée. Aucune table existante n’est modifiée.
+// server/postgres/manage.mjs migrate --contract visitor-options, après l’administration avancée. Aucune table existante n’est modifiée.
 // Une image qui l’ignore ferme les liens émis avec ces réglages : leur empreinte en porte la révision.
 export const visitorOptionsContract = 'sqlite-organization-visitor-options-v1';
 const table = 'organization_visitor_options';

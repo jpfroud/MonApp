@@ -18,8 +18,8 @@ const labelKey = 'com.monapp.qa.run';
 const label = labelKey + '=' + token;
 const publicOrigin = new URL('https://monapp.example.test');
 const dataPath = '/var/lib/monapp';
-const dbPath = dataPath + '/monapp.sqlite';
-const backupFile = 'smoke-backup.sqlite';
+/** La base et ses clés viennent de compose.yaml, lancé sous le nom de cette recette ; Canevif, lui, démarre d’ici sous plusieurs comptes. */
+const databaseAddress = 'postgres://canevif@postgres:5432/canevif?passwordFile=/run/canevif/service-password&ca=/run/canevif/ca.crt&files=' + dataPath;
 const tmpfs = '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777';
 const users = [12001, 12002, 12003];
 const resources = [];
@@ -72,6 +72,10 @@ async function inspect(kind, name, options) {
   return result === null ? null : JSON.parse(result);
 }
 
+async function compose(...args) {
+  return docker(['compose', '--project-name', namespace, '--file', 'compose.yaml', ...args], { timeout: 180_000, cleanup: args[0] === 'down' });
+}
+
 async function cleanupResources() {
   const failures = [];
   for (const { kind, name } of resources.toReversed()) {
@@ -86,6 +90,7 @@ async function cleanupResources() {
       await docker([kind, 'rm', ...flags, target], options);
     } catch (error) { failures.push(error); }
   }
+  await compose('down', '--volumes', '--timeout', '10').catch(error => failures.push(error));
   if (failures.length) throw new AggregateError(failures, 'Nettoyage incomplet des ressources de recette ' + namespace);
 }
 
@@ -170,12 +175,12 @@ async function runtimeProbe() {
   }));
 }
 
-async function start(imageId, data, suffix, uid, { rolling = false } = {}) {
+async function start(imageId, data, networks, suffix, uid) {
   const name = own('container', suffix);
   const id = await docker(['container', 'run', '--detach', ...sandbox(name, uid),
     '--publish', '127.0.0.1::4173', '--mount', mount(data, dataPath),
-    '--env', 'MONAPP_PUBLIC_ORIGIN=' + publicOrigin.origin,
-    ...(rolling ? ['--env', 'MONAPP_ROLLING=1'] : []), imageId], { timeout: 60_000 });
+    '--mount', mount(namespace + '_monapp-cles', '/run/canevif', true), ...networks.flatMap(name => ['--network', name]),
+    '--env', 'MONAPP_DB=' + databaseAddress, '--env', 'MONAPP_PUBLIC_ORIGIN=' + publicOrigin.origin, imageId], { timeout: 60_000 });
   assert.match(id, /^[a-f0-9]{64}$/u, 'Identifiant de conteneur inattendu.');
   const info = await inspect('container', id);
   assert.equal(info.Config.Labels?.[labelKey], token);
@@ -246,42 +251,13 @@ async function checkBoard(service, path, cookie, revision, objectId, text) {
   assert.equal(board.objects[0].text, text);
 }
 
+/** Dans le conteneur : chaque fichier livré porte l’empreinte relevée à la construction. */
 async function checkImageRecord() {
   const { createHash } = await import('node:crypto');
-  const { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { checkManagedRelease } = await import('./scripts/managed-release-preflight.mjs');
-  const releasePath = process.cwd();
-  const manifest = readFileSync(join(releasePath, '.local', 'build-record', 'sha256.txt'));
-  const digest = createHash('sha256').update(manifest).digest('hex');
-  const databasePath = process.argv[1];
-  const stoppedDatabaseSha256 = createHash('sha256').update(readFileSync(databasePath)).digest('hex');
-  const temporary = mkdtempSync(join(tmpdir(), 'monapp-smoke-registry-'));
-  const registryPath = join(temporary, 'approved.json');
-  try {
-    writeFileSync(registryPath, JSON.stringify({ [digest]: { sso: 'pre-sso', facilitatorLock: 'sqlite-v2' } }), { flag: 'wx' });
-    console.log(JSON.stringify(checkManagedRelease({ releasePath, registryPath, databasePath, stoppedDatabaseSha256 })));
-  } finally {
-    unlinkSync(registryPath);
-    rmdirSync(temporary);
-  }
-}
-
-// Copy a verified single-file archive between the two owned volumes without host bind mounts.
-async function restoreArchive() {
-  const assert = (await import('node:assert/strict')).default;
-  const { copyFileSync, chmodSync, constants } = await import('node:fs');
-  const { DatabaseSync } = await import('node:sqlite');
-  const [source, destination] = process.argv.slice(1);
-  const db = new DatabaseSync(source, { readOnly: true });
-  try {
-    assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-  } finally { db.close(); }
-  process.umask(0o007);
-  copyFileSync(source, destination, constants.COPYFILE_EXCL);
-  chmodSync(destination, 0o660);
+  const { readFileSync } = await import('node:fs');
+  const lines = readFileSync('.local/build-record/sha256.txt', 'utf8').trim().split('\n');
+  const wrong = lines.filter(line => createHash('sha256').update(readFileSync(line.slice(66))).digest('hex') !== line.slice(0, 64));
+  console.log(JSON.stringify({ files: lines.length, wrong: wrong.length }));
 }
 
 let failure;
@@ -291,8 +267,14 @@ try {
   const imageInfo = await docker(['image', 'inspect', '--format', '{{.Id}} {{.Os}}', image]);
   const [imageId] = imageInfo.split(' ');
   assert.match(imageInfo, /^sha256:[a-f0-9]{64} linux$/u, 'Une image Docker Linux locale est requise.');
+  dockerEnvironment = { ...dockerEnvironment, CANEVIF_IMAGE: image };
+  await compose('up', '--detach', '--wait', '--no-build', 'postgres');
+  await compose('run', '--rm', '--no-deps', '-T', 'schema');
+  const front = own('network', 'front');
+  await docker(['network', 'create', '--label', label, front]);
   const original = await volume('data');
-  const first = await start(imageId, original, 'first', users[0]);
+  const networks = [front, namespace + '_base'];
+  const first = await start(imageId, original, networks, 'first', users[0]);
   const invalidHost = await http(first.port, '/api/health', { host: 'blocked.example.test' });
   const invalidOrigin = await http(first.port, '/api/health', { origin: 'https://blocked.example.test' });
   assert.equal(invalidHost.status, 403);
@@ -318,70 +300,31 @@ try {
   await edit(first, boardPath, cookie, { id: randomUUID(), kind: 'create',
     object: { id: objectId, type: 'sticky', x: 10, y: 20, w: 150, h: 100, text: firstText } }, 1);
   await checkBoard(first, boardPath, cookie, 1, objectId, firstText);
-  const archive = dataPath + '/' + backupFile;
-  await docker(['container', 'exec', first.id, 'node', 'scripts/backup.mjs', '--db', dbPath, '--out', archive]);
-  const preflight = JSON.parse(await docker(['container', 'exec', first.id, 'node', '--input-type=module', '-e',
-    'await (' + checkImageRecord.toString() + ')()', archive]));
-  assert.equal(preflight.safe, true, 'Le manifeste de l’image et la sauvegarde doivent passer le contrôle de retour.');
-  assert.ok(['absent', 'disabled'].includes(preflight.policyState));
-  assert.equal(preflight.databaseInspection, 'stopped-immutable');
-  assert.equal(preflight.facilitatorLockState, 'empty');
-  assert.equal(preflight.facilitatorLockSchema, 'sqlite-v2');
-  assert.equal(preflight.facilitatorLockContract, 'sqlite-v2');
+  const record = JSON.parse(await docker(['container', 'exec', first.id, 'node', '--input-type=module', '-e', 'await (' + checkImageRecord.toString() + ')()']));
+  assert.ok(record.files > 300 && record.wrong === 0, 'Chaque fichier de l’image doit porter l’empreinte de sa construction.');
   await stop(first);
 
-  const second = await start(imageId, original, 'second', users[1]);
+  const second = await start(imageId, original, networks, 'second', users[1]);
   await checkBoard(second, boardPath, cookie, 1, objectId, firstText);
-  const originalText = 'Note dans le volume d’origine après redémarrage';
+  const originalText = 'Note après redémarrage';
   await edit(second, boardPath, cookie, { id: randomUUID(), kind: 'update', objectId, patch: { text: originalText } }, 2);
-  const restoredVolume = await volume('restored');
-  const copier = own('container', 'restore-copy');
-  await docker(['container', 'run', ...sandbox(copier, users[1]), '--network=none',
-    '--mount', mount(original, '/source', true), '--mount', mount(restoredVolume, dataPath),
-    '--entrypoint', 'node', imageId, '--input-type=module', '-e',
-    'await (' + restoreArchive.toString() + ')()', '/source/' + backupFile, dbPath], { timeout: 60_000 });
-  const restored = await start(imageId, restoredVolume, 'restored-app', users[2]);
-  await checkBoard(restored, boardPath, cookie, 1, objectId, firstText);
-  const restoredText = 'Note dans la base restaurée';
-  await edit(restored, boardPath, cookie, { id: randomUUID(), kind: 'update', objectId, patch: { text: restoredText } }, 2);
-  await checkBoard(restored, boardPath, cookie, 2, objectId, restoredText);
-  await checkBoard(second, boardPath, cookie, 2, objectId, originalText);
-  await stop(restored);
-
-  const permissions = await docker(['container', 'exec', second.id, 'node', '--input-type=module', '-e',
-    "import { statSync } from 'node:fs'; console.log(JSON.stringify(process.argv.slice(1).map(path => statSync(path).mode & 0o777)));",
-    dbPath, dbPath + '-wal', dbPath + '-shm']);
-  assert.deepEqual(JSON.parse(permissions), [0o660, 0o660, 0o660]);
   assert.equal((await inspect('container', second.id)).Config.Labels?.[labelKey], token);
   await docker(['container', 'kill', '--signal=KILL', second.id]);
   const stopped = (await inspect('container', second.id)).State;
   assert.equal(stopped.ExitCode, 137);
   assert.equal(stopped.OOMKilled, false);
 
-  const recovered = await start(imageId, original, 'recovered', users[2]);
+  const recovered = await start(imageId, original, networks, 'recovered', users[2]);
   await checkBoard(recovered, boardPath, cookie, 2, objectId, originalText);
-  const recoveredText = 'Note après reprise du journal';
+  const recoveredText = 'Note après une coupure brutale';
   await edit(recovered, boardPath, cookie, { id: randomUUID(), kind: 'update',
     objectId, patch: { text: recoveredText } }, 3);
   await checkBoard(recovered, boardPath, cookie, 3, objectId, recoveredText);
   await stop(recovered);
 
-  const firstRolling = await start(imageId, original, 'rolling-source', users[2], { rolling: true });
-  assert.equal((await http(firstRolling.port, '/api/ready')).status, 200);
-  const secondRolling = await start(imageId, original, 'rolling-target', users[2], { rolling: true });
-  const finalText = 'Note après bascule entre deux conteneurs';
-  await checkBoard(firstRolling, boardPath, cookie, 3, objectId, recoveredText);
-  await edit(firstRolling, boardPath, cookie, { id: randomUUID(), kind: 'update',
-    objectId, patch: { text: finalText } }, 4);
-  await checkBoard(secondRolling, boardPath, cookie, 4, objectId, finalText);
-  await stop(firstRolling);
-  await checkBoard(secondRolling, boardPath, cookie, 4, objectId, finalText);
-  await stop(secondRolling);
-
   verdict = { imageId, linux: true, users, gid: 0, readOnlyRoot: true, capabilitiesDropped: true, tmpfs: true,
     canonicalOrigin: publicOrigin.origin, ingressTransport: 'loopback behind HTTPS termination', secureCookie: true,
-    httpAndWebSocket: true, reusedVolume: true, restoredBackup: true, rollbackManifest: true, isolatedState: true,
-    recoveredAfterForcedStop: true, rollingSharedVolume: true };
+    httpAndWebSocket: true, reusedVolume: true, buildRecord: true, recoveredAfterForcedStop: true };
 } catch (error) { failure = error; }
 
 try { await cleanupResources(); }

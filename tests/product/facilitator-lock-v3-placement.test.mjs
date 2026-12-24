@@ -15,15 +15,14 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
 import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 
-const attestation = { legacyDrained: true, rollbackReady: true };
 const capability = ['facilitatorLockV3Placement', '1'];
 const rectangle = fields => ({ id: randomUUID(), type: 'rect', text: 'Consigne', x: 0, y: 0, w: 200, h: 120, ...fields });
 
 async function fixture(t) {
   const database = await temporaryDatabase();
   createStore(database.path).close();
-  const app = await startServer(database.path, { staticDir: null });
-  const resources = [app];
+  let app = await startServer(database.path, { staticDir: null });
+  const resources = [{ close: () => app.close() }];
   const sockets = [];
   t.after(async () => {
     try { await Promise.all(sockets.map(socket => socket.close())); }
@@ -54,7 +53,13 @@ async function fixture(t) {
     await socket.open;
     return { socket, snapshot: await socket.next(message => message.type === 'snapshot') };
   }
-  const activate = () => installContractsAt(database.path, 'facilitator-lock-v3');
+  /** Le contrat s’installe Canevif arrêté ; il sert au démarrage suivant. */
+  async function activate() {
+    await app.close();
+    const installed = installContractsAt(database.path, 'facilitator-lock-v3');
+    app = await startServer(database.path, { staticDir: null });
+    return installed;
+  }
   const statePath = target => `/object-lock/${target.id}?v3=1`;
   const scopeHeaders = live => ({ 'X-MonApp-Draft-Scope': live.snapshot.draftScope });
   const read = (actor, live, target, url) => call(actor, statePath(target), 'GET', undefined, scopeHeaders(live), url);
@@ -65,7 +70,7 @@ async function fixture(t) {
     live.socket.send({ type: 'op', draftScope: live.snapshot.draftScope, op });
     return live.socket.next(message => message.op?.id === op.id || message.opId === op.id);
   };
-  return { database, app, resources, owner, editor, viewer, outsider, shape, second, ordinary, outside, hidden, nested, note, boardId,
+  return { database, get app() { return app; }, resources, owner, editor, viewer, outsider, shape, second, ordinary, outside, hidden, nested, note, boardId,
     call, connect, activate, statePath, read, command, patch, scopeHeaders };
 }
 
@@ -76,7 +81,7 @@ test('V3 individual placement is negotiated only after migration, preserves perm
   assert.equal(before.snapshot.facilitatorLockV3Placement, undefined);
   assert.equal((await read(owner, before, shape)).status, 404);
   assert.equal((await call(owner, statePath(shape), 'PUT', command(before, 0))).status, 404);
-  assert.deepEqual(await activate(), { migrated: true });
+  assert.equal(await activate(), true);
   const live = await connect(owner);
   const peer = await connect(editor);
   assert.equal(live.snapshot.facilitatorLockV3Placement, true);

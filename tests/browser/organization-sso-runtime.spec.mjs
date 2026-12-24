@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
-import { prepareOrganizationSsoSnapshot } from '../../scripts/prepare-organization-sso.mjs';
+import { installContractsAt } from '../support/contracts.mjs';
+import { prepareOrganizationSsoDatabase } from '../../scripts/prepare-organization-sso.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { connectBoard, request, temporaryDatabase } from '../product/support.mjs';
 import { createOidcTestProvider } from '../support/oidc-provider.mjs';
@@ -64,7 +65,6 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
   const database = await temporaryDatabase();
-  const protectedDatabase = join(dirname(database.path), 'protected.sqlite');
   const contexts = [];
   let provider;
   let app;
@@ -134,12 +134,13 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
     await app.close();
     app = undefined;
 
-    const prepared = await prepareOrganizationSsoSnapshot({
-      source: database.path, output: protectedDatabase, organizationId: organization.id, ownerId: owner.id,
+    installContractsAt(database.path, 'organization-sso');
+    const prepared = prepareOrganizationSsoDatabase({
+      database: database.path, apply: true, organizationId: organization.id, ownerId: owner.id,
       expectedVersion: 0, maxAuthAgeSeconds: 300,
     }, settings);
-    expect(prepared).toMatchObject({ prepared: true, policyVersion: 1, startupPolicyChecksPassed: true, workspaceRemoved: true });
-    app = startMonApp(protectedDatabase, { ...settings, MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
+    expect(prepared).toMatchObject({ prepared: true, policyVersion: 1, startupPolicyChecksPassed: true });
+    app = startMonApp(database.path, { ...settings, MONAPP_ORGANIZATION_SSO_RUNTIME: '1' });
 
     const browserContext = await newContext();
     const login = await browserContext.request.post('/api/auth/login', { data: credentials, headers: { Origin: origin } });
@@ -315,7 +316,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
       expect(await deniedAnswer.json()).toMatchObject({ code: 'organization_sso_required' });
       expect(await deniedUpgrade(endpoint, origin, `${renewed.name}=${renewed.value}`)).toBe(403);
 
-      const sql = new DatabaseSync(protectedDatabase, { readOnly: true });
+      const sql = new DatabaseSync(database.path, { readOnly: true });
       try {
         const rows = sql.prepare('SELECT version, value FROM board_activity_responses WHERE board_id = ? AND activity_id = ?')
           .all(board.id, activityId).map(({ version, value }) => ({ version, value }));

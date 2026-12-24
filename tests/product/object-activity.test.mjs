@@ -56,7 +56,7 @@ async function fixture(t) {
   }
   return { db, id, owner, editor, viewer, outsider, path, call, open, edit,
     read: (actor, objectId, revision, page = '') => call(actor, `${path}/object-history/${objectId}?observedRevision=${revision}${page}`),
-    stop, restart: async () => { app = await startService(db.path); }, drain: () => app.drain(), resume: () => app.resume(), url: () => app.url };
+    stop, restart: async () => { app = await startService(db.path); }, drain: () => app.drain(), url: () => app.url };
 }
 
 test('object history is negotiated, reader scoped, anonymous when required and limited to the current object incarnation', async t => {
@@ -241,7 +241,8 @@ test('live presentation and breakout restrictions end on the service drain, whil
     }).once('error', reject);
   });
   assert.equal(await freshRead(), 503);
-  f.resume();
+  await f.stop();
+  await f.restart();
   // The host connection was ended by drain, so the presentation has ended too.
   assert.equal(await freshRead(), 200);
   const oldWorkshop = f.path + '/private-workshop';

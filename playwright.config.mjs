@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 
+// Le serveur reçoit un chemin : par le pont de tests/postgres/with.sh, il désigne une base neuve du PostgreSQL jetable.
+if (!process.env.CANEVIF_TEST_POSTGRES) throw new Error('Les parcours demandent PostgreSQL : pnpm test:e2e, ou tests/postgres/with.sh playwright test');
 const port = Number(process.env.MONAPP_TEST_PORT ?? 4174);
 const baseURL = `http://127.0.0.1:${port}`;
 

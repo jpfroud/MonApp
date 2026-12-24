@@ -45,7 +45,7 @@
     },
     {
       "name": "STORAGE_CLASS",
-      "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec SQLite WAL et le fsGroup du projet.",
+      "description": "Classe de stockage bloc qui fournit un système de fichiers POSIX compatible avec le fsGroup du projet.",
       "required": true
     },
     {
@@ -55,7 +55,7 @@
     },
     {
       "name": "DATA_SIZE",
-      "description": "Capacité du volume de données.",
+      "description": "Capacité du volume des fichiers de l’application. La base a le sien (render-postgres.mjs --data-size).",
       "value": "10Gi",
       "required": true
     }
@@ -169,7 +169,7 @@
                   },
                   {
                     "name": "MONAPP_DB",
-                    "value": "/var/lib/monapp/monapp.sqlite"
+                    "value": "rendre-avec-render-postgres"
                   },
                   {
                     "name": "MONAPP_SECURE_COOKIES",

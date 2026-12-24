@@ -6,7 +6,6 @@ import template from '../../openshift/monapp-template.json' with { type: 'json' 
 import { renderAi } from '../../openshift/render-ai.mjs';
 import { renderGroupCalls } from '../../openshift/render-group-calls.mjs';
 import { renderOidc } from '../../openshift/render-oidc.mjs';
-import { renderRolling } from '../../openshift/render-rolling.mjs';
 
 const cli = fileURLToPath(new URL('../../openshift/render-ai.mjs', import.meta.url));
 const ai = { baseUrl: 'https://llm.example.test/v1', model: 'mistral-small' };
@@ -21,8 +20,8 @@ function base() {
   return { apiVersion: 'v1', kind: 'List', metadata: {}, items: objects };
 }
 
-test('le rendu ajoute le réglage, le Secret et l’autorité au seul conteneur Canevif, après le SSO et le mode roulant', () => {
-  const input = renderRolling(renderOidc(base(), oidc), { phase: 'bootstrap', node: 'worker-1.example.test' });
+test('le rendu ajoute le réglage, le Secret et l’autorité au seul conteneur Canevif, après le SSO', () => {
+  const input = renderOidc(base(), oidc);
   const original = structuredClone(input);
   const result = renderAi(input, { ...ai, secretName: 'canevif-ai', headers: true, authorityConfigMap: 'autorite', contextTokens: '16384' });
   assert.deepEqual(input, original);

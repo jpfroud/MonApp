@@ -14,7 +14,7 @@ for (const name of ['private-heavy-reveal', 'comment-object-threads', 'comment-w
   test(`${name} : a transaction played twice changes nothing twice`, { timeout: 60_000 }, async () => {
     const { NODE_TEST_CONTEXT: _, ...env } = process.env;
     const child = spawn(process.execPath, ['--no-warnings', '--test', '--test-reporter=tap', here(`./${name}.test.mjs`)], {
-      env: { ...env, CANEVIF_ROUND_TRIPS: 'replay', NODE_OPTIONS: `--import=${new URL('./database-calls.mjs', import.meta.url)}` },
+      env: { ...env, CANEVIF_ROUND_TRIPS: 'replay' },
     });
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });

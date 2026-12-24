@@ -56,6 +56,8 @@ function tell(operation, input) { line.port.postMessage({ operation, ...input, s
 line = openLine(); // Sans await de premier niveau : V8 tombe si un fil annexe est arrêté pendant qu’il charge un tel module.
 /** CANEVIF_ONE_BY_ONE=1 rend le pont d’avant : une instruction par aller-retour, pour comparer. */
 const grouping = !process.env.CANEVIF_ONE_BY_ONE;
+/** CANEVIF_ROUND_TRIPS=replay refuse chaque transaction groupée au moment d’enregistrer : tout travail qui écrit se joue deux fois. */
+const replaying = process.env.CANEVIF_ROUND_TRIPS === 'replay';
 
 /** Ce qu’un schéma donne à la traduction ; partagé par toutes les bases qui ont reçu les mêmes instructions. */
 const states = new Map();
@@ -220,7 +222,11 @@ export class DatabaseSync extends PostgresDatabase {
 
   // Ce que le service laisse à une base d’essai.
   _grouping() { return grouping; }
-  _call(operation, input, statement) { return call(operation, input, statement); }
+  _call(operation, input, statement) {
+    if (!replaying || operation !== 'run' || input.steps.at(-1).text !== 'COMMIT') return call(operation, input, statement);
+    call(operation, { ...input, steps: input.steps.with(-1, { text: 'ROLLBACK' }) }, statement);
+    throw Object.assign(translated({ code: '40001', message: 'Conflit simulé' }, statement), { rank: -1 }); // Un refus qui ne vient pas de COMMIT : seul celui-là se rejoue.
+  }
   _tell(operation, input) { tell(operation, input); }
   /**
    * Un essai ouvre souvent sa propre connexion, qui n’attend rien. Après un refus, le serveur envoie son ROLLBACK sans en attendre la réponse :

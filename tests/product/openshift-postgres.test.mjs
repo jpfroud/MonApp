@@ -7,7 +7,6 @@ import template from '../../openshift/monapp-template.json' with { type: 'json' 
 import { renderAi } from '../../openshift/render-ai.mjs';
 import { renderOidc } from '../../openshift/render-oidc.mjs';
 import { renderPostgres } from '../../openshift/render-postgres.mjs';
-import { renderRolling } from '../../openshift/render-rolling.mjs';
 import { postgresLocation } from '../../server/postgres/location.mjs';
 
 const own = { secretName: 'canevif-base', storageClass: 'bloc-local' };
@@ -48,7 +47,7 @@ test('PostgreSQL vit dans son propre pod, joignable par Canevif seul, et chaque 
   const { spec } = find(result, 'StatefulSet', 'monapp-postgres');
   const [postgres] = spec.template.spec.containers;
   assert.match(postgres.image, /@sha256:[a-f0-9]{64}$/u);
-  assert.ok(postgres.image === /image: (\S+)/u.exec(readFileSync(new URL('../../compose.postgres.yaml', import.meta.url), 'utf8'))[1], 'Compose et OpenShift éprouvent la même image.');
+  assert.ok(postgres.image === /image: (\S+)/u.exec(readFileSync(new URL('../../compose.yaml', import.meta.url), 'utf8'))[1], 'Compose et OpenShift éprouvent la même image.');
   assert.deepEqual([spec.replicas, spec.template.spec.securityContext.runAsUser, postgres.securityContext.readOnlyRootFilesystem], [1, undefined, true]);
   assert.equal(postgres.resources.requests.memory, postgres.resources.limits.memory);
   assert.ok(postgres.startupProbe && postgres.readinessProbe && postgres.livenessProbe && postgres.lifecycle.preStop);
@@ -79,7 +78,6 @@ test('un rendu qui ne pourrait pas servir est refusé', () => {
   for (const [wrong, message] of [[{ storageClass: undefined }, /storage-class/u], [{ secretName: undefined }, /secret-name/u], [{ postgresImage: 'quay.io/sclorg/postgresql-16-c9s:latest' }, /empreinte/u],
     [{ dataSize: '20' }, /20Gi/u], [{ database: 'autre' }, /--host/u]]) assert.throws(() => renderPostgres(base(), { ...own, ...wrong }), message);
   assert.throws(() => renderPostgres(renderPostgres(base(), own), own), /déjà/u);
-  assert.throws(() => renderPostgres(renderRolling(base(), { phase: 'bootstrap', node: 'worker-1.example.test' }), own), /roulant/u);
   const run = args => spawnSync(process.execPath, [fileURLToPath(new URL('../../openshift/render-postgres.mjs', import.meta.url)), ...args], { input: JSON.stringify(base()), encoding: 'utf8' });
   const rendered = run(['--secret-name', 'canevif-base', '--storage-class', 'bloc-local', '--data-size', '50Gi']);
   assert.equal(rendered.status, 0, rendered.stderr);

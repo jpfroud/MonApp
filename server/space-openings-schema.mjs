@@ -1,5 +1,5 @@
 // Contrat facultatif des espaces à rejoindre et des avis choisis : absent par défaut, installé seulement par
-// scripts/migrate-workspace-administration.mjs, après les réglages des visiteurs. Aucune table existante n’est modifiée.
+// server/postgres/manage.mjs migrate --contract space-openings, après les réglages des visiteurs. Aucune table existante n’est modifiée.
 // Une image qui l’ignore ne montre aucun espace, n’y fait entrer personne et envoie tous les avis de commentaires.
 export const spaceOpeningsContract = 'sqlite-space-openings-v1';
 

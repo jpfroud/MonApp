@@ -25,14 +25,14 @@ async function fixture(t, initialFactory) {
   });
   const env = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
     MONAPP_OIDC_ISSUER: undefined, MONAPP_OIDC_CLIENT_ID: undefined, MONAPP_OIDC_CLIENT_SECRET: undefined };
-  function start(factory, rolling = false) {
+  function start(factory) {
     const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
     try {
       for (const [key, value] of Object.entries(env)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
-      const options = { staticDir: null, secureCookies: true, ...(rolling && { rollingAsset: async () => undefined }) };
+      const options = { staticDir: null, secureCookies: true };
       if (!factory) return startServer(database.path, options);
       const instance = factory({ dbPath: database.path, authRateLimit: false, ...options });
       instance.server.listen(0, '127.0.0.1');
@@ -47,12 +47,12 @@ async function fixture(t, initialFactory) {
     }
   }
   app = await start(initialFactory);
-  async function restart(factory, rolling = false) {
+  async function restart(factory) {
     for (const socket of sockets) socket.terminate();
     sockets.clear();
     await app.close();
     app = undefined;
-    app = await start(factory, rolling);
+    app = await start(factory);
   }
   function call(path, { method = 'GET', body, cookie, extraHeaders } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);

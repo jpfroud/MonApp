@@ -153,7 +153,7 @@ test('the exact previous server can coexist with the inactive bridge on unchange
   const path = `/api/boards/${boardId}`;
   const unsupported = await call(oldUrl, '/api/boards/import', 'POST', { name: 'Style trop récent', objects: [root, { ...child, mindMapBranchStyle: style }] });
   assert.equal(unsupported.status, 400);
-  bridge = await startServer(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined });
+  bridge = await startServer(database.path, { staticDir: null, secureCookies: false });
   async function connect(url) {
     const peer = connectBoard(url, boardId, owner.cookie, [['account', owner.id], capability]);
     peers.push(peer);
@@ -175,7 +175,7 @@ test('the exact previous server can coexist with the inactive bridge on unchange
   await before.peer.close(); await inactive.peer.close(); peers.length = 0;
   await bridge.close(); bridge = undefined;
   await old.close(); oldClosed = true;
-  bridge = await startServer(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined, mindMapBranchStyles: true });
+  bridge = await startServer(database.path, { staticDir: null, secureCookies: false, mindMapBranchStyles: true });
   const activated = await connect(bridge.url);
   assert.equal(activated.snapshot.mindMapBranchStyles, true);
   const update = command(activated.snapshot, style);
@@ -184,6 +184,6 @@ test('the exact previous server can coexist with the inactive bridge on unchange
   const styled = (await call(bridge.url, path)).data.objects;
   await activated.peer.close(); peers.length = 0;
   await bridge.close(); bridge = undefined;
-  bridge = await startServer(database.path, { staticDir: null, secureCookies: false, rollingAsset: async () => undefined, mindMapBranchStyles: true });
+  bridge = await startServer(database.path, { staticDir: null, secureCookies: false, mindMapBranchStyles: true });
   assert.deepEqual((await call(bridge.url, path)).data.objects, styled);
 });

@@ -594,6 +594,14 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(boardInviteSchema);
 }
 
+/** Le schéma que déclare le produit, dans une base jetable : scripts/postgres-schema.mjs en tire les étapes figées. */
+export function declareSchema(db) {
+  const work = body => runTransaction(db, body);
+  installSchema(db, work, true);
+  work(() => installAccountColorPaletteTable(db));
+  createLibrarySearch(db, work).initialize(); // Le socle porte aussi la version de la recherche.
+}
+
 function expectedSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = openScratchDatabase();
   try {
@@ -729,7 +737,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     applicationAdministrationInstalled = applicationAdministration === applicationAdministrationContract;
     if (facilitatorV3Installed || visitorV13Installed || reactionCountersInstalled || reactionCompensationInstalled) {
       // Do not repair a migrated database or silently replace its guards with older definitions.
-      const variants = expectedSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      // Une base PostgreSQL porte toujours les tables du classement ; l’option n’en change que l’usage.
+      const variants = expectedSchemas(audienceQuizRankingEnabled || hasNamedSchemaObjects(db, ['board_presentation_quiz_guest_run_uses']), Boolean(readGrantSsoPolicies));
       const installed = schemaDefinition(db);
       const variant = variants.find(candidate => candidate.definition === installed);
       if (!variant

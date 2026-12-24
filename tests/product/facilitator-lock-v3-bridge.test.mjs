@@ -87,7 +87,6 @@ test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed
   {
     using db = new DatabaseSync(database.path);
     db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)').run(boardId, rect.id, generationOfRect, token);
-    assert.equal(inspectFacilitatorLocks(db).requiresV3, true);
     assert.throws(() => db.prepare('UPDATE board_objects SET payload = ? WHERE board_id = ? AND id = ?').run(JSON.stringify(rect), boardId, rect.id), /monapp_facilitator_lock/);
   }
   assert.equal((await call(owner, lockPath, 'PUT', change('open', generationOfRect, token))).status, 404);

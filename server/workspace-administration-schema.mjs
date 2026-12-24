@@ -1,5 +1,5 @@
 // Contrat facultatif de l’administration avancée : absent par défaut, installé seulement par
-// scripts/migrate-workspace-administration.mjs. Aucune table existante n’est modifiée.
+// server/postgres/manage.mjs migrate --contract workspace-administration. Aucune table existante n’est modifiée.
 // Une image qui l’ignore garde ses tables : chaque donnée échoue du bon côté (docs/operations/administration-avancee.md).
 export const workspaceAdministrationContract = 'sqlite-workspace-administration-v1';
 

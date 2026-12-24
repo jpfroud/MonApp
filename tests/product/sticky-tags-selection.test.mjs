@@ -68,13 +68,13 @@ async function fixture(t, objects, initialFactory = startServer) {
   }
   return { owner, editor, reader, path, call, open, scene,
     async alongside(factory) {
-      const server = await factory(database.path, { ...options, rollingAsset: async () => undefined });
+      const server = await factory(database.path, { ...options });
       companions.add(server);
       return { open: actor => open(actor, server), scene: actor => scene(actor, server) };
     },
-    async restart(factory = startServer, rolling = false) {
+    async restart(factory = startServer) {
       await stop();
-      app = await factory(database.path, { ...options, ...(rolling && { rollingAsset: async () => undefined }) });
+      app = await factory(database.path, { ...options });
     },
   };
 }

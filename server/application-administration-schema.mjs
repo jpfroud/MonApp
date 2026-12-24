@@ -1,5 +1,5 @@
 // Contrat facultatif de l’administration générale : absent par défaut, installé seulement par
-// scripts/migrate-workspace-administration.mjs, après les espaces à rejoindre. Aucune table existante n’est modifiée.
+// server/postgres/manage.mjs migrate --contract application-administration, après les espaces à rejoindre. Aucune table existante n’est modifiée.
 // Les déclencheurs tiennent aussi sous une image qui ignore ce contrat.
 export const applicationAdministrationContract = 'sqlite-application-administration-v1';
 

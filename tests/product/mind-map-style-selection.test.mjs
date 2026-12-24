@@ -124,7 +124,7 @@ async function fixture(t, objects, textFormats = [], factory = startServer) {
   }
   return { owner, editor, reader, path, call, open, scene, async restart(next = startServer) {
     await stop();
-    app = await next(database.path, { ...options, rollingAsset: async () => undefined });
+    app = await next(database.path, { ...options });
   } };
 }
 

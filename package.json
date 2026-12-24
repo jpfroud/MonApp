@@ -13,12 +13,10 @@
     "check": "tsc --noEmit",
     "check:texts": "node scripts/texts.mjs check",
     "build": "tsc --noEmit && vite build",
-    "backup": "node scripts/backup.mjs",
-    "test": "node --test tests/product/*.test.mjs",
-    "test:postgres": "tests/postgres/run.sh",
-    "test:e2e": "playwright test",
-    "test:load": "node scripts/load.mjs",
-    "test:browser-load": "node scripts/browser-load.mjs"
+    "test": "tests/postgres/run.sh",
+    "test:e2e": "tests/postgres/with.sh playwright test",
+    "test:load": "tests/postgres/with.sh node scripts/load.mjs",
+    "test:browser-load": "tests/postgres/with.sh node scripts/browser-load.mjs"
   },
   "dependencies": {
     "fflate": "0.8.3",

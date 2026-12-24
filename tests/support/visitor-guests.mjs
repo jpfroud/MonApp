@@ -91,7 +91,7 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
   return {
     /** Second processus sur la même base, comme pendant une bascule : `from(run)` y adresse les demandes faites par `run`. */
     async replica() {
-      const second = await start({ staticDir: null, rollingAsset: async () => undefined });
+      const second = await start({ staticDir: null });
       processes.push(second);
       return { async from(run) {
         const first = app;

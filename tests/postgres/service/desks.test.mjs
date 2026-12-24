@@ -525,7 +525,7 @@ test('un poste tombé se remplace, son travail revient en erreur et les suivants
   const database = await servedDatabase();
   const store = createStore(database.path);
   const lost = [];
-  const desks = createBoardDesks({ store, dbPath: database.path, options: deskOptions(database.path, [{}, {}, undefined, {}]), count: 1, onLost: error => lost.push(error.code), report() {} });
+  const desks = createBoardDesks({ store, dbPath: database.path, options: deskOptions([{}, {}, undefined, {}]), count: 1, onLost: error => lost.push(error.code), report() {} });
   store.onDatabaseWrite(() => desks.settle());
   t.after(async () => { await desks.close(); store.close(); await database.close(); });
   await desks.ready;
@@ -543,11 +543,10 @@ test('un poste tombé se remplace, son travail revient en erreur et les suivants
   assert.equal(refused.code, 'rate_limited');
   // Une session coupée par l’exploitation : le poste se remplace, même si la base refuse d’abord.
   const name = nameOf(database.path);
-  await query(name, 'ALTER ROLE service_canevif CONNECTION LIMIT 0');
-  t.after(() => query('postgres', 'ALTER ROLE service_canevif CONNECTION LIMIT -1'));
+  await query(name, `ALTER DATABASE ${name} CONNECTION LIMIT 0`);
   await query(name, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'service_canevif'");
   await new Promise(resolve => setTimeout(resolve, 1500));
-  await query(name, 'ALTER ROLE service_canevif CONNECTION LIMIT -1');
+  await query(name, `ALTER DATABASE ${name} CONNECTION LIMIT -1`);
   const back = await until(async () => { const { error: failure } = await ran('group', [[]], 'write').then(() => ran('typing', [[]], 'read')); return !failure; });
   assert.ok(back);
 });
@@ -588,6 +587,5 @@ test('le nombre de postes se règle, et un fichier SQLite n’en a pas', () => {
   assert.equal(deskCount({ MONAPP_BOARD_DESKS: '0' }), 0);
   assert.ok(deskCount({}) >= 2);
   assert.throws(() => deskCount({ MONAPP_BOARD_DESKS: '99' }), /0 à 8/u);
-  assert.equal(deskOptions('/tmp/essai.sqlite', [{}]), undefined);
-  assert.equal(deskOptions('postgres://a@b/c', [{ clock() {} }]), undefined, 'un essai qui prête ses fonctions reste sur place');
+  assert.equal(deskOptions([{ clock() {} }]), undefined, 'un essai qui prête ses fonctions reste sur place');
 });

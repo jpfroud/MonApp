@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Démarre compose.postgres.yaml avec une image déjà construite, puis éprouve ce que le guide promet : scripts/check-compose-postgres.sh <image>
+# Démarre compose.yaml avec une image déjà construite, puis éprouve ce que le guide promet : scripts/check-compose-postgres.sh <image>
 # Liaison chiffrée, second service refusé, coupure de la base, sauvegarde rendue dans une base neuve, puis IA et SSO obligatoire par leurs surcharges. Tout est synthétique et disparaît à la fin.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -7,7 +7,7 @@ export CANEVIF_IMAGE=${1:?Image de Canevif attendue}
 project=canevif-pg-$$
 work=$(mktemp -d)
 docker tag "$CANEVIF_IMAGE" "$project-monapp"
-layers=(-f compose.yaml -f compose.postgres.yaml)
+layers=(-f compose.yaml)
 compose() { docker compose -p "$project" "${layers[@]}" "$@"; }
 finish() { status=$?; [ "$status" = 0 ] || compose logs --tail 40; compose down --volumes --timeout 10 >/dev/null 2>&1 || true; docker rmi "$project-monapp" >/dev/null 2>&1 || true; exit "$status"; }
 trap finish EXIT

@@ -10,7 +10,6 @@ const gate = 'server/database.mjs';
 
 /** Ce code s’exécute dans une autre image, publiée avant la porte ou abîmée exprès : il ne peut pas l’importer. */
 const elsewhere = new Map([
-  ['scripts/check-container.mjs', ['le module SQLite']],
   ['scripts/agent/preversion-essais/retour-general.mjs', ['le module SQLite']],
 ]);
 
@@ -42,7 +41,7 @@ async function sources(directory) {
 
 test('no server or script file reaches the database around the gate', async () => {
   const files = [...await sources('server/'), ...await sources('scripts/')];
-  assert.ok(files.length > 300 && files.includes(gate) && files.includes('scripts/backup.mjs'), 'la recherche ne voit plus les fichiers');
+  assert.ok(files.length > 300 && files.includes(gate) && files.includes('scripts/prepare-organization-sso.mjs'), 'la recherche ne voit plus les fichiers');
   const found = [];
   for (const file of files) {
     if (file === gate) continue;
