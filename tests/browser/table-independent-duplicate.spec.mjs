@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { chooseCellCommand, grantByApi, registerByApi } from './support.mjs';
+import { alwaysFirstVisit, chooseCellCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -281,9 +281,12 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
 
     // A compatible single-grid server that predates the new capability keeps
     // its original gesture. No group envelope is sent in that configuration.
+    // La vue a glissé pour montrer les copies : on rouvre comme à la première visite, à la vue de départ.
     legacy = true;
+    await alwaysFirstVisit(page);
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await expect.poll(() => view).toMatchObject(startView);
     await pick(grids[0]);
     await pick(grids[1], { modifiers: ['Shift'] });
     await canvas.press('Control+d');

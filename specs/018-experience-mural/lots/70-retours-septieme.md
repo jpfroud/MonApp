@@ -51,4 +51,14 @@ Inchangés. Constaté : trois Ctrl+V de suite se rangent côte à côte, sans re
 
 ## Résultat
 
-RESULTAT
+Joué sur le code fusionné avec les lots 44, 71 et 72, le 24 décembre 2026.
+
+- **Page et serveur** : suite produit complète en deux passes, la première ayant été coupée par son délai. Deux échecs dans cette première passe, machine chargée (`one-person-load`, `rolling-handover`) ; les deux fichiers passent rejoués seuls.
+- **Chromium** : 64 fichiers, 588 essais passés, 1 ignoré, 2 échoués, corrigés depuis et rejoués. Ils rouvraient le même tableau en attendant la vue de départ, alors que le lot 72 rouvre là où on l’a quitté ; ils s’ouvrent maintenant comme une première visite.
+- **Firefox et WebKit** : 6 fichiers chacun, dont `duplicate-beside` ; 92 passés sous Firefox, 91 sous WebKit. Un échec WebKit, `last-view` (retour d’un visiteur, lot 72), non reproduit en 3 reprises.
+- **Écrans regardés**, 1440 et 390 px : rangée régulière, barre sur la dernière copie, copie visible au téléphone.
+- **Relecture indépendante** : aucun défaut bloquant ; les quatre points importants sont corrigés, sauf la zone en tour privé notée plus haut.
+
+**Essais changés parce que le comportement voulu change** (ils fixaient le décalage de 28) : `board`, `grid-history-together`, `grid-note-copies`, `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `visitor-tools`, `workshop-tools` au navigateur ; `grid-area-clipboard`, `table-independent-duplicate`, `table-style`, `workshop-tools`, `mermaid-state` côté produit. Une partie de `workshop-tools` se joue à 1920 px, pour que le panneau des propriétés ne cache pas les copies.
+
+Essais permanents ajoutés : `tests/browser/duplicate-beside.spec.mjs` et `tests/product/copy-place.test.mjs`.
