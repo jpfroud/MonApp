@@ -152,7 +152,7 @@ test('un modèle d’espace se lit par ses membres et se retire par son auteur o
   refused(await f.call(f.other, `/api/templates/${id}`, 'DELETE'), 403, 'template_forbidden');
   await f.ok(f.admin, `/api/templates/${id}`, 'DELETE');
   assert.deepEqual(await f.own(f.member), []);
-  const events = f.sql(db => db.prepare("SELECT type, actor_id FROM organization_audit WHERE type LIKE 'board.template_%' ORDER BY rowid").all());
+  const events = f.sql(db => db.prepare("SELECT type, actor_id FROM organization_audit WHERE type LIKE 'board.template_%' ORDER BY ordinal").all());
   assert.deepEqual(events.map(({ type, actor_id }) => [type, actor_id]), [['board.template_published', f.member.id], ['board.template_removed', f.admin.id]]);
 
   // Qui quitte l’espace n’en lit plus les modèles.
@@ -333,7 +333,7 @@ test('le journal garde chaque geste d’un administrateur sur le modèle d’un 
   await f.ok(f.other, `/api/templates/${ids[0]}/boards`, 'POST', { name: 'Dans l’espace', spaceId: f.space.id });
   await f.ok(f.admin, `/api/templates/${ids[0]}`, 'PATCH', { name: 'Renommé', category: 'ideas' });
   for (const id of ids) await f.ok(f.admin, `/api/templates/${id}`, 'DELETE');
-  const lines = f.sql(db => db.prepare("SELECT type, actor_id, subject_id FROM organization_audit WHERE type LIKE 'board.template_%' OR type = 'board.content_saved' ORDER BY rowid").all());
+  const lines = f.sql(db => db.prepare("SELECT type, actor_id, subject_id FROM organization_audit WHERE type LIKE 'board.template_%' OR type = 'board.content_saved' ORDER BY ordinal").all());
   assert.deepEqual(lines.map(({ type, actor_id, subject_id }) => [type.slice(6), actor_id, subject_id]), [
     ['template_published', f.member.id, null], ['content_saved', f.other.id, null], ['template_updated', f.admin.id, f.member.id],
     ['template_removed', f.admin.id, f.member.id], ['template_removed', f.admin.id, f.member.id]]);

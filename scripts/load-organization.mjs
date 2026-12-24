@@ -54,7 +54,7 @@ export function openSessions(database, indexes) {
   const now = Date.now();
   db.exec('PRAGMA foreign_keys = ON');
   beginTransaction(db, 'DEFERRED');
-  const session = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET expires_at = excluded.expires_at');
+  const session = db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?) ON CONFLICT (token_hash) DO UPDATE SET expires_at = excluded.expires_at');
   const metadata = db.prepare("INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES (?, ?, ?, 'oidc') ON CONFLICT DO NOTHING");
   const actors = indexes.map(index => {
     const token = createHash('sha256').update(`session de charge ${index}`).digest('base64url');

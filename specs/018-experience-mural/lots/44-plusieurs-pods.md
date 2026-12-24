@@ -40,7 +40,7 @@ La mise à jour de PostgreSQL lui-même coupe tant qu’il n’a qu’un pod : l
 
 ## Étape 1 : la décision
 
-[ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md), proposée ; la fiche disait 0005, numéro déjà pris. Recommandation : chaque tableau ouvert appartient à un pod par un bail, avec un petit canal pour les droits et les comptes. [Maquette et mode d’emploi](44-maquette/README.md). **La suite attend l’accord du propriétaire.**
+[ADR-0007](../../../docs/adr/0007-postgresql-et-plusieurs-pods.md), acceptée le 24 décembre ; la fiche disait 0005, numéro déjà pris. Recommandation : chaque tableau ouvert appartient à un pod par un bail, avec un petit canal pour les droits et les comptes. [Maquette et mode d’emploi](44-maquette/README.md). **La suite attend l’accord du propriétaire.**
 
 ## Tranches suivantes
 
@@ -96,6 +96,9 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Une seule base à la fin | Garder SQLite pour les petites installations | Deux dialectes et deux suites d’essais à entretenir | Avant la tranche 8, SQLite est toujours là |
 | Garder la maquette dans le dépôt jusqu’à la fin du lot | La laisser disparaître avec la session | Les mesures se rejouent | Supprimer `44-maquette/` |
 | Traduire le SQL à la volée, par un traducteur et une bibliothèque de fonctions | Réécrire 335 requêtes à la main, ou tenir deux jeux de requêtes | Un seul SQL à entretenir tant que les deux bases vivent ; les écarts se corrigent au même endroit | Supprimer `server/postgres/` ; rien ne l’emploie |
+| Contrôle PostgreSQL à part, hors de « CI Success », lancé quand la traduction ou le pont changent | Le rendre obligatoire, ou le jouer à chaque push | PostgreSQL n’est pas encore en service : les autres lots n’ont pas à payer pour lui. Seul `postgres-dialect.test.mjs`, rapide, reste dans la suite requise et signale un SQL intraduisible | Ajouter le job à `product.yml` |
+| Une base PostgreSQL par fichier de base, recopiée d’un modèle | Un schéma PostgreSQL par fichier | Les noms restent inchangés, la copie prend moins de 0,1 s | Dans `tests/postgres/` seulement |
+| Plein texte par mots normalisés et recherche de sous-chaîne | `tsvector` | Mêmes résultats que `fts5` ; un index trigramme reste possible | Dans `compatibility.sql` |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
 
 ## Résultat de l’étape 1
@@ -127,34 +130,89 @@ Suite produit : 3 454 essais, 3 387 réussis, 67 ignorés comme avant, aucun éc
 
 Aucune perte visible : l’écart entre deux passages du même code dépasse l’écart entre les deux codes. Phases `prive`, `suivi` et `coupure` non rejouées.
 
+## Résultat de la tranche 2, point d’arrêt atteint
+
+La suite produit tourne sur PostgreSQL 16 sans modifier le serveur, et la liste de ce qui diffère est tenue par le contrôle. SQLite reste seul et par défaut ; son schéma n’a pas changé. Rien en service n’importe la traduction ; `pg` n’est qu’une dépendance de développement.
+
+**Comment la rejouer.** `tests/postgres/run.sh` démarre un PostgreSQL jetable, joue tous les essais et compare le résultat à [ecarts.mjs](../../../tests/postgres/ecarts.mjs). `run.sh tests/product/x.test.mjs` pour un seul. En CI : [postgres.yml](../../../.github/workflows/postgres.yml).
+
+| | SQLite | PostgreSQL, par le pont |
+|---|---|---|
+| Essais | 3 481 | 3 451 comptés, un fichier coupé à 300 s puis rejoué vert (détail ci-dessous) |
+| Réussis | 3 414 | 3 355 |
+| Ignorés, comme avant | 67 | 66 |
+| Écarts attendus | | 23 |
+| Gros lots hors délai | | 7 |
+| Durée, quatre processeurs | 8 min | 22 min |
+
+Le passage complet a coupé `sticky-reaction-compensation-transition` : le pont recréait un schéma témoin instruction par instruction. Corrigé, ce fichier passe ; lui, `visitor-edit-limits` et les comparaisons directes ont été rejoués, pas la suite entière.
+
+**Ce qui diffère, nommé et motivé dans `ecarts.mjs`.** Rien n’est ignoré : chaque essai est joué, un échec sans la trace attendue ou hors de la liste fait échouer le contrôle, un essai de la liste qui passe aussi. Un essai écarté s’arrête à son premier échec : ce qui suit dans cet essai n’est pas prouvé sur PostgreSQL.
+
+- 13 essais copient le fichier de la base ou en lisent les octets (journal WAL, empreinte, ancienne image) ; 2 autres échouent parce que `prepare-organization-sso.mjs` commence par cette copie. Propre à SQLite : la tranche 3 devra donner leur équivalent.
+- 6 posent ce que seul SQLite sait faire : fonction JavaScript dans la base (2), `ignore_check_constraints` (2), `ON CONFLICT ROLLBACK` (1), `INSERT OR REPLACE` d’une ancienne version (1).
+- 2 tiennent au pont : ancienne base migrée sur place, copie pendant qu’un autre processus sert.
+- 7 gros lots dépassent leur délai, sur `area-batch`, `mind-map`, `one-person-load` et `visitor-edit-limits`. `slow` en nomme 11 : les autres passent ou non selon la charge.
+
+**Ce que ce vert ne prouve pas.**
+
+- La concurrence : un verrou unique met tous les écrivains à la file, comme SQLite, et `cv_next_id` n’est sûr que grâce à lui.
+- L’abandon d’une transaction à la première erreur : le pont pose un point de reprise avant chaque instruction.
+- L’ouverture d’un magasin neuf : son schéma et ses premières lectures, toujours les mêmes, se jouent sur un SQLite témoin puis se recopient. `EXPLAIN`, `sqlite_schema` et les `PRAGMA` répondent aussi depuis ce témoin ; `integrity_check` répond toujours « ok ».
+- L’ordre des déclencheurs d’un même événement : alphabétique sous PostgreSQL. Aucun essai n’en a souffert.
+- Une requête sans `ORDER BY` rend ses lignes dans un autre ordre.
+
+**Différences connues de la traduction**, sans effet dans la suite : `json()` garde les espaces ; un caractère nul ou une moitié d’emoji dans un JSON se lit « � » ; un texte et un nombre écrits tous deux dans la requête se comparent (`'1' IN (1)`) ; une division entre nombres sortis d’un JSON ne s’arrondit pas ; `json_set` ne crée pas les niveaux intermédiaires ; `rowid`, `REPLACE` et la division d’une somme sont refusés.
+
+**Coût mesuré.** Machine de quatre processeurs, PostgreSQL local sans durabilité ni réseau : un ordre de grandeur favorable.
+
+| Une requête par clé, médiane (p95) | SQLite | PostgreSQL direct, `pg` | Par le pont |
+|---|---|---|---|
+| Lecture | 2 µs (4) | 55 µs (88) | 118 µs (194) |
+| Insertion | 7 µs (18) | 71 µs (144) | 173 µs (548) |
+
+Le nombre de requêtes pèse plus que leur durée : 600 objets ajoutés d’un geste dans une zone demandent **environ 11 500 allers-retours**, 19 par objet, points de reprise compris dans les mêmes allers-retours. 0,75 s sous SQLite, plus de 7,7 s par le pont, où l’essai échoue à son délai. Par calcul : environ 0,7 s de requêtes avec `pg` seul, et 11 s de plus avec 1 ms de réseau par appel.
+
+**Avis : la suite vaut son coût si plusieurs pods restent voulus, à condition de commencer par la tranche 4.** Le risque du dialecte est réduit à la liste ci-dessus : un seul SQL, un traducteur d’environ 1 000 lignes et 200 lignes de fonctions, aucune règle du produit réécrite. La résistance est ailleurs, dans le nombre d’appels et dans les transactions synchrones. Restent les tranches 3 à 8 : 145 fichiers et 926 `prepare` à rendre asynchrones, soit l’essentiel du travail. La tranche 4 profite aussi à SQLite et ne préjuge pas de l’accord ; si un gros lot n’y tombe pas à une ou deux requêtes par objet, s’arrêter là.
+
+**Défaut du produit révélé, non corrigé.** `stickyReactionCompensationConsistent` (`server/sticky-reaction-compensation-schema.mjs`) donne le même alias `n` à deux tables : SQLite compare alors `n.board_id` et `n.created_revision` à elles-mêmes, et ce contrôle de démarrage est plus lâche qu’écrit. Le corriger peut refuser une base aujourd’hui acceptée : à décider à part.
+
+### Chemin raccourci proposé
+
+PostgreSQL est accepté, et aucune donnée de production n’est à protéger. On peut donc abandonner ce qui ne servait qu’à faire vivre deux bases : retour vers SQLite, corps à deux modes, livraison domaine par domaine sous SQLite, recette longue avant retrait.
+
+| Étape | Contenu | Taille estimée | Preuve |
+|---|---|---|---|
+| A. Moins d’appels | Tranche 4 telle quelle, sur les gros lots d’abord | un lot | La liste `slow` vide |
+| B. PostgreSQL en service, un seul pod | Schéma PostgreSQL figé dans un fichier et numéro de version, à la place de l’examen de `sqlite_schema` ; accès encore synchrone, repris du pont sans son témoin SQLite ; reprise à sens unique d’une base SQLite migrée ; sauvegarde et restauration ; `compose.yaml` et OpenShift. SQLite quitte le service, avec ses migrations, ses contrats de transition et les essais de fichier | deux lots | Suite obligatoire sur PostgreSQL seul ; base d’essai du propriétaire reprise et comparée ligne à ligne |
+| C. Accès asynchrone | 145 fichiers, 926 `prepare`, directement en `async`, le contexte de transaction d’abord. Verrou unique retiré à la fin | cinq ou six lots, l’essentiel du coût | Essais de concurrence entre tableaux |
+| D. Plusieurs pods | Tranches 6 et 7 : bail, relais, tâches de fond, montée et descente | trois lots | Épreuves de la maquette sur le vrai serveur |
+
+Le nombre de lots est une estimation, pas une mesure. Deux réserves sur l’étape B : une requête bloque le serveur, comme aujourd’hui, mais plus longtemps, ce qui convient à une installation d’essai et non à 120 éditeurs ; et une base passée à PostgreSQL ne revient pas à SQLite, donc la copie SQLite d’origine se garde. Le traducteur reste jusqu’à la fin de C, où chaque requête s’écrit alors directement pour PostgreSQL.
+
+**Recommandation : A, puis B, puis C et D.** B donne tôt un PostgreSQL réel à essayer, et supprime la seconde base avant le gros du travail.
+
 ## Relecture
 
 Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et l’état commun aux transactions, sept importants, un mineur. Tous repris, dans la maquette quand elle pouvait les éprouver : pod isolé de la base, onglets muets, compte suspendu, cession de tableaux. La maquette ainsi modifiée n’a pas été relue une seconde fois.
 
+Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement en tranche 1 ; quatre points bloquants et cinq importants dans la traduction (valeurs JSON rendues en texte, `->`, heure à la milliseconde, déclencheurs créés mais jamais joués, déclencheurs temporaires, caractère nul), tous corrigés. Relecture de fin de tranche 2 : aucun bloquant, quatre importants. Corrigés : lectures servies par le témoin SQLite, écarts acceptés sans regarder leur cause, délais acceptés de même. Assumé : le contrôle PostgreSQL ne tourne pas quand seul le SQL du produit change. Ses points mineurs sont corrigés ou écrits ci-dessus ; ces dernières corrections n’ont pas été relues. La règle stricte sur les lectures a révélé deux vrais écarts, corrigés : une table renommée perdait son compteur, un identifiant écrit par la requête ne l’avançait pas.
+
 ## Reste à faire
 
-- [ ] Accord du propriétaire sur l’ADR-0007, la fin de SQLite, le RPO et le RTO.
+- [x] Accord du propriétaire sur l’ADR-0007, 24 décembre. RPO et RTO restent des hypothèses.
 - [x] Tranche 1.
-- [ ] Tranche 2, commencée : voir « Reprise ».
+- [x] Tranche 2, point d’arrêt atteint.
+- [ ] Choix du chemin : raccourci proposé ci-dessus, ou tranches 3 à 8.
 - [ ] Tranches 3 à 8.
 
 ## Reprise
 
-État au 24 décembre, tranche 2 commencée. **Point d’arrêt pas encore atteint : aucun essai du produit n’a tourné sur PostgreSQL.**
+État au 24 décembre : **tranche 2 finie, arrêt demandé ici.** Le pilotage choisit entre le chemin raccourci et les tranches 3 à 8 ; les deux commencent par la même étape.
 
-**Fait.** `server/postgres/dialect.mjs` traduit le SQL écrit pour SQLite, sans changer le serveur ; `compatibility.sql` contient les fonctions appelées. Rien en service ne les emploie. Une construction inconnue est refusée.
+1. Moins d’appels (étape A, ou tranche 4). Compter les appels par geste avec `CANEVIF_TRACE=1` sur le pont, puis regrouper lecture des objets, reçus, plein texte et génération d’index. Partir de l’essai « a crowded area » de `area-batch`.
+2. Vider la liste `slow` de `ecarts.mjs` : c’en est la preuve.
+3. Reprise des données : partir d’une base déjà migrée par SQLite, jamais migrer une ancienne base dans PostgreSQL.
+4. Accès asynchrone : retirer le verrou unique et les points de reprise du pont, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment.
 
-- Schéma d’une base neuve, créé dans PostgreSQL 16 : 202 tables, 127 index, 2 vues, 135 déclencheurs, tous. À part : la recherche plein texte et ses tables internes.
-- 1 392 requêtes sur 1 397 **préparées** par PostgreSQL. Les 5 autres tiennent à l’essai : commentaire aplati, ou même genre donné à tous les paramètres. 232 écartées : table absente, catalogue SQLite, plein texte. Être préparée ne prouve pas le même résultat.
-- 145 expressions sur 150 rendent la même valeur sur les deux bases. Écarts connus : `json()` garde les espaces, `substr` au-delà du début avec une longueur, `round` d’un demi-centième, deux constantes `'10' = 10`, et une valeur JSON recopiée par un alias, refusée.
-
-**Ensuite, dans l’ordre.**
-
-1. Le pont synchrone, dans `tests/` seulement : imiter `DatabaseSync` (`exec`, `prepare`, `get`, `all`, `run`, `iterate`, `isTransaction`, `close`) au-dessus de `Atomics.wait` ([modèle](44-maquette/pont.mjs)), et remplacer `node:sqlite` au chargement (`module.registerHooks`) : les 213 fichiers d’essai restent tels quels. Un chemin de fichier devient un schéma PostgreSQL. Traduction gardée en mémoire par requête et par genres de paramètres.
-2. `sqlite_schema` : une vraie table remplie à chaque `CREATE` avec le texte d’origine, pour que les contrôles de contrat passent sans changement. Puis les `PRAGMA`, `total_changes`, `cv_table_info` et `cv_foreign_key_list`, appelées par la traduction mais pas encore écrites.
-3. Un point de reprise avant chaque instruction dans une transaction : PostgreSQL abandonne toute la transaction à la première erreur, SQLite non. À traiter autrement en tranche 5.
-4. Traduire les erreurs (`errcode`, `UNIQUE constraint failed`, message de `RAISE`), que le serveur lit.
-5. Plein texte (`fts5`, `MATCH`, `rowid`) : à écrire à part, avec `tsvector`.
-6. Dépendance `pg`, verrouillée, et job CI avec un vrai PostgreSQL. La liste des essais propres au fichier SQLite (copie, WAL, retour à une ancienne image) reste nommée et motivée.
-
-**À surveiller.** Base en UTF-8, classement `C`. Un déclencheur `AFTER` joue à la fin de l’instruction sous PostgreSQL, ligne par ligne sous SQLite. Le caractère U+0000 est refusé dans un texte. Une division entre nombres sortis d’un JSON ne s’arrondit pas. `value` de `json_each` ne distingue plus `"12"` de `12`.
+Déboguer un essai : `KEEP_POSTGRES=1 CANEVIF_TEST_POSTGRES=/dev/shm/x tests/postgres/run.sh <essai>`, puis `tests/postgres/stop.sh /dev/shm/x`.

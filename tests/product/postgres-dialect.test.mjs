@@ -20,8 +20,10 @@ test('conditions and integers are told apart the way SQLite mixes them', () => {
 
 test('values read from JSON follow the side they are compared or written to', () => {
   assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = 1"), /cv_json_comparable\(payload, '\$\.x'\) = 1/u);
-  assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = 'a'"), /\(cv_json_extract\(payload, '\$\.x'\) = 'a'\)/u);
-  assert.match(one("UPDATE notes SET rank = json_extract(payload, '$.x')"), /rank = cv_number\(/u);
+  assert.match(one("SELECT id FROM notes WHERE json_extract(payload, '$.x') = 'a'"), /\(cv_json_extract\(payload, '\$\.x'\) = cv_json_quote\('a'::text\)\)/u);
+  assert.match(one("UPDATE notes SET rank = json_extract(payload, '$.x')"), /rank = cv_strict_integer\(/u);
+  assert.deepEqual(translate("SELECT id, json_extract(payload, '$.x') AS x FROM notes", { schema }).columns, [{ name: 'id', kind: 'text' }, { name: 'x', kind: 'json' }]);
+  assert.match(one("SELECT id FROM notes WHERE payload ->> '$.x' = 'a' AND payload -> '$.y' IS NULL"), /cv_json_extract\(payload, '\$\.x'\) = cv_json_quote\('a'::text\).*cv_json_member\(payload, '\$\.y'\) IS NULL/u);
   assert.throws(() => one("SELECT id FROM notes WHERE json_extract(payload, '$.x') < json_extract(payload, '$.y')"), UntranslatableSql);
 });
 
@@ -45,7 +47,7 @@ test('text in strings and comments is never taken for SQL', () => {
 });
 
 test('unknown constructions are refused instead of guessed', () => {
-  for (const sql of ['SELECT rowid FROM notes', "SELECT strftime('%s') FROM notes", 'REPLACE INTO notes (id) VALUES (1)', "SELECT id FROM notes WHERE notes MATCH 'a'",
+  for (const sql of ['SELECT rowid FROM notes', 'SELECT sum(rank) / 2 FROM notes', "SELECT max(json_extract(payload, '$.a'), json_extract(payload, '$.b')) FROM notes", "SELECT strftime('%s') FROM notes", 'REPLACE INTO notes (id) VALUES (1)', "SELECT id FROM notes WHERE notes MATCH 'a'",
     'PRAGMA foreign_keys', 'SELECT id FROM notes LIMIT 1, 2', 'CREATE VIRTUAL TABLE t USING fts5(body)', "SELECT id FROM notes WHERE id = 'a' id2 'b'", 'SELECT id FROM notes #']) {
     assert.throws(() => one(sql), UntranslatableSql, sql);
   }

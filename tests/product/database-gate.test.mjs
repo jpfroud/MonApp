@@ -9,16 +9,22 @@ const root = new URL('../../', import.meta.url);
 const gate = 'server/database.mjs';
 
 /** Ce code s’exécute dans une autre image, publiée avant la porte ou abîmée exprès : il ne peut pas l’importer. */
-const elsewhere = new Set(['scripts/check-container.mjs', 'scripts/agent/preversion-essais/retour-general.mjs']);
+const elsewhere = new Map([
+  ['scripts/check-container.mjs', ['le module SQLite']],
+  ['scripts/agent/preversion-essais/retour-general.mjs', ['le module SQLite']],
+]);
 
 /** Le traducteur lit le mot « begin » des déclencheurs ; il ne reçoit aucune connexion et n’exécute rien. */
 const translator = 'server/postgres/dialect.mjs';
 
-/** Un BEGIN de déclencheur suit une ligne de CREATE TRIGGER ; un BEGIN de transaction ouvre une chaîne ou suit un point-virgule. */
+/**
+ * SAVEPOINT reste permis à l’intérieur d’une transaction ; cet essai ne vérifie pas qu’elle est ouverte. Seul le schéma de référence en mémoire s’en passe.
+ * Un BEGIN de déclencheur suit une ligne de CREATE TRIGGER ; un BEGIN de transaction ouvre une chaîne ou suit un point-virgule.
+ */
 const bypasses = [
   ['le module SQLite', /(?:node:|['"])sqlite['"]|\bDatabaseSync\b|better-sqlite3/u],
-  ['une ouverture de transaction', /(?:['"`]|;)\s*BEGIN(?:\s+(?:IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION|\$\{\w+\}))?\s*(?:['"`;])/iu],
-  ['une fin de transaction', /(?:['"`]|;)\s*(?:COMMIT|END\s+TRANSACTION|ROLLBACK)(?:\s+TRANSACTION)?\s*(?:['"`;])/iu],
+  ['une ouverture de transaction', /(?:['"`]|;)\s*BEGIN(?:\s+(?:IMMEDIATE|DEFERRED|EXCLUSIVE|TRANSACTION|\$\{\w+\})){0,2}\s*(?:['"`;])/iu],
+  ['une fin de transaction', /(?:['"`;}]\s*(?:COMMIT|ROLLBACK)|['"`;]\s*END\s+TRANSACTION)(?:\s+TRANSACTION)?\s*['"`;]|['"`]\s*END\s*;\s*['"`]|\.exec\(['"`]\s*END\b/iu],
 ];
 const bypassesIn = source => bypasses.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
 
@@ -40,7 +46,7 @@ test('no server or script file reaches the database around the gate', async () =
       assert.doesNotMatch(source, /^import|\.(?:exec|prepare|query)\(\s*['"`]|\bimport\(/mu);
       continue;
     }
-    if (elsewhere.has(file)) assert.ok(names.length, `${file} n’a plus besoin d’exception`);
+    if (elsewhere.has(file)) assert.deepEqual(names, elsewhere.get(file), file);
     else if (names.length) found.push(`${file} : ${names.join(', ')}`);
   }
   assert.deepEqual(found, []);
@@ -49,8 +55,8 @@ test('no server or script file reaches the database around the gate', async () =
 test('the gate check recognizes each way around it', () => {
   for (const source of [
     "import { DatabaseSync } from 'node:sqlite';", "await import('node:sqlite')", "require('sqlite')",
-    "db.exec('BEGIN')", 'db.exec(`BEGIN ${mode}`)', "db.exec('PRAGMA busy_timeout = 500; BEGIN DEFERRED')", 'db.exec("begin immediate;")',
-    "db.exec('COMMIT')", "db.exec('COMMIT; PRAGMA wal_checkpoint')", 'db.exec(`ROLLBACK`)', "db.prepare('ROLLBACK').run()",
+    "db.exec('BEGIN')", 'db.exec(`BEGIN ${mode}`)', "db.exec('PRAGMA busy_timeout = 500; BEGIN DEFERRED')", 'db.exec("begin immediate;")', "db.exec('BEGIN IMMEDIATE TRANSACTION')",
+    "db.exec('COMMIT')", "db.exec('COMMIT; PRAGMA wal_checkpoint')", 'db.exec(`ROLLBACK`)', "db.exec('END;')", 'db.exec(`${schema} COMMIT;`)', "db.prepare('ROLLBACK').run()",
   ]) assert.ok(bypassesIn(source).length, source);
   for (const source of [
     'CREATE TRIGGER t AFTER INSERT ON a\n    BEGIN ${dirty} END;', "db.exec('ROLLBACK TO queued_write')", "db.exec('SAVEPOINT queued_write')",
