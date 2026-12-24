@@ -1,3 +1,4 @@
+import { boardWord } from './board-words.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { detachVideoAttachment, identifier, invalid, RequestError, requireRecord, stripCardAssignee } from './validation.mjs';
 import { projectVersionEmbedFrame } from './version-embed-scene.mjs';

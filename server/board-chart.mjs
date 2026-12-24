@@ -85,10 +85,10 @@ function csvText(value) {
   return `"${literal.replaceAll('"', '""')}"`;
 }
 
-export function boardChartCsv(chart) {
+export function boardChartCsv(chart, { category = 'Catégorie', value = 'Valeur' } = {}) {
   const { series, unit, rows } = normalizeChart(chart);
-  const seriesLabel = series.trim() ? series : 'Valeur';
+  const seriesLabel = series.trim() ? series : value;
   const valueHeading = unit.trim() ? `${seriesLabel} (${unit})` : seriesLabel;
-  const lines = [`${csvText('Catégorie')},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
+  const lines = [`${csvText(category)},${csvText(valueHeading)}`, ...rows.map(row => `${csvText(row.label)},${row.value}`)];
   return `\ufeff${lines.join('\r\n')}\r\n`;
 }

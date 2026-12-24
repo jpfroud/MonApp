@@ -46,11 +46,11 @@ function rooms(zone, columns) {
 }
 
 /** Planificateur neuf : la zone, puis ses colonnes, sans post-it. `origin` est le coin de la zone. */
-export function newPlanner({ x, y }, makeId, names = plannerNames) {
+export function newPlanner({ x, y }, makeId, names = plannerNames, title = 'Planificateur') {
   const columns = names.map((text, index) => ({ id: makeId(), type: 'frame', text, ...columnStyle(index), points: columnPoints(columnHeight),
     x: x + margin + index * (columnWidth + gap), y: 0, w: columnWidth, h: columnHeight, gridArea: { version: 1, noteIds: [] } }));
   const { top, extra } = rooms(zoneStyle, columns);
-  const zone = { id: makeId(), type: 'frame', text: 'Planificateur', ...zoneStyle, points: zonePoints(columnHeight),
+  const zone = { id: makeId(), type: 'frame', text: title, ...zoneStyle, points: zonePoints(columnHeight),
     x, y, w: 2 * margin + names.length * columnWidth + (names.length - 1) * gap, h: columnHeight + extra };
   return { zone, columns: columns.map(column => ({ ...column, y: y + top })) };
 }

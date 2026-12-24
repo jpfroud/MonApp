@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createNoteKeywordExecutor } from '../../server/note-keyword-executor.mjs';
 import { randomUUID } from 'node:crypto';
 import { afterEach, test } from 'node:test';
 import { readTexts } from '../../scripts/texts.mjs';
@@ -91,4 +92,14 @@ test('un regroupement par couleur nomme ses zones dans la langue de la page', as
   };
   assert.deepEqual(await titles(), ['Groupe 1', 'Groupe 2']);
   assert.deepEqual(await titles('en'), ['Group 1', 'Group 2']);
+});
+
+test('un regroupement par mots-clés, joué dans un autre fil, garde la langue de chaque demande', async t => {
+  const executor = createNoteKeywordExecutor();
+  t.after(() => executor.close());
+  const notes = ['Prix', 'Livraison'].map((text, index) => ({ id: `n${index}`, type: 'sticky', x: 0, y: 0, w: 110, h: 80, text }));
+  const titles = language => withPageLanguage(language, () => executor.plan(notes, { requestId: `langue-${language}` }))
+    .then(plan => plan.groups.map(({ frame }) => frame.text));
+  const [english, french, unknown] = await Promise.all(['en', 'fr', '__proto__'].map(titles));
+  assert.deepEqual([english, french, unknown], [['No shared keyword'], ['Aucun mot-clé commun'], ['Aucun mot-clé commun']]);
 });

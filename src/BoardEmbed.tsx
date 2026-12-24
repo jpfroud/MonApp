@@ -9,6 +9,7 @@ import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
 import { languageHeader, t } from './i18n/text.ts';
+import { readHiddenSteps } from './outline/step-label';
 
 keepIconImages();
 
@@ -84,7 +85,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
         loaded = true;
         clearExpiry();
         timer = window.setTimeout(close, Math.min(2_147_483_647, expiry - Date.now()));
-        setState({ phase: 'ready', board: snapshot });
+        setState({ phase: 'ready', board: { ...snapshot, objects: readHiddenSteps(snapshot.objects) } });
       } catch {
         if (!controller.signal.aborted && observed === connection) { loaded = false; clearExpiry(); setState({ phase: 'retry' }); }
       } finally { checking = false; }

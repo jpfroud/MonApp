@@ -30,8 +30,7 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 | Solution maison, phrase française comme clé | i18next, react-intl, Lingui | 1,3 Ko compressé contre 4,5 à 23,8 ; aucune clé à inventer, aucune compilation | Convertir les catalogues, simples paires de phrases |
 | Cookie par navigateur | Colonne du compte | Schéma SQLite inchangé ; vaut avant la connexion et sans compte. Ne suit pas la personne d’un appareil à l’autre | Ajouter la colonne avec PostgreSQL |
 | Changer de langue recharge la page | Tout redessiner sur place | Aucun texte ne reste dans l’ancienne langue | — |
-| Anglais offert « in progress », jamais d’office | Le cacher ; l’afficher d’après le navigateur | La sixième préversion se fige avant la fin : qui le choisit sait ce qui reste en français, et personne ne le reçoit sans l’avoir demandé | Retirer `unfinished` de `language.json` |
-| Pages visiteur, participation, aide et tableau intégré entièrement en français | Les ouvrir à moitié traduites | Un visiteur n’a rien choisi : il ne doit pas tomber sur un mélange | Brancher `startLanguage` avec leur tranche |
+| Anglais offert « in progress » jusqu’à la fin de la tranche G, puis ouvert d’après le navigateur | Le cacher ; l’ouvrir à moitié traduit | Qui le choisissait savait ce qui restait en français | Remettre `unfinished` dans `language.json` |
 | Le modèle français identifie un message du serveur | Le `code` d’erreur | Un même code porte plusieurs phrases | — |
 | « board » et non « mural » | Le mot de Mural | C’est sa marque | Une ligne par phrase |
 | Orthographe américaine, dates de la région du navigateur, `en-GB` à défaut | Un seul anglais | Le jour reste avant le mois pour un public européen | `locale` dans `language.json` |
@@ -54,14 +53,12 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 
 ## Limites
 
-- D et E : le compte rendu d’un import Mural est écrit en français par `server/mural/convert.mjs` ; il attend la tranche G. Le diagnostic de l’IA et les raisons d’un héritier impossible aussi : leurs phrases sont écrites dans `server/`.
-- **11 300 textes environ restent en français**, dans 620 fichiers. L’avis de la langue le dit.
 - Une langue de repli inconnue de l’installation laisse le français sans prévenir l’exploitation.
 - Canevif n’envoie aucun courriel : la tranche « courriels » se réduit au message préparé pour la messagerie de la personne, déjà traduit.
 - La traduction n’a pas été relue par une personne anglophone.
 - Ce lot n’a pas appelé de skill GStack de revue de plan ; la relecture passe par le profil de revue du dépôt.
 
-## Suite proposée
+## Tranches
 
 Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.json`. Une seule touche à `src/App.tsx`.
 
@@ -73,17 +70,17 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | D. Administration — **livrée** : 50 fichiers, aucun texte restant, parcours `languages-administration` | `admin`, `application`, `people`, `activity-log`, `Organization*`, classification, jetons | 1 390 | `admin` |
 | E. Imports, exports, fichiers, versions — **livrée** : 78 fichiers, aucun texte restant, parcours `languages-files` | `board-export`, `versions`, `files`, `mural-import`, diagrammes, PDF, bureautique | 1 260 | `files` |
 | F. Aide, actions, clavier ; icônes, émojis, bibliothèque, modèles | `help`, `actions`, `first-steps`, `keyboard`, `icon-library`, `emoji`, `content-library`, `templates`, `shape-words` | 1 310 | `help` et `library`. Livrée : aucun texte en attente ; une action retenue l’est par sa phrase française ; l’aide nomme les commandes telles qu’affichées, en français là où une autre tranche les attend |
-| G. Serveur, visiteurs, IA — **pages livrées** (détail plus bas) ; reste `server/`, 156 fichiers, 1 732 textes | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
+| G. Serveur, visiteurs, IA — **livrée** (détail plus bas) | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
 
 **Ordre.** B, C et F d’abord, à trois sessions : c’est ce qu’un atelier voit. Puis A, D et E. G en dernier : `server/` et `ai` bougent encore. A demande une session seule sur `src/App.tsx`, à lancer quand les voisines n’y écrivent plus.
 
 **F demande plus que des traductions** : mots-clés anglais des icônes et émojis, analyse des demandes en anglais, noms des touches (`src/help/key-names.ts`), actions récentes retenues par identifiant.
 
-**Fin.** Liste d’attente vide, `unfinished` retiré, `locale: 'fr-FR'` dans les configurations Playwright, relecture par une personne anglophone.
+**Reste.** Une relecture par une personne anglophone.
 
 ## Tranche G, première moitié : visiteurs, participation, tableaux intégrés et IA
 
-**Livré.** Les pages et volets de `src/visitor`, `src/ai`, la participation, les tableaux intégrés et les commentaires des visiteurs se lisent en anglais. Un visiteur choisit sa langue sur sa page d’entrée, un participant sous son code ; le lien, le code et le nom saisi survivent au changement. L’avis « in progress » reste. Le jour où `unfinished` part, ces pages suivent le navigateur sans autre travail.
+**Livré.** Les pages et volets de `src/visitor`, `src/ai`, la participation, les tableaux intégrés et les commentaires des visiteurs se lisent en anglais. Un visiteur choisit sa langue sur sa page d’entrée, un participant sous son code ; le lien, le code et le nom saisi survivent au changement.
 
 **IA.** Une proposition s’écrit dans la langue des textes choisis ; une création, dans celle de la demande, sinon dans celle de la personne. Les règles de sécurité du lot 68 sont inchangées.
 
@@ -105,12 +102,28 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 
 **Limites.**
 
-- Un tableau intégré sur un autre site ne reçoit pas le choix gardé par Canevif : français jusqu’à l’ouverture de l’anglais par le navigateur.
+- Un tableau intégré sur un autre site ne reçoit pas le choix gardé par Canevif : il suit le navigateur.
 - L’effet des consignes de langue sur un vrai modèle n’est pas mesuré : les essais lisent la consigne envoyée. Traduction non relue par une personne anglophone.
 
-**Seconde moitié : `server/`.** 156 fichiers, 1 732 textes. Les plus gros : `store` 322, `validation` 188, `index` 98, `live` 69, `visitor-note-operations` 41, `presentation-quiz` 36, `activities` 30, `board-rich-text` 27, `shared-presentation` 26, `visitor-links` 24, `board-templates` 23, `voting` 22. La liste complète est dans `src/i18n/pending.json`. S’y ajoutent les textes que le serveur écrit dans le tableau ou montre à tous, que le contrôle ne suffit pas à traiter :
+## Tranche G, seconde moitié : le serveur, puis l’ouverture de l’anglais
 
-- « Groupe 1 » (`store.mjs`, tri par couleur) ;
-- « Auteur 1 » et « Attribution indisponible » (`note-author-cluster-layout.mjs`) ;
-- « Visiteur 1a2b… » (`note-last-editor.mjs`, `visitor-comments.mjs`) : déjà relu en anglais dans les commentaires, pas dans la dernière modification d’un objet ;
-- « … de passage » (`visitor-identity.mjs`) : traduit dans la page, à garder en français côté serveur.
+**Livré.** Tout ce que `server/` montre à une personne se lit en anglais : refus, réglages, compte rendu d’import Mural, diagnostic de l’IA, raisons d’un héritier impossible, noms posés sur un tableau. La liste d’attente est vide. L’avis « in progress » a disparu et Canevif s’ouvre en anglais quand le navigateur est en anglais, pour les visiteurs, les participants et les tableaux intégrés aussi. Le choix fait à la main passe avant le navigateur.
+
+**Ce que le contrôle ne voyait pas**, trouvé et traduit : les refus de l’IA, « -modifiable.pptx », les colonnes du planificateur, les en-têtes du CSV d’un graphique, « Étape masquée » chez un invité, « Visiteur 1A2B… » dans l’activité. Le contrôle lit désormais les refus qui passent par une fonction.
+
+| Décision prise en autonomie | Raison |
+|---|---|
+| `message` reste rempli en français, la phrase et ses trous partent à côté | Un ancien client comprend encore le serveur |
+| La page envoie sa langue dans `X-MonApp-Language` quand le serveur écrit des mots sur le tableau : « Groupe 1 », « Copie liée », « Réponses » | Ces mots deviennent du contenu : ils naissent dans la langue de qui agit, puis ne changent plus. Une langue inconnue donne le français |
+| « Objet sans texte », « Invité … », « Visiteur … » et « Étape masquée » se traduisent à l’affichage | Le serveur les écrit pour toute la salle ; chacun lit le sien |
+| Restent en français : SCIM, commandes d’exploitation, erreurs de démarrage, journal du serveur, erreurs internes, relais d’appel, consignes envoyées au modèle d’IA | Personne ne les lit dans l’interface |
+| Les parcours et les outils de mesure fixent leur navigateur en `fr-FR` | Playwright se présente en `en-US` et ouvrirait l’anglais |
+
+**Preuves.** @@PREUVES@@
+
+**Limites.**
+
+- Un post-it dont le texte est exactement « Objet sans texte » se lit traduit dans des résultats de vote.
+- La petite image d’un tableau à l’accueil garde « Étape masquée » en français.
+- L’anglais a été relu par un agent au contexte neuf, pas par une personne anglophone.
+- L’effet des consignes de langue sur un vrai modèle d’IA n’est pas mesuré.

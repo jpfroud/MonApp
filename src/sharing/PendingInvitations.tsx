@@ -38,7 +38,7 @@ export function PendingInvitations({ state, boardName, only, notify }: { state: 
     <h3>{t('Invitations en attente')}</h3>
     <ul>{invitations.map(invitation => {
       const until = untilText(invitation.expiresAt);
-      const whom = invitation.email ? t('de {email}', { email: invitation.email }) : `« ${roleRights[invitation.role]} », ${until}`;
+      const whom = invitation.email ? t('de {email}', { email: invitation.email }) : t('« {role} », {until}', { role: roleRights[invitation.role], until });
       return <li key={invitation.id}>
         <span><strong>{invitation.email ?? t('Lien d’invitation')}</strong><small>{roleRights[invitation.role]} · {until}</small></span>
         {invitation.token && <>

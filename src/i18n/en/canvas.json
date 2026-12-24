@@ -368,7 +368,7 @@
   "La copie indépendante est disponible sur un tableau en édition avec un serveur compatible.": "Independent copies need a board open for editing and a compatible server.",
   "La copie n’a pas pu être confirmée.": "The copy couldn’t be confirmed.",
   "La coupe dépasse 512 Kio. Réduisez la sélection.": "The cut is over 512 KB. Select fewer objects.",
-  "La coupe dépasse 512 Kio. Réduisez le nombre de zones ou allégez leur contenu.": "The cut is over 512 KB. Select fewer areas or lighten their content.",
+  "La coupe dépasse 512 Kio. Réduisez le nombre de zones ou allégez leur contenu.": "The cut is over 512 KB. Select fewer areas or remove some of their content.",
   "La couverture a changé depuis cet aperçu. Préparez un nouvel aperçu avant d’enregistrer.": "The cover has changed since this preview. Prepare a new preview before you save.",
   "La couverture n’a pas pu être enregistrée.": "The cover couldn’t be saved.",
   "La création de cette zone en grille n’a pas été confirmée.": "We couldn’t confirm that this grid area was created.",
@@ -515,7 +515,7 @@
   "Le texte a changé. La dernière version confirmée reste en place.": "The text has changed. The last confirmed version is still in place.",
   "Le texte dépasse de la note": "The text overflows the note",
   "Le texte dépasse les 8 192 caractères disponibles par objet.": "The text is over the limit of 8,192 characters per object.",
-  "Le texte est collé sans sa mise en forme, trop riche pour cette forme.": "The text was pasted without its formatting, which is too rich for this shape.",
+  "Le texte est collé sans sa mise en forme, trop riche pour cette forme.": "The text was pasted without its formatting, which is too complex for this shape.",
   "Le texte est identique après remplacement.": "The text is the same after replacing.",
   "Le texte ou sa mise en forme a changé.": "The text or its formatting has changed.",
   "Le tracé de ce connecteur a changé depuis. Votre modification ne peut plus être annulée.": "This connector’s path has changed since. Your change can no longer be undone.",
@@ -528,7 +528,7 @@
   "Lecture locale interrompue.": "Local reading was interrupted.",
   "Lecture seule pendant la présentation.": "Read-only during the presentation.",
   "Les commentaires sont masqués avec l’étape.": "Comments are hidden along with the step.",
-  "Les copies dépassent 512 Kio. Réduisez le nombre de copies ou allégez la zone à copier.": "The copies are over 512 KB. Make fewer copies, or lighten the area you’re copying.",
+  "Les copies dépassent 512 Kio. Réduisez le nombre de copies ou allégez la zone à copier.": "The copies are over 512 KB. Make fewer copies, or remove some content from the area you’re copying.",
   "Les copies liées ne peuvent pas servir à cette insertion.": "Linked copies can’t be inserted here.",
   "Les droits d’édition du document ont changé. Votre brouillon est conservé.": "Your permission to edit this document has changed. Your draft is saved.",
   "Les droits ont changé pendant cet export. Relancez-le pour utiliser les droits actuels.": "Permissions changed during this export. Start it again to use the current ones.",
@@ -1033,5 +1033,7 @@
   "Étape rétablie.": "Step restored.",
   "Étiqueter la liaison": "Label connection",
   "Étiquette": "Label",
-  "Étiquettes, liens et actions": "Tags, links and actions"
+  "Étiquettes, liens et actions": "Tags, links and actions",
+  "Fait": "Done",
+  "Participant anonyme": "Anonymous participant"
 }

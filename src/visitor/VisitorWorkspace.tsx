@@ -53,6 +53,7 @@ import { Mark } from '../ui';
 import { useCompactBoard, useTouchScreen } from '../use-compact-board';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
 import type { VisitorSnapshot } from '../visitor-board-api';
+import { readHiddenSteps } from '../outline/step-label';
 import { visitorAbility, VisitorAvatar, visitorName, VisitorThemeContext, type VisitorIdentity } from './identity';
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
@@ -235,7 +236,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const inkTools = useDrawingTools(shownTool, setTool);
   const { drawing } = inkTools;
 
-  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
+  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : readHiddenSteps(editing.objects), [contributes, editing.editable, editing.objects]);
   const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */

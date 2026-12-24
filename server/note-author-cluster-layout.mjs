@@ -6,7 +6,6 @@ import { boardObjectInput, identifier, invalid, RequestError, requireRecord, req
 import { phrase } from './phrase.mjs';
 
 const maximumOperations = 200;
-const anonymousTitle = 'Contributions anonymes';
 
 function nameKey(name) {
   return name.toLowerCase().normalize('NFC');
@@ -19,7 +18,7 @@ function collectAuthors(notes, attributions) {
   if (!(attributions instanceof Map)) throw invalid('Les attributions des notes sont invalides.');
   const ids = new Set();
   const active = new Map();
-  const anonymous = { kind: 'anonymous', title: anonymousTitle, members: [] };
+  const anonymous = { kind: 'anonymous', title: boardWord('anonymousAuthors'), members: [] };
   const unknown = { kind: 'unknown', title: boardWord('unknownAuthor'), members: [] };
   for (const candidate of notes) {
     const note = requireRecord(candidate);

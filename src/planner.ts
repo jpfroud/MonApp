@@ -14,7 +14,7 @@ export const plannerSize = (({ w, h }) => ({ w, h }))(newPlanner({ x: 0, y: 0 },
 
 /** Contenu à poser d’un bloc : une demande, une annulation. */
 export function plannerScene(origin: Point) {
-  const { zone, columns } = newPlanner(origin, () => crypto.randomUUID());
+  const { zone, columns } = newPlanner(origin, () => crypto.randomUUID(), [t('À faire'), t('En cours'), t('Fait')], t('Planificateur'));
   return { objects: [zone, ...columns.map(({ gridArea, ...column }) => column)], textFormats: [],
     gridAreas: columns.map(({ id }) => ({ objectId: id, noteIds: [] })) };
 }

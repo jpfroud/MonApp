@@ -1,4 +1,5 @@
 import { createMutationRate } from '../mutation-rate.mjs';
+import { phrase } from '../phrase.mjs';
 import { RequestError } from '../validation.mjs';
 import { readAiConfig } from './config.mjs';
 import { fittedContents } from './contents.mjs';
@@ -11,22 +12,22 @@ import { AiFailure, createChatProvider } from './provider.mjs';
 const hour = 60 * 60 * 1000;
 /** Ce que lit la personne. Rien n’y nomme l’adresse, le modèle ni la réponse du serveur : le détail est dans la vérification de l’exploitation. */
 const answers = {
-  timeout: [504, 'ai_timeout', 'L’IA n’a pas répondu à temps. Réessayez, ou choisissez moins d’objets.'],
-  cut: [502, 'ai_cut', 'La réponse de l’IA est incomplète. Choisissez moins d’objets, puis réessayez.'],
-  too_long: [413, 'ai_too_long', 'Il y a trop de texte pour l’IA. Choisissez moins d’objets.'],
-  provider_busy: [429, 'ai_busy', 'L’IA reçoit trop de demandes. Réessayez dans un instant.'],
-  unusable: [502, 'ai_unusable', 'L’IA n’a pas rendu un résultat utilisable. Réessayez, ou choisissez d’autres objets.'],
+  timeout: [504, 'ai_timeout', phrase('L’IA n’a pas répondu à temps. Réessayez, ou choisissez moins d’objets.')],
+  cut: [502, 'ai_cut', phrase('La réponse de l’IA est incomplète. Choisissez moins d’objets, puis réessayez.')],
+  too_long: [413, 'ai_too_long', phrase('Il y a trop de texte pour l’IA. Choisissez moins d’objets.')],
+  provider_busy: [429, 'ai_busy', phrase('L’IA reçoit trop de demandes. Réessayez dans un instant.')],
+  unusable: [502, 'ai_unusable', phrase('L’IA n’a pas rendu un résultat utilisable. Réessayez, ou choisissez d’autres objets.')],
 };
 /** Sans sélection, « choisissez moins d’objets » ne veut rien dire. */
 const unselected = {
-  timeout: 'L’IA n’a pas répondu à temps. Réessayez plus tard.',
-  cut: 'La réponse de l’IA est incomplète. Réessayez.',
-  unusable: 'L’IA n’a pas rendu un résultat utilisable. Réessayez, ou formulez autrement.',
+  timeout: phrase('L’IA n’a pas répondu à temps. Réessayez plus tard.'),
+  cut: phrase('La réponse de l’IA est incomplète. Réessayez.'),
+  unusable: phrase('L’IA n’a pas rendu un résultat utilisable. Réessayez, ou formulez autrement.'),
 };
-const tooLong = { board: 'Le contexte de cette IA est trop petit pour lire ce tableau.', nothing: 'Votre demande est trop longue pour cette IA. Raccourcissez-la.' };
+const tooLong = { board: phrase('Le contexte de cette IA est trop petit pour lire ce tableau.'), nothing: phrase('Votre demande est trop longue pour cette IA. Raccourcissez-la.') };
 /** Un grand tableau ne tient pas une place plus longtemps que trois demandes. */
 const wholeBoardDelays = 3;
-const unavailable = [502, 'ai_unavailable', 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.'];
+const unavailable = [502, 'ai_unavailable', phrase('L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.')];
 const poor = new Set(['empty', 'unreadable', 'oversized', 'unusable']);
 
 function publicFailure(reason, reads) {
@@ -48,11 +49,11 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
   const providers = settings && new Map(Array.from(settings.models, ([name, model]) => [name, createChatProvider(model)]));
   const providerFor = feature => providers.get(settings.chosen[feature] ?? settings.first);
   const rate = (limit, message) => createMutationRate({ limit, window: hour, maxUsers: 10_000, message });
-  const perPerson = settings && rate(settings.limits.person, 'Vous avez atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.');
-  const perSpace = settings && rate(settings.limits.space, 'Cet espace a atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.');
-  const overall = settings && rate(settings.limits.total, 'L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.');
+  const perPerson = settings && rate(settings.limits.person, phrase('Vous avez atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
+  const perSpace = settings && rate(settings.limits.space, phrase('Cet espace a atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.'));
+  const overall = settings && rate(settings.limits.total, phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
   // Hors des espaces, la moitié du total au plus : des comptes ouverts en série ne privent pas les espaces.
-  const outside = settings && rate(Math.max(1, Math.floor(settings.limits.total / 2)), 'L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.');
+  const outside = settings && rate(Math.max(1, Math.floor(settings.limits.total / 2)), phrase('L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.'));
   /** Demandes en cours : vrai pour un tableau hors d’un espace. */
   const running = new Map();
 

@@ -525,7 +525,7 @@
   "Le niveau choisi a été retiré. Choisissez un niveau publié ou annulez votre choix.": "The level you chose has been removed. Choose a published level or undo your choice.",
   "Le propriétaire de l’organisation peut consulter le résultat s’il a le droit de modifier le tableau.": "The organization’s owner can see the result if they have permission to edit the board.",
   "Le propriétaire d’un tableau éligible pourra partager une activité temporaire par QR ou code. Les invités accèdent à la question, à leur réponse et aux résultats agrégés.": "The owner of an eligible board can share a temporary activity by QR code or join code. Guests see the question, their own answer and the combined results.",
-  "Le propriétaire peut choisir un niveau qui lève la restriction de réplication.": "The owner can choose a level that lifts the replication restriction.",
+  "Le propriétaire peut choisir un niveau qui lève la restriction de réplication.": "The owner can choose a level that lifts the copy restriction.",
   "Le rapport est momentanément indisponible.": "The report is temporarily unavailable.",
   "Le rapport reçu est illisible.": "The report received can’t be read.",
   "Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.": "The setting has changed. Check it before changing it again.",
@@ -777,8 +777,8 @@
   "Restauration expirée": "Restore period expired",
   "Restaurer le tableau": "Restore the board",
   "Restauré": "Restored",
-  "Restreindre la réplication": "Restrict replication",
-  "Restriction de réplication levée": "Replication restriction lifted",
+  "Restreindre la réplication": "Restrict copying",
+  "Restriction de réplication levée": "Copy restriction lifted",
   "Retirer de l’espace": "Remove from workspace",
   "Retirer et transmettre": "Remove and transfer",
   "Retirer les classifications indisponibles": "Remove unavailable classifications",
@@ -1030,8 +1030,8 @@
   "{color} : position {number} sur {count}.": "{color}: position {number} of {count}.",
   "{color} retirée.": "{color} removed.",
   "{count} accès ne revient pas : le salon ou le tableau n’est plus disponible. | {count} accès ne reviennent pas : les salons ou les tableaux ne sont plus disponibles.": {
-    "one": "{count} access doesn’t come back: the room or board is no longer available.",
-    "other": "{count} accesses don’t come back: the rooms or boards are no longer available."
+    "one": "{count} room or board isn’t given back: it’s no longer available.",
+    "other": "{count} rooms or boards aren’t given back: they’re no longer available."
   },
   "{count} accès retiré. | {count} accès retirés.": {
     "one": "{count} person’s access removed.",

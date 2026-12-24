@@ -1,3 +1,4 @@
+import { readName } from '../visitor/visitor-names';
 import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../error-text';
@@ -19,6 +20,8 @@ const unavailable = t('Le journal est momentanément indisponible.');
 
 /** Objets récupérés d’un même clic : ils partagent leur rang dans l’historique d’annulation. */
 export type RecoveryBatch = { order?: number };
+/** Un membre garde son nom, même s’il ressemble à celui d’un visiteur. */
+const authorShown = (userId: string | null, name: string) => userId === 'private-workshop' ? t('Participant anonyme') : userId ? name : readName(name);
 type Log = { entries: ActivityEntry[]; more: boolean; expanded: boolean };
 
 /** Journal d’activité : qui a fait quoi, quand ; un clic mène à l’objet, une suppression récente se récupère. */
@@ -166,7 +169,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     const picture = row.kind === 'update' ? undefined : object?.picture;
     const content = <>
       {picture ? <ObjectThumb object={picture}/> : <Avatar name={row.authorName} decorative/>}
-      <span className="activity-text"><span><strong>{row.authorName}</strong> <span>{activityAction(row)}</span></span>
+      <span className="activity-text"><span><strong>{authorShown(row.userId, row.authorName)}</strong> <span>{activityAction(row)}</span></span>
         {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
         <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${t('{count} modifications', { count: row.changes })}`} · <span>#{row.revision}</span></small></span>
     </>;
@@ -193,7 +196,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
         })}>
           {pictures.length ? <span className="activity-pile" aria-hidden="true">{pictures.map((picture, index) => <ObjectThumb key={index} object={picture}/>)}</span>
             : <Avatar name={latest.authorName} decorative/>}
-          <span className="activity-text"><span><strong>{latest.authorName}</strong> <span>{batchAction(rows, rows.length)}</span></span>
+          <span className="activity-text"><span><strong>{authorShown(latest.userId, latest.authorName)}</strong> <span>{batchAction(rows, rows.length)}</span></span>
             <small><time dateTime={latest.createdAt}>{time.format(new Date(latest.createdAt))}</time></small></span>
           <ChevronRight className="activity-chevron" size={16} aria-hidden="true"/>
         </button>
@@ -218,7 +221,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     {entries && (entries.length > 0 || filtered) && <div className="activity-filters">
       <label className="activity-filter">{t('Personne')}<select value={author} onChange={event => setAuthor(event.currentTarget.value)}>
         <option value="">{t('Tout le monde')}</option>
-        {authors.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+        {authors.map(({ key, name }) => <option key={key} value={key}>{authorShown(key.startsWith(':') ? null : key, name)}</option>)}
       </select></label>
       <label className="activity-filter">{t('Type d’objet')}<select value={kind} onChange={event => setKind(event.currentTarget.value as ObjectKind | '')}>
         <option value="">{t('Tous les types')}</option>

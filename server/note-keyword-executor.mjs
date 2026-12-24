@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { pageLanguage } from './board-words.mjs';
 import { heard, phrase } from './phrase.mjs';
 
 const maximumWaiting = 2;
@@ -154,7 +155,7 @@ export function createNoteKeywordExecutor() {
       const requestId = identifier(requireRecord(options).requestId);
       const selected = projectNotes(notes);
       return new Promise((resolve, reject) => {
-        const job = { id: ++nextId, notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
+        const job = { id: ++nextId, language: pageLanguage(), notes: selected, requestId, signal, beforeDispatch, resolve, reject, deadline };
         job.abort = () => cancel(job, abortReason(signal));
         job.timer = setTimeout(() => cancel(job, unavailable()), Math.max(0, Math.ceil(deadline - performance.now()))).unref();
         signal?.addEventListener('abort', job.abort, { once: true });

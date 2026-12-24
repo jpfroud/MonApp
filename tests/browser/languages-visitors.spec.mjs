@@ -98,7 +98,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
         const failing = url => url.pathname === path;
         let asked = 0;
         await guest.route(failing, route => { asked++; return route.fulfill({ status: 204 }); });
-        await chooser().selectOption({ label: 'English (in progress)' });
+        await chooser().selectOption({ label: 'English' });
         await expect.poll(() => asked).toBe(1);
         expect(await guest.evaluate(() => location.href)).toBe(`${board.origin}${path}`);
         await guest.unroute(failing);

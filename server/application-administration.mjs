@@ -1,6 +1,6 @@
 import { createOwnershipRecovery } from './organization-ownership-recovery.mjs';
 import { longestMaximumHours } from './organization-visitor-options.mjs';
-import { phrase, spoken } from './phrase.mjs';
+import { heard, named, phrase, spoken } from './phrase.mjs';
 import { emailAddress, invalid, nameText, requireRecord, RequestError } from './validation.mjs';
 
 /** Une suspension décidée ici reste visible au journal avant de permettre de confier les espaces de la personne. */
@@ -163,7 +163,7 @@ export function createApplicationAdministration(db, { transaction, rules, requir
           ? 'Le compte du propriétaire est suspendu depuis moins de sept jours.' : 'Le propriétaire est toujours actif : il cède lui-même son espace.');
         const heir = space.members.find(({ id: userId }) => userId === to);
         if (!heir) throw conflict('application_space_heir', 'La personne choisie n’est pas membre de cet espace.');
-        if (heir.obstacle) throw conflict('application_space_heir', phrase('Cette personne ne peut pas recevoir l’espace : {obstacle}.', { obstacle: heir.obstacle }));
+        if (heir.obstacle) throw conflict('application_space_heir', phrase('Cette personne ne peut pas recevoir l’espace : {obstacle}.', { obstacle: heir.obstaclePhrase ? heard({ phrase: heir.obstaclePhrase }) : named(heir.obstacle) }));
         recovery().assign(id, { from, to, actorId: principal.accountId });
         rules.record({ type: 'application.space.assigned', actorId: principal.accountId, subjectId: to, organizationId: id, details: { from }, at: now() });
         return { space: spaceSummary(id), people: [from, to] };

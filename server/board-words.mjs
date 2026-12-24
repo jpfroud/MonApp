@@ -14,6 +14,7 @@ const written = {
   groupTitle: { fr: 'Groupe {number}', en: 'Group {number}' },
   authorTitle: { fr: 'Auteur {number}', en: 'Author {number}' },
   unknownAuthor: { fr: 'Attribution indisponible', en: 'Author unavailable' },
+  anonymousAuthors: { fr: 'Contributions anonymes', en: 'Anonymous contributions' },
   noTag: { fr: 'Sans étiquette', en: 'No tag' },
   noKeyword: { fr: 'Aucun mot-clé commun', en: 'No shared keyword' },
   step: { fr: 'Étape', en: 'Step' },

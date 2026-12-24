@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BoardEmbedState, PublishedBoard } from './BoardEmbed';
 import { languageHeader, t } from './i18n/text.ts';
+import { readHiddenSteps } from './outline/step-label';
 
 const readInterval = 4_000;
 const maximumLease = 8_000;
@@ -68,9 +69,9 @@ export function useLiveBoardEmbed(id: string | undefined, token: string, attempt
         if (deadline.wall <= Date.now() || deadline.monotonic <= performance.now()) { hide('retry'); return; }
         checkLease();
         if (!unchanged) {
-          observed = content;
+          observed = { ...content, objects: readHiddenSteps(content.objects) };
           etag = label;
-          setState({ phase: 'ready', board: content });
+          setState({ phase: 'ready', board: observed });
         }
       } catch {
         if (request === owner && !lifetime.signal.aborted) hide('retry');

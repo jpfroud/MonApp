@@ -15,7 +15,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
       await expect(button(page, heading), locale).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('lang', language);
       await expect(page.getByRole('combobox', { name: label, exact: true })).toHaveValue(language);
-      if (language === 'en') for (const path of ['/', '/visiteur', '/participer', '/aide']) {
+      if (language === 'en') for (const path of ['/', '/visiteur', '/aide']) {
         await page.goto(path);
         await expect(page.locator('html'), path).toHaveAttribute('lang', 'en');
         await expect(page.locator('.loading-page')).toHaveCount(0);

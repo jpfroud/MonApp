@@ -140,7 +140,7 @@
   "Entre sans compte, jusqu’au {date}.": "Gets in without an account, until {date}.",
   "Envoi en cours…": "Sending…",
   "Examiner l’impact": "Review the impact",
-  "Expiration du lien": "Link expiry",
+  "Expiration du lien": "Link expiration",
   "Fermé : ce tableau appartient à une personne invitée dans l’organisation.": "Closed: this board belongs to a guest of the organization.",
   "Fermé : la classification de ce tableau interdit de le diffuser.": "Closed: this board’s classification forbids sharing it outside.",
   "Fermé : l’administration générale de Canevif n’autorise pas les visiteurs quand l’organisation impose sa propre connexion.": "Closed: Canevif’s general administration doesn’t allow visitors when the organization requires its own sign-in.",
@@ -327,7 +327,7 @@
   "Un visiteur connaît l’adresse du tableau : même après la fin de son lien, il peut créer un compte et entrer par l’accès général.": "A visitor knows the board’s address: even after their link ends, they can create an account and get in through general access.",
   "Une personne que l’accès général couvre entre aussi par ce lien, avec le droit de l’accès général.": "Anyone covered by general access also gets in with this link, with the general access permission.",
   "Utiliser un autre compte": "Use another account",
-  "Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.": "Your guests who are members of this workspace keep their access; the others lose it. The board’s visitor link, integrations and tokens stop working.",
+  "Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.": "Your guests who are members of this workspace keep their access; the others lose it. The board’s visitor link, embeds and tokens stop working.",
   "Votre droit d’édition a changé. Rouvrez le tableau pour reprendre.": "Your editing permission has changed. Reopen the board to continue.",
   "Votre invitation": "Your invitation",
   "Votre rôle": "Your role",
@@ -415,5 +415,6 @@
   "« {accountsName} » n’est plus permis ici : personne n’entre par ce lien.": "“{accountsName}” is no longer allowed here: nobody gets in with this link.",
   "« {wrong} » n’est ni une personne proposée, ni une adresse e-mail complète.": "“{wrong}” is neither a suggested person nor a complete email address.",
   "Écrire": "Write",
-  "à {email}": "to {email}"
+  "à {email}": "to {email}",
+  "« {role} », {until}": "“{role}”, {until}"
 }
