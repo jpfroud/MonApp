@@ -3916,7 +3916,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } finally {
       const closed = close();
       // Once drained, only connections without a complete request are left. Node does not count them as idle.
-      if (drained) server.closeAllConnections();
+      if (drained) (https ?? server).closeAllConnections();
       await closed;
       clearTimeout(forced);
     }

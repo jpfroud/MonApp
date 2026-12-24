@@ -3,6 +3,7 @@
 # Demande Compose 2.24.4 ou plus récent. Canevif fabrique son certificat au premier démarrage ; le navigateur avertit qu'il ne le connaît pas.
 services:
   monapp:
+    stop_grace_period: 40s
     ports: !override
       - "${CANEVIF_ECOUTE:-127.0.0.1}:${CANEVIF_PORT:-8443}:4173"
     environment:

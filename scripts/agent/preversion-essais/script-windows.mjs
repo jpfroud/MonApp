@@ -24,9 +24,11 @@ const work = mkdtempSync(join(tmpdir(), 'canevif-script-'));
 execFileSync('unzip', ['-q', join(files, readdirSync(files).find(name => name.endsWith('.zip'))), '-d', work]);
 execFileSync('cp', [execFileSync('which', ['docker'], { encoding: 'utf8' }).trim(), join(work, 'docker-vrai')]);
 const commit = /\$image = '(canevif:recette-\w+)'/u.exec(readFileSync(join(work, 'canevif.ps1'), 'utf8'))[1];
-/** Passe tout au vrai docker, en comptant les commandes qui changent quelque chose. PANNE en fait échouer une ; COUPURE tue PowerShell juste après. */
+/** Passe tout au vrai docker, en comptant les commandes qui changent quelque chose. PANNE en fait échouer une ; COUPURE tue PowerShell juste après,
+ * COUPURE_SUR le fait après la commande qui se termine ainsi. AVERTI ajoute un avertissement de docker à chaque commande. */
 writeFileSync(join(work, 'docker'), `#!/bin/bash
 vrai=${work}/docker-vrai
+[ -z "$AVERTI" ] || echo 'WARNING: avertissement inventé' >&2
 case "$1" in load|run|create|cp|rename|stop|start|rm|tag|pull) ;; volume|network) [ "$2" = create ] || exec $vrai "$@" ;; *) exec $vrai "$@" ;; esac
 rang=$(( $(cat ${work}/rang 2>/dev/null || echo 0) + 1 )); echo $rang > ${work}/rang
 echo "$rang $*" >> ${work}/journal
@@ -34,6 +36,7 @@ echo "$rang $*" >> ${work}/journal
 # L'image est déjà chargée : ne pas relire 90 Mo à chaque essai.
 if [ "$1" = load ] && [ -n "$DEJA" ]; then code=0; else $vrai "$@"; code=$?; fi
 [ "$rang" != "$COUPURE" ] || kill -9 $PPID
+[ -z "$COUPURE_SUR" ] || [ "\${*: -\${#COUPURE_SUR}}" != "$COUPURE_SUR" ] || kill -9 $PPID
 exit $code
 `);
 chmodSync(join(work, 'docker'), 0o755);
@@ -178,7 +181,7 @@ try {
         try { front(); } catch { /* Attendu. */ }
         check(`${older} : personne n’administre encore`, !await administers(base, who));
       }
-      const updated = play(['-Adresse', who.email], { DEJA: 1 });
+      const updated = play(['-Adresse', who.email], { DEJA: 1, AVERTI: 1 });
       check(`${older} : mise à jour`, updated.status === 0, updated.text);
       const signed = await signIn(secure, who);
       check(`${older} : tableau identique`, before && await read(secure, signed, board) === before);
@@ -196,6 +199,17 @@ try {
       check(`${older} : tableau identique au retour`, await read(base, await signIn(base, who), board) === before);
       const forth = play(['-Retour'], { DEJA: 1 });
       check(`${older} : et de nouveau la nouvelle`, forth.status === 0 && await ready(secure) && await read(secure, await signIn(secure, who), board) === before, forth.text);
+      if (fronted) {
+        // Revenue à l’ancienne, la personne relance une mise à jour, coupée entre les deux renommages, puis demande un retour.
+        play(['-Retour'], { DEJA: 1 });
+        const cut = play([], { DEJA: 1, COUPURE_SUR: 'rename canevif-https canevif-https-remplace' });
+        const refused = play(['-Retour'], { DEJA: 1 });
+        check(`${older} : retour refusé après une mise à jour coupée`, cut.status !== 0 && containers().some(line => line.startsWith('canevif-https-remplace ')) && refused.status === 1 && refused.text.includes('interrompue'), `${cut.text}\n${refused.text}\n${containers().join('\n')}`);
+        const again = play([], { DEJA: 1 });
+        check(`${older} : relancée, elle aboutit`, again.status === 0 && await ready(secure) && containers().length === kept, again.text);
+        const last = play(['-Retour'], { DEJA: 1 });
+        check(`${older} : et l’ancienne répond encore`, last.status === 0 && serves(image) && await ready(base) && await read(base, await signIn(base, who), board) === before, last.text);
+      }
       clean();
       for (const name of copies()) rmSync(join(work, name));
     }
@@ -207,33 +221,49 @@ try {
     const board = await makeBoard(base, who);
     const before = await read(base, who, board);
     check('mise à jour', play(['-Adresse', who.email], { DEJA: 1 }).status === 0);
-    const updated = containers().join();
-    let last = 1;
-    for (let rank = 1; rank <= last; rank += 1) {
-      const broken = play(['-Retour'], { DEJA: 1, PANNE: rank });
-      const steps = readFileSync(join(work, 'journal'), 'utf8').trim().split('\n');
-      // Sans panne, le journal s'arrête au dernier rang : tous ont été joués.
-      if (broken.status === 0) { check(`retour sans panne, ${steps.length} commandes, tableau identique`, await ready(base) && await read(base, await signIn(base, who), board) === before, broken.text); break; }
-      last = rank + 1;
-      const step = steps[rank - 1].slice(0, 90);
-      if (broken.status === 1 && serves(image)) {
-        // La version d'avant sert déjà : la même commande finit le rangement, une autre ramène la nouvelle.
-        const finished = play(['-Retour'], { DEJA: 1 });
-        check(`retour, panne ${step} → version d’avant servie, puis rangée`, finished.status === 0 && await ready(base) && await read(base, await signIn(base, who), board) === before && containers().length === count && inVolume() === 'monapp.sqlite', `${broken.text}\n${finished.text}\n${containers().join('\n')}`);
-        play(['-Retour'], { DEJA: 1 });
-      } else check(`retour, panne ${step} → la version en place sert`, broken.status === 1 && containers().join() === updated && await ready(secure)
-        && await read(secure, await signIn(secure, who), board) === before && inVolume() === 'monapp.sqlite', `${broken.text}\n${containers().join('\n')}\n${inVolume()}`);
-    }
-    // PowerShell tué aux mêmes rangs, puis la même commande relancée : la version d'avant sert, puis l'autre revient.
-    for (let rank = 1; rank < last; rank += 1) {
-      if (containers().join() !== updated) play(['-Retour'], { DEJA: 1 });
-      const cut = play(['-Retour'], { DEJA: 1, COUPURE: rank });
-      const step = readFileSync(join(work, 'journal'), 'utf8').trim().split('\n').at(-1).slice(0, 90);
-      const resumed = play(['-Retour'], { DEJA: 1 });
-      // Coupé après la dernière commande, le retour est complet : la même commande ramène alors la nouvelle version.
-      const [served, name] = rank === last - 1 ? [secure, 'la nouvelle'] : [base, 'celle d’avant'];
-      check(`retour, coupure ${step} → relancé, ${name} et tableau identique`, cut.status !== 0 && resumed.status === 0 && await ready(served) && await read(served, await signIn(served, who), board) === before
-        && containers().length === count && inVolume() === 'monapp.sqlite', `${cut.status} ${resumed.text}\n${containers().join('\n')}\n${inVolume()}`);
+    const line = () => containers().join();
+    const steps = () => readFileSync(join(work, 'journal'), 'utf8').trim().split('\n');
+    const newer = { image: commit, base: secure, name: 'la nouvelle' };
+    const former = { image, base, name: 'celle d’avant' };
+    const seen = () => `${line().replaceAll(',', '\n')}\n${inVolume()}`;
+    const shows = async side => serves(side.image) && await ready(side.base) && await read(side.base, await signIn(side.base, who), board) === before && containers().length === count && inVolume() === 'monapp.sqlite';
+    /** Ramène à la version de départ, quoi qu’un essai ait laissé. */
+    const settle = async from => { for (let tries = 0; tries < 3 && !(serves(from.image) && line() === from.line); tries += 1) play(['-Retour'], { DEJA: 1 }); return line() === from.line && await shows(from); };
+    for (const [from, to] of [[newer, former], [former, newer]]) {
+      const way = `retour vers ${to.name}`;
+      if (from === former) play(['-Retour'], { DEJA: 1 });
+      from.line = line();
+      const clear = play(['-Retour'], { DEJA: 1 });
+      const all = steps();
+      check(`${way} sans panne, ${all.length} commandes`, clear.status === 0 && await shows(to), `${clear.text}\n${seen()}`);
+      check('  … puis dans l’autre sens', await settle(from), seen());
+      for (let rank = 1; rank <= all.length; rank += 1) {
+        const step = all[rank - 1].slice(0, 90);
+        const broken = play(['-Retour'], { DEJA: 1, PANNE: rank });
+        if (broken.status === 1 && serves(to.image)) {
+          // L'autre version sert déjà : la même commande finit le rangement.
+          const finished = play(['-Retour'], { DEJA: 1 });
+          check(`${way}, panne ${step} → elle sert, puis tout est rangé`, finished.status === 0 && await shows(to), `${broken.text}\n${finished.text}\n${seen()}`);
+        } else check(`${way}, panne ${step} → la version en place sert`, broken.status === 1 && line() === from.line && await shows(from), `${broken.text}\n${seen()}`);
+        if (!await settle(from)) { check('  … remise en place', false, seen()); break; }
+        const cut = play(['-Retour'], { DEJA: 1, COUPURE: rank });
+        const resumed = play(['-Retour'], { DEJA: 1 });
+        // Coupé après la dernière commande, le retour est complet : la même commande ramène alors à la version de départ.
+        check(`${way}, coupure ${step} → relancé`, cut.status !== 0 && resumed.status === 0 && await shows(rank === all.length ? from : to), `${cut.status} ${resumed.text}\n${seen()}`);
+        if (!await settle(from)) { check('  … remise en place', false, seen()); break; }
+      }
+      // La version demandée ne démarre pas, puis PowerShell est tué pendant l'annulation.
+      const start = all.findIndex(step => / start canevif$/u.test(step)) + 1;
+      for (let rank = start + 1; ; rank += 1) {
+        const cut = play(['-Retour'], { DEJA: 1, PANNE: start, COUPURE: rank });
+        const undone = steps();
+        const complete = undone.length < rank;
+        if (complete) { check(`${way}, annulation jouée en entier`, line() === from.line && await shows(from), `${cut.text}\n${seen()}`); break; }
+        const resumed = play(['-Retour'], { DEJA: 1 });
+        check(`${way}, annulation coupée à ${undone.at(-1).slice(0, 90)} → relancé`, cut.status !== 0 && resumed.status === 0 && await shows(to), `${resumed.text}\n${seen()}`);
+        if (!await settle(from)) { check('  … remise en place', false, seen()); break; }
+      }
+      await settle(from);
     }
   } else {
     const { image, base, kept: count, start } = setup(olders[0]);

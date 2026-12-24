@@ -338,8 +338,8 @@ Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Config
 | `MONAPP_HTTPS_CERT_FILE` et `MONAPP_HTTPS_KEY_FILE` | Votre certificat, avec sa chaîne, et sa clé sans mot de passe, au format PEM. Ils vont ensemble |
 
 - Sans certificat fourni, Canevif en fabrique un pour le nom de l’adresse publique. Il vaut un an environ et se renouvelle seul 30 jours avant sa fin ; le navigateur avertit alors de nouveau. Clé et certificat sont dans un seul fichier du volume, `monapp.sqlite.https.pem`, ou `https.pem` avec PostgreSQL, que seul le compte de Canevif peut lire. Le supprimer en fait fabriquer un autre au démarrage.
-- Un certificat fourni est relu dans les six heures après son remplacement. S’il ne convient pas, l’ancien continue et le journal le dit ; au démarrage, Canevif s’arrête.
-- Un changement de l’adresse publique fabrique un nouveau certificat. Une copie du volume contient la clé : la protéger comme la base.
+- Un certificat fourni est relu dans les six heures après son remplacement. S’il ne convient pas, l’ancien continue et le journal le dit ; au démarrage, Canevif s’arrête. Dans ses 30 derniers jours, le journal donne sa date de fin.
+- Un changement de l’adresse publique fabrique un nouveau certificat. Une copie du volume contient la clé : la protéger comme la base. La sauvegarde de la base, elle, ne contient pas le certificat ; perdu, il se refabrique.
 
 Le serveur garde une connexion HTTP inactive 310 secondes. Le relais d’OpenShift garde les siennes 300 secondes, plus 5 secondes d’inspection : il ferme donc le premier, sans risquer de réutiliser une connexion que le serveur ferme au même instant et de répondre 502. Devant un autre relais, garder son délai d’inactivité sous 310 secondes. Un client dispose toujours de 60 secondes pour envoyer ses en-têtes. À l’arrêt, le serveur termine les requêtes en cours, puis ferme aussitôt les connexions restantes. [Délais du relais OpenShift](https://docs.okd.io/latest/networking/networking_operators/ingress-operator.html)
 

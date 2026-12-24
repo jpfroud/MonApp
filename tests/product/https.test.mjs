@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { Agent, request } from 'node:https';
 import { connect as connectPlain } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { connect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +54,7 @@ test('le HTTPS reste éteint sans réglage et refuse un réglage incomplet', () 
 
 test('le certificat est fait pour l’adresse, gardé privé et repris au redémarrage', async t => {
   silent(t);
-  const ownFile = join(await folder(t), 'base.https.pem');
+  const ownFile = join(await folder(t), 'dossier', 'base.https.pem');
   await prepareHttps({ name: 'pc-essai', ownFile });
   const text = await readFile(ownFile, 'utf8');
   const made = await certificateOf(ownFile);
@@ -65,6 +65,7 @@ test('le certificat est fait pour l’adresse, gardé privé et repris au redém
   assert.deepEqual(made.keyUsage, ['1.3.6.1.5.5.7.3.1']);
   assert.ok(made.verify(made.publicKey));
   assert.ok(made.validToDate - made.validFromDate <= 398 * day);
+  assert.deepEqual(await readdir(dirname(ownFile)), ['base.https.pem']);
   assert.ok(!console.log.mock.calls.some(({ arguments: [line] }) => line.includes('PRIVATE')));
   await prepareHttps({ name: 'pc-essai', ownFile });
   assert.equal(await readFile(ownFile, 'utf8'), text);
@@ -156,8 +157,20 @@ test('un certificat fourni est repris, relu quand il change, et refusé s’il n
   const next = await give('canevif.example.test');
   await prepared.check(server);
   assert.equal((await presented(port)).certificate.fingerprint256, new X509Certificate(next.cert).fingerprint256);
-  await prepareHttps(config, { now: () => Date.now() + 380 * day });
+  // La fin proche se dit aussi en marche, sans que les fichiers aient changé.
+  let now = Date.now();
+  const running = await prepareHttps(config, { now: () => now });
+  assert.equal(errors.mock.callCount(), 0);
+  now += 380 * day;
+  await running.check(server);
   assert.ok(errors.mock.calls.some(({ arguments: [line] }) => line.includes('se termine le')));
+  // Un fichier illisible un instant, puis revenu tel quel, est relu.
+  const last = await give('canevif.example.test');
+  await rename(certFile, `${certFile}.parti`);
+  await assert.rejects(prepared.check(server), /ENOENT/u);
+  await rename(`${certFile}.parti`, certFile);
+  await prepared.check(server);
+  assert.equal((await presented(port)).certificate.fingerprint256, new X509Certificate(last.cert).fingerprint256);
   await rm(keyFile);
   await assert.rejects(prepareHttps(config), /ne peut pas servir \(ENOENT\)/u);
 });
@@ -187,7 +200,7 @@ test('le serveur complet : pages, WebSocket, contrôle de santé, protocoles et 
   assert.equal((await presented(port, { maxVersion: 'TLSv1.2' })).protocol, 'TLSv1.2');
   assert.equal((await presented(port, { ALPNProtocols: ['h2', 'http/1.1'] })).alpn, 'http/1.1');
   await assert.rejects(presented(port, { minVersion: 'TLSv1', maxVersion: 'TLSv1.1', ciphers: 'DEFAULT@SECLEVEL=0' }));
-  // Muette, une connexion est fermée au bout de dix secondes, et l’arrêt n’en attend pas davantage.
+  // Muette, une connexion est fermée au bout de dix secondes, et l’arrêt ne l’attend pas.
   const mute = connectPlain({ host: '127.0.0.1', port });
   mute.on('error', () => {});
   const started = Date.now();
@@ -196,7 +209,9 @@ test('le serveur complet : pages, WebSocket, contrôle de santé, protocoles et 
   const late = connectPlain({ host: '127.0.0.1', port });
   late.on('error', () => {});
   await once(late, 'connect');
+  const stopping = Date.now();
   child.kill('SIGTERM');
   const [code] = await once(child, 'exit');
   assert.equal(code, 0, written);
+  assert.ok(Date.now() - stopping < 5_000, `${Date.now() - stopping} ms`);
 });

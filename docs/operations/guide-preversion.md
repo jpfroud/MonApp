@@ -274,7 +274,7 @@ Le script vérifie les fichiers, copie vos données dans ce dossier, garde le vo
 
 - **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
 - **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte si besoin, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Sans réponse, personne n’est désigné. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
-- **Vous aviez déjà installé le HTTPS avec le serveur Caddy ?** L’adresse et votre connexion ne changent pas, mais le navigateur avertit une fois de plus. Canevif sert maintenant le HTTPS lui-même. L’ancien serveur est arrêté et gardé pour le retour ; son volume `canevif-https`, qui ne contient que ses certificats, reste aussi.
+- **Vous aviez déjà installé le HTTPS avec le serveur Caddy ?** L’adresse et votre connexion ne changent pas, mais le navigateur avertit une fois de plus. Canevif sert maintenant le HTTPS lui-même. L’ancien serveur est arrêté et gardé pour le retour, avec son volume `canevif-https` : il ne contient aucun tableau, seulement ses certificats et leurs clés. **Ne pas rester sur l’ancienne version après un retour** : ce serveur a une faille connue, et un programme de ce PC peut s’en servir pour le ralentir fortement.
 - **Vous veniez de `http://localhost:4173` ?** L’adresse change : se reconnecter, et renvoyer les liens déjà donnés.
 - **Une copie de vos comptes et de vos tableaux reste dans le dossier à chaque mise à jour, retour ou changement de réglage.** Éviter un dossier synchronisé, OneDrive par exemple, et supprimer les copies anciennes.
 
@@ -302,6 +302,7 @@ Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu
 
 - **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Un compte ne voit que ses tableaux et ceux qu’on partage avec lui. Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
 - **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
+- **Quelqu’un du réseau peut ralentir Canevif**, même sans compte, en ouvrant beaucoup de connexions. Refermer après l’atelier.
 - **Canevif voit tout le monde sous une seule adresse** : beaucoup de mots de passe faux peuvent faire patienter tout le monde.
 - **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
 - N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.

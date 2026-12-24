@@ -1,8 +1,9 @@
 import { createPrivateKey, randomBytes, webcrypto, X509Certificate } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { isIP } from 'node:net';
+import { dirname } from 'node:path';
 import { besideDatabase } from './database.mjs';
 
 const day = 86_400_000;
@@ -61,15 +62,20 @@ async function makePair(name, now) {
 
 /** Clé et certificat dans un seul fichier : une coupure ne peut pas laisser l’une sans l’autre. */
 async function keepPair(path, { cert, key }) {
-  const draft = `${path}.nouveau`;
-  await rm(draft, { force: true });
+  const draft = `${path}.${randomBytes(8).toString('hex')}`;
+  await mkdir(dirname(path), { recursive: true });
   const file = await open(draft, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try {
     await file.chmod(0o600);
     await file.writeFile(key + cert);
     await file.sync();
-  } finally { await file.close(); }
-  await rename(draft, path);
+    await file.close();
+    await rename(draft, path);
+  } catch (error) {
+    await file.close().catch(() => {});
+    await rm(draft, { force: true });
+    throw error;
+  }
 }
 
 async function readOwn(path) {
@@ -85,7 +91,7 @@ async function readOwn(path) {
 
 async function ownPair({ name, ownFile }, now) {
   const kept = await readOwn(ownFile).catch(error => {
-    if (error.code === 'ENOENT') return null;
+    if (['ENOENT', 'EACCES'].includes(error.code)) return null; // Absent, ou écrit par un autre compte : il se refait.
     throw wrong(`le certificat gardé à côté de la base est illisible (${error.code}).`);
   });
   if (kept && names(kept.certificate, name) && kept.certificate.validFromDate <= now && kept.certificate.validToDate - now > renewalDays * day) return kept;
@@ -101,7 +107,6 @@ async function givenPair({ name, certFile, keyFile }, now) {
   // Le message d’origine peut citer le contenu du fichier : seul son code est repris.
   catch (error) { throw wrong(`le certificat fourni ne peut pas servir (${error.code ?? 'il ne va pas avec sa clé'}).`); }
   if (!names(given.certificate, name)) throw wrong(`le certificat fourni n’est pas fait pour ${name}.`);
-  if (given.certificate.validToDate - now < renewalDays * day) console.error(`Canevif HTTPS : le certificat fourni se termine le ${given.certificate.validToDate.toISOString().slice(0, 10)}.`);
   return given;
 }
 
@@ -113,27 +118,38 @@ const versionOf = async paths => (await Promise.all(paths.map(async path => { co
  */
 export async function prepareHttps(config, { now = Date.now, every = checkEvery } = {}) {
   const load = () => config.ownFile ? ownPair(config, now()) : givenPair(config, now());
+  // Avant la lecture : un remplacement pendant celle-ci se voit au passage suivant.
+  const version = () => config.ownFile ? null : versionOf([config.certFile, config.keyFile]).catch(() => null);
+  function warnEnd() {
+    const end = current.certificate.validToDate;
+    if (!config.ownFile && end - now() < renewalDays * day) console.error(`Canevif HTTPS : le certificat fourni se termine le ${end.toISOString().slice(0, 10)}.`);
+  }
+  let seen = await version();
   let current = await load();
-  let seen = config.ownFile ? null : await versionOf([config.certFile, config.keyFile]);
-  let timer;
+  warnEnd();
+  const sockets = new Set();
   async function check(server) {
-    if (!config.ownFile) {
-      const version = await versionOf([config.certFile, config.keyFile]);
-      if (version === seen) return;
-      seen = version;
+    const latest = await version();
+    if (config.ownFile || latest === null || latest !== seen) {
+      const next = await load();
+      if (next.cert !== current.cert) {
+        server.setSecureContext(options(next));
+        current = next;
+      }
+      seen = latest; // Seulement après une lecture réussie : sinon, le passage suivant réessaie.
     }
-    const next = await load();
-    if (next.cert === current.cert) return;
-    server.setSecureContext(options(next));
-    current = next;
+    warnEnd();
   }
   const options = ({ cert, key }) => ({ cert, key, minVersion: 'TLSv1.2' });
   return {
     check,
+    /** À l’arrêt : Node ne compte pas les connexions dont l’ouverture TLS n’est pas finie. */
+    closeAllConnections() { for (const socket of sockets) socket.destroy(); },
     createServer(handler) {
       // Une connexion qui n’achève pas son ouverture part au bout de dix secondes, au lieu de deux minutes.
       const server = createServer({ ...options(current), handshakeTimeout: 10_000, ALPNProtocols: ['http/1.1'] }, handler);
-      timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('MONAPP_HTTPS') ? error.message : `Canevif HTTPS : ${error.code ?? error.name}`)), every).unref();
+      server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
+      const timer = setInterval(() => void check(server).catch(error => console.error(error.message.startsWith('MONAPP_HTTPS') ? error.message : `Canevif HTTPS : ${error.code ?? error.name}`)), every).unref();
       server.once('close', () => clearInterval(timer));
       return server;
     },
