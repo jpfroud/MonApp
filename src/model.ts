@@ -931,7 +931,7 @@ export interface CanvasProps {
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean | 'alone'; areaLayouts?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */

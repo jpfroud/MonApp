@@ -214,7 +214,7 @@ test('face à un serveur d’avant, la carte et la zone restent sur le tableau',
 });
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`un visiteur voit les blocs d’une grille sans pouvoir les en sortir, à ${viewport.width} px`, async ({ browser }, info) => {
+  test(`un visiteur ne sort rien d’une grille, mais l’emporte avec la zone d’autour, à ${viewport.width} px`, async ({ browser }, info) => {
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
     const zoom = viewport.width < 840 ? 0.4 : 0.6, view = { x: 0, y: 0, zoom };
     const around = item('frame', 'Atelier', -440, -300, 860, 680);
@@ -244,10 +244,17 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await drag([-130, 270], [200, 0]);
       await guest.keyboard.press('Escape');
       expect(await nodes()).toEqual(first);
-      // Il emporte la zone d’autour, mais pas une grille : les deux blocs restent en place.
+      // La zone d’autour emporte la grille et tout ce qu’elle tient, et l’annulation rend chaque place.
+      const places = async () => (await board.scene()).objects.map(({ id, x, y, frameParentId }) => [id, Math.round(x), Math.round(y), frameParentId ?? null]).sort();
+      const start = await places();
       await drag([200, 200], [230, 160]);
       await expect.poll(async () => (await board.scene()).objects.find(({ text }) => text === 'Atelier').x).not.toBe(-440);
-      expect(await nodes()).toEqual(first);
+      const after = await places();
+      const [dx, dy] = [after[0][1] - start[0][1], after[0][2] - start[0][2]];
+      expect(after).toEqual(start.map(([id, x, y, parent]) => [id, x + dx, y + dy, parent]));
+      await expect(guest.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+      await guest.keyboard.press('Control+z');
+      await expect.poll(places).toEqual(start);
     } finally { await board.close(); }
   });
 }
