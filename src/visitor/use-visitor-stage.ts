@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { workshopLiveDeadline, type WorkshopLiveDeadline } from '../facilitation/LiveTimer';
+import { createLaserReveal } from '../live-playback/laser';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from '../laser-trail';
 import { useReactionSender } from '../live-reactions';
 import type { BoardReaction, LiveReactionKind } from '../model';
@@ -20,6 +21,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   const [reactions, setReactions] = useState<ShownReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
   const laser = useRef<LaserOverlay>({ trails: [] });
+  const [reveal] = useState(createLaserReveal);
   const [bursts, setBursts] = useState(false);
   const followed = useRef<{ id?: string; ended: () => void }>({ ended });
   useEffect(() => { followed.current = { id: joined, ended }; }, [ended, joined]);
@@ -45,7 +47,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
             ...message.reactions.map(({ person, ...reaction }) => ({ ...reaction, userId: person ?? '', expiresAt: now + reactionLifetime }))].slice(-1600));
         }
         case 'visitor-laser':
-          overlay.trails = updateLaserTrails(overlay.trails, message.trails.map(({ person, ...trail }) => ({ ...trail, userId: person ?? '' })), performance.now());
+          overlay.trails = updateLaserTrails(overlay.trails, reveal(message.trails.map(({ person, ...trail }) => ({ ...trail, userId: person ?? '' })), overlay.trails), performance.now());
           return overlay.repaint?.();
         case 'visitor-laser-clear':
           overlay.trails = clearLaserTrails(overlay.trails, message.ids);

@@ -38,6 +38,9 @@ import { routeMotion } from './motions/route-motion';
 import { canShapeConnector, segmentAt, segmentReach, shapedConnector, steppedConnector, type HeldSegment } from './shape-connector';
 import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
+import { createFollowedCamera, type Camera } from './live-playback/followed-view';
+import { revealedPoints } from './live-playback/laser';
+import type { Track } from './live-playback/track';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
@@ -174,7 +177,7 @@ type Vector = { x: number; y: number };
 type Viewport = Vector & { zoom: number };
 type CanvasDimensions = { width: number; height: number; ratio: number };
 type CameraMotionKind = 'command' | 'wheel' | 'follow' | 'keyboard';
-type CameraMotion = { from: Viewport; to: Viewport; start: number; kind: CameraMotionKind };
+type CameraMotion = { from: Viewport; to: Viewport; start: number; kind: CameraMotionKind; /** Vue suivie, rejouée à l’allure de la personne. */ track?: Track<Camera>; view?: BoardView };
 type Box = Vector & { width: number; height: number };
 type FrameBounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type CursorSprite = { source: HTMLCanvasElement; width: number; height: number; name: string; color: string; ratio: number };
@@ -2750,6 +2753,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const viewport = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const reportedCenter = useRef<Viewport | null>(null);
   const cameraMotion = useRef<CameraMotion | null>(null);
+  const [playFollowed] = useState(createFollowedCamera);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
   const heldFit = useRef<Viewport | null>(null);
@@ -2777,7 +2781,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const objectGroups = useRef(new Map<string, CanvasGroup>());
   const [images] = useState(createCanvasImages);
   useEffect(() => onPlacedIcons(() => requestDraw()), []);
-  const remoteCursors = useRef(new Map<string, Vector>());
   const cursorSprites = useRef(new Map<string, CursorSprite>());
   const cursorStamps = useRef(new Map<string, CursorSprite>());
   const interaction = useRef<Interaction | null>(null);
@@ -3097,7 +3100,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { id: line.id, offset: { x: point.x - area.center.x, y: point.y - area.center.y } };
   }
 
-  function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: readonly Presence[]) {
+  function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: readonly Presence[], now: number) {
     const visibleIds = new Set<string>();
     const occupied = peers.length >= 32 ? new Set<number>() : null;
     const stackWidth = Math.ceil((width + 180) / 15) + 1;
@@ -3110,11 +3113,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     for (const peer of peers) {
       if (peer.active === false) continue;
       visibleIds.add(peer.userId);
-      const previous = remoteCursors.current.get(peer.userId) ?? peer;
-      const difference = distance(peer, previous) * camera.zoom;
-      const next = difference < 0.5 ? peer : { x: previous.x + (peer.x - previous.x) * 0.3, y: previous.y + (peer.y - previous.y) * 0.3 };
-      remoteCursors.current.set(peer.userId, next);
-      const point = toScreen(next, camera);
+      const played = current.current.cursorOverlay?.shown?.(peer.userId, now);
+      // Même hors de l’écran : un curseur qui y entre doit arriver au bout de son chemin.
+      moving ||= Boolean(played?.moving);
+      const point = toScreen(played?.place ?? peer, camera);
       if (point.x >= -180 && point.x <= width && point.y >= -44 && point.y <= height) {
         if (occupied) {
           const cell = Math.floor((point.y + 44) / 15) * stackWidth + Math.floor((point.x + 180) / 15);
@@ -3136,15 +3138,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         right = Math.max(right, point.x + (sprite?.width ?? 230));
         bottom = Math.max(bottom, point.y + (sprite?.height ?? 40));
         markers += 1;
-        moving ||= difference >= 0.5;
       }
     }
-    for (const id of remoteCursors.current.keys()) {
-      if (!visibleIds.has(id)) {
-        remoteCursors.current.delete(id);
-        cursorSprites.current.delete(id);
-      }
-    }
+    for (const id of cursorSprites.current.keys()) if (!visibleIds.has(id)) cursorSprites.current.delete(id);
     return { moving, ink: markers ? dragBox({ x: left, y: top }, { x: right, y: bottom }) : null };
   }
 
@@ -3752,7 +3748,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.lineCap = 'round';
     context.lineJoin = 'round';
     for (const trail of trails) {
-      const points = trail.points.map(point => toScreen(point, camera));
+      const points = revealedPoints(trail.points, trail.reveal, now).map(point => toScreen(point, camera));
       const first = points[0];
       if (!first) continue;
       let left = first.x, top = first.y, right = first.x, bottom = first.y;
@@ -3867,7 +3863,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     pendingFrame.current = 0;
     const previousZoom = viewport.current.zoom;
     const motion = cameraMotion.current;
-    if (motion) {
+    if (motion?.track) {
+      viewport.current = { ...motion.track.step(now) };
+      if (motion.track.moving) requestDraw(false);
+      else cameraMotion.current = null;
+    } else if (motion) {
       const progress = clamp((now - motion.start) / CAMERA_DURATION[motion.kind], 0, 1);
       const eased = 1 - (1 - progress) ** 3;
       viewport.current = limitNavigation({
@@ -3899,7 +3899,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         lastOverviewPaint.current = tiles && stableOverview(camera) ? {
           tiles, camera: { ...camera }, dimensions: dimensions.current, gridStyle, background, selectedIds, canEdit,
         } : null;
-        if (motion?.kind !== 'follow' || !cameraMotion.current) reportViewCenter(camera);
+        if (motion?.kind !== 'follow' || motion.track || !cameraMotion.current) reportViewCenter(camera);
         if (!cameraMotion.current) reportContentInView(camera);
         const map = minimap.current;
         if (map) {
@@ -3943,12 +3943,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const ink = cursorInk.current;
     if (ink) overlay.clearRect(Math.floor(ink.x), Math.floor(ink.y), Math.ceil(ink.width) + 1, Math.ceil(ink.height) + 1);
     if (paintCursors) {
-      const drawn = drawPeers(overlay, camera, width, height, ratio, peers);
+      const drawn = drawPeers(overlay, camera, width, height, ratio, peers, now);
       cursorInk.current = drawn.ink;
+      cursorOverlay?.drawn?.(now);
       if (drawn.moving) requestDraw(false);
     } else {
       cursorInk.current = null;
-      remoteCursors.current.clear();
       cursorSprites.current.clear();
       cursorStamps.current.clear();
     }
@@ -4570,7 +4570,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     };
   }
 
-  function followView(target: BoardView, animate: boolean) {
+  /** `at` : heure de la vue chez la personne suivie ; la caméra rejoue alors son mouvement. */
+  function followView(target: BoardView, animate: boolean, at?: number) {
     if (current.current.navigationFrame) return false;
     const { width, height } = dimensions.current;
     const { x, y } = target;
@@ -4583,7 +4584,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = cameraTarget('follow');
     const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
     if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false;
-    if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
+    if (animate && at !== undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (pendingSuggestion.current) closeSuggestion();
+      const to = limitNavigation(next);
+      const motion = cameraMotion.current;
+      const track = playFollowed(to, at, viewport.current, motion?.track, !motion);
+      const zoom = motion?.to.zoom ?? viewport.current.zoom;
+      cameraMotion.current = { start: performance.now(), from: viewport.current, to, kind: 'follow', track, view: target };
+      if (zoom !== to.zoom) current.current.onZoomChange?.(to.zoom);
+      requestDraw();
+    } else if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
       setCamera(next, animate ? 'follow' : undefined, true);
     } else if (cameraMotion.current?.kind !== 'follow') stopCameraMotion();
     return true;
@@ -4859,13 +4869,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const x = keepHorizontalOrigin ? 0 : (width - previous.width) / 2;
         const y = (height - previous.height) / 2;
         const motion = cameraMotion.current;
-        if (motion?.kind === 'follow' && width && height) {
+        if (motion?.kind === 'follow' && !motion.track && width && height) {
           const shift = (camera: Viewport) => ({ ...camera, x: camera.x + x, y: camera.y + y });
           motion.from = shift(motion.from);
           motion.to = shift(motion.to);
         } else stopCameraMotion();
         viewport.current.x += x;
         viewport.current.y += y;
+        // La personne suivie s’est peut-être arrêtée : sa dernière vue reste à rejoindre, à la nouvelle taille.
+        if (motion?.track && motion.view) followView(motion.view, true);
       } else {
         initialViewEstablished.current = orderedObjects.current.length > 0;
         if ((cameraCommand?.action !== 'follow' && cameraCommand?.action !== 'start') || !cameraCommand.view || !followView(cameraCommand.view, false)) fit();
@@ -5244,6 +5256,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (overlay.repaint === repaint) overlay.repaint = undefined;
     };
   }, [props.cursorOverlay]);
+
+  useEffect(() => {
+    const overlay = props.followedOverlay;
+    if (!overlay) return;
+    const show = (view: BoardView, at: number | undefined) => {
+      if (at === undefined || !followView(view, true, at)) return false;
+      heldFit.current = null;
+      focusedFrame.current = null;
+      return true;
+    };
+    overlay.show = show;
+    return () => { if (overlay.show === show) overlay.show = undefined; };
+  }, [props.followedOverlay]);
 
   useEffect(() => {
     const overlay = props.laserOverlay;

@@ -18,6 +18,7 @@ import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
+import type { CursorMove } from './live-playback/cursors';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { BoardSettings } from '../server/board-settings.mjs';
 import type { MindMapRelation } from './mind-map';
@@ -270,6 +271,15 @@ export interface Presence extends Point {
 export interface CursorOverlay {
   peers: readonly Presence[];
   repaint?: () => void;
+  /** Place rejouée d’une personne à cette heure, et si elle avance encore. */
+  shown?: (userId: string, now: number) => { place: Point; moving: boolean } | undefined;
+  /** Appelé après chaque dessin des curseurs, avec l’heure de l’image. */
+  drawn?: (now: number) => void;
+}
+
+/** Vue de la personne suivie, rejouée sans repasser par l’état de la page. `show` : faux si le canevas ne peut pas la montrer. */
+export interface FollowedOverlay {
+  show?: (view: BoardView, at: number | undefined) => boolean;
 }
 
 /** Un commentaire se pose sur un objet ou à un point libre du tableau. */
@@ -653,7 +663,8 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'ack'; opId: string; revision: number; richTextTargetCurrent?: boolean; richCellTargetCurrent?: boolean; richCellPreviousRevision?: number; textBackgroundTargetCurrent?: boolean }
   | { type: 'table-independent-copy-ack'; receipt: TableIndependentCopyReceipt }
   | { type: 'table-independent-copy-group-ack'; receipt: TableIndependentCopyGroupReceipt }
-  | { type: 'presence'; peers: Presence[] }
+  | { type: 'presence'; peers: Presence[]; /** Heure de la liste, dite par un serveur récent. */ at?: number }
+  | { type: 'cursors'; at: number; moves: CursorMove[] }
   | { type: 'cursor-chat-policy'; epoch: string | null }
   | { type: 'cursor-chat'; updates: CursorChatUpdate[]; removed: string[] }
   | ({ type: 'typing' } & TypingFrame)
@@ -662,7 +673,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'comment'; comment: Comment }
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
   | { type: 'members'; members: Member[]; draftScope?: string }
-  | { type: 'follow-view'; userId: string; view: BoardView }
+  | { type: 'follow-view'; userId: string; view: BoardView; at?: number }
   | { type: 'follow-ended'; userId: string; reason?: 'left' | 'released' | 'paused' | 'replaced' | 'cycle' }
   | { type: 'focus-request'; userId: string; name: string; mode?: 'ask' | 'gather' }
   | FollowControlMessage
@@ -904,6 +915,7 @@ export interface CanvasProps {
   shape?: ShapeKind;
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
+  followedOverlay?: FollowedOverlay;
   /** Textes en cours de frappe : ceux des autres, peints sans toucher aux objets, et le sien, annoncé aux autres. */
   typing?: TypingControl;
   /** Objets en cours de déplacement : ceux des autres, peints sans toucher au tableau, et les siens, annoncés aux autres. */
