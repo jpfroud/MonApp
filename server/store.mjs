@@ -3923,7 +3923,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
   const inviteCount = db.prepare(`SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
-  const findInvite = db.prepare(`SELECT i.board_id, i.role, b.owner_id FROM board_invites i
+  const findInvite = db.prepare(`SELECT i.board_id, i.role, b.owner_id, b.name FROM board_invites i
     JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
   const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
@@ -8533,6 +8533,22 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         insertInvite.run(tokenHash, boardId, role, expiresAt);
         recordBoardEvent(boardId, 'board.invite.created', userId, { role });
       });
+    },
+    /** Ce que l’invitation ouvrirait à ce compte, sans rien accepter ni consommer. Le jeton prouve déjà que l’on a reçu le lien. */
+    previewInvite(tokenHash, userId, principal) {
+      return transaction(() => {
+        const invite = findInvite.get(tokenHash, Date.now());
+        if (!invite || organizations.guestSpaceOf(invite.board_id, invite.owner_id)) {
+          throw new RequestError(404, 'invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
+        }
+        if (!organizations.canJoinBoard(invite.board_id, userId)) {
+          throw new RequestError(403, 'invite_account_mismatch', 'Ce tableau est réservé aux membres de son espace de travail, et ce compte n’en fait pas partie.');
+        }
+        requireOrganizationSso(organizations.boardScope(invite.board_id)?.organization_id ?? null, userId, principal);
+        const member = access(invite.board_id, userId);
+        const role = member && roleLevels.get(member.role) >= roleLevels.get(invite.role) ? member.role : invite.role;
+        return { name: invite.name, role, member: Boolean(member) };
+      }, 'DEFERRED');
     },
     redeemInvite(tokenHash, userId, principal) {
       return transaction(() => {

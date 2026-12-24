@@ -211,3 +211,19 @@ test('an administrator turned into a guest cannot come back as a member through 
   for (const token of kept) assert.equal(code(await f.redeem(f.admin, token)), '404 organization_invite_unavailable');
   assert.equal((await f.redeem(f.outsider, untouched)).data.organization.role, 'member');
 });
+
+test('an invitation announces the guest role it gives, and says nothing to a suspended person', async t => {
+  const f = await workspace(t);
+  const preview = (person, token) => f.call(person, '/api/organization-invites/preview', 'POST', { token });
+  const guest = await f.invite('guest');
+  assert.deepEqual((await preview(f.outsider, guest)).data, { invitation: { name: 'Atelier', role: 'guest', member: false } });
+  assert.equal((await f.redeem(f.outsider, guest)).data.organization.role, 'guest');
+
+  await f.ok(f.owner, `${f.path}/suspensions`, 'POST', { userIds: [f.member.id] });
+  const token = await f.invite();
+  const refused = await preview(f.member, token);
+  assert.equal(refused.status, 403);
+  assert.ok(!JSON.stringify(refused.data).includes('Atelier'));
+  assert.equal(code(await f.redeem(f.member, token)), code(refused));
+  assert.equal((await preview(f.admin, token)).status, 200, 'le lien n’a pas servi');
+});
