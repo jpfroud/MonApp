@@ -1,9 +1,10 @@
 import { wireframeKinds, type WireframeKind } from './wireframe-components';
 import './wireframe-picker.css';
+import { t } from './i18n/text.ts';
 
 const groups = [
-  { label: 'Écrans', kinds: ['desktop', 'tablet', 'phone'] },
-  { label: 'Composants', kinds: ['button', 'field', 'checkbox', 'interactiveCheckbox', 'radio', 'tabs', 'navigation'] },
+  { label: t('Écrans'), kinds: ['desktop', 'tablet', 'phone'] },
+  { label: t('Composants'), kinds: ['button', 'field', 'checkbox', 'interactiveCheckbox', 'radio', 'tabs', 'navigation'] },
 ] as const satisfies ReadonlyArray<{ label: string; kinds: readonly WireframeKind[] }>;
 
 export default function WireframePicker({ available, insert }: { available: readonly WireframeKind[]; insert: (kind: WireframeKind) => void }) {

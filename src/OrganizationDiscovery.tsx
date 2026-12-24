@@ -4,7 +4,7 @@ import type { ClassificationLabel } from './board-classification';
 import type { ObjectType } from './model';
 import OrganizationDiscoveryReport from './OrganizationDiscoveryReport';
 import OrganizationDiscoverySchedule from './OrganizationDiscoverySchedule';
-import { t } from './i18n/text.ts';
+import { t, tc } from './i18n/text.ts';
 
 interface Props {
   path: string;
@@ -27,7 +27,7 @@ const textLimit = 80;
 const objectLabels = {
   sticky: t('Notes'), text: t('Textes'), rect: t('Formes'), ellipse: t('Ellipses'), code: t('Blocs de code'),
   document: t('Documents'), chart: t('Graphiques'), frame: t('Zones'), card: t('Cartes'),
-  table: t('Grilles'), line: t('Lignes'), arrow: t('Flèches'), connector: t('Connecteurs'),
+  table: t('Grilles'), line: tc('trait', 'Lignes'), arrow: t('Flèches'), connector: t('Connecteurs'),
 } satisfies Partial<Record<ObjectType, string>>;
 const orderedTypes = Object.entries(objectLabels);
 

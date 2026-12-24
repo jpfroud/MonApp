@@ -3,6 +3,7 @@ import { boardRichTextLimits, normalizeEditableLabelFormat, readBoardRichTextLin
 import { normalizeStickySketch } from '../server/sticky-sketch.mjs';
 import { parseTableText } from '../server/table-text.mjs';
 import type { BoardObject, LinkedCellLink, SyncedCopyContent, SyncedFrameCellTextFormat, SyncedFrameItem, SyncedFramePreview } from './model.ts';
+import { t } from './i18n/text.ts';
 
 export type FrameProjectionVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
@@ -45,7 +46,7 @@ export function readSyncedFrameSketches(input: unknown, items: readonly SyncedFr
   return entries;
 }
 
-const invalidTableFormats = () => new Error('Formats de cellules de la copie liée invalides.');
+const invalidTableFormats = () => new Error(t('Formats de cellules de la copie liée invalides.'));
 
 export function readSyncedTableCellFormats(input: readonly SyncedFrameCellTextFormat[] | undefined, tableText: string | undefined, links = false) {
   if (!Array.isArray(input) || !input.length || input.length > boardRichTextLimits.cells) throw invalidTableFormats();

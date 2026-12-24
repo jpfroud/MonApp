@@ -1,6 +1,7 @@
 import type { BoardObject, BoardOperation, Point } from './model';
 import { isConnectionLine } from './connection-line.ts';
 import { frameMoveSelection, frameTranslation } from './frame-layout.ts';
+import { t } from './i18n/text.ts';
 
 export type PackingArrangement = 'pack-row' | 'pack-column' | 'pack-grid' | 'pack-type';
 export type Arrangement = 'group' | 'ungroup' | 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spread-x' | 'spread-y' | 'front' | 'back' | PackingArrangement;
@@ -68,7 +69,7 @@ function unitsFor(selection: BoardObject[], indexed: Map<string, BoardObject>) {
   return Array.from(groups.values(), members => {
     const ids = new Set(members.map(object => object.id));
     if (members.some(object => ['line', 'arrow', 'connector'].includes(object.type) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
-      throw new Error('Groupez le connecteur et ses objets reliés avant de les aligner ou de les espacer.');
+      throw new Error(t('Groupez le connecteur et ses objets reliés avant de les aligner ou de les espacer.'));
     }
     return { members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds) };
   });
@@ -114,7 +115,7 @@ function packingUnits(objects: BoardObject[], selection: BoardObject[]): Packing
       && first.fromId && first.toId && indexed.has(first.fromId) && indexed.has(first.toId)) continue;
     const ids = new Set(members.map(object => object.id));
     if (members.some(object => isConnectionLine(object) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
-      throw new Error('Placez le connecteur et ses points d’ancrage dans le même groupe ou la même zone avant de les ranger.');
+      throw new Error(t('Placez le connecteur et ses points d’ancrage dans le même groupe ou la même zone avant de les ranger.'));
     }
     const types = new Set(members.filter(object => !object.frameParentId || !ids.has(object.frameParentId)).map(object => object.type));
     units.push({ members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds),
@@ -202,7 +203,7 @@ function layers(objects: BoardObject[], selection: BoardObject[], action: 'front
     const initial = (boundary.layer ?? 0) + (front ? 1 : -moving.length);
     moving.forEach((object, index) => changes.push({ objectId: object.id, patch: { layer: initial + index } }));
   }
-  if (changes.some(change => Math.abs(change.patch.layer ?? 0) > 1e8)) throw new Error('Le calque est à la limite de l’ordre disponible.');
+  if (changes.some(change => Math.abs(change.patch.layer ?? 0) > 1e8)) throw new Error(t('Le calque est à la limite de l’ordre disponible.'));
   return changes;
 }
 

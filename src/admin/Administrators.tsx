@@ -5,7 +5,7 @@ import { Dialog } from '../ui';
 import { useHeldAddress } from './admin-place';
 import type { AdminMember } from './AdminMembers';
 import { accountRequest, Feedback, useAction, useRead } from './shared';
-import { locale, t } from '../i18n/text.ts';
+import { locale, t, tc } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
 const organizationPath = (organization: Organization) => `${organizationsPath}/${encodeURIComponent(organization.id)}`;
@@ -38,7 +38,7 @@ function wording(change: Change, name: string, space: string, self: boolean, cur
       self ? t('La page Administration se ferme tout de suite pour vous.') : t('La page Administration se ferme tout de suite pour cette personne.'),
       t('Ses salons et ses tableaux ne changent pas.'),
     ] };
-  return { title: t('Proposer l’espace à {name}\u00a0?', { name }), confirm: t('Envoyer la proposition'), busy: t('Envoi…'),
+  return { title: t('Proposer l’espace à {name}\u00a0?', { name }), confirm: tc('espace', 'Envoyer la proposition'), busy: t('Envoi…'),
     notice: t('Proposition envoyée à {name}.', { name }), effects: [
       t('Si cette personne accepte, elle devient propriétaire de «\u00a0{space}\u00a0» et vous en restez administrateur.', { space }),
       t('Rien ne change avant son accord. La proposition l’attend dans «\u00a0Mes espaces\u00a0» pendant 7\u00a0jours\u00a0: prévenez-la.'),

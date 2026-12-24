@@ -54,7 +54,7 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 
 ## Limites
 
-- D et E : le compte rendu d’un import Mural est écrit en français par `server/mural/convert.mjs` ; il attend la tranche G. Le nom du fond (« Brume ») attend la tranche B. Le diagnostic de l’IA et les raisons d’un héritier impossible aussi : leurs phrases sont écrites dans `server/`.
+- D et E : le compte rendu d’un import Mural est écrit en français par `server/mural/convert.mjs` ; il attend la tranche G. Le diagnostic de l’IA et les raisons d’un héritier impossible aussi : leurs phrases sont écrites dans `server/`.
 - **11 300 textes environ restent en français**, dans 620 fichiers. L’avis de la langue le dit.
 - Une langue de repli inconnue de l’installation laisse le français sans prévenir l’exploitation.
 - Canevif n’envoie aucun courriel : la tranche « courriels » se réduit au message préparé pour la messagerie de la personne, déjà traduit.
@@ -68,7 +68,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | Tranche | Fichiers | Textes | Catalogue |
 |---|---|---|---|
 | A. Tableau : le corps de `src/App.tsx` — **livrée** : aucun texte restant, alignements et « (copie) » compris, parcours `languages-canvas` | `src/App.tsx`, `canvas-texts.ts`, `board-library-results.ts` | 1 240 | `canvas` |
-| B. Objets et tableaux à cases | `object-bar`, `table-cells`, `dynamic-table`, `typing`, `links`, `images`, `mind-map-tools`, `board-settings`, `Canvas.tsx`, `Table*`, cartes, documents, graphiques, étiquettes | 2 200 | `objects` |
+| B. Objets et tableaux à cases — **livrée** : 140 fichiers. Choix faits en autonomie : un tableau à cases propose ses listes dans la langue de ses mots déjà écrits, sinon dans celle de la page ; un objet créé en anglais naît « Area » ou « Card » ; un contexte (`tc`) sépare les mots courts à deux sens. Preuve : `tests/browser/languages-objects.spec.mjs`. | `object-bar`, `table-cells`, `dynamic-table`, `typing`, `links`, `images`, `mind-map-tools`, `board-settings`, `Canvas.tsx`, `Table*`, cartes, documents, graphiques, étiquettes | 0 | `objects` |
 | C. Animation, commentaires, présentation — **livrée** : 98 fichiers, aucun texte restant, parcours `languages-workshop` | `facilitation`, `board-panels`, `presentation`, `outline`, activités, ateliers, quiz, appels | 1 320 | `facilitation` |
 | D. Administration — **livrée** : 50 fichiers, aucun texte restant, parcours `languages-administration` | `admin`, `application`, `people`, `activity-log`, `Organization*`, classification, jetons | 1 390 | `admin` |
 | E. Imports, exports, fichiers, versions — **livrée** : 78 fichiers, aucun texte restant, parcours `languages-files` | `board-export`, `versions`, `files`, `mural-import`, diagrammes, PDF, bureautique | 1 260 | `files` |

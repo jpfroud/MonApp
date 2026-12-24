@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
-import { locale, plural, t } from './i18n/text.ts';
+import { locale, plural, t, tc } from './i18n/text.ts';
 import { rich } from './i18n/rich';
 
 export type ClassificationChange = { expectedVersion: number; catalogVersion: number; labelId: string | null; reason?: string };
@@ -92,7 +92,7 @@ function BoardDiscoveryScan({ disabled, scan }: {
   return <div className="board-classification-explanation">
     <p>{t('Vérifiez les textes enregistrés avec les règles de détection de l’organisation.')}</p>
     <button className="button button-secondary" type="button" disabled={disabled || pending} onClick={() => void analyse()}>
-      {pending ? t('Analyse en cours…') : t('Analyser le tableau')}
+      {pending ? t('Analyse en cours…') : tc('classification', 'Analyser le tableau')}
     </button>
     {error && <p className="form-error" role="alert">{error}</p>}
     {result && <div role="status">

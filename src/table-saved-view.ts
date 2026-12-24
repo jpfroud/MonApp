@@ -2,6 +2,7 @@ import type { FieldKind, TableFieldLayout } from '../server/table-field-data.mjs
 import { tableViewName, tableViewPresentationFits, validTableViewPresentation } from '../server/table-view-schema.mjs';
 import type { TableFilterOperator } from './table';
 import type { TimelineScale } from './timeline.ts';
+import { locale } from './i18n/text.ts';
 
 type ColumnReference = string | number;
 export type TableViewPresentation<T extends ColumnReference> =
@@ -39,7 +40,7 @@ const encoder = new TextEncoder();
 
 async function columnBasis({ fields, headers, source }: TableViewGrid) {
   if (fields) return 'fields';
-  const distinctHeaders = headers.map(header => header.normalize('NFKC').trim().toLocaleLowerCase('fr'));
+  const distinctHeaders = headers.map(header => header.normalize('NFKC').trim().toLocaleLowerCase(locale));
   const hasDistinctHeaders = distinctHeaders.every(Boolean) && new Set(distinctHeaders).size === headers.length;
   const projection = hasDistinctHeaders ? ['headers', headers] : ['source', source];
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(projection))));

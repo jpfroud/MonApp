@@ -281,7 +281,6 @@
   "Fermez le bloc d’attributs avec une accolade.": "Close the attribute block with a brace.",
   "Fermez les guillemets du libellé.": "Close the label’s quotation marks.",
   "Fermez les guillemets du nom du participant.": "Close the quotation marks around the participant’s name.",
-  "Feuille de calcul": "Worksheet",
   "Fichier": "File",
   "Fichier Draw.io": "Draw.io file",
   "Fichier Mermaid": "Mermaid file",
@@ -318,7 +317,6 @@
   "Image JPEG": "JPEG image",
   "Image PNG": "PNG image",
   "Image WebP": "WebP image",
-  "Image non intégrée": "Image not included",
   "Image vide.": "Empty image.",
   "Import arrêté à votre demande.": "Import stopped at your request.",
   "Import arrêté. Les tableaux déjà importés sont gardés.": "Import stopped. Boards already imported are kept.",
@@ -396,7 +394,6 @@
   "La source Mermaid dépasse 64 Kio.": "The Mermaid source is over 64 KB.",
   "La structure de ce dessin Visio est invalide.": "This Visio drawing’s structure isn’t valid.",
   "La structure de cette présentation PowerPoint est invalide.": "This PowerPoint presentation’s structure isn’t valid.",
-  "La structure de la grille ne permet pas l’export Excel.": "This table’s structure can’t be exported to Excel.",
   "La structure du classeur Excel est invalide.": "The Excel workbook’s structure isn’t valid.",
   "La structure du fichier Draw.io n’est pas prise en charge.": "This Draw.io file structure isn’t supported.",
   "La structure du fichier Word est invalide.": "The Word file’s structure isn’t valid.",
@@ -749,7 +746,6 @@
   "Sélectionnez entre 1 et {selectionLimit} éléments pour l’export Visio.": "Select between 1 and {selectionLimit} items for the Visio export.",
   "Sélectionnez les deux rectangles de chaque connecteur.": "Select both rectangles of each connector.",
   "Sélectionnez tous les nœuds de la branche. Dépliez-la si nécessaire.": "Select every node in the branch. Expand it if you need to.",
-  "Sélectionnez un classeur .xlsx de 32 Mio maximum.": "Select an .xlsx workbook of 32 MB or less.",
   "Sélectionnez un dessin .vsdx de 32 Mio maximum.": "Select a .vsdx drawing of 32 MB or less.",
   "Sélectionnez un document Word .docx sans macros.": "Select a Word .docx document without macros.",
   "Sélectionnez un fichier .drawio de 2 Mio maximum.": "Select a .drawio file of 2 MB or less.",
@@ -860,7 +856,6 @@
   "Une cellule Draw.io ne correspond pas à une forme ou à un connecteur pris en charge.": "A Draw.io cell doesn’t match a supported shape or connector.",
   "Une cellule Visio est sans nom ou en double.": "A Visio cell has no name or is duplicated.",
   "Une cellule contient du texte Excel illisible.": "A cell contains Excel text that can’t be read.",
-  "Une cellule contient du texte trop long ou illisible pour Excel.": "A cell has text that’s too long for Excel or that Excel can’t read.",
   "Une chaîne partagée de la feuille Excel est introuvable.": "A shared string in the Excel sheet is missing.",
   "Une clé d’attribut ne peut être indiquée qu’une fois.": "An attribute key can only appear once.",
   "Une continuation de liste doit suivre un paragraphe.": "A list continuation must follow a paragraph.",
@@ -1019,20 +1014,14 @@
     "one": "{boards}, {count} not edited by anyone yet",
     "other": "{boards}, {count} not edited by anyone yet"
   },
-  "{count} caractères au plus": "{count} characters at most",
-  "{count} caractères au plus par paragraphe": "{count} characters at most per paragraph",
-  "{count} caractères au plus par post-it": "{count} characters at most per sticky note",
-  "{count} cartes au plus": "{count} cards at most",
   "{count} déjà présent | {count} déjà présents": {
     "one": "{count} already here",
     "other": "{count} already here"
   },
-  "{count} paragraphes au plus": "{count} paragraphs at most",
   "{count} personne a accès à ce salon et verra ces tableaux. | {count} personnes ont accès à ce salon et verront ces tableaux.": {
     "one": "{count} person has access to this room and will see these boards.",
     "other": "{count} people have access to this room and will see these boards."
   },
-  "{count} post-it au plus": "{count} sticky notes at most",
   "{count} refusé | {count} refusés": {
     "one": "{count} refused",
     "other": "{count} refused"
@@ -1094,7 +1083,6 @@
   "{name} reste dans les fichiers. Les pages choisies se posent sur le tableau, chacune dans sa zone. Une seule annulation les retire toutes.": "{name} stays in the files. The pages you choose go on the board, each in its own area. A single undo removes them all.",
   "{number} à {last} sur {count}": "{number} to {last} of {count}",
   "{room}, archivé dans Mural": "{room}, archived in Mural",
-  "{rows} lignes et {columns} colonnes au plus": "{rows} rows and {columns} columns at most",
   "{stopped} Ce qui est importé est gardé : relancer l’import reprend le reste, sans doublon.": "{stopped} What’s been imported is kept: run the import again to bring over the rest, without duplicates.",
   "{title} : {reason}": "{title}: {reason}",
   "{value} Kio": "{value} KB",

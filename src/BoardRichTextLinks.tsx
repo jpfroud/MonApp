@@ -4,10 +4,11 @@ import type { boardRichTextLinks } from './board-rich-text-links';
 import { secretLink } from './links/link-card.ts';
 import { OpenLinkContext } from './links/open-link';
 import { siteOf } from './links/web-address.ts';
+import { t } from './i18n/text.ts';
 
 type TextLink = ReturnType<typeof boardRichTextLinks>[number] & { key?: string; navigationHref?: string; context?: string };
 
-export default function BoardRichTextLinks({ links, label = 'Liens du texte', preview, onClosePreview, authorize, authorizePreview,
+export default function BoardRichTextLinks({ links, label = t('Liens du texte'), preview, onClosePreview, authorize, authorizePreview,
   guardedActivation = false }: {
   links: TextLink[];
   label?: string;
@@ -68,7 +69,7 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
       }}>
       <Link2 aria-hidden="true" size={16}/> {label}
     </button>
-    <ul ref={list} className="monapp-text-links__list" id={listId} aria-label="Destinations du texte" hidden={!expanded} onKeyDown={event => {
+    <ul ref={list} className="monapp-text-links__list" id={listId} aria-label={t('Destinations du texte')} hidden={!expanded} onKeyDown={event => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       const anchors = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a, [role="link"]'));
       const index = anchors.findIndex(anchor => anchor === event.target);
@@ -83,11 +84,11 @@ export default function BoardRichTextLinks({ links, label = 'Liens du texte', pr
           // Une invitation s’utilise en s’ouvrant : l’avertissement vient d’abord, comme depuis une carte.
           if (secretLink(link.href) && warnThenOpen) warnThenOpen(link.href, event);
           else window.open(link.navigationHref ?? link.href, '_blank', 'noopener,noreferrer');
-        }}>{link.label.trim() || 'Passage lié'}</button> :
+        }}>{link.label.trim() || t('Passage lié')}</button> :
           <a href={link.navigationHref ?? link.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={event => followLink(event, link)}
             onAuxClick={event => followLink(event, link)} onPointerDown={event => {
               if (event.button === 0) event.preventDefault();
-            }}>{link.label.trim() || 'Passage lié'}</a>}
+            }}>{link.label.trim() || t('Passage lié')}</a>}
         <span className="monapp-text-links__destination">{secretLink(link.href) ? siteOf(link.href) : link.href}</span>
         {link.context && <span className="monapp-text-links__destination">{link.context}</span>}
       </li>)}

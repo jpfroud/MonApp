@@ -4,6 +4,7 @@ import { objectBodyFill } from './canvas-object-style';
 import type { BoardObject } from './model';
 import { roundedSticky } from './sticky-appearance';
 import { appendStickySketchPoint, boundSketchPoint, eraseStickySketchStroke, stickySketchInk } from './sticky-sketch';
+import { t } from './i18n/text.ts';
 
 const { coordinate } = stickySketchLimits;
 const middle = coordinate / 2;
@@ -109,13 +110,13 @@ export function StickySketchEditor({ note, save, close }: {
       strokeWidth="18" strokeLinecap="round" strokeLinejoin="round" fill="none"/>;
 
   return <div className="sticky-sketch-editor" aria-busy={saving}>
-    <div role="group" aria-label="Outils du croquis" className="dialog-actions">
-      <button type="button" className="button button-secondary" aria-pressed={tool === 'pencil'} disabled={saving} onClick={() => chooseTool('pencil')}>Crayon</button>
-      <button type="button" className="button button-secondary" aria-pressed={tool === 'eraser'} disabled={saving} onClick={() => chooseTool('eraser')}>Gomme</button>
+    <div role="group" aria-label={t('Outils du croquis')} className="dialog-actions">
+      <button type="button" className="button button-secondary" aria-pressed={tool === 'pencil'} disabled={saving} onClick={() => chooseTool('pencil')}>{t('Crayon')}</button>
+      <button type="button" className="button button-secondary" aria-pressed={tool === 'eraser'} disabled={saving} onClick={() => chooseTool('eraser')}>{t('Gomme')}</button>
     </div>
     <svg className="sticky-sketch-editor__surface" data-tool={tool} viewBox={`0 0 ${coordinate} ${coordinate}`} preserveAspectRatio="none"
       style={{ aspectRatio: Math.max(0.65, Math.min(1.7, note.w / Math.max(1, note.h))) }}
-      role="group" tabIndex={0} aria-label="Surface du croquis" aria-describedby={instructions}
+      role="group" tabIndex={0} aria-label={t('Surface du croquis')} aria-describedby={instructions}
       onKeyDown={keyboardDraw}
       onBlur={() => { if (keyboard.current) { keyboard.current = false; finish(false); } }}
       onPointerDown={event => {
@@ -143,13 +144,13 @@ export function StickySketchEditor({ note, save, close }: {
         <circle className="sticky-sketch-editor__cursor" cx={cursor[0]} cy={cursor[1]} r="20" fill="none" stroke={stickySketchInk} strokeWidth="6"/>
       </g>
     </svg>
-    <p id={instructions} className="field-hint">Les flèches déplacent le curseur. Espace commence ou termine un trait, ou efface avec la gomme.</p>
-    {limit && <p role="status" className="field-hint">Le croquis a atteint sa limite. Vous pouvez retirer un trait pour continuer.</p>}
+    <p id={instructions} className="field-hint">{t('Les flèches déplacent le curseur. Espace commence ou termine un trait, ou efface avec la gomme.')}</p>
+    {limit && <p role="status" className="field-hint">{t('Le croquis a atteint sa limite. Vous pouvez retirer un trait pour continuer.')}</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={saving} onClick={close}>Annuler</button>
+      <button type="button" className="button button-secondary" disabled={saving} onClick={close}>{t('Annuler')}</button>
       <button type="button" className="button button-primary" disabled={saving || !changed || workingStroke.length > 0}
-        onClick={() => void submit()}>Enregistrer le croquis</button>
+        onClick={() => void submit()}>{t('Enregistrer le croquis')}</button>
     </div>
   </div>;
 }

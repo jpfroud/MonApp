@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 const badgeSize = 11;
 const badgeGap = 5;
 const badgeWidth = 160;
@@ -13,7 +14,7 @@ export function drawLastEditorBadges(context: CanvasRenderingContext2D, badges: 
   context.textAlign = 'left';
   context.textBaseline = 'top';
   for (const { name, x, y, width, alpha, endsAtX } of badges) {
-    const label = `Édition · ${name}`;
+    const label = t('Édition · {name}', { name });
     const shown = Math.min(context.measureText(label).width + 8, Math.max(width, badgeWidth));
     const left = endsAtX ? x - shown : x;
     context.globalAlpha = alpha;

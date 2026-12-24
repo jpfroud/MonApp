@@ -564,9 +564,11 @@ function wrap(argument) {
       const blocks = child => child && (child.type === 'JSXExpressionContainer' && child.expression.type !== 'JSXEmptyExpression' || inline(child));
       const cut = blocks(previous) && /^(\S| \p{Ll})/u.test(phrase) || blocks(next) && /[^ .:!?]\s?$/u.test(phrase);
       if (cut || !run.some(isText)) { left.push(item); continue; }
-      const edge = (child, pattern) => child.type === 'JSXText' ? pattern.exec(child.value)[0] : '';
+      // Une espace écrite « {' '} » au bord reste, même suivie d’un retour à la ligne : sinon deux phrases se toucheraient.
+      const space = child => child?.type === 'JSXExpressionContainer' && child.expression.type === 'Literal';
+      const edge = (child, beside, pattern) => space(child) || space(beside) && !child.value?.trim() ? ' ' : child.type === 'JSXText' ? pattern.exec(child.value)[0] : '';
       const keep = space => space === '' || space.includes('\n') ? space : "{' '}";
-      edits.push({ start: run[0].start, end: run.at(-1).end, code: `${keep(edge(run[0], /^[ \t\r\n]*/u))}{${code}}${keep(edge(run.at(-1), /[ \t\r\n]*$/u))}`, element });
+      edits.push({ start: run[0].start, end: run.at(-1).end, code: `${keep(edge(run[0], run[1], /^[ \t\r\n]*/u))}{${code}}${keep(edge(run.at(-1), run.at(-2), /[ \t\r\n]*$/u))}`, element });
     }
   }
   // Une phrase contenue dans une autre déjà reprise ne se reprend pas deux fois.

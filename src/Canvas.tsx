@@ -168,6 +168,7 @@ import { gestureMotion } from './motions/gesture-motion';
 import { useHeldGestures, type ShownGesture } from './use-held-gestures';
 import './canvas.css';
 import './board-rich-text-fonts.css';
+import { plural, t } from './i18n/text.ts';
 
 type Vector = { x: number; y: number };
 type Viewport = Vector & { zoom: number };
@@ -214,7 +215,7 @@ const shapeRotationGripRadius = 9;
 const selectionStrokeWidth = 1.45;
 const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
-const BOARD_FONT = 'Inter, Segoe UI, sans-serif';
+const BOARD_FONT = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 const MIN_ZOOM = 0.05;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
@@ -227,9 +228,9 @@ const wheelNotchZoom = 0.83;
 const KEYBOARD_PAN_STEP = 48;
 type ObjectNavigationStep = { direction: WalkStep; byType?: true };
 const readingModes = {
-  layers: { next: 'position', announcement: 'Ordre de lecture par calque.' },
-  position: { next: 'creation', announcement: 'Ordre de lecture par position.' },
-  creation: { next: 'layers', announcement: 'Ordre de lecture par création.' },
+  layers: { next: 'position', announcement: t('Ordre de lecture par calque.') },
+  position: { next: 'creation', announcement: t('Ordre de lecture par position.') },
+  creation: { next: 'layers', announcement: t('Ordre de lecture par création.') },
 } as const;
 const objectNavigationShortcuts = new Map<string, ObjectNavigationStep>([
   ['ArrowLeft', { direction: 'previous' }], ['ArrowRight', { direction: 'next' }],
@@ -402,7 +403,7 @@ function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: str
   context.font = font;
   const width = (value: string) => context.measureText(value).width;
   const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
-  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
+  const label = { lines, hides: hidesText(text, lines), widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) }; // hors traduction : mesure de la police
   return text.length > 2000 ? label : remember(wrappedLabels, key, label);
 }
 
@@ -722,7 +723,7 @@ function samePaint(before: BoardObject, after: BoardObject) {
 const projectedObjects = new WeakMap<SyncedCopyContent, WeakMap<BoardObject, BoardObject>>();
 const framePreviewDrawings = new WeakMap<SyncedFramePreview, FramePreviewDrawing>();
 const noPreviewImage = () => undefined;
-const interruptedCopy = 'Le tableau a changé pendant le geste. Recommencez la copie.';
+const interruptedCopy = t('Le tableau a changé pendant le geste. Recommencez la copie.');
 
 function presentedObject(placed: BoardObject, copies?: ReadonlyMap<string, SyncedCopyContent>): BoardObject {
   const content = copies?.get(placed.id);
@@ -1024,7 +1025,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
 function linkedCellParts(context: CanvasRenderingContext2D, { text, font, look }: TableCellBox, links: readonly CellLink[], box: Box) {
   const leading = font * 1.35;
   const width = (value: string) => context.measureText(value.replaceAll('\t', '    ')).width;
-  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj'));
+  const baseline = box.y + plainCanvasBaseline(font, leading, context.measureText('Égj')); // hors traduction : mesure de la police
   return linkedLines(text, plainCanvasLines(text, box, leading, value => context.measureText(value).width), links).flatMap((parts, index) => {
     const widths = parts.map(part => width(part.text)), free = box.width - widths.reduce((sum, size) => sum + size, 0);
     let x = box.x + (look.align === 'center' ? free / 2 : look.align === 'right' ? free : 0);
@@ -1193,7 +1194,7 @@ function drawCode(context: CanvasRenderingContext2D, object: BoardObject, box: B
   context.fillStyle = colors.header;
   context.fillRect(header.x, header.y, header.w, header.h);
   context.fillStyle = colors.label;
-  drawTextLine(context, { text: 'Bloc de code', x: label.x, y: label.baseline, font: `600 ${headerFontSize}px ${fontFamily}`, size: headerFontSize }, zoom);
+  drawTextLine(context, { text: t('Bloc de code'), x: label.x, y: label.baseline, font: `600 ${headerFontSize}px ${fontFamily}`, size: headerFontSize }, zoom);
   const font = `${fontSize}px ${fontFamily}`;
   context.fillStyle = colors.muted;
   if (writesText(fontSize, zoom)) for (const line of lines) {
@@ -1476,7 +1477,7 @@ function drawObject(
       }
       context.restore();
     }
-    const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
+    const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? t('Image non intégrée') : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
     const tag = !editing && isSticky ? stickyTagBadge(object) : null;
     if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, paper, background: explicitBackground, format: richTextFormat });
@@ -1525,7 +1526,7 @@ function drawObject(
       if (size * zoom >= 7 && width * zoom >= 48) {
         const x = box.x + padding;
         const y = box.y + padding - size - 1;
-        const label = `Édition · ${noteEditor}`;
+        const label = t('Édition · {name}', { name: noteEditor });
         context.font = `650 ${size}px ${BOARD_FONT}`;
         context.textAlign = 'left';
         context.textBaseline = 'top';
@@ -1828,8 +1829,8 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
   if (type === 'ellipse') return { ...object, shape: 'ellipse', ...creationShapeStyle };
   if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
-  if (type === 'frame') return { ...object, text: 'Zone', ...newFrameStyle };
-  if (type === 'card') return { ...object, text: 'Carte' };
+  if (type === 'frame') return { ...object, text: t('Zone'), ...newFrameStyle };
+  if (type === 'card') return { ...object, text: t('Carte') };
   if (type === 'table') return { ...object, text: blankTable, stroke: '#6b7084', strokeWidth: 2 };
   return object;
 }
@@ -2468,7 +2469,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
   textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, iconsApart: separate }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
-    throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
+    throw new Error(t('La zone d’export doit avoir une largeur et une hauteur positives.'));
   }
   const indexed = new Map(referenceScene.map((object) => [object.id, object]));
   const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed, lanes);
@@ -2491,13 +2492,13 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('L’export d’image est indisponible dans ce navigateur.');
+  if (!context) throw new Error(t('L’export d’image est indisponible dans ce navigateur.'));
   context.fillStyle = fill ?? '#ffffff';
   context.fillRect(0, 0, width, height);
   // Safari n’avertit pas quand une surface dépasse sa mémoire : elle reste vide, et l’image aussi.
   if (maxSide > 4_096 && context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) {
     canvas.width = canvas.height = 0;
-    throw new Error('Cette image est trop grande pour ce navigateur.');
+    throw new Error(t('Cette image est trop grande pour ce navigateur.'));
   }
   if (fill === null) context.clearRect(0, 0, width, height);
   context.setTransform(scale, 0, 0, scale, -bounds.x * scale, -bounds.y * scale);
@@ -2518,7 +2519,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
   canvas.width = canvas.height = 0;
-  if (image?.type !== type) throw new Error('L’export d’image a échoué.');
+  if (image?.type !== type) throw new Error(t('L’export d’image a échoué.'));
   return { image, width, height, ...(apart?.size && { icons: visible.flatMap(({ id }) => {
     const icon = apart.get(id);
     // Une icône voisine de la page n’entre pas dans le fichier.
@@ -2636,7 +2637,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const links = linkedCellLinks(content).flatMap(cell => {
         const navigationHref = props.linkedCellLinkDestination?.(id, content, cell);
         return navigationHref ? [{ ...cell, cell, navigationHref, key: `${cell.frame ?? 'table'}:${cell.row}:${cell.column}:${cell.start}:${cell.end}`,
-          context: `${cell.frame === undefined ? '' : `Grille ${cell.frame + 1} · `}Ligne ${cell.row}, colonne ${cell.column + 1}` }] : [];
+          context: cell.frame === undefined ? t('Ligne {row}, colonne {column}', { row: cell.row, column: cell.column + 1 })
+        : t('Grille {number} · Ligne {row}, colonne {column}', { number: cell.frame + 1, row: cell.row, column: cell.column + 1 }) }] : [];
       });
       return links.length ? { id, object, links, content } : undefined;
     }
@@ -2860,7 +2862,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     },
     refuse: text => {
       const { onDraftKept, ownWrites, onInteractionError } = current.current;
-      if (!text) onInteractionError?.('Terminez la saisie en cours avant d’en commencer une autre.');
+      if (!text) onInteractionError?.(t('Terminez la saisie en cours avant d’en commencer une autre.'));
       else if (onDraftKept) onDraftKept(text);
       else ownWrites?.returnText(text, 'unable');
     },
@@ -5029,7 +5031,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       else if (!active.conflicted) {
         clearRichComposition();
         updateRichEdit({ saving: false, composing: false, conflicted: true,
-          error: 'La contribution au texte libre est indisponible. Vous pouvez copier votre brouillon avant de le fermer.' });
+          error: t('La contribution au texte libre est indisponible. Vous pouvez copier votre brouillon avant de le fermer.') });
       }
       return;
     }
@@ -5044,7 +5046,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else if (!active.conflicted) {
       clearRichComposition();
       updateRichEdit({ composing: false, conflicted: true });
-      props.onInteractionError?.('Le mode privé suspend la mise en forme. Copiez votre brouillon avant de le fermer.');
+      props.onInteractionError?.(t('Le mode privé suspend la mise en forme. Copiez votre brouillon avant de le fermer.'));
     }
   }, [props.richTextScope, freeTextAvailable, noteScope]);
 
@@ -5184,7 +5186,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const obsoleteToolbarMove = active?.kind === 'move' && active.toolbar && !toolbarMoveCurrent(active.toolbar.source);
     if (obsoleteResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen || obsoleteToolbarMove) {
       resetCameraGesture(canvas);
-      if (obsoleteTextResize && props.canEdit) props.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
+      if (obsoleteTextResize && props.canEdit) props.onInteractionError?.(t('Le texte a changé. Reprenez le redimensionnement.'));
       requestDraw();
     }
     cancelChangedSelectionGesture();
@@ -5421,7 +5423,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const canvas = surface.current;
     if (canvas && active?.kind === 'turn' && !turnCurrent(active.selection)) {
       cancelShapeRotation(canvas);
-      current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
+      current.current.onInteractionError?.(t('La sélection a changé pendant la rotation. Réessayez.'));
     }
     if (canvas && active?.kind === 'rotate-shape' && (!canStartShapeRotation(active.object.id) || !active.current())) {
       cancelShapeRotation(canvas);
@@ -5460,7 +5462,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     stickyToOpen.current = null;
     if (receipt && (!receipt.consume() || !note)) {
       catchFocus();
-      current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
+      current.current.onInteractionError?.(t('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.'));
       return;
     }
     if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
@@ -5813,7 +5815,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function toggleKeyboardLevel() {
     keyboardByLevel.current = !keyboardByLevel.current;
-    current.current.onKeyboardNavigationAnnouncement?.(keyboardByLevel.current ? 'Navigation par niveau.' : 'Navigation à plat.');
+    current.current.onKeyboardNavigationAnnouncement?.(keyboardByLevel.current ? t('Navigation par niveau.') : t('Navigation à plat.'));
   }
 
   function keyboardFrameAncestor(object: BoardObject, visibleFrames: ReadonlyMap<string, BoardObject>, mode: 'nearest' | 'outermost') {
@@ -5942,21 +5944,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const eligible = navigableCanvasObjects();
     const active = currentKeyboardContainer(eligible);
     if (leave) {
-      if (!active) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.('Vous êtes déjà au niveau du tableau.'); return; }
+      if (!active) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.(t('Vous êtes déjà au niveau du tableau.')); return; }
       if (expected && !sameKeyboardContainer(active.container, expected)) return;
       keyboardContainers.current.pop();
       focusContainerObject(active.anchor, active.container.kind === 'frame' ? [active.anchor] : active.children,
-        'Retour au niveau précédent.');
+        t('Retour au niveau précédent.'));
       return;
     }
     const next = selectedKeyboardContainer(eligible, active, selection);
-    if (!next) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.('Rien à ouvrir ici. Choisissez une zone ou un groupe.'); return; }
+    if (!next) { if (!expected) current.current.onKeyboardNavigationAnnouncement?.(t('Rien à ouvrir ici. Choisissez une zone ou un groupe.')); return; }
     if (expected && !sameKeyboardContainer(next.container, expected)) return;
     keyboardContainers.current.push(next.container);
     const frame = next.container.kind === 'frame';
     const title = next.anchor.text?.trim().replace(/\s+/gu, ' ').slice(0, 100);
-    const announcement = frame ? (title ? `Dans la zone « ${title} ».` : 'Dans la zone.')
-      : `Dans le groupe de ${next.children.length} ${next.children.length === 1 ? 'objet visible' : 'objets visibles'}.`;
+    const announcement = frame ? (title ? t('Dans la zone « {title} ».', { title }) : t('Dans la zone.'))
+      : plural(next.children.length, 'Dans le groupe de 1 objet visible.', 'Dans le groupe de {count} objets visibles.', { count: next.children.length });
     focusContainerObject(next.children[0], frame ? [next.anchor] : next.children, announcement);
   }
 
@@ -5988,7 +5990,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       ? keyboardLevelProjection(navigationFrame && !container ? level.filter(object => object.id !== navigationFrame.id) : level) : undefined;
     const eligible = projection?.objects ?? level;
     if (!eligible.length) {
-      current.current.onKeyboardNavigationAnnouncement?.('Aucun objet accessible dans cette vue.');
+      current.current.onKeyboardNavigationAnnouncement?.(t('Aucun objet accessible dans cette vue.'));
       return;
     }
     const anchors = keyboardSelection();
@@ -6002,7 +6004,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const reached = walkTo(eligible, selected ? eligible.indexOf(selected) : -1, direction, current.current.keyboardKind?.kind);
     if (!reached) {
-      current.current.onKeyboardNavigationAnnouncement?.('Aucun objet de ce type ici. Échap pour les parcourir tous.');
+      current.current.onKeyboardNavigationAnnouncement?.(t('Aucun objet de ce type ici. Échap pour les parcourir tous.'));
       return;
     }
     const moved = container ? focusContainerObject(reached.object) : onNavigateToObject?.(reached.object.id);
@@ -6013,7 +6015,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function chooseKeyboardKind(kind?: WalkedKind) {
     current.current.onKeyboardKind?.(kind);
-    current.current.onKeyboardNavigationAnnouncement?.(kind ? `${kind.label}, ${kind.count} ${kind.count > 1 ? 'objets' : 'objet'}. Alt et flèche droite pour passer de l’un à l’autre.` : 'Tous les objets.');
+    current.current.onKeyboardNavigationAnnouncement?.(kind ? plural(kind.count, '{label}, {count} objet. Alt et flèche droite pour passer de l’un à l’autre.', '{label}, {count} objets. Alt et flèche droite pour passer de l’un à l’autre.', { label: kind.label, count: kind.count }) : t('Tous les objets.'));
   }
 
   function speakObject(object: BoardObject | undefined, spoken?: Parameters<NonNullable<CanvasProps['onAnnounceObject']>>[1]) {
@@ -6270,11 +6272,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (current.current.placePrivateNote) return current.current.placePrivateNote(note) ? 'canvas' : false;
     if (area) {
-      if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
+      if (area.locked) onInteractionError?.(t('Cette zone en grille est verrouillée.'));
       else if (!gridAreaControls?.createNote) {
-        onInteractionError?.('La zone en grille n’est pas prête à recevoir un nouveau post-it.');
+        onInteractionError?.(t('La zone en grille n’est pas prête à recevoir un nouveau post-it.'));
       } else if (note.shape === 'ellipse' && !gridAreaControls.roundNotes) {
-        onInteractionError?.('Cette version du tableau crée les post-it ronds hors des zones en grille.');
+        onInteractionError?.(t('Cette version du tableau crée les post-it ronds hors des zones en grille.'));
       } else {
         // La note s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
         if (current.current.selectedIds.length) flushSync(() => onSelection([]));
@@ -6386,7 +6388,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const limit = navigationFrame ?? activeBoardBounds();
     const corner = position ? aligned : beside(aligned, size, spacing, limit);
     if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
-      if (commit) onInteractionError?.('Déposez le texte à l’intérieur du canevas.');
+      if (commit) onInteractionError?.(t('Déposez le texte à l’intérieur du canevas.'));
       return;
     }
     if (commit) {
@@ -6415,7 +6417,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         manualNavigation();
         onPlaceComment(aim.place);
         onToolPanelClose?.();
-      } else if (!pointer || tool === 'comment') onInteractionError?.('Posez le commentaire à l’intérieur du canevas.');
+      } else if (!pointer || tool === 'comment') onInteractionError?.(t('Posez le commentaire à l’intérieur du canevas.'));
       return;
     }
     if (!aim || !pointer) return;
@@ -6444,7 +6446,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
     const corner = position || area ? aligned : beside(aligned, choice, spacing, limit);
     if (limit && ((position || area) && !canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
-      if (commit) onInteractionError?.('Déposez le post-it à l’intérieur du canevas.');
+      if (commit) onInteractionError?.(t('Déposez le post-it à l’intérieur du canevas.'));
       return;
     }
     if (commit) {
@@ -6530,13 +6532,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (ids.some(id => {
       const [before, after] = [drag.scene.objects.get(id), scene.objects.get(id)];
       return !before || !after || !stillPlaced(before, after, since);
-    })) return onInteractionError?.('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.');
+    })) return onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
     const drop = resolveAreaDrag(latest.drag, dx, dy, keepParent);
     const updates = areaUpdates(scene.objects, drop.parents,
       new Map(objects.map(({ id, x, y }) => [id, drop.places?.get(id) ?? { x: x + dx, y: y + dy }])));
     if (!updates.ok) return onInteractionError?.(updates.error.message);
     if (drop.wide) onInteractionError?.(wideForGridNotice());
-    if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    if (drop.crowded) onInteractionError?.(t('Cette zone est pleine : elle réunit déjà {count} objets.', { count: areaMemberLimit }));
     const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
     if (operations.length > 1) onOperations?.(operations, true);
     else if (operations.length) onOperation(operations[0]);
@@ -6549,7 +6551,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const drop = resizeArea(areas, area, geometry);
     const updates = areaUpdates(areas.objects, drop.parents, new Map([[area.id, geometry]]));
     if (!updates.ok) return onInteractionError?.(updates.error.message);
-    if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    if (drop.crowded) onInteractionError?.(t('Cette zone est pleine : elle réunit déjà {count} objets.', { count: areaMemberLimit }));
     const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
     if (operations.length > 1) onOperations?.(operations, true);
     else onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: area.id, patch: geometry }, intent);
@@ -6567,7 +6569,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function placeGrid(source: GridAreaObject, geometry: Pick<FrameBounds, 'x' | 'y' | 'w'>, takes: boolean) {
     const { gridAreaControls, onInteractionError } = current.current;
     const cover = takes ? coveredByGrid(currentAreas(), { ...source, ...geometry }, isShown) : undefined;
-    if (cover?.crowded) onInteractionError?.(`Cette grille est pleine : elle range déjà ${gridAreaLimit} post-it.`);
+    if (cover?.crowded) onInteractionError?.(t('Cette grille est pleine : elle range déjà {count} post-it.', { count: gridAreaLimit }));
     gridAreaControls?.edit({ kind: 'geometry', source, geometry, ...(cover?.takenIds.size && { noteIds: cover.noteIds }) });
   }
 
@@ -6753,7 +6755,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const original = gridAreaParent(source);
     if (!isGridArea(source) && !original && !preview) return false;
     if (!gridAreaControls || gridAreaControls.busy) {
-      onInteractionError?.('Attendez que la zone soit prête pour reprendre ce déplacement.');
+      onInteractionError?.(t('Attendez que la zone soit prête pour reprendre ce déplacement.'));
       return true;
     }
     const x = drag.source.x + dx;
@@ -6867,7 +6869,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const now = placed.get(object.id);
       return now && stillPlaced(object, now, since);
     })) {
-      return onInteractionError?.('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.');
+      return onInteractionError?.(t('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.'));
     }
     if (autoParent && dropsWithGrid(latest.sources, dx, dy)) return moveSelection(latest.sources.map(({ id }) => id), dx, dy);
     const movement = frameTranslation(latest.sources, { x: dx, y: dy });
@@ -6879,7 +6881,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const originalParent = update.expectedFrameLayout.parentId;
       const parentId = parents ? parents.get(source.id) ?? null : originalParent;
       const frames = dropWitnessFrames(originalParent, parentId);
-      if (!frames) return onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
+      if (!frames) return onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : t('Une zone du déplacement a changé. Faites glisser la sélection de nouveau.'));
       operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, ...(parentId !== originalParent && { frameParentId: parentId }) },
         expectedFrameLayout: { ...update.expectedFrameLayout,
           drop: { ...frameObjectDropGuard(source, latest.revision, frames), groupId: source.groupId ?? null } } });
@@ -6924,11 +6926,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const latest = objectsById.current.get(source.id);
     const observed = latest && canMove(latest) ? observeFrameObject(latest) : undefined;
     if (!latest || !observed) {
-      onInteractionError?.('Ce déplacement ne peut plus être confirmé dans le contexte actuel.');
+      onInteractionError?.(t('Ce déplacement ne peut plus être confirmé dans le contexte actuel.'));
       return true;
     }
     if (!stillPlaced(source, latest, since)) {
-      onInteractionError?.('L’objet a changé pendant le déplacement. Faites-le glisser de nouveau.');
+      onInteractionError?.(t('L’objet a changé pendant le déplacement. Faites-le glisser de nouveau.'));
       return true;
     }
     if (!autoParent || dropsWithGrid([latest], dx, dy)) return false;
@@ -6938,7 +6940,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (parentId === (latest.frameParentId ?? null)) return false;
     const frames = dropWitnessFrames(latest.frameParentId ?? null, parentId);
     if (!frames) {
-      onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'La zone de départ a changé. Sélectionnez de nouveau l’objet.');
+      onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : t('La zone de départ a changé. Sélectionnez de nouveau l’objet.'));
       return true;
     }
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id,
@@ -6956,7 +6958,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const object = objectsById.current.get(id);
       return object && (isGridArea(object) || gridAreaParent(object));
     })) {
-      return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
+      return current.current.onInteractionError?.(t('Déplacez la zone ou ses post-it individuellement.'));
     }
     const area = prepared ? undefined : observeAreaDrag(ids, known);
     if (area?.ok && (area.drag.carried.size || area.drag.objects.some(object => object.type === 'frame') || movesByArea(resolveAreaDrag(area.drag, dx, dy, keepParent)))) {
@@ -7132,7 +7134,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
     const before = again ? last.text : picked.text, text = before === checkedCell ? '' : checkedCell;
     lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, at: Date.now() };
-    const refuse = () => { lastCheck.current = undefined; return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.'; };
+    const refuse = () => { lastCheck.current = undefined; return t('Cette cellule vient d’être modifiée par quelqu’un d’autre.'); };
     void current.current.tableCells!.edit(object.id, (_, rows, fields) => {
       const change = chooseValue(rows, object.text, cell, text, before, fields);
       return change === calculatedColumn ? change : typeof change === 'string' ? refuse() : change;
@@ -7188,12 +7190,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function refuseOverSketch(object: BoardObject) {
     if (current.current.onWriteOverSketch) current.current.onWriteOverSketch(object.id);
-    else current.current.onInteractionError?.('Ce post-it porte un croquis : il ne reçoit pas de texte.');
+    else current.current.onInteractionError?.(t('Ce post-it porte un croquis : il ne reçoit pas de texte.'));
   }
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
-      current.current.onInteractionError?.('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.');
+      current.current.onInteractionError?.(t('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.'));
       return;
     }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
@@ -7472,8 +7474,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const selection = textSelection(textarea);
     const rebased = rebaseBoardRichTextDraft(draft.value, value, draft.rich.format, { before, caret: selection.start });
     if (!rebased.ok) {
-      updateEdit({ ...draft, rich: { ...draft.rich, error: 'Cette saisie ne peut pas conserver la mise en forme du texte.' } });
-      current.current.onInteractionError?.('Cette saisie ne peut pas conserver la mise en forme du texte.');
+      updateEdit({ ...draft, rich: { ...draft.rich, error: t('Cette saisie ne peut pas conserver la mise en forme du texte.') } });
+      current.current.onInteractionError?.(t('Cette saisie ne peut pas conserver la mise en forme du texte.'));
       return;
     }
     const format = typedFormat(value, rebased.format, { start: Math.min(before.start, selection.start), end: selection.start }, typing);
@@ -7493,8 +7495,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const active = editing.current;
     if (!result || !active?.rich || active.rich.saving || richComposition.current) return false;
     if (!result.ok) {
-      current.current.onInteractionError?.(result.reason === 'depth' ? 'La liste accepte jusqu’à trois niveaux.'
-        : 'Ce changement ne peut pas conserver la structure de la liste.');
+      current.current.onInteractionError?.(result.reason === 'depth' ? t('La liste accepte jusqu’à trois niveaux.')
+        : t('Ce changement ne peut pas conserver la structure de la liste.'));
       return false;
     }
     return applyRichInputChange(result);
@@ -7523,7 +7525,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const result = createBoardRichTextFragment(active.value, active.rich.format, selection);
     if (!result.ok) {
       event.preventDefault();
-      current.current.onInteractionError?.('Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.');
+      current.current.onInteractionError?.(t('Ce passage ne peut pas être copié avec sa mise en forme. Essayez une sélection plus courte.'));
       return;
     }
     if (result.fragment && writeRichTextFragment(event.clipboardData, result.fragment)) event.preventDefault();
@@ -7541,7 +7543,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const result = pasteBoardRichTextFragment(active.value, active.rich.format, selection, fragment.input,
         { lists: Boolean(richTextLists), links: Boolean(richTextLinks), highlights: Boolean(richTextHighlights) });
       if (result.ok) applyRichInputChange(result);
-      else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
+      else onInteractionError?.(t('Ce fragment Canevif ne peut pas être collé.'));
       return;
     }
     let unstyled = false;
@@ -7562,7 +7564,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const markdownLinks = Boolean(richTextLinks && !notePermissions && active.object.type === 'text');
     if (richComposition.current || event.currentTarget.readOnly) return;
     const plain = event.clipboardData.getData('text/plain');
-    if (unstyled) onInteractionError?.('Le texte est collé sans sa mise en forme, trop riche pour cette forme.');
+    if (unstyled) onInteractionError?.(t('Le texte est collé sans sa mise en forme, trop riche pour cette forme.'));
     const safe = withoutSecretLinks(plain, window.location.origin);
     if (safe !== plain) {
       event.preventDefault();
@@ -7577,7 +7579,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (result) {
       event.preventDefault();
       if (markdownLinks && !result.ok && result.reason === 'invalid') {
-        onInteractionError?.('Ce collage ne peut pas conserver la mise en forme. Essayez un passage plus court.');
+        onInteractionError?.(t('Ce collage ne peut pas conserver la mise en forme. Essayez un passage plus court.'));
       } else applyListChange(result);
     }
   }
@@ -7627,8 +7629,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         bold: source.fontWeight === 'bold', italic: source.fontStyle === 'italic',
       });
       if (sample.ok) textStyleClipboard.copy(sample.style);
-      else onInteractionError?.(sample.reason === 'mixed-style' ? 'Sélectionnez un passage avec une mise en forme uniforme.'
-        : 'La mise en forme de ce passage ne peut pas être copiée.');
+      else onInteractionError?.(sample.reason === 'mixed-style' ? t('Sélectionnez un passage avec une mise en forme uniforme.')
+        : t('La mise en forme de ce passage ne peut pas être copiée.'));
       return;
     }
     const copied = textStyleClipboard.read();
@@ -7637,7 +7639,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection,
       current.current.richTextHighlights ? { ...style, highlight } : style);
     if (result.ok) updateRichEdit({ format: result.format, error: undefined });
-    else onInteractionError?.('Cette mise en forme ne peut pas être appliquée à la sélection.');
+    else onInteractionError?.(t('Cette mise en forme ne peut pas être appliquée à la sélection.'));
   }
 
   function keepsEditorOpen(target: EventTarget | null) {
@@ -7674,17 +7676,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (saved !== true) {
       stickyContinuation.current = null;
       updateRichEdit(saved === 'conflict' ? { saving: false, conflicted: true,
-        error: 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' }
-        : { saving: false, needsExplicitSave: true, error: 'Le brouillon est conservé. Réessayez pour confirmer la note.' });
+        error: t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') }
+        : { saving: false, needsExplicitSave: true, error: t('Le brouillon est conservé. Réessayez pour confirmer la note.') });
       return;
     }
     let next: BoardObject | undefined;
     let receipt: { revision: number; consume: () => boolean } | undefined;
-    let failure = 'Le post-it est enregistré. La note suivante n’a pas pu être ouverte.';
+    let failure = t('Le post-it est enregistré. La note suivante n’a pas pu être ouverte.');
     if (!task.signal.aborted) {
       try {
         if (gridId) {
-          if (!gridFollower) throw new Error('Cette zone en grille ne permet pas d’ajouter une note suivante.');
+          if (!gridFollower) throw new Error(t('Cette zone en grille ne permet pas d’ajouter une note suivante.'));
           const prepared = await gridFollower(task.signal);
           if (prepared) {
             next = prepared.note;
@@ -7694,7 +7696,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           next = await current.current.appendSticky?.(object.id, value, task.signal, observed);
         }
       } catch (error) {
-        if (gridId && error instanceof Error) failure = `Le post-it est enregistré. ${error.message}`;
+        if (gridId && error instanceof Error) failure = t('Le post-it est enregistré. {message}', { message: error.message });
       }
     }
     if (!sameDraft()) return;
@@ -7825,10 +7827,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           });
           else if (!editing.current.rich.conflicted) {
             if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true,
-              error: shape ? 'Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.'
-                : object.type === 'text' ? 'La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.'
-                : 'Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.' });
-            else updateRichEdit({ saving: false, needsExplicitSave: true, error: 'Le texte n’est pas encore enregistré. Votre brouillon est conservé.' });
+              error: shape ? t('Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.')
+                : object.type === 'text' ? t('La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.')
+                : t('Le post-it a changé. Vous pouvez copier votre brouillon avant de le fermer.') });
+            else updateRichEdit({ saving: false, needsExplicitSave: true, error: t('Le texte n’est pas encore enregistré. Votre brouillon est conservé.') });
           }
         };
         void Promise.resolve().then(() => session.submit(object.id, object.text ?? null, session.expectedFormat, value, format, task?.signal))
@@ -7941,7 +7943,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { onOperation, onSelection, onToolChange } = current.current;
     const { object, side, point, draft, temporary } = chosen;
     if (hitTest(point, true)) {
-      current.current.onInteractionError?.('Un objet vient d’être placé ici. Reprenez la liaison.');
+      current.current.onInteractionError?.(t('Un objet vient d’être placé ici. Reprenez la liaison.'));
       return;
     }
     if (target === 'free') {
@@ -8101,7 +8103,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const resizing = active?.kind === 'resize' && active.selection && !selectionScaleCurrent(active.selection);
     if (!surface.current || !resizing && (active?.kind !== 'spacing' || spacingCurrent(active))) return;
     resetCameraGesture(surface.current);
-    if (current.current.canEdit) current.current.onInteractionError?.(`La sélection a changé pendant le ${resizing ? 'redimensionnement' : 'réglage de l’écart'}. Réessayez.`);
+    if (current.current.canEdit) current.current.onInteractionError?.(resizing ? t('La sélection a changé pendant le redimensionnement. Réessayez.')
+        : t('La sélection a changé pendant le réglage de l’écart. Réessayez.'));
     requestDraw();
   }
 
@@ -8185,7 +8188,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (operations.length > 1) onOperations?.(operations, true);
       else onOperation(operations[0]);
     } else send();
-    if (drop?.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    if (drop?.crowded) onInteractionError?.(t('Cette zone est pleine : elle réunit déjà {count} objets.', { count: areaMemberLimit }));
     current.current.onMoveFinished?.();
   }
 
@@ -8241,7 +8244,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     previewTableObject(held);
     const [rows, columns] = [change.sizes!.rows.length, change.sizes!.columns.length];
     void Promise.resolve(current.current.tableCells!.edit(object.id, (_, now) =>
-      now.length === rows && now[0].length === columns ? change : 'Le tableau vient de changer. Réessayez.')).finally(() => previewTableObject(null, held));
+      now.length === rows && now[0].length === columns ? change : t('Le tableau vient de changer. Réessayez.'))).finally(() => previewTableObject(null, held));
   }
 
   /** Changer la largeur d’un texte refait ses lignes : sa hauteur suit aussitôt. */
@@ -9155,7 +9158,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (resizeTarget) {
       if (resizeTarget.textRevision !== undefined && current.current.textResizeBusy) {
         resetCameraGesture(canvas);
-        current.current.onInteractionError?.('Attendez la confirmation avant de redimensionner ce texte.');
+        current.current.onInteractionError?.(t('Attendez la confirmation avant de redimensionner ce texte.'));
         return;
       }
       const target = current.current.notePermissions?.resize?.target;
@@ -9221,7 +9224,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           scene: new Map([...objectsById.current, ...shown.map(object => [object.id, object] as const)]) };
         canvas.style.cursor = 'copy';
         requestDraw();
-      } else if (canEdit) refusedCopy.current = { screen, message: 'La copie n’est pas possible pour le moment.' };
+      } else if (canEdit) refusedCopy.current = { screen, message: t('La copie n’est pas possible pour le moment.') };
       event.preventDefault();
       return;
     }
@@ -9761,7 +9764,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (save && current.current.canEdit && current.current.tool === 'select' && pointInCanvas(action.end)
         && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
-        if (!frame || !stillPlaced(action.frame, frame)) return current.current.onInteractionError?.('La zone a changé pendant la copie. Reprenez le geste.');
+        if (!frame || !stillPlaced(action.frame, frame)) return current.current.onInteractionError?.(t('La zone a changé pendant la copie. Reprenez le geste.'));
         const origin = frameShellOrigin(action);
         whenWritable({ ids: [frame.id], alone: true, confirmed: true, grid: isGridArea(frame) },
           () => action.place({ x: origin.x + action.size.w / 2, y: origin.y + action.size.h / 2 }), () => heldGesture(action));
@@ -9777,7 +9780,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const translation = objectDragTranslation(action);
         if (translation) whenWritable({ ids: action.sources.map(source => source.id), alone: true, confirmed: true, grid: action.sources.some(isGridArea) },
           () => action.place(translation, action.end), () => heldGesture(action));
-        else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
+        else current.current.onInteractionError?.(t('Placez toute la copie dans les limites visibles du tableau.'));
       }
       return;
     }
@@ -9810,7 +9813,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const changed = movedByOthers(action.object, latest, since) || since !== undefined && drawn(latest) !== drawn(action.object)
           && current.current.ownWrites?.changedByOthers(latest.id, since) === true;
         const patch = !changed && heldShape(latest, held);
-        if (!patch) return current.current.onInteractionError?.('Le connecteur a changé. Reprenez son segment.');
+        if (!patch) return current.current.onInteractionError?.(t('Le connecteur a changé. Reprenez son segment.'));
         const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch });
         current.current.onMoveFinished?.();
         return accepted;
@@ -9829,7 +9832,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (pointInCanvas(action.end)) whenWritable({ ids: [line.id], alone: true }, () => fromReceived(() => {
         const latest = objectsById.current.get(line.id);
         if (!latest) return false;
-        if (movedByOthers(action.object, latest, since)) return current.current.onInteractionError?.('La ligne a changé. Reprenez son extrémité.');
+        if (movedByOthers(action.object, latest, since)) return current.current.onInteractionError?.(t('La ligne a changé. Reprenez son extrémité.'));
         const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch: lineEndPatch(latest, action) });
         current.current.onMoveFinished?.();
         return accepted;
@@ -9843,7 +9846,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const since = pressRevision.current;
         whenWritable({ ids: selection.objects.map(object => object.id), alone: true }, () => {
           const latest = turnTarget(selection.ids)?.selection;
-          if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
+          if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.(t('La sélection a changé pendant la rotation. Réessayez.'));
           scaleSeparately(turnedSelection(latest.objects, middle, angle), true);
         }, () => heldGesture(action));
       }
@@ -10082,7 +10085,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (action.frameSelection && action.ids.some(id => {
         const object = objectsById.current.get(id);
         return object && gridAreaParent(object);
-      })) return current.current.onInteractionError?.('Déplacez les post-it de la zone individuellement.');
+      })) return current.current.onInteractionError?.(t('Déplacez les post-it de la zone individuellement.'));
       if (action.frameSelection) dropFrameSelection(action.frameSelection, action.ids, dx, dy, autoParent, released.since);
       else if (action.area && !action.frameObject) dropArea(action.area, dx, dy, !autoParent, released.since);
       else if (!action.frameObject || !dropFrameObject(action.frameObject, dx, dy, autoParent, released.since)) {
@@ -10094,13 +10097,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       current.current.onMoveFinished?.();
     } else if (action.kind === 'spacing') {
       if (action.gap !== undefined && changeSpacing(action.axis, action.gap, action.ids, action.bands) === false) {
-        current.current.onInteractionError?.('La sélection a changé pendant le réglage de l’écart. Réessayez.');
+        current.current.onInteractionError?.(t('La sélection a changé pendant le réglage de l’écart. Réessayez.'));
       }
     } else if (action.kind === 'resize') {
       const { selection } = action;
       if (selection) {
         const latest = scalableSelection(selection.ids);
-        if (!sameScale(selection, latest, released.since)) return current.current.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
+        if (!sameScale(selection, latest, released.since)) return current.current.onInteractionError?.(t('La sélection a changé pendant le redimensionnement. Réessayez.'));
         if (action.end !== action.grip) scaleSelection(latest, scaledSelection(latest.objects, selection.handle, action.end, selection.frame));
         return;
       }
@@ -10112,7 +10115,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         && (!stillPlaced(action.object, object, released.since) || object.w !== action.object.w || object.h !== action.object.h
         || object.groupId !== action.object.groupId || shapeRotationDegrees(object) !== shapeRotationDegrees(action.object)
         || current.current.linkedCopyIds?.has(object.id))) {
-        return current.current.onInteractionError?.('L’objet a changé. Reprenez le redimensionnement.');
+        return current.current.onInteractionError?.(t('L’objet a changé. Reprenez le redimensionnement.'));
       }
       if (isGridArea(object)) {
         const { gridAreaControls } = current.current;
@@ -10135,10 +10138,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
-      if (movedByOthers(action.object, object, released.since)) return current.current.onInteractionError?.('L’objet a changé. Reprenez le redimensionnement.');
+      if (movedByOthers(action.object, object, released.since)) return current.current.onInteractionError?.(t('L’objet a changé. Reprenez le redimensionnement.'));
       if (action.areas) return commitAreaResize(object, { x, y, w, h });
       if (action.textRevision !== undefined) {
-        if (!sameResizedText(action.object)) return current.current.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
+        if (!sameResizedText(action.object)) return current.current.onInteractionError?.(t('Le texte a changé. Reprenez le redimensionnement.'));
         if (patch.fontSize === undefined) {
           onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, ...resizedIntoArea(object, { x, y, w, h }) });
           return;
@@ -10148,7 +10151,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             observedRevision: current.current.textResizeRevision ?? action.textRevision, w: object.w, h: object.h, fontSize: object.fontSize ?? null,
             rotation: object.rotation ?? 0, active: object.rotationActive === true,
           } } });
-        if (accepted === false) current.current.onInteractionError?.('Le redimensionnement a été refusé. Vérifiez le texte et réessayez.');
+        if (accepted === false) current.current.onInteractionError?.(t('Le redimensionnement a été refusé. Vérifiez le texte et réessayez.'));
         return;
       }
       const rememberSize = object.type === 'sticky' && action.object.type === 'sticky'
@@ -10256,7 +10259,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function scaleSelection({ objects, stickyRevision: observedRevision }: SelectionScale, places: ReturnType<typeof scaledSelection>) {
     if (current.current.tableContents && areaGesturesActive() && objects.some(({ id }) =>
       tableContents(currentAreas()).get(id)?.some(unit => unit.objects.some(object => !places.has(object.id))))) {
-      current.current.onInteractionError?.('Un tableau qui porte des objets change de taille seul, ou avec tous ses objets sélectionnés.');
+      current.current.onInteractionError?.(t('Un tableau qui porte des objets change de taille seul, ou avec tous ses objets sélectionnés.'));
       current.current.onMoveFinished?.();
       return;
     }
@@ -10285,7 +10288,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     });
     if ((whole || holdsArea) && operations.length > 1) current.current.onOperations?.(operations);
     else sendSeparately(operations);
-    if (drop?.crowded) current.current.onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    if (drop?.crowded) current.current.onInteractionError?.(t('Cette zone est pleine : elle réunit déjà {count} objets.', { count: areaMemberLimit }));
     current.current.onMoveFinished?.();
   }
 
@@ -10923,7 +10926,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       <canvas
         className="monapp-canvas__surface"
         data-testid="board-canvas"
-        aria-label="Surface du tableau collaboratif"
+        aria-label={t('Surface du tableau collaboratif')}
         ref={surface}
         tabIndex={0}
         style={{ cursor: props.stickySketchMode ? stickySketchTool === 'eraser' ? 'cell' : 'crosshair' : toolCursor(props) }}
@@ -11078,7 +11081,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           cancelShapeRotation(event.currentTarget);
         }}
       />
-      <span className="sr-only" role="status">{suggestion && 'Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.'}</span>
+      <span className="sr-only" role="status">{suggestion && t('Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.')}</span>
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} stickies={props.workshopCreation?.allows('sticky') !== false} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <div className="moving-images" ref={movingControls}/>
@@ -11093,17 +11096,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           initialSize={props.getStickySizeForDoubleClick} footer={props.toolPanelFooter}
           suspended={placementPaletteSuspended}
           geometry={paletteGeometry} place={placePaletteSticky} close={leavePlacementPalette}/>}
-      {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label="Outils du croquis sur le post-it"
+      {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label={t('Outils du croquis sur le post-it')}
         aria-busy={props.stickySketchMode.saving}>
         <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'pencil'}
-          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('pencil')}>Crayon</button>
+          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('pencil')}>{t('Crayon')}</button>
         <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'eraser'}
-          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('eraser')}>Gomme</button>
+          disabled={props.stickySketchMode.saving} onClick={() => setStickySketchBrush('eraser')}>{t('Gomme')}</button>
         <button type="button" className="button button-primary" disabled={props.stickySketchMode.saving}
-          onClick={() => void finishStickySketchDraft()}>Terminer le croquis</button>
+          onClick={() => void finishStickySketchDraft()}>{t('Terminer le croquis')}</button>
         <button type="button" className="button button-secondary" disabled={props.stickySketchMode.saving}
-          onClick={props.stickySketchMode.cancel}>Annuler le croquis</button>
-        {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
+          onClick={props.stickySketchMode.cancel}>{t('Annuler le croquis')}</button>
+        {stickySketchLimit && <span role="status">{t('Le croquis a atteint sa limite.')}</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
@@ -11147,10 +11150,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           <button type="button" onClick={() => {
             restoreSurfaceFocus.current = true;
             stopEditing(true, { explicit: true });
-          }}>{edit.rich.conflicted ? 'Fermer le brouillon' : 'Réessayer'}</button>
+          }}>{edit.rich.conflicted ? t('Fermer le brouillon') : t('Réessayer')}</button>
         </div>}
         {!barEditsText && selectedTextLinks && <BoardRichTextLinks key={selectedTextLinks.id} links={selectedTextLinks.links}
-          label={selectedTextLinks.content || selectedTextLinks.object.type === 'table' ? 'Liens des cellules' : undefined}
+          label={selectedTextLinks.content || selectedTextLinks.object.type === 'table' ? t('Liens des cellules') : undefined}
           authorize={range => selectedTextLinks.content ? selectedTextLinks.links.some(link => link.cell &&
             (!range || range.navigationHref === link.navigationHref)
             && current.current.linkedCellLinkDestination?.(selectedTextLinks.id, selectedTextLinks.content!, link.cell) === link.navigationHref)
@@ -11187,18 +11190,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {typing.awaiting && <textarea ref={nextField} className="monapp-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
-        aria-label="Texte suivant" maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
+        aria-label={t('Texte suivant')} maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
       {field && <>
-        {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
-        {listKeys && <span className="sr-only" id="list-editor-keys">Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
+        {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">{t('Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.')}</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">{t('Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.')}</span>}
+        {listKeys && <span className="sr-only" id="list-editor-keys">{t('Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.')}</span>}
         <textarea
           key={field.object.id}
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
-          aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
+          aria-label={!edit ? t('Écrire dans l’objet sélectionné') : lineObject(edit.object) ? t('Libellé de la ligne') : t('Texte de l’objet')}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
           className="monapp-canvas__editor"
-          placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? 'Sujet' : 'Idée' : undefined}
+          placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? t('Sujet') : t('Idée') : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
@@ -11265,7 +11268,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               const rebased = rebaseBoardRichTextDraft(active.value, value, active.rich.format,
                 before ? { before, caret: selection.start } : undefined);
               if (!rebased.ok) {
-                current.current.onInteractionError?.('Ce changement ne peut pas conserver la mise en forme du texte.');
+                current.current.onInteractionError?.(t('Ce changement ne peut pas conserver la mise en forme du texte.'));
                 return;
               }
               const typed = before && before.start < selection.start ? { start: before.start, end: selection.start } : undefined;
@@ -11393,7 +11396,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           }}>
           <BoardRichTextToolbar selection={edit.rich.selection} text={edit.value} format={edit.rich.format}
             disabled={edit.rich.saving || edit.rich.composing || (richEditorBlocked && !edit.rich.conflicted)}
-            styleDisabled={edit.rich.conflicted} finishLabel={edit.rich.conflicted ? 'Fermer le brouillon' : undefined}
+            styleDisabled={edit.rich.conflicted} finishLabel={edit.rich.conflicted ? t('Fermer le brouillon') : undefined}
             style={{ left: 0, top: 0, pointerEvents: 'auto' }}
             baseMarks={baseMarks}
             textInk={textInk}

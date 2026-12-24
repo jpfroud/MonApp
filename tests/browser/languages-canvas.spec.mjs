@@ -13,7 +13,9 @@ const catalogue = JSON.parse(readFileSync(new URL('../../src/i18n/en/canvas.json
 const phrases = Object.entries(catalogue).flatMap(([key, value]) => {
   const forms = key.split(' | '), translated = typeof value === 'string' ? [value] : Object.values(value);
   return forms.map(form => form.replace(/ ⟦[^⟧]*⟧$/u, '')).filter(form => !translated.includes(form));
-}).map(form => `^${form.split(/\{\w+\}/u).map(part => part.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&')).join('.+')}$`).filter(source => /\p{L}{2}/u.test(source));
+}).map(form => `^${form.split(/\{\w+\}/u).map(part => part.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&')).join('.+')}$`)
+  // Un format s’écrit en capitales : « Image PNG » se cherche, l’anglais « Image description » non.
+  .map(source => source.replace(/^\^Image \.\+\$$/u, '^Image [A-Z]+$')).filter(source => /\p{L}{2}/u.test(source));
 
 /** Textes et noms accessibles montrés en ce moment. */
 const texts = page => page.evaluate(() => {
@@ -32,10 +34,8 @@ const pattern = new RegExp(phrases.join('|'), 'u');
 const waiting = Object.keys(JSON.parse(readFileSync(new URL('../../src/i18n/pending.json', import.meta.url), 'utf8'))).filter(name => name.startsWith('src/'))
   .map(name => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8')).join('\n');
 const late = text => [["'", "'"], ['"', '"'], ['`', '`'], ['>', '<']].some(([start, end]) => waiting.includes(start + text + end));
-// Ce que « late » ne reconnaît pas : phrases à trous et libellés coupés de TableEditor.tsx (tranche B), puis un refus de server/connector-step-layout.mjs. À retirer avec leur tranche.
-const later = [/^(Afficher|Monter|Descendre|Nom de|Type de|Calcul de) la (colonne|nouvelle vue)( [A-Z])?$/u, /^Sélectionner la ligne \d+$/u,
-  /^(Vue enregistrée|Sens du tri|Colonne du (tri|filtre)|Grouper les lignes|Filtrer les lignes|Combiner les filtres|Colonne à modifier dans le tableau)$/u,
-  /^Choisissez un connecteur attaché à deux formes distinctes\.$/u];
+// Ce que « late » ne reconnaît pas : un refus de server/connector-step-layout.mjs, à retirer avec la seconde moitié de la tranche G.
+const later = [/^Choisissez un connecteur attaché à deux formes distinctes\.$/u];
 const seen = new Set();
 async function reads(page, where) {
   const shown = await texts(page);

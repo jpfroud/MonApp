@@ -1,3 +1,4 @@
+import { t } from '../i18n/text.ts';
 /** Ce qu’une touche veut dire quand un objet inscriptible est sélectionné : un caractère, une saisie composée ou une commande. */
 export type PressedKey = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'isComposing' | 'getModifierState'>;
 
@@ -29,7 +30,9 @@ export function writesInField(target: Element | null) {
 
 /** Commandes du tableau avec Alt seul : elles passent avant les signes que macOS tire de la touche Option. */
 const altCommands = /^(?:Key[CDHIMNRWZ]|Digit[12]|Equal)$/u;
+// hors traduction : noms de touches du navigateur
 const modifiers = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'FnLock', 'OS']);
+// hors traduction : noms de touches du navigateur
 const unfinished = new Set(['', 'Dead', 'Process', 'Unidentified', 'Compose']);
 /** Connecteur, laser, contenu agrandi, loupe : le geste dure tant que la lettre est enfoncée. */
 const heldLetters = new Set(['c', 'h', 'x', 'z']);

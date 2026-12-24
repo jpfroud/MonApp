@@ -9,6 +9,7 @@ import { stickyTagKey, stickyTagLabel, stickyTagLength } from '../sticky-tags';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import ColorPanel from './ColorPanel';
+import { locale, t } from '../i18n/text.ts';
 
 const icons = ['🔴', '🟠', '🟡', '🟢', '🔵', '🟣', '⭐', '🔥', '✅', '❓', '💡', '🚧', '🎯', '📌', '👍', '👎'];
 
@@ -20,7 +21,7 @@ function splitIcon(tag: string) {
 const joinIcon = (icon: string | undefined, text: string) => icon ? `${icon} ${text.trim()}` : text;
 
 /** Icône, nom, couleur puis validation, dans cet ordre : la même ligne crée et modifie une étiquette. */
-function TagForm({ focus = false, draft, colors, longest = newTagLength, label, submitLabel, disabled, waiting = false, change, submit }: {
+function TagForm({ focus = false, draft, colors, longest = newTagLength, label, adds = false, disabled, waiting = false, change, submit }: {
   /** Reprend le clavier en remplaçant une autre étape du panneau. */
   focus?: boolean;
   draft: TagDraft;
@@ -28,7 +29,8 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   colors: boolean;
   longest?: number;
   label: string;
-  submitLabel: string;
+  /** Formulaire d’une nouvelle étiquette ; sinon, d’une étiquette existante. */
+  adds?: boolean;
   disabled: boolean;
   /** Demande en attente : rien ne se modifie plus, et le bouton garde le clavier pour qu’Échap agisse encore dans le panneau. */
   waiting?: boolean;
@@ -36,12 +38,13 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   submit: () => void;
 }) {
   const { icon, text, color } = draft;
+  const submitLabel = adds ? t('Ajouter l’étiquette') : t('Enregistrer');
   const [picking, setPicking] = useState<'icon' | 'color'>();
   const field = useRef<HTMLInputElement>(null);
   const focusOnMount = useRef(focus);
   useEffect(() => { if (focusOnMount.current) field.current?.focus({ preventScroll: true }); }, []);
   const pick = (next: Partial<TagDraft>) => { change({ ...draft, ...next }); setPicking(undefined); field.current?.focus(); };
-  const colorName = color && (gridColorName(color)?.toLocaleLowerCase('fr') ?? color);
+  const colorName = color && (gridColorName(color)?.toLocaleLowerCase(locale) ?? color);
   // Safari ne donne pas le clavier au bouton cliqué : le formulaire le reçoit alors, pour qu’Échap y ferme d’abord sa palette.
   return <div tabIndex={-1} {...(picking && { 'data-panel-step': '' })} onKeyDown={event => {
     if (event.key !== 'Escape' || !picking || event.defaultPrevented) return;
@@ -50,22 +53,22 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
     pick({});
   }}>
     <form className={colors ? 'tag-picker__form--colors' : undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
-      <button type="button" className="tag-picker__icon" aria-label={icon ? `Icône de l’étiquette : ${icon}` : 'Ajouter une icône'} title="Icône de l’étiquette"
+      <button type="button" className="tag-picker__icon" aria-label={icon ? t('Icône de l’étiquette : {icon}', { icon }) : t('Ajouter une icône')} title={t('Icône de l’étiquette')}
         aria-expanded={picking === 'icon'} onClick={() => setPicking(open => open === 'icon' ? undefined : 'icon')}>{icon ?? <SmilePlus size={17} aria-hidden="true"/>}</button>
       <input ref={field} data-autofocus type="text" aria-label={label} placeholder={label} autoComplete="off" readOnly={waiting}
         maxLength={Math.min(longest, stickyTagLength - (icon ? icon.length + 1 : 0))} value={text} onChange={event => change({ ...draft, text: event.currentTarget.value })}/>
-      {colors && <button type="button" className="tag-picker__color" aria-label={`Couleur de l’étiquette : ${colorName ?? 'aucune'}`} title="Couleur de l’étiquette"
+      {colors && <button type="button" className="tag-picker__color" aria-label={colorName ? t('Couleur de l’étiquette : {color}', { color: colorName }) : t('Couleur de l’étiquette : aucune')} title={t('Couleur de l’étiquette')}
         aria-expanded={picking === 'color'} onClick={() => setPicking(open => open === 'color' ? undefined : 'color')}>
         <span style={{ background: tagChipStyle(color).fill }}/></button>}
       <button type="submit" className="tag-picker__create" aria-label={submitLabel} title={submitLabel} disabled={disabled} aria-disabled={waiting || undefined}>
-        {submitLabel === 'Enregistrer' ? <Check size={17} aria-hidden="true"/> : <Plus size={17} aria-hidden="true"/>}</button>
+        {adds ? <Plus size={17} aria-hidden="true"/> : <Check size={17} aria-hidden="true"/>}</button>
     </form>
-    {picking === 'icon' && <div className="tag-picker__icons" role="group" aria-label="Icônes" onKeyDown={navigateChoiceGrid}>
-      {icons.map(value => <button key={value} type="button" aria-label={`Icône ${value}`} aria-pressed={value === icon} onClick={() => pick({ icon: value })}>{value}</button>)}
-      <button type="button" className="tag-picker__no-icon" aria-pressed={!icon} onClick={() => pick({ icon: undefined })}>Sans icône</button>
+    {picking === 'icon' && <div className="tag-picker__icons" role="group" aria-label={t('Icônes')} onKeyDown={navigateChoiceGrid}>
+      {icons.map(value => <button key={value} type="button" aria-label={t('Icône {value}', { value })} aria-pressed={value === icon} onClick={() => pick({ icon: value })}>{value}</button>)}
+      <button type="button" className="tag-picker__no-icon" aria-pressed={!icon} onClick={() => pick({ icon: undefined })}>{t('Sans icône')}</button>
     </div>}
-    {picking === 'color' && <div className="tag-picker__palette" role="group" aria-label="Couleur de l’étiquette">
-      <ColorPanel value={color ?? ''} automatic={{ label: 'Sans couleur', none: true, active: !color, choose: () => pick({ color: undefined }) }}
+    {picking === 'color' && <div className="tag-picker__palette" role="group" aria-label={t('Couleur de l’étiquette')}>
+      <ColorPanel value={color ?? ''} automatic={{ label: t('Sans couleur'), none: true, active: !color, choose: () => pick({ color: undefined }) }}
         choose={value => pick({ color: value.slice(0, 7).toLowerCase() })}/>
     </div>}
   </div>;
@@ -115,24 +118,24 @@ function TagEditor({ tag, removing, colors, close, save }: {
     event.stopPropagation();
     back();
   }}>
-    <div className="tag-picker__title"><button type="button" aria-label="Retour aux étiquettes" title="Retour aux étiquettes" onClick={back}><ArrowLeft size={16} aria-hidden="true"/></button>
-      <strong>{removing ? 'Supprimer l’étiquette' : 'Modifier l’étiquette'}</strong></div>
-    {removing ? <div role="alertdialog" aria-label={`Supprimer l’étiquette ${tag.label}`}>
-      <p className="tag-picker__hint">Supprimer « {tag.label} » de tous les post-it du tableau ?</p>
+    <div className="tag-picker__title"><button type="button" aria-label={t('Retour aux étiquettes')} title={t('Retour aux étiquettes')} onClick={back}><ArrowLeft size={16} aria-hidden="true"/></button>
+      <strong>{removing ? t('Supprimer l’étiquette') : t('Modifier l’étiquette')}</strong></div>
+    {removing ? <div role="alertdialog" aria-label={t('Supprimer l’étiquette {label}', { label: tag.label })}>
+      <p className="tag-picker__hint">{t('Supprimer « {label} » de tous les post-it du tableau ?', { label: tag.label })}</p>
       <div className="tag-picker__confirm">
-        <button type="button" className="button button-secondary" autoFocus onClick={back}>Annuler</button>
-        <button type="button" className="button button-danger" aria-disabled={waiting || undefined} onClick={() => ask(null)}>Supprimer</button>
+        <button type="button" className="button button-secondary" autoFocus onClick={back}>{t('Annuler')}</button>
+        <button type="button" className="button button-danger" aria-disabled={waiting || undefined} onClick={() => ask(null)}>{t('Supprimer')}</button>
       </div>
     </div> : <>
-      <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label="Nom de l’étiquette" submitLabel="Enregistrer"
+      <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label={t('Nom de l’étiquette')}
         disabled={!next} waiting={waiting} change={draft => { if (!waiting) setDraft(draft); }}
         submit={() => { if (next?.label === tag.label && next.color === tag.color) back(); else if (next) ask(next); }}/>
-      <p className="tag-picker__hint">Le changement s’applique à tous les post-it du tableau.</p>
+      <p className="tag-picker__hint">{t('Le changement s’applique à tous les post-it du tableau.')}</p>
     </>}
   </div>;
 }
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(locale);
 
 export type TaggedNote = { tags?: string[] };
 export type TagPickerProps = {
@@ -206,19 +209,19 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
     setManaged({ tag, removing });
   }
 
-  if (managed && save) return <section className="tag-picker" aria-label="Étiquettes du tableau">
+  if (managed && save) return <section className="tag-picker" aria-label={t('Étiquettes du tableau')}>
     <TagEditor tag={managed.tag} removing={managed.removing} colors={colors} save={save}
       close={() => setManaged(current => current === managed ? undefined : current)}/>
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 
-  return <section className="tag-picker" aria-label={several ? 'Étiquettes de la sélection' : 'Étiquettes de la note'} aria-busy={pending || undefined}>
-    <TagForm focus={returning.current} draft={draft} colors={colors} label="Nouvelle étiquette" submitLabel="Ajouter l’étiquette"
+  return <section className="tag-picker" aria-label={several ? t('Étiquettes de la sélection') : t('Étiquettes de la note')} aria-busy={pending || undefined}>
+    <TagForm focus={returning.current} draft={draft} colors={colors} label={t('Nouvelle étiquette')} adds
       disabled={!typed || created !== undefined && refusesCreation} change={setDraft} submit={submit}/>
-    {(shown.length > 0 || created) && <div className="tag-picker__list" role="group" aria-label="Étiquettes" onKeyDown={navigateChoiceGrid}>
+    {(shown.length > 0 || created) && <div className="tag-picker__list" role="group" aria-label={t('Étiquettes')} onKeyDown={navigateChoiceGrid}>
       {created && <button type="button" className="tag-picker__option tag-picker__option--create" aria-disabled={refusesCreation || undefined}
-        aria-label={`Créer « ${created.label} »`} {...press(submit, refusesCreation)}>
-        <Plus size={15} aria-hidden="true"/><span>Créer</span><TagChip tag={created}/></button>}
+        aria-label={t('Créer « {label} »', { label: created.label })} {...press(submit, refusesCreation)}>
+        <Plus size={15} aria-hidden="true"/><span>{t('Créer')}</span><TagChip tag={created}/></button>}
       {shown.map(([key, { tag, count }]) => {
         const state = count === notes.length ? true : count ? 'mixed' : false;
         const refused = !stickyTagLabel(tag.label) || state !== true && full(key);
@@ -230,26 +233,26 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
           setMenu(undefined);
           event.currentTarget.querySelector<HTMLElement>('.tag-picker__more')?.focus();
         }}><button type="button" className="tag-picker__option" aria-pressed={state} aria-disabled={refused || undefined} aria-label={tag.label}
-          title={state === true ? `Retirer l’étiquette ${tag.label}` : `Appliquer l’étiquette ${tag.label}`} {...press(() => apply(tag, count === notes.length), refused)}>
+          title={state === true ? t('Retirer l’étiquette {label}', { label: tag.label }) : t('Appliquer l’étiquette {label}', { label: tag.label })} {...press(() => apply(tag, count === notes.length), refused)}>
           <TagChip tag={tag}/>{several && count > 0 && <small>{count}/{notes.length}</small>}
           {state === true ? <><Check size={16} aria-hidden="true"/><Minus className="tag-picker__remove" size={16} aria-hidden="true"/></>
             : state === 'mixed' ? <Minus size={16} aria-hidden="true"/> : null}
         </button>
-          {save && <button type="button" className="tag-picker__more" aria-label={`Modifier ou supprimer l’étiquette ${tag.label}`} title="Modifier ou supprimer"
+          {save && <button type="button" className="tag-picker__more" aria-label={t('Modifier ou supprimer l’étiquette {label}', { label: tag.label })} title={t('Modifier ou supprimer')}
             aria-expanded={opened} onClick={() => setMenu(opened ? undefined : key)}><MoreVertical size={15} aria-hidden="true"/></button>}
-          {opened && <div className="tag-picker__menu" role="group" aria-label={`Actions sur l’étiquette ${tag.label}`}>
-            <button type="button" autoFocus onClick={() => manage(tag, false)}><Pencil size={14} aria-hidden="true"/>Modifier</button>
-            <button type="button" className="tag-picker__delete" onClick={() => manage(tag, true)}><Trash2 size={14} aria-hidden="true"/>Supprimer</button>
+          {opened && <div className="tag-picker__menu" role="group" aria-label={t('Actions sur l’étiquette {label}', { label: tag.label })}>
+            <button type="button" autoFocus onClick={() => manage(tag, false)}><Pencil size={14} aria-hidden="true"/>{t('Modifier')}</button>
+            <button type="button" className="tag-picker__delete" onClick={() => manage(tag, true)}><Trash2 size={14} aria-hidden="true"/>{t('Supprimer')}</button>
           </div>}</div>;
       })}
     </div>}
-    {!shown.length && !created && <p className="tag-picker__hint">{draft.text.trim() && !typed ? 'Utilisez au moins une lettre ou un chiffre.'
-      : 'Aucune étiquette pour l’instant.'}</p>}
+    {!shown.length && !created && <p className="tag-picker__hint">{draft.text.trim() && !typed ? t('Utilisez au moins une lettre ou un chiffre.')
+      : t('Aucune étiquette pour l’instant.')}</p>}
     {notes.some(note => (note.tags?.length ?? 0) >= limit)
-      && <p className="tag-picker__hint">{several ? 'Un post-it' : 'Ce post-it'} a déjà {limit} étiquettes, le maximum.</p>}
-    {boardFull && <p className="tag-picker__hint">Le tableau a déjà {boardTagLimit} étiquettes, le maximum. Supprimez-en une pour en créer une autre.</p>}
+      && <p className="tag-picker__hint">{several ? t('Un post-it a déjà {limit} étiquettes, le maximum.', { limit }) : t('Ce post-it a déjà {limit} étiquettes, le maximum.', { limit })}</p>}
+    {boardFull && <p className="tag-picker__hint">{t('Le tableau a déjà {limit} étiquettes, le maximum. Supprimez-en une pour en créer une autre.', { limit: boardTagLimit })}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {sent && <p className="tag-picker__hint" role="status">Le changement était déjà envoyé. Le bouton Annuler du tableau le défait.</p>}
-    {dropped.length > 0 && <p className="form-error" role="alert">Non enregistré : {dropped.join(', ')}. Réessayez.</p>}
+    {sent && <p className="tag-picker__hint" role="status">{t('Le changement était déjà envoyé. Le bouton Annuler du tableau le défait.')}</p>}
+    {dropped.length > 0 && <p className="form-error" role="alert">{t('Non enregistré : {names}. Réessayez.', { names: dropped.join(', ') })}</p>}
   </section>;
 }

@@ -4,6 +4,7 @@ import type { BoardTag } from '../board-tags';
 import { stickyTagKey } from '../sticky-tags';
 import { BarPanel, useWhenReady } from './ObjectBar';
 import TagPicker, { type TagChange, type TaggedNote, type TagPickerProps } from './TagPicker';
+import { t } from '../i18n/text.ts';
 
 const carries = (note: TaggedNote, key: string) => Boolean(note.tags?.some(label => stickyTagKey(label) === key));
 
@@ -38,7 +39,7 @@ export default function TagControl({ pending, open, change, changeEverywhere, ..
   const save = useWhenReady((change: TagChange) => { if (!changeEverywhere(change)) change.refused(); },
     { busy: pending, dropped: change => change.refused() });
 
-  return <BarPanel id="tags" label={several ? 'Étiquettes de la sélection' : 'Étiquettes du post-it'} icon={<Tag size={17} aria-hidden="true"/>}
+  return <BarPanel id="tags" label={several ? t('Étiquettes de la sélection') : t('Étiquettes du post-it')} icon={<Tag size={17} aria-hidden="true"/>}
     endsText={!several} className={!several && notes[0]?.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
     <TagPicker {...panel} pending={pending} dropped={dropped} sent={sent} open={() => { clear(); open(); }}
       apply={(...request) => { clear(); apply(...request); }}

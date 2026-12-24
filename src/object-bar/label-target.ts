@@ -5,6 +5,7 @@ import type { FormatControl, TextInkAppearance } from '../board-rich-text-marks'
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from '../board-rich-text-selection';
 import type { BoardObject } from '../model';
 import { richTextTarget, type TextTarget } from './text-target';
+import { t } from '../i18n/text.ts';
 
 export type LabelStyle = Partial<Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textColor'>>;
 
@@ -34,7 +35,7 @@ export function labelStylePatch(patch: BoardRichTextSelectionPatch): LabelStyle 
   return Object.assign({}, ...(Object.keys(patch) as FormatControl[]).map(control => styleFields[control]?.(patch)));
 }
 
-const refusal = 'Ce changement ne peut pas conserver la mise en forme du texte.';
+const refusal = t('Ce changement ne peut pas conserver la mise en forme du texte.');
 
 /** Libellé entier : un style simple reste sur l’objet tant qu’aucun passage ne porte le même réglage. */
 export function labelTextTarget({ object, text, format, ink, lists, links, highlights, unavailable, report, edit }: LabelSource,
@@ -71,16 +72,16 @@ export function labelTextTarget({ object, text, format, ink, lists, links, highl
       void edit((current, currentFormat) => {
         const result = toggleBoardRichTextList(current, currentFormat, { start: 0, end: current.length }, kind);
         if (result.ok) return result.format;
-        report('Ce changement ne peut pas conserver la structure de la liste.');
+        report(t('Ce changement ne peut pas conserver la structure de la liste.'));
       });
     } },
     link: shown.link && { ...shown.link, async save(href) {
-      let reason = 'L’enregistrement du lien n’a pas été confirmé. Relisez le texte avant de réessayer.';
+      let reason = t('L’enregistrement du lien n’a pas été confirmé. Relisez le texte avant de réessayer.');
       const saved = await edit((current, currentFormat) => {
-        if (current !== text) { reason = 'Le texte a changé. Relisez-le avant d’y placer un lien.'; return; }
+        if (current !== text) { reason = t('Le texte a changé. Relisez-le avant d’y placer un lien.'); return; }
         const result = applyBoardRichTextSelectionLink(current, currentFormat, whole, href);
         if (result.ok) return result.format;
-        reason = 'Ce lien dépasse les limites du texte.';
+        reason = t('Ce lien dépasse les limites du texte.');
       });
       return saved ? undefined : reason;
     } },

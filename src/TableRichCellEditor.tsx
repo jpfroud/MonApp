@@ -10,6 +10,7 @@ import type { BoardRichTextSelection } from './board-rich-text-selection';
 import type { CanvasTextLinkRange } from './model';
 import { tableCellLimit } from './table';
 import './board-rich-text-editor.css';
+import { t, tc } from './i18n/text.ts';
 
 export type TableRichCellCommand = {
   id: string;
@@ -108,8 +109,8 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
   function applyList(result: ReturnType<typeof changeBoardRichTextListWithKey>) {
     if (!result) return false;
     if (!result.ok || result.value.length > tableCellLimit) {
-      setError(!result.ok && result.reason === 'depth' ? 'Une liste accepte jusqu’à trois niveaux.'
-        : 'Cette liste dépasse les limites de la cellule.');
+      setError(!result.ok && result.reason === 'depth' ? t('Une liste accepte jusqu’à trois niveaux.')
+        : t('Cette liste dépasse les limites de la cellule.'));
       return true;
     }
     nextSelection.current = result.selection;
@@ -125,7 +126,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
     if (!rebased.ok) {
       setText(before.text);
       setFormat(before.format);
-      setError('Cette saisie ne peut pas conserver la mise en forme de la cellule.');
+      setError(t('Cette saisie ne peut pas conserver la mise en forme de la cellule.'));
       return;
     }
     setText(next);
@@ -154,15 +155,15 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
     if (result === 'confirmed') close();
     else if (result === 'blocked') {
       setAttempt(undefined);
-      setError('La cellule est temporairement indisponible. Réessayez lorsque son édition redevient possible.');
+      setError(t('La cellule est temporairement indisponible. Réessayez lorsque son édition redevient possible.'));
     } else if (result === 'conflict') {
       setConflict(true);
-      setError(canCopy() ? 'La cellule a changé. Vous pouvez copier votre brouillon avant de le fermer.'
-        : 'La cellule ou ses droits ont changé. Fermez le brouillon pour relire la grille.');
-    } else setError('La confirmation est indisponible. Réessayez pour confirmer la même modification.');
+      setError(canCopy() ? t('La cellule a changé. Vous pouvez copier votre brouillon avant de le fermer.')
+        : t('La cellule ou ses droits ont changé. Fermez le brouillon pour relire la grille.'));
+    } else setError(t('La confirmation est indisponible. Réessayez pour confirmer la même modification.'));
   }
 
-  return <section className="table-rich-cell-editor" aria-label={`Mise en forme de la cellule ${address}`}
+  return <section className="table-rich-cell-editor" aria-label={t('Mise en forme de la cellule {address}', { address })}
     onCopy={event => { if (!canCopy()) event.preventDefault(); }}
     onCut={event => { if (!canCopy()) event.preventDefault(); }}
     onKeyDown={event => {
@@ -171,7 +172,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
       event.stopPropagation();
       if (!saving) close();
     }}>
-    <label>Cellule {address}<textarea ref={field} rows={3} maxLength={tableCellLimit} value={text} readOnly={locked || Boolean(attempt)}
+    <label>{t('Cellule {name}', { name: address })}<textarea ref={field} rows={3} maxLength={tableCellLimit} value={text} readOnly={locked || Boolean(attempt)}
       onSelect={event => setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })}
       onKeyDown={event => {
         const { key, currentTarget, nativeEvent } = event;
@@ -196,7 +197,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         if (composition.current) setText(value);
         else resizeFormatting(value, { text, format });
       }}/></label>
-    {format && !composing && <div className="table-rich-cell-preview" aria-label="Aperçu de la cellule">
+    {format && !composing && <div className="table-rich-cell-preview" aria-label={t('Aperçu de la cellule')}>
       <TableRichCellText text={text} format={format.label}/>
     </div>}
     <BoardRichTextToolbar selection={selection} text={text} format={format} textInk={cellInk} disabled={locked || saving || conflict}
@@ -216,14 +217,14 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         if (composition.current || attempt) return;
         setFormat(next);
         setError('');
-      }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? 'Réessayer' : 'Terminer'}/>
+      }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? t('Réessayer') : tc('saisie', 'Terminer')}/>
     <div className="table-rich-cell-controls">
       {format && <button className="text-button" type="button" disabled={locked || Boolean(attempt) || composing}
-        onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>Retirer la mise en forme de la cellule</button>}
-      <button className="text-button" type="button" disabled={saving} onClick={close}>{conflict ? 'Fermer' : 'Annuler'}</button>
+        onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>{t('Retirer la mise en forme de la cellule')}</button>}
+      <button className="text-button" type="button" disabled={saving} onClick={close}>{conflict ? t('Fermer') : t('Annuler')}</button>
     </div>
-    {saving && <p className="field-hint" role="status">Confirmation de la cellule…</p>}
-    {locked && <p className="field-hint" role="status">La grille est verrouillée. Le brouillon reste ouvert.</p>}
+    {saving && <p className="field-hint" role="status">{t('Confirmation de la cellule…')}</p>}
+    {locked && <p className="field-hint" role="status">{t('La grille est verrouillée. Le brouillon reste ouvert.')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>;
 }

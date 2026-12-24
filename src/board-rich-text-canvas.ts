@@ -33,7 +33,7 @@ type Layout = {
 };
 export type RichCanvasTextLayout = Readonly<Layout>;
 
-const boardFont = 'Inter, Segoe UI, sans-serif';
+const boardFont = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 const layouts = new Map<string, { format: BoardLabelTextFormat; key: string; layout: Layout }>();
 const textMeasure = createTextMeasure();
 
@@ -214,7 +214,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   function accountForActiveFont() {
     if (!context || seen.has(activeFont)) return;
     seen.add(activeFont);
-    const bounds = context.measureText('Égj');
+    const bounds = context.measureText('Égj'); // hors traduction : mesure de la police
     ascent = Math.max(ascent, bounds.fontBoundingBoxAscent ?? size * 0.8);
     descent = Math.max(descent, bounds.fontBoundingBoxDescent ?? size * 0.2);
   }

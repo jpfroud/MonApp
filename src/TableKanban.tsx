@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import { tableCellLimit, type TableRows } from './table';
+import { t } from './i18n/text.ts';
 
 type Lane = { value: string; label: string; indices: number[] };
 type CardDrag = {
@@ -15,7 +16,7 @@ type CardDrag = {
 const dragType = 'text/plain';
 
 function laneLabel(value: string) {
-  if (!value) return 'Sans valeur';
+  if (!value) return t('Sans valeur');
   return value.trim() ? value : JSON.stringify(value);
 }
 
@@ -31,23 +32,23 @@ function TableKanbanCard({ cells, index, titleColumn, lane, lanes, onMove, renam
   onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
 }) {
-  const title = cells[titleColumn].trim() || 'Ligne sans titre';
+  const title = cells[titleColumn].trim() || t('Ligne sans titre');
   const [selection, setSelection] = useState<{ cells: string[]; key: string } | null>(null);
   const choices = lanes.filter(target => target !== lane && target.value.length <= tableCellLimit);
   const current = selection?.cells === cells ? choices.find(target => JSON.stringify(target.value) === selection.key) : undefined;
-  const row = `${title} (ligne ${index + 1})`;
+  const row = t('{title} (ligne {number})', { title, number: index + 1 });
   return <article className="kanban-card" aria-label={row} draggable={Boolean(onMove)}
     onDragStart={onMove ? onDragStart : undefined} onDragEnd={onDragEnd}>
     <h4 className="kanban-card-title" ref={titleRef} tabIndex={-1}>{title}</h4>
     {rename}
     {onMove && choices.length > 0 && <div className="table-kanban-move">
-      <label>Vers la colonne<select aria-label={`Destination de ${row}`} value={current ? JSON.stringify(current.value) : ''}
+      <label>{t('Vers la colonne')}<select aria-label={t('Destination de {row}', { row })} value={current ? JSON.stringify(current.value) : ''}
         onChange={event => setSelection({ cells, key: event.currentTarget.value })}>
-        <option value="">Choisir</option>
+        <option value="">{t('Choisir')}</option>
         {choices.map(({ value, label }) => <option key={value} value={JSON.stringify(value)}>{label}</option>)}
       </select></label>
-      <button className="button button-secondary" type="button" aria-label={`Déplacer ${row}`} disabled={!current}
-        onClick={() => { if (current && onMove(current.value)) setSelection(null); }}>Déplacer</button>
+      <button className="button button-secondary" type="button" aria-label={t('Déplacer {row}', { row })} disabled={!current}
+        onClick={() => { if (current && onMove(current.value)) setSelection(null); }}>{t('Déplacer')}</button>
     </div>}
   </article>;
 }
@@ -96,12 +97,12 @@ function TableKanbanRenameForm({ input, restoreFocus, value, disabled, statusId,
       event.currentTarget.requestSubmit();
     }
   }}>
-    <label>Titre de la carte<textarea ref={input} rows={2} maxLength={tableCellLimit} value={value}
+    <label>{t('Titre de la carte')}<textarea ref={input} rows={2} maxLength={tableCellLimit} value={value}
       aria-describedby={statusId} readOnly={disabled} onChange={event => onChange(event.currentTarget.value)}/></label>
     <div className="table-editor-actions">
-      {onResume && <button className="button button-secondary" type="button" onClick={onResume}>Reprendre la saisie</button>}
-      <button className="button button-primary" type="submit" disabled={disabled}>Appliquer au brouillon</button>
-      <button className="text-button" type="button" onClick={onCancel}>Annuler</button>
+      {onResume && <button className="button button-secondary" type="button" onClick={onResume}>{t('Reprendre la saisie')}</button>}
+      <button className="button button-primary" type="submit" disabled={disabled}>{t('Appliquer au brouillon')}</button>
+      <button className="text-button" type="button" onClick={onCancel}>{t('Annuler')}</button>
     </div>
   </form>;
 }
@@ -133,7 +134,7 @@ function TableKanbanAdd({ disabled, titleEditable, onAdd }: {
         if (!titleEditable) onAdd('');
         else if (editing) input.current?.focus();
         else setTitle('');
-      }}>Ajouter une carte</button>
+      }}>{t('Ajouter une carte')}</button>
     {editing && <form className="table-editor-view" onSubmit={event => {
       event.preventDefault();
       if (!disabled && onAdd(title)) close();
@@ -143,11 +144,11 @@ function TableKanbanAdd({ disabled, titleEditable, onAdd }: {
       event.stopPropagation();
       close();
     }}>
-      <label>Titre de la carte<input ref={input} value={title} maxLength={tableCellLimit} readOnly={disabled}
+      <label>{t('Titre de la carte')}<input ref={input} value={title} maxLength={tableCellLimit} readOnly={disabled}
         onChange={event => setTitle(event.currentTarget.value)}/></label>
       <div className="table-editor-actions">
-        <button className="button button-primary" type="submit" disabled={disabled}>Ajouter au brouillon</button>
-        <button className="text-button" type="button" onClick={close}>Annuler</button>
+        <button className="button button-primary" type="submit" disabled={disabled}>{t('Ajouter au brouillon')}</button>
+        <button className="text-button" type="button" onClick={close}>{t('Annuler')}</button>
       </div>
     </form>}
   </div>;
@@ -205,13 +206,13 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
   const titleChanged = !!renameRow && sameTitleField && renameRow[titleColumn] !== editing?.beforeTitle;
   let renameStatus = '';
   if (editing) {
-    if (groupId === null) renameStatus = 'Le Kanban n’a plus de colonne de regroupement. La saisie est conservée.';
-    else if (!sameTitleField) renameStatus = 'Le champ du titre a changé. La saisie est conservée.';
-    else if (!renameRow) renameStatus = 'La ligne a changé ou a disparu. La saisie est conservée.';
-    else if (!renameVisible) renameStatus = 'La carte est masquée par le filtre. Affichez-la pour poursuivre.';
-    else if (!rename?.editable) renameStatus = 'Le champ du titre est en lecture seule. La saisie est conservée.';
-    else if (rename.disabled) renameStatus = 'La grille ne permet pas de modifier le titre pour le moment.';
-    else if (titleChanged) renameStatus = 'Le titre a changé. Vérifiez le titre affiché avant de reprendre.';
+    if (groupId === null) renameStatus = t('Le Kanban n’a plus de colonne de regroupement. La saisie est conservée.');
+    else if (!sameTitleField) renameStatus = t('Le champ du titre a changé. La saisie est conservée.');
+    else if (!renameRow) renameStatus = t('La ligne a changé ou a disparu. La saisie est conservée.');
+    else if (!renameVisible) renameStatus = t('La carte est masquée par le filtre. Affichez-la pour poursuivre.');
+    else if (!rename?.editable) renameStatus = t('Le champ du titre est en lecture seule. La saisie est conservée.');
+    else if (rename.disabled) renameStatus = t('La grille ne permet pas de modifier le titre pour le moment.');
+    else if (titleChanged) renameStatus = t('Le titre a changé. Vérifiez le titre affiché avant de reprendre.');
   }
 
   useLayoutEffect(() => {
@@ -244,19 +245,19 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
     if (!rename?.editable) return null;
     const cells = rows[index];
     const expanded = !!editing && renameInCard && index === renameIndex;
-    const title = cells[titleColumn].trim() || 'Ligne sans titre';
+    const title = cells[titleColumn].trim() || t('Ligne sans titre');
     return <div className="table-kanban-rename">
       <button className="text-button" type="button" ref={button => {
         if (button) renameTriggers.current.set(id, button);
         else renameTriggers.current.delete(id);
-      }} aria-label={`Modifier le titre de ${title} (ligne ${index + 1})`} aria-expanded={expanded}
+      }} aria-label={t('Modifier le titre de {title} (ligne {number})', { title, number: index + 1 })} aria-expanded={expanded}
         disabled={!expanded && (rename.disabled || !!editing)} onClick={() => {
           if (expanded) renameInput.current?.focus();
           else if (!editing) {
             renameFocus.current = true;
             setRenameDraft({ id, fieldId: rename.fieldId, before: cells, beforeTitle: cells[titleColumn], value: cells[titleColumn] });
           }
-        }}>Modifier le titre</button>
+        }}>{t('Modifier le titre')}</button>
       {expanded && renameForm}
     </div>;
   }
@@ -300,7 +301,7 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
     if (!onMove?.(index, value)) return false;
     pendingFocus.current = rowId(index);
     setAddedRow(null);
-    setNotice(`Ligne ${index + 1} déplacée vers « ${laneLabel(value)} » dans le brouillon.`);
+    setNotice(t('Ligne {number} déplacée vers « {name} » dans le brouillon.', { number: index + 1, name: laneLabel(value) }));
     return true;
   }
 
@@ -326,10 +327,10 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
   const addedIsHidden = addedToDraft && !visibleRows.includes(addedRow.index);
   return <div className="kanban table-kanban">
     <p className={addedIsHidden ? 'field-hint' : 'sr-only'} role="status">{addedToDraft
-      ? `Carte ajoutée au brouillon.${addedIsHidden ? ' Elle est masquée par les filtres.' : ''}` : notice}</p>
+      ? addedIsHidden ? t('Carte ajoutée au brouillon. Elle est masquée par les filtres.') : t('Carte ajoutée au brouillon.') : notice}</p>
     <p id={renameStatusId} className={renameStatus ? 'field-hint' : 'sr-only'} role="status" aria-atomic="true">{renameStatus}</p>
     {editing && !renameInCard && <div className="table-kanban-rename">{renameForm}</div>}
-    {lanes.length > 0 ? <div ref={scroll} className="kanban-columns" role="region" aria-label="Colonnes Kanban" tabIndex={0}>
+    {lanes.length > 0 ? <div ref={scroll} className="kanban-columns" role="region" aria-label={t('Colonnes Kanban')} tabIndex={0}>
       {lanes.map(lane => <section key={`${groupId}:${lane.value}`} className="kanban-column" aria-label={lane.label} data-drop-target={dropLane === lane.value || undefined}
         onDragOver={event => {
           if (!dropFrom(event, lane.value)) return;
@@ -360,7 +361,7 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
               rename={renameControls(index, id)} onDragStart={event => startDrag(event, index)} onDragEnd={cancelDrag}
               onMove={onMove && (value => move(index, value))}/>;
           })}
-          {!lane.indices.length && <p className="kanban-empty">Aucune ligne</p>}
+          {!lane.indices.length && <p className="kanban-empty">{t('Aucune ligne')}</p>}
           {creation && <TableKanbanAdd key={titleColumn} disabled={creation.disabled || lane.value.length > tableCellLimit}
             titleEditable={creation.titleEditable} onAdd={title => {
               if (!creation.add(lane.value, title)) return false;
@@ -371,6 +372,6 @@ export default function TableKanban({ rows, visibleRows, groupColumn, groupId, t
         </div>
       </section>)}
     </div> : <p ref={empty} tabIndex={-1} className="panel-empty">{groupId === null
-      ? 'Cette grille ne contient aucune colonne de type Texte.' : 'La grille ne contient aucune ligne.'}</p>}
+      ? t('Cette grille ne contient aucune colonne de type Texte.') : t('La grille ne contient aucune ligne.')}</p>}
   </div>;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { codeBlockMetrics } from './code-block';
 import './code-block-editor.css';
+import { t } from './i18n/text.ts';
 
 interface Completion {
   accept: () => void;
@@ -48,11 +49,11 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
       reject: message => {
         if (!mounted.current) return;
         setPending(false);
-        setError(message ?? 'Le code n’a pas pu être enregistré.');
+        setError(message ?? t('Le code n’a pas pu être enregistré.'));
       },
     })) {
       setPending(false);
-      setError('Attendez la synchronisation du tableau, puis réessayez.');
+      setError(t('Attendez la synchronisation du tableau, puis réessayez.'));
     }
   }
 
@@ -63,12 +64,12 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
       await navigator.clipboard.writeText(value);
       if (mounted.current && replicationAllowed.current) setCopied(true);
     } catch {
-      if (mounted.current && replicationAllowed.current) setError('Le code n’a pas pu être copié.');
+      if (mounted.current && replicationAllowed.current) setError(t('Le code n’a pas pu être copié.'));
     }
   }
 
   return <form className="code-editor" onSubmit={submit}>
-    <label>Code
+    <label>{t('Code')}
       <textarea ref={field} value={value} readOnly={readOnly || pending} rows={12} wrap="off" dir="ltr"
         maxLength={codeBlockMetrics.sourceLimit} spellCheck={false} autoCapitalize="off" autoComplete="off"
         onChange={event => {
@@ -85,16 +86,16 @@ export default function CodeBlockEditor({ text, readOnly, canReplicateContent = 
     </label>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!readOnly && !pending && stale && <div className="code-editor-conflict" role="status">
-      <p>Le code a changé sur le tableau. Votre texte est encore dans l’éditeur.</p>
+      <p>{t('Le code a changé sur le tableau. Votre texte est encore dans l’éditeur.')}</p>
       <div className="code-editor-choices">
-        <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setError(''); setCopied(false); }}>Charger la version actuelle</button>
-        <button type="button" className="button button-secondary" onClick={() => { setDraft({ value, base: text }); setError(''); }}>Conserver mon texte</button>
+        <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setError(''); setCopied(false); }}>{t('Charger la version actuelle')}</button>
+        <button type="button" className="button button-secondary" onClick={() => { setDraft({ value, base: text }); setError(''); }}>{t('Conserver mon texte')}</button>
       </div>
     </div>}
     <div className="dialog-actions">
-      <span role="status" className="code-editor-status">{pending ? 'Enregistrement…' : canReplicateContent && copied ? 'Code copié.' : ''}</span>
-      <button type="button" className="button button-secondary" disabled={!canReplicateContent || !value} onClick={() => void copy()}>Copier le code</button>
-      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || value === committed}>Enregistrer le code</button>}
+      <span role="status" className="code-editor-status">{pending ? t('Enregistrement…') : canReplicateContent && copied ? t('Code copié.') : ''}</span>
+      <button type="button" className="button button-secondary" disabled={!canReplicateContent || !value} onClick={() => void copy()}>{t('Copier le code')}</button>
+      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || value === committed}>{t('Enregistrer le code')}</button>}
     </div>
   </form>;
 }

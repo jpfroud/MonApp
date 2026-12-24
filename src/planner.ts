@@ -2,6 +2,7 @@ import { isPlanner, isPlannerColumn, newPlanner, nextColumn, plannerLimit, plann
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import { frameBox } from '../server/frame-appearance.mjs';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 /** Écart entre deux cartes d’une colonne. */
 const cardGap = 24;
@@ -47,8 +48,8 @@ export function addedColumn({ zone, columns }: PlannerPlace): BoardObject | unde
   if (columns.length >= plannerLimit) return undefined;
   const names = new Set(columns.map(({ text }) => text));
   let number = columns.length + 1;
-  while (names.has(`Colonne ${number}`)) number += 1;
-  return { ...nextColumn(zone, columns, crypto.randomUUID(), `Colonne ${number}`), gridArea: { version: 1, noteIds: [] } };
+  while (names.has(t('Colonne {number}', { number }))) number += 1;
+  return { ...nextColumn(zone, columns, crypto.randomUUID(), t('Colonne {number}', { number })), gridArea: { version: 1, noteIds: [] } };
 }
 
 /** Abscisse qui fait passer la colonne choisie d’un rang vers la gauche ou la droite ; le serveur range les autres. */

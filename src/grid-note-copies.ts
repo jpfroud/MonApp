@@ -3,6 +3,7 @@ import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { canOrganizeGridNote, gridAreaInsertionIndex, isGridArea, type GridAreaObject } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 /** Copies à créer, avec la place que chacune demande dans sa grille. */
 export type GridCopies = { objects: BoardObject[]; places: ReadonlyMap<string, GridPlace> };
@@ -11,7 +12,7 @@ const joinsGrid = (object: BoardObject) => canOrganizeGridNote(object) && !Objec
 
 /** Range `copies` en un bloc après `after`, ou en tête avec `null`. Chacune suit la précédente, que le serveur a déjà placée. */
 function rangeAfter(grid: GridAreaObject, held: number, copies: readonly BoardObject[], after: string | null): GridCopies {
-  if (held + copies.length > gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+  if (held + copies.length > gridAreaLimit) throw new Error(t('Cette zone en grille est pleine.'));
   const known = after === null ? -1 : grid.gridArea.noteIds.indexOf(after);
   const rank = after !== null && known < 0 ? held : known + 1;
   const places = new Map<string, GridPlace>();

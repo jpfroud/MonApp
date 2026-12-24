@@ -2,8 +2,11 @@ import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { normalizeObjectLink } from '../../server/object-link.mjs';
 import type { BoardObject, Point } from '../model.ts';
 import { addressEnd, siteOf, splitWebAddresses } from './web-address.ts';
+import { locale, t } from '../i18n/text.ts';
 
-export const canevifCardTitle = 'Tableau Canevif';
+export const canevifCardTitle = t('Tableau Canevif');
+// hors traduction : le même titre dans chaque langue, tel qu’une carte a pu l’enregistrer
+const canevifCardTitles = ['Tableau Canevif', 'Canevif board'];
 export const linkCardTitleLimit = 80;
 const cardWidth = 300;
 const lineHeight = 22;
@@ -33,7 +36,7 @@ export function canevifLink(href: string, origin: string): CanevifLink | undefin
 export const secretLink = (href: string) => canevifLink(href, window.location.origin)?.kind === 'other';
 
 const trailingMarks = new Set('.,;:!?…\'’*)]');
-export const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule sur le tableau pour en faire une carte.';
+export const maskedInvitationNotice = t('Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule sur le tableau pour en faire une carte.');
 
 /**
  * Lien collé que d’autres peuvent lire. Une adresse de ce Canevif, même en `http`, n’est gardée que si elle désigne un tableau ;
@@ -66,6 +69,7 @@ export function sharedLink(href: string, origin: string) {
 export function withoutSecretLinks(text: string, origin: string) {
   if (!origin || origin === 'null') return text;
   const site = new URL(origin).host.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  // hors traduction : motif de recherche
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}.@-])(?:https?://)?${site}(?=[/?#])[^\\s<>"«»“”]*`, 'giu'), found => {
     const address = found.slice(0, addressEnd(found, trailingMarks));
     const rest = address.replace(/^https?:\/\//iu, '').replace(/^[^/?#]*/u, '');
@@ -99,9 +103,9 @@ function pageTitle(href: string) {
   if (/[/\\]|:\/\//u.test(name) || emptyNames.test(name) || opaque(name)) return;
   const title = name.replace(/[\s_+-]+/gu, ' ').trim();
   if (!/[\p{L}\p{N}]/u.test(title)) return;
-  const letters = Array.from(new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(title), part => part.segment);
+  const letters = Array.from(new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(title), part => part.segment);
   const cut = letters.length > linkCardTitleLimit ? `${letters.slice(0, linkCardTitleLimit - 1).join('').trimEnd()}…` : title;
-  return cut.charAt(0).toLocaleUpperCase('fr') + cut.slice(1);
+  return cut.charAt(0).toLocaleUpperCase(locale) + cut.slice(1);
 }
 
 /** Texte d’une carte : son titre, puis le site. Sans titre lisible, le site seul. */
@@ -120,7 +124,7 @@ export function readLinkCard(object: Pick<BoardObject, 'type' | 'text' | 'linkUr
 
 /** Texte d’une carte dont le lien change : un titre écrit à la main reste, un titre tiré de l’ancienne adresse suit la nouvelle. */
 export function relinkedCardText(card: { href: string; title: string }, href: string, origin: string) {
-  const automatic = !card.title || linkCardText(card.href, origin) === `${card.title}\n${siteOf(card.href)}`;
+  const automatic = !card.title || canevifLink(card.href, origin) && canevifCardTitles.includes(card.title) || linkCardText(card.href, origin) === `${card.title}\n${siteOf(card.href)}`;
   return linkCardText(href, origin, automatic || canevifLink(href, origin) ? undefined : card.title);
 }
 
@@ -157,7 +161,7 @@ export function linkCardRows(hrefs: readonly string[], origin: string, center: P
   const w = columns * (cardWidth + gap) - gap;
   const h = Math.ceil(cards.length / columns) * (height + gap) - gap;
   if (area && (w > area.right - area.left || h > area.bottom - area.top)) {
-    throw new Error('La zone est trop petite pour ces cartes. Collez moins d’adresses à la fois.');
+    throw new Error(t('La zone est trop petite pour ces cartes. Collez moins d’adresses à la fois.'));
   }
   const x = area ? Math.max(area.left, Math.min(area.right - w, center.x - w / 2)) : center.x - w / 2;
   const y = area ? Math.max(area.top, Math.min(area.bottom - h, center.y - h / 2)) : center.y - h / 2;
