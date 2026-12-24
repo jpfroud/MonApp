@@ -102,10 +102,13 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await button(page, 'Start from a template').click();
     const templates = page.getByRole('dialog', { name: 'Templates', exact: true });
     await expect(templates.getByText('Team retrospective').first()).toBeVisible();
-    await expect(templates.locator('.template-card')).toHaveCount(3);
+    await expect(templates.locator('.template-card')).toHaveCount(28);
     await reads(page, own, templates);
     await shoot(page, 'modeles');
     await templates.getByRole('searchbox', { name: 'Search templates' }).fill('meetings');
+    await expect(templates.locator('[data-template]')).toHaveCount(7);
+    // Le nom français le trouve aussi.
+    await templates.getByRole('searchbox', { name: 'Search templates' }).fill('Bilan d’équipe');
     await expect(templates.locator('[data-template]')).toHaveCount(1);
     await templates.locator('[data-template]').click();
     await reads(page, own, page.getByRole('dialog'));

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, withoutGuides } from './support.mjs';
+import { alwaysFirstVisit, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -129,6 +129,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     const { user } = await (await editor.request.get('/api/auth/me')).json();
     const events = observe(reader, board);
     await editor.emulateMedia({ reducedMotion: 'reduce' });
+    await alwaysFirstVisit(editor);
     await Promise.all([enter(editor, board), enter(reader, board)]);
     const original = await read(reader, board);
     expect(original.objects).toEqual(board.notes);

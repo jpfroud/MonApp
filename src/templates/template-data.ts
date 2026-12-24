@@ -7,14 +7,31 @@ import type { BoardSummary } from '../model';
 
 export type TemplateCategory = typeof templateCategories[number]['id'];
 const categoryNames: Record<string, string> = {
-  meetings: t('Réunions'), ideas: t('Idées et ateliers'), planning: t('Organisation et suivi'), strategy: t('Stratégie'),
-  research: t('Recherche et design'), learning: t('Formation'), other: t('Autres'),
+  strategy: t('Stratégie'), planning: t('Organisation et suivi'), research: t('Recherche et design'), ideas: t('Idées et ateliers'),
+  prioritizing: t('Priorités'), solving: t('Résolution de problèmes'), meetings: t('Réunions'), reviewing: t('Bilans'),
+  connecting: t('Cohésion d’équipe'), learning: t('Formation'), other: t('Autres'),
+  agile: t('Agile'), 'design-thinking': t('Design thinking'), project: t('Gestion de projet'), services: t('Services aux usagers'),
 };
-export const categories = templateCategories.map(({ id }) => ({ id, name: categoryNames[id] }));
+/** Titre d’une section de la fenêtre : ce que l’on cherche à faire. */
+const goals: Record<string, string> = {
+  strategy: t('Fixer un cap'), planning: t('Organiser le travail'), research: t('Comprendre les usagers'), ideas: t('Trouver des idées'),
+  prioritizing: t('Choisir par où commencer'), solving: t('Résoudre un problème'), meetings: t('Réussir une réunion'), reviewing: t('Faire le bilan'),
+  connecting: t('Créer du lien'), learning: t('Former et transmettre'), other: t('Autres modèles'),
+  agile: t('Travailler en agile'), 'design-thinking': t('Concevoir avec les usagers'), project: t('Mener un projet'), services: t('Améliorer un service'),
+};
+export const categories = templateCategories.map(({ id, way }) => ({ id, name: categoryNames[id], goal: goals[id], way: Boolean(way) }));
+/** Cas d’usage, puis façons de travailler. */
+export const categoryGroups = [
+  { id: 'uses', name: t('Cas d’usage'), categories: categories.filter(({ way }) => !way) },
+  { id: 'ways', name: t('Façons de travailler'), categories: categories.filter(({ way }) => way) },
+];
+export const inCategory = ({ category, also }: Pick<BoardTemplate, 'category' | 'also'>, id: string) => category === id || Boolean(also?.some(other => other === id));
 export type TemplateScope = 'canevif' | 'mine' | 'space';
 /** `w` et `h` : la place que prend le modèle sur un tableau. `manage` : cette personne peut le modifier et le retirer. */
 export type BoardTemplate = {
   id: string; scope: TemplateScope; organizationId?: string; name: string; description: string; category: TemplateCategory;
+  /** Ses autres catégories, et les mots qui le trouvent aussi, dans toutes les langues : modèles livrés seulement. */
+  also?: TemplateCategory[]; keywords?: string;
   objects: number; bytes: number; w: number; h: number; manage?: true;
 };
 export type TemplateList = { templates: BoardTemplate[]; spaces: { id: string; name: string }[]; favorites: string[]; /** Modèles qui demandent de prouver son identité. */ restricted?: number };

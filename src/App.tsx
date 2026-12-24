@@ -363,6 +363,7 @@ import { rankChange, relinkedStep, type RankChange } from './connector-history';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
+import { accountViews, forgetLastViews, readLastView, useLastView } from './last-view';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
 import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
@@ -1291,7 +1292,10 @@ export default function App() {
       onStarted?.();
       signedOut.current = true;
       await request('/auth/logout', 'POST').catch(error => { signedOut.current = false; throw error; });
-      if (user) void forgetKeptTyping(user.id).catch(() => {});
+      if (user) {
+        forgetLastViews(accountViews(user.id));
+        void forgetKeptTyping(user.id).catch(() => {});
+      }
       endCurrentSession();
       openBoard(null);
       forgetAdminAddress();
@@ -4920,11 +4924,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     pictureExport.current?.abort();
     pictureExport.current = null;
   }, []);
-  const [zoomPercent, setZoomPercent] = useState(100);
+  /** Un lien vers un objet ou un commentaire l’emporte ; sinon, l’endroit quitté, puis la vue de départ du tableau. */
+  const [openingView] = useState(() => linkedObject && linkedObject.generation === undefined || linkedComment ? undefined
+    : readLastView(accountViews(user.id), board.id) ?? initialSnapshot.startView ?? undefined);
+  const [zoomPercent, setZoomPercent] = useState(() => Math.round((openingView?.zoom ?? 1) * 100));
   const displayZoom = useCallback((zoom: number) => setZoomPercent(Math.round(zoom * 100)), []);
   const [startView, setStartView] = useState<BoardView | null>(initialSnapshot.startView ?? null);
   const [cameraCommand, setCameraCommand] = useState<BoardCameraCommand | undefined>(() =>
-    initialSnapshot.startView && (!linkedObject || linkedObject.generation !== undefined) && !linkedComment ? { action: 'start', view: initialSnapshot.startView, token: 0 } : undefined);
+    openingView && { action: 'start', view: openingView, token: 0 });
   const showOutsideCanvas = revealOutsideCanvas || Boolean(declaredCanvasBounds && cameraCommand && (
     (cameraCommand.action === 'center' || cameraCommand.action === 'focus') && cameraCommand.bounds
       && !canvasBoundsContainTarget(declaredCanvasBounds, cameraCommand.bounds)
@@ -8943,13 +8950,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     connection.send(JSON.stringify(points ? { type: 'laser', points, at: Math.round(performance.now()) } : { type: 'laser-clear' }));
   }, [canLaser, sync]);
 
+  const keepLastView = useLastView(accountViews(user.id), board.id, presentationOpen || Boolean(navigationFrame), cameraCommand);
   const rememberViewCenter = useCallback((point: Point, zoom: number) => {
     if (activeDiagram.current) return;
     viewCenter.current = { ...point, zoom };
     viewCenterAt.current = performance.now();
+    keepLastView(viewCenter.current);
     cursorChatLayer.current?.position(viewCenter.current);
     publishView();
-  }, [publishView]);
+  }, [keepLastView, publishView]);
   /** Ce qui s’ajoute sans viser se pose autour du milieu de la vue, à côté de ce qui s’y trouve déjà. */
   const arrivingObjects = useCallback(() => Array.from(sync.pending.values()).flatMap(operation =>
     operation.kind === 'create' && sync.awaitingCommit.has(operation.id) ? [operation.object] : []), [sync]);
@@ -23491,7 +23500,7 @@ function StartViewDialog({ boardId, saved, currentView, close, onSave }: { board
   }
 
   return <Dialog title={t('Vue de départ')} icon="map" onClose={close} dismissible={!busy}>
-    <p className="dialog-subtitle">{t('La vue de départ fixe le centre et le zoom à l’ouverture du tableau. Les liens vers un objet ou un commentaire ouvrent leur emplacement.')}</p>
+    <p className="dialog-subtitle">{t('La vue de départ fixe le centre et le zoom à la première ouverture du tableau. Ensuite, chacun retrouve l’endroit qu’il a quitté. Les liens vers un objet ou un commentaire ouvrent leur emplacement.')}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
       {saved && <button className="button button-secondary" type="button" disabled={busy} onClick={() => void save(null)}>{t('Rétablir la vue d’ensemble')}</button>}

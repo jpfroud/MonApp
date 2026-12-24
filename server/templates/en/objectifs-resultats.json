@@ -1,0 +1,23 @@
+{
+ "name": "Objectives and key results (OKR)",
+ "description": "Three motivating objectives, each with results you can measure.",
+ "keywords": "okr indicators targets quarter measure goals",
+ "texts": {
+  "Objectifs et résultats clés": "Objectives and key results",
+  "L’objectif dit où l’on va, sans chiffre. Les résultats clés disent comment on saura que l’on y est.": "The objective says where you are going, without numbers. Key results say how you will know you have arrived.",
+  "Objectif 1": "Objective 1",
+  "Rendre une démarche simple pour tous": "Make a procedure simple for everyone",
+  "Résultat clé": "Key result",
+  "Départ": "Start",
+  "Cible": "Target",
+  "Demandes complètes au premier envoi": "Requests complete first time",
+  "60 %": "60%",
+  "85 %": "85%",
+  "Première action": "First action",
+  "Où en sommes-nous ? À relire tous les mois, avec une note de confiance de 1 à 5.": "Where are we? Review every month, with a confidence score from 1 to 5.",
+  "Objectif 2": "Objective 2",
+  "Un objectif qui compte pour nos usagers": "An objective that matters to the public",
+  "Objectif 3": "Objective 3",
+  "Un objectif qui compte pour l’équipe": "An objective that matters to the team"
+ }
+}
