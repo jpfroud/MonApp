@@ -20,7 +20,9 @@ rich('Voir <link>le guide</link>', { link: text => <a href={guide}>{text}</a> })
 - **Dates, nombres, tris** : `locale`, de `src/i18n/text.ts`, à la place de `'fr-FR'`.
 - **Identifiant qui ressemble à un texte** (catégorie, clé de stockage) : le garder brut, traduire à l’affichage, et l’excuser par `// hors traduction : raison`.
 - **Zéro** : « 1 tableau », qui écrit son nombre, ne s’affiche que pour un ; « {count} tableau » s’affiche aussi pour zéro, comme le veut le français.
-- **Contenu des tableaux** : jamais traduit.
+- **Contenu des tableaux** : jamais traduit. Un modèle livré s’écrit dans la langue de qui le pose, puis ne change plus ([modèles](../../server/templates/README.md)).
+- **Choix retenu d’une visite à l’autre** : le garder sous `frenchSources(libellé)`, pas sous le texte affiché.
+- **Aide** : une traduction de `src/help/topics.ts` cite une commande par son nom français, `«Partager»`, ou `«Tableau ⟦à cases⟧»` avec son contexte. La page affiche la traduction du moment. Les touches se traduisent entre accents graves.
 
 ### Sur le serveur
 
@@ -45,13 +47,20 @@ pnpm check:texts                                      # le contrôle de la CI
 - Les numéros valent jusqu’au prochain `missing`.
 - **Un catalogue par domaine**, pour que deux sessions n’écrivent pas dans le même fichier.
 
+### Longues listes de mots
+
+Les icônes et les émojis se cherchent avec les mots de `src/i18n/<code>/words/<liste>.json`, écrits « Nom|mots cherchés ». `loadWords`, de `src/i18n/language.ts`, ne charge que la liste de la langue affichée, avec le volet qui s’en sert. En anglais, les noms français trouvent encore.
+
+- `emojis.json` s’écrit par `scripts/generate-emoji-list.mjs`.
+- `icons.json` se tient à la main, à partir des mots de Lucide et de Tabler. Un essai signale une icône sans nom.
+
 ## Ce que le contrôle refuse
 
 - un texte nouveau écrit en dur, dans un fichier traduit ou au-delà du nombre admis dans un fichier en attente ;
 - une phrase sans traduction anglaise, une traduction qui ne sert plus, des trous différents, une forme de pluriel absente ;
 - une liste d’attente, `src/i18n/pending.json`, qui remonte. Elle se compare à toutes ses versions dans l’historique Git.
 
-**Limites.** Un mot seul en minuscules, hors d’une balise, peut lui échapper, comme un refus du serveur qui traverse plusieurs fonctions. Un fichier passé sous son nombre garde cette marge tant que personne ne lance `record`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
+**Limites.** Un mot seul en minuscules, hors d’une balise, ou une phrase française sans accent peut lui échapper, comme un refus du serveur qui traverse plusieurs fonctions. Un fichier passé sous son nombre garde cette marge tant que personne ne lance `record`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
 
 ## Langue inachevée
 
@@ -61,7 +70,7 @@ Quand la liste d’attente est vide :
 
 1. Retirer `unfinished` : un navigateur anglais ouvre alors Canevif en anglais.
 2. Mettre `locale: 'fr-FR'` dans les deux configurations Playwright : les essais existants lisent le français, et le navigateur d’essai se présente en `en-US`.
-3. Brancher `startLanguage` dans `src/main.tsx` pour les pages visiteur, participation, aide et tableau intégré.
+3. Brancher `startLanguage` dans `src/main.tsx` pour les pages visiteur, participation et tableau intégré.
 
 ## Ajouter une langue
 
