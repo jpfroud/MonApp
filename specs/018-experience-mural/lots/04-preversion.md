@@ -20,7 +20,8 @@
 
 - *Passe complète* `51562798083`, lancée à la main sur ce commit : en cours.
 - *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (EXC-02), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
-- *Retours* : en cours. Deux contrôles notent « NON » au départ de `7d206f30`, et c’est attendu : `retour-consignes` et `retour-verrous … terminee` supposent une version qui ignore les consignes mises en forme et les images privées, or `7d206f30` les connaît et les garde.
+- *Bascules mesurées* : treize, 3 685 demandes, un refus (502 depuis `7fd81eda`). Non reproduit en neuf autres passages. Piste non prouvée : le relais d’essai garde ses connexions et a pu en réemployer une que l’ancien serveur fermait. Aucun texte perdu.
+- *Retours* : 79 essais sur 81. Deux contrôles notent « NON » au départ de `7d206f30`, et c’est attendu : `retour-consignes` et `retour-verrous … terminee` supposent une version qui ignore les consignes mises en forme et les images privées, or `7d206f30` les connaît et les garde.
 - *Nouveaux essais*, dans `scripts/agent/preversion-essais` : `retour-cartes-ia` (depuis `7d206f30`, `7fd81eda`, `63cd2828` et `e45dd7c3`), `visiteur-modele` (réglages par défaut du modèle OpenShift, puis coupés) et `guide-windows` (blocs PowerShell du guide, IA imitée comprise). Tous réussis.
 - *Cinq personnes, trois moteurs*, depuis `7d206f30` : 31 contrôles sur 31, dont 40 gestes simultanés, l’envoi groupé de 60 objets et le retour en arrière.
 - *IA* dans l’image, contre le faux modèle : vérification, création, compte rendu, question, journal sans contenu.
