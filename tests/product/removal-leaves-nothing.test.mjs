@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 /** Un espace, un second administrateur et deux membres. */
@@ -11,7 +11,7 @@ async function workspace(t) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  await migrateWorkspaceAdministration(database.path, database.path + '.avant', { legacyDrained: true, rollbackReady: true });
+  installAdministration(database.path);
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'late']) people[name] = await account(app.url, name);

@@ -1,8 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
-import { announcedTo, isPostgres, openDatabase, openScratchDatabase, runTransaction, transactionState } from './database.mjs';
+import { announcedTo, openDatabase, openScratchDatabase, runTransaction, transactionState } from './database.mjs';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
@@ -10,9 +8,9 @@ import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, co
   validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
-import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
+import { stickyReactionCounterObjects, stickyReactionCounterSchema,
   stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
-import { stickyReactionCompensationObjects, stickyReactionCompensationSchema, stickyReactionCompensationSchemaIncrement,
+import { stickyReactionCompensationObjects, stickyReactionCompensationSchema,
   discardEndedStickyReactionReceipts, stickyReactionCompensationConsistent } from './sticky-reaction-compensation-schema.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
@@ -210,16 +208,15 @@ import { createVersionReplays, versionReplaySchema } from './version-replays.mjs
 import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 import { createOrganizationVisitorOptions } from './organization-visitor-options.mjs';
-import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema, visitorOptionsSchemaIncrement } from './organization-visitor-options-schema.mjs';
+import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema } from './organization-visitor-options-schema.mjs';
 import { createApplicationAdministration } from './application-administration.mjs';
-import { applicationAdministrationContract, applicationAdministrationSchema, applicationAdministrationSchemaIncrement,
+import { applicationAdministrationContract, applicationAdministrationSchema,
   inspectApplicationAdministrationObjects } from './application-administration-schema.mjs';
 import { createApplicationRules } from './application-rules.mjs';
 import { createJoinRegister, createSpaceOpenings } from './space-openings.mjs';
-import { inspectSpaceOpeningsObjects, spaceOpeningsContract, spaceOpeningsSchema, spaceOpeningsSchemaIncrement } from './space-openings-schema.mjs';
+import { inspectSpaceOpeningsObjects, spaceOpeningsContract, spaceOpeningsSchema } from './space-openings-schema.mjs';
 import { createVisitorLinkKey } from './visitor-link-key.mjs';
-import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
-  workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
+import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema } from './workspace-administration-schema.mjs';
 
 export const canEdit = (role) => role === 'owner' || role === 'editor';
 export const canComment = (role) => canEdit(role) || role === 'commenter';
@@ -525,9 +522,9 @@ const visitorObjectFormats = `LEFT JOIN board_rich_text rich
   ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
 
 const damagedApplicationAdministration = 'The sqlite-application-administration-v1 contract is damaged. Repair it with: node server/manage-accounts.mjs administrator --repair (docs/operations/administration-generale.md)';
-function rollingSchemaError(message = 'Rolling startup requires an existing compatible SQLite WAL database') {
+function incompatibleSchema(message = 'Le schéma de la base ne correspond à aucun assemblage connu de cette version.') {
   return Object.assign(new Error(message), {
-    code: 'rolling_schema_incompatible',
+    code: 'schema_incompatible',
   });
 }
 
@@ -597,13 +594,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(boardInviteSchema);
 }
 
-const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
-  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement, hasSpaceOpenings: spaceOpeningsSchemaIncrement, hasApplicationAdministration: applicationAdministrationSchemaIncrement };
-const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
-/** Installés dans cet ordre par une seule commande : un processus peut n’en voir que le résultat. */
-const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings', 'hasApplicationAdministration'];
-
-function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
+function expectedSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = openScratchDatabase();
   try {
     installSchema(reference, work => runTransaction(reference, work), audienceQuizRankingEnabled);
@@ -654,113 +645,9 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
   } finally { reference.close(); }
 }
 
-function schemaWithFeature(variants, current, feature) {
-  const expected = variants.find(candidate => rollingSchemaFeatures.every(key => candidate[key] === (key === feature || current[key])));
-  if (!expected) throw rollingSchemaError();
-  return expected.definition;
-}
-
-function requireFacilitatorSchemaContract(db, variant) {
-  const { contract } = inspectFacilitatorLocks(db);
-  if (contract !== (variant.hasV3 ? facilitatorLockV3 : facilitatorLockV2)) throw rollingSchemaError();
-}
-
-// Only the explicit maintenance command calls this operation on the shared database.
-// A reader/backup can use the same check without ever executing DDL on the inspected file.
-function inspectExactMigrationSchema(db, requireWal) {
-  const organizationSso = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true, includeDisabled: true });
-  const ranking = Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name = 'board_presentation_quiz_guest_run_uses'").get());
-  const variants = expectedRollingSchemas(ranking, Boolean(organizationSso));
-  const installed = schemaDefinition(db);
-  const current = variants.find(variant => variant.definition === installed);
-  if ((requireWal && db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal')
-    || db.prepare('PRAGMA user_version').get().user_version !== 0
-    || !current) throw rollingSchemaError();
-  if (current.hasReactionCompensation) {
-    requireReactionIncarnations(db, true);
-    requireReactionCompensation(db);
-  }
-  return { variants, current };
-}
-
-export function inspectAccountColorPaletteMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  const legacy = variants.find(variant => !variant.hasPalette);
-  return { hasPalette: current.hasPalette, paletteSchema: schemaWithFeature(variants, legacy, 'hasPalette') };
-}
-
-export function inspectFacilitatorV3Migration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasPalette) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasV3: current.hasV3, facilitatorV3Schema: schemaWithFeature(variants, current, 'hasV3') };
-}
-
-export function inspectVisitorHistoryV13Migration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasPalette) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasV13: current.hasV13, visitorV13Schema: schemaWithFeature(variants, current, 'hasV13') };
-}
-
-export function inspectStickyReactionCounterMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasPalette) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  requireReactionIncarnations(db, current.hasReactionCounters);
-  return { hasReactionCounters: current.hasReactionCounters, reactionCounterSchema: schemaWithFeature(variants, current, 'hasReactionCounters') };
-}
-
-export function inspectStickyReactionCompensationMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasReactionCounters) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  requireReactionIncarnations(db, true);
-  return { hasReactionCompensation: current.hasReactionCompensation,
-    reactionCompensationSchema: schemaWithFeature(variants, current, 'hasReactionCompensation') };
-}
-
-export function inspectWorkspaceAdministrationMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasPalette) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasAdministration: current.hasAdministration, administrationSchema: schemaWithFeature(variants, current, 'hasAdministration') };
-}
-
-/** Les réglages des visiteurs suivent l’administration avancée : la même commande installe les deux. */
-export function inspectVisitorOptionsMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasAdministration) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasVisitorOptions: current.hasVisitorOptions, visitorOptionsDefinition: schemaWithFeature(variants, current, 'hasVisitorOptions') };
-}
-
-/** Les espaces à rejoindre suivent les réglages des visiteurs, par la même commande. */
-export function inspectSpaceOpeningsMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasVisitorOptions) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasSpaceOpenings: current.hasSpaceOpenings, spaceOpeningsDefinition: schemaWithFeature(variants, current, 'hasSpaceOpenings') };
-}
-
-/** L’administration générale suit les espaces à rejoindre, par la même commande. */
-export function inspectApplicationAdministrationMigration(db, { requireWal = true } = {}) {
-  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
-  if (!current.hasSpaceOpenings) throw rollingSchemaError();
-  requireFacilitatorSchemaContract(db, current);
-  return { hasApplicationAdministration: current.hasApplicationAdministration, applicationAdministrationDefinition: schemaWithFeature(variants, current, 'hasApplicationAdministration') };
-}
-
 function requireReactionCompensation(db) {
   if (!stickyReactionCompensationConsistent(db)) {
     throw Object.assign(new Error('Un reçu compensatoire de réactions est incohérent.'), { code: 'sqlite_integrity_failed' });
-  }
-}
-
-function requireMigrationIntegrity(db) {
-  const integrity = db.prepare('PRAGMA quick_check').all();
-  if (integrity.length !== 1 || integrity[0].quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
-    throw Object.assign(new Error('La base SQLite ne passe pas le contrôle d’intégrité.'), { code: 'sqlite_integrity_failed' });
   }
 }
 
@@ -772,141 +659,6 @@ function requireReactionIncarnations(db, includeCounters) {
   }
 }
 
-// Future maintenance building block. The transition service never calls it.
-export function installStickyReactionCounterMigration(db) {
-  return runTransaction(db, () => {
-    const { hasReactionCounters, reactionCounterSchema } = inspectStickyReactionCounterMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasReactionCounters) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(stickyReactionCounterSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + stickyReactionCounterSchemaIncrement
-      || schemaDefinition(db) !== reactionCounterSchema) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-// Future maintenance building block. No startup or operator command calls it yet.
-export function installStickyReactionCompensationMigration(db) {
-  return runTransaction(db, () => {
-    const { hasReactionCompensation, reactionCompensationSchema } = inspectStickyReactionCompensationMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasReactionCompensation) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(stickyReactionCompensationSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + stickyReactionCompensationSchemaIncrement
-      || schemaDefinition(db) !== reactionCompensationSchema) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    requireReactionCompensation(db);
-    return true;
-  });
-}
-
-export function installFacilitatorV3Migration(db) {
-  return runTransaction(db, () => {
-    const { hasV3, facilitatorV3Schema } = inspectFacilitatorV3Migration(db);
-    if (hasV3) {
-      requireMigrationIntegrity(db);
-      return false;
-    }
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(`DROP TRIGGER facilitator_lock_claim_checked;\n${facilitatorLockClaimSchema(facilitatorLockV3)}`);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 2
-      || schemaDefinition(db) !== facilitatorV3Schema) throw rollingSchemaError();
-    const { contract, requiresV3 } = inspectFacilitatorLocks(db);
-    if (contract !== facilitatorLockV3 || requiresV3) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installVisitorHistoryV13Migration(db) {
-  return runTransaction(db, () => {
-    const { hasV13, visitorV13Schema } = inspectVisitorHistoryV13Migration(db);
-    if (hasV13) {
-      requireMigrationIntegrity(db);
-      return false;
-    }
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(visitorNoteHistoryV13Schema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 2
-      || schemaDefinition(db) !== visitorV13Schema) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installWorkspaceAdministrationMigration(db) {
-  return runTransaction(db, () => {
-    const { hasAdministration, administrationSchema } = inspectWorkspaceAdministrationMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasAdministration) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(workspaceAdministrationSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + workspaceAdministrationSchemaIncrement
-      || schemaDefinition(db) !== administrationSchema) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installVisitorOptionsMigration(db) {
-  return runTransaction(db, () => {
-    const { hasVisitorOptions, visitorOptionsDefinition } = inspectVisitorOptionsMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasVisitorOptions) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(visitorOptionsSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + visitorOptionsSchemaIncrement
-      || schemaDefinition(db) !== visitorOptionsDefinition) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installSpaceOpeningsMigration(db) {
-  return runTransaction(db, () => {
-    const { hasSpaceOpenings, spaceOpeningsDefinition } = inspectSpaceOpeningsMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasSpaceOpenings) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(spaceOpeningsSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + spaceOpeningsSchemaIncrement
-      || schemaDefinition(db) !== spaceOpeningsDefinition) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installApplicationAdministrationMigration(db) {
-  return runTransaction(db, () => {
-    const { hasApplicationAdministration, applicationAdministrationDefinition } = inspectApplicationAdministrationMigration(db);
-    requireMigrationIntegrity(db);
-    if (hasApplicationAdministration) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(applicationAdministrationSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + applicationAdministrationSchemaIncrement
-      || schemaDefinition(db) !== applicationAdministrationDefinition) throw rollingSchemaError();
-    requireMigrationIntegrity(db);
-    return true;
-  });
-}
-
-export function installAccountColorPaletteMigration(db) {
-  return runTransaction(db, () => {
-    const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
-    if (hasPalette) return false;
-    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-    db.exec(accountColorPaletteSchema);
-    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + 1
-      || schemaDefinition(db) !== paletteSchema
-      || db.prepare("PRAGMA quick_check('account_color_palettes')").get().quick_check !== 'ok'
-      || db.prepare("PRAGMA foreign_key_check('account_color_palettes')").get()) throw rollingSchemaError();
-    return true;
-  });
-}
-
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   generalAccessAccounts = false, visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
   visitorBreakoutActive = () => false, publishComments = () => {},
@@ -916,15 +668,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
-  discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
+  discoveryScanExecutor, organizationSsoRuntime = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
   stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
-  if (organizationSsoRuntime && !isPostgres(dbPath) && (dbPath === ':memory:' || !existsSync(dbPath))) {
-    throw organizationSsoStartupError('organization_sso_active_registry_required');
-  }
-  if (rolling && (dbPath === ':memory:' || !existsSync(dbPath))) throw rollingSchemaError();
-  if (!rolling && dbPath !== ':memory:' && !isPostgres(dbPath)) mkdirSync(dirname(resolve(dbPath)), { recursive: true });
   const db = openDatabase(dbPath, { serves: desk ?? true });
   const together = transactionState(db, () => ({ open: false }));
   const revisionTime = versionOptions.now ? () => new Date(versionOptions.now()).toISOString() : now;
@@ -940,13 +687,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let readGrantSsoPolicies;
   let closedOrganizations = [];
   let flushCanvasWritesBeforeTransaction;
-  let checkRollingVersion;
   let objectThreads;
   let settleCovers;
-  let facilitatorV3Generation;
-  let visitorV13Generation;
-  let reactionCounterGeneration;
-  let reactionCompensationGeneration;
+  // Les contrats facultatifs que porte la base ; ils ne changent pas pendant que le service la tient.
+  let facilitatorV3Installed = false;
+  let visitorV13Installed = false;
+  let reactionCountersInstalled = false;
+  let reactionCompensationInstalled = false;
   // Le contrat facultatif de l’administration avancée est installé : ses tables peuvent être lues.
   let administrationInstalled = false;
   let visitorOptionsInstalled = false;
@@ -954,9 +701,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let applicationAdministrationInstalled = false;
 
   try {
-    if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
-      PRAGMA synchronous = FULL; PRAGMA query_only = ON;`);
-
     readGrantSsoPolicies = transaction(() => {
       const registry = openOrganizationSsoPolicyRegistry(db, {
         allowEnforced: allowOrganizationSsoPolicySlice || organizationSsoRuntime, includeDisabled: true,
@@ -965,130 +709,39 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return registry;
     }, 'DEFERRED');
     if (readGrantSsoPolicies?.hasEnforcedPolicies) ssoRegistry = readGrantSsoPolicies;
-    if (rolling) {
-      // Only a private in-memory database may run migrations during a handover.
-      const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
-      transaction(() => {
-        const installedSchema = schemaDefinition(db);
-        let accepted = variants.find(variant => variant.definition === installedSchema);
-        if (db.prepare('PRAGMA journal_mode').get().journal_mode !== 'wal' || !accepted) {
-          throw rollingSchemaError(!accepted && inspectApplicationAdministrationObjects(db) === 'invalid' ? damagedApplicationAdministration : undefined);
-        }
-        const schemaVersion = db.prepare('PRAGMA schema_version');
-        const userVersion = db.prepare('PRAGMA user_version');
-        let expected = schemaVersion.get().schema_version;
-        function recognize(variant, generation) {
-          administrationInstalled = variant.hasAdministration;
-          visitorOptionsInstalled = variant.hasVisitorOptions;
-          spaceOpeningsInstalled = variant.hasSpaceOpenings;
-          applicationAdministrationInstalled = variant.hasApplicationAdministration;
-          if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
-          if (variant.hasV3) facilitatorV3Generation = generation;
-          if (variant.hasV13) visitorV13Generation = generation;
-          if (variant.hasReactionCounters) {
-            requireReactionIncarnations(db, true);
-            reactionCounterGeneration = generation;
-          }
-          if (variant.hasReactionCompensation) {
-            requireReactionCompensation(db);
-            reactionCompensationGeneration = generation;
-          }
-        }
-        recognize(accepted, expected);
-        checkRollingVersion = () => {
-          if (userVersion.get().user_version !== 0) throw rollingSchemaError();
-          const current = schemaVersion.get().schema_version;
-          if (current === expected) return;
-          // Each migration must be observed separately. The optional contracts
-          // require the palette first and cannot be removed or combined in one generation jump.
-          const candidates = variants.filter(variant => {
-            const changed = rollingSchemaFeatures.filter(feature => accepted[feature] !== variant[feature]);
-            return (changed.length === 1 || changed.every(feature => administrationFeatures.includes(feature))) && changed.every(feature => variant[feature])
-              && current === expected + changed.reduce((total, feature) => total + rollingSchemaIncrements[feature], 0);
-          });
-          const definition = candidates.length && schemaDefinition(db);
-          const target = candidates.find(variant => variant.definition === definition);
-          if (!target) throw rollingSchemaError();
-          recognize(target, current);
-          expected = current;
-          accepted = target;
-        };
-        checkRollingVersion();
-      }, 'DEFERRED');
-    } else {
-      const facilitatorV3 = inspectFacilitatorLocks(db).contract === facilitatorLockV3;
-      const visitorV13 = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
-      const reactionCounters = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
-      const reactionCompensation = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
-      const administration = inspectWorkspaceAdministrationObjects(db);
-      // Un verrou manquant rouvrirait l’espace à une personne désactivée : ne pas servir un contrat partiel ou modifié.
-      if (administration === 'invalid') throw rollingSchemaError();
-      administrationInstalled = administration === workspaceAdministrationContract;
-      const visitorOptions = inspectVisitorOptionsObjects(db);
-      if (visitorOptions === 'invalid' || visitorOptions === visitorOptionsContract && !administrationInstalled) throw rollingSchemaError();
-      visitorOptionsInstalled = visitorOptions === visitorOptionsContract;
-      const spaceOpenings = inspectSpaceOpeningsObjects(db);
-      if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw rollingSchemaError();
-      spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
-      const applicationAdministration = inspectApplicationAdministrationObjects(db);
-      if (applicationAdministration === 'invalid') throw rollingSchemaError(damagedApplicationAdministration);
-      if (applicationAdministration === applicationAdministrationContract && !spaceOpeningsInstalled) throw rollingSchemaError();
-      applicationAdministrationInstalled = applicationAdministration === applicationAdministrationContract;
-      if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
-        // Do not repair a migrated database or silently replace its guards with older definitions.
-        const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
-        const installed = schemaDefinition(db);
-        const variant = variants.find(candidate => candidate.definition === installed);
-        if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
-          || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
-          || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled
-          || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled
-          || variant.hasApplicationAdministration !== applicationAdministrationInstalled) throw rollingSchemaError();
-        const generation = db.prepare('PRAGMA schema_version').get().schema_version;
-        if (facilitatorV3) facilitatorV3Generation = generation;
-        if (visitorV13) visitorV13Generation = generation;
-        if (reactionCounters) {
-          requireReactionIncarnations(db, true);
-          reactionCounterGeneration = generation;
-        }
-        if (reactionCompensation) {
-          requireReactionCompensation(db);
-          reactionCompensationGeneration = generation;
-        }
-      }
-      installSchema(db, transaction, audienceQuizRankingEnabled);
-      transaction(() => installAccountColorPaletteTable(db));
-      const schemaVersion = db.prepare('PRAGMA schema_version');
-      const userVersion = db.prepare('PRAGMA user_version');
-      if (reactionCounterGeneration !== undefined) {
-        // A classic process may serve the already migrated volume, but it must
-        // never keep writing after a subsequent physical change removes a counter trigger.
-        checkRollingVersion = () => {
-          if (userVersion.get().user_version !== 0 || schemaVersion.get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
-        };
-      } else {
-        const reactionSchemaAppeared = () => hasNamedSchemaObjects(db, stickyReactionCounterObjects)
-          || hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
-        // The classic startup may run historical DDL. Capture its completed generation
-        // and reject a counter or compensation transition without restarting.
-        let expected = transaction(() => {
-          if (reactionSchemaAppeared()) throw rollingSchemaError();
-          return schemaVersion.get().schema_version;
-        }, 'DEFERRED');
-        let incompatible = false;
-        checkRollingVersion = () => {
-          if (incompatible) throw rollingSchemaError();
-          const generation = schemaVersion.get().schema_version;
-          if (generation === expected) return;
-          if (reactionSchemaAppeared()) {
-            incompatible = true;
-            throw rollingSchemaError();
-          }
-          expected = generation;
-        };
-      }
-      checkRollingVersion();
+    facilitatorV3Installed = inspectFacilitatorLocks(db).contract === facilitatorLockV3;
+    visitorV13Installed = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
+    reactionCountersInstalled = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
+    reactionCompensationInstalled = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
+    const administration = inspectWorkspaceAdministrationObjects(db);
+    // Un verrou manquant rouvrirait l’espace à une personne désactivée : ne pas servir un contrat partiel ou modifié.
+    if (administration === 'invalid') throw incompatibleSchema();
+    administrationInstalled = administration === workspaceAdministrationContract;
+    const visitorOptions = inspectVisitorOptionsObjects(db);
+    if (visitorOptions === 'invalid' || visitorOptions === visitorOptionsContract && !administrationInstalled) throw incompatibleSchema();
+    visitorOptionsInstalled = visitorOptions === visitorOptionsContract;
+    const spaceOpenings = inspectSpaceOpeningsObjects(db);
+    if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw incompatibleSchema();
+    spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
+    const applicationAdministration = inspectApplicationAdministrationObjects(db);
+    if (applicationAdministration === 'invalid') throw incompatibleSchema(damagedApplicationAdministration);
+    if (applicationAdministration === applicationAdministrationContract && !spaceOpeningsInstalled) throw incompatibleSchema();
+    applicationAdministrationInstalled = applicationAdministration === applicationAdministrationContract;
+    if (facilitatorV3Installed || visitorV13Installed || reactionCountersInstalled || reactionCompensationInstalled) {
+      // Do not repair a migrated database or silently replace its guards with older definitions.
+      const variants = expectedSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
+      const installed = schemaDefinition(db);
+      const variant = variants.find(candidate => candidate.definition === installed);
+      if (!variant
+        || variant.hasV3 !== facilitatorV3Installed || variant.hasV13 !== visitorV13Installed || variant.hasReactionCounters !== reactionCountersInstalled
+        || variant.hasReactionCompensation !== reactionCompensationInstalled || variant.hasAdministration !== administrationInstalled
+        || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled
+        || variant.hasApplicationAdministration !== applicationAdministrationInstalled) throw incompatibleSchema();
+      if (reactionCountersInstalled) requireReactionIncarnations(db, true);
+      if (reactionCompensationInstalled) requireReactionCompensation(db);
     }
+    installSchema(db, transaction, audienceQuizRankingEnabled);
+    transaction(() => installAccountColorPaletteTable(db));
     librarySearch = createLibrarySearch(db, transaction, { ssoScoped: Boolean(ssoRegistry), charged: Boolean(desk) });
     librarySearch.initialize();
     importStaging = createBoardBatchImportStaging(db, batchImportStageOptions);
@@ -1114,9 +767,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         catch (error) { if (error instanceof RequestError) return true; throw error; }
       },
     });
-    if (rolling) db.exec('PRAGMA query_only = OFF');
     // Une base servie jusqu’ici ne se refuse pas : les reçus sans objet partent, le reste ne change pas.
-    if (reactionCompensationGeneration !== undefined) transaction(() => discardEndedStickyReactionReceipts(db));
+    if (reactionCompensationInstalled) transaction(() => discardEndedStickyReactionReceipts(db));
     db.exec(objectHoldGuard);
   } catch (error) {
     db.close();
@@ -1383,7 +1035,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Ce que ce travail tient en mémoire vit dans transactionState : une base distante peut le jouer deux fois.
     let recorded;
     const result = runTransaction(db, () => {
-      checkRollingVersion?.();
       const done = work();
       recorded = [objectThreads?.settle(), settleCovers?.()];
       return done;
@@ -1392,42 +1043,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return result;
   }
 
-  const hasVisitorV13Objects = db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1');
-  function visitorHistoryV13Available() {
-    const present = Boolean(hasVisitorV13Objects.get(visitorHistoryV13Table, visitorHistoryV13Trigger));
-    if (visitorV13Generation === undefined && !present) return false;
-    if (!present || visitorV13Generation === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
-      || db.prepare('PRAGMA schema_version').get().schema_version !== visitorV13Generation) throw rollingSchemaError();
-    return true;
-  }
-
-  function stickyReactionCountersAvailable() {
-    const present = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
-    if (reactionCounterGeneration === undefined && !present) return false;
-    if (!present || reactionCounterGeneration === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
-      || db.prepare('PRAGMA schema_version').get().schema_version !== reactionCounterGeneration) throw rollingSchemaError();
-    return true;
-  }
-
-  function stickyReactionCompensationAvailable() {
-    const present = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
-    if (reactionCompensationGeneration === undefined && !present) return false;
-    if (!present || reactionCompensationGeneration === undefined || db.prepare('PRAGMA user_version').get().user_version !== 0
-      || db.prepare('PRAGMA schema_version').get().schema_version !== reactionCompensationGeneration) throw rollingSchemaError();
-    return true;
-  }
-
-  function facilitatorV3ReleaseAvailable() {
-    return facilitatorV3Generation !== undefined && db.prepare('PRAGMA user_version').get().user_version === 0
-      && db.prepare('PRAGMA schema_version').get().schema_version === facilitatorV3Generation;
-  }
-
   function requireFacilitatorV3Release() {
-    if (!facilitatorV3ReleaseAvailable()) throw new RequestError(404, 'facilitator_lock_v3_unavailable', 'Le retrait de ces protections n’est pas disponible sur ce service.');
+    if (!facilitatorV3Installed) throw new RequestError(404, 'facilitator_lock_v3_unavailable', 'Le retrait de ces protections n’est pas disponible sur ce service.');
   }
 
   function requireFacilitatorV3Placement() {
-    if (!facilitatorV3ReleaseAvailable()) throw new RequestError(404, 'facilitator_lock_v3_placement_unavailable', 'La protection des rectangles n’est pas disponible sur ce service.');
+    if (!facilitatorV3Installed) throw new RequestError(404, 'facilitator_lock_v3_placement_unavailable', 'La protection des rectangles n’est pas disponible sur ce service.');
   }
 
   const activityBatch = transactionState(db, () => ({ open: false }));
@@ -5794,7 +5415,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizationPolicy: organizationVisitorPolicy, allowsVisitors: applicationRules.allowsVisitors, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
-    historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
+    historyV13Available: () => visitorV13Installed, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive, onLinkUsage,
     edits: visitorEdits,
@@ -7115,14 +6736,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     isDatabaseReady() {
       try {
         return runTransaction(db, () => {
-          checkRollingVersion?.();
-          visitorHistoryV13Available();
-          stickyReactionCountersAvailable();
-          stickyReactionCompensationAvailable();
           db.prepare('SELECT id FROM boards LIMIT 1').get();
           return true;
           // Une base distante se contrôle par une lecture : la sonde ne fait attendre ni les postes, ni l’écrivain.
-        }, db.transact ? 'DEFERRED' : 'IMMEDIATE');
+        }, 'DEFERRED');
       } catch {
         return false;
       }
@@ -7948,10 +7565,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }, input.requestId ? 'IMMEDIATE' : 'DEFERRED');
     },
     facilitatorLockV3ReleaseSupported() {
-      return transaction(facilitatorV3ReleaseAvailable, 'DEFERRED');
+      return facilitatorV3Installed;
     },
     facilitatorLockV3PlacementSupported() {
-      return transaction(facilitatorV3ReleaseAvailable, 'DEFERRED');
+      return facilitatorV3Installed;
     },
     facilitatorV3ReleaseList(boardId, userId, principal, draftScope, after, contextBlocked) {
       return transaction(() => {
@@ -9028,7 +8645,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const sessionPrincipal = principal?.sessionHash === sessionHash ? principal : undefined;
         const board = requireWriteBoardWithSso(boardId, userId, scope, sessionPrincipal);
-        if (!stickyClearReactionBatchesEnabled || !stickyReactionCompensationAvailable() || !batch.reactions) {
+        if (!stickyClearReactionBatchesEnabled || !reactionCompensationInstalled || !batch.reactions) {
           throw new RequestError(404, 'sticky_clear_reactions_unsupported', 'Le vidage des réactions n’est pas disponible sur ce service.');
         }
         if (replicationRestricted(board)) throw formattingRestricted();
@@ -9567,7 +9184,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       tableCopyRecovery.prune();
       presenterNotes.pruneCuts();
       if (stickyClearReactionBatchesEnabled) transaction(() => {
-        if (stickyReactionCompensationAvailable()) createStickyReactionCompensation(db, { now: archiveNow }).prune();
+        if (reactionCompensationInstalled) createStickyReactionCompensation(db, { now: archiveNow }).prune();
       });
     },
     createComment(boardId, userId, { text, objectId: askedPlace, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {

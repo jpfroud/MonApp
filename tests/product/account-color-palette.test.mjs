@@ -1,12 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createStore } from '../../server/store.mjs';
-import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
-import { migrateAccountColorPalette } from '../../scripts/migrate-account-color-palette.mjs';
-import { backupMonApp } from '../../scripts/backup.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 const path = '/api/account/color-palette';
@@ -27,19 +21,13 @@ function resources(t) {
       databases.push(database);
       return database;
     },
-    async launch(database, rolling = false) {
-      const app = await startServer(database.path, rolling ? { rollingAsset: () => undefined } : {});
+    async launch(database) {
+      const app = await startServer(database.path);
       closers.push(() => app.close());
       return app;
     },
     onClose(close) { closers.push(close); },
   };
-}
-
-function transform(path, sql) {
-  const db = new DatabaseSync(path);
-  try { db.exec(sql); }
-  finally { db.close(); }
 }
 
 test('account palette is private to the pinned active account and has bounded, atomic revisions', async t => {
@@ -107,78 +95,4 @@ test('account palette is private to the pinned active account and has bounded, a
   const restored = await launch(backup);
   assert.deepEqual((await call(restored, same)).data, cleared);
   assert.deepEqual((await call(restored, other)).data, viewerPalette);
-});
-
-test('rolling serves boards without palette DDL, activates the API during controlled migration, and retains data after restart', async t => {
-  const { temporary, launch } = resources(t);
-  const db = await temporary();
-  createStore(db.path).close();
-  transform(db.path, 'DROP TABLE account_color_palettes');
-  const app = await launch(db, true);
-  const user = await account(app.url, 'Migration');
-  const create = await request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: 'Avant' } });
-  assert.equal(create.status, 201);
-  assert.equal((await call(app, user)).status, 404);
-  assert.equal((await call(app, user, 'PUT', empty)).status, 404);
-  const backup = await temporary();
-  await assert.rejects(migrateAccountColorPalette(db.path, backup.path), /retrait/);
-  assert.equal(existsSync(backup.path), false);
-  const occupied = await temporary();
-  writeFileSync(occupied.path, 'Sauvegarde de recette existante');
-  await assert.rejects(migrateAccountColorPalette(db.path, occupied.path, { legacyDrained: true }), { code: 'EEXIST' });
-  assert.equal(readFileSync(occupied.path, 'utf8'), 'Sauvegarde de recette existante');
-  assert.equal((await call(app, user)).status, 404);
-  assert.equal((await request(app.url, '/api/ready')).status, 200);
-  const [migration, ...writes] = await Promise.all([
-    migrateAccountColorPalette(db.path, backup.path, { legacyDrained: true }),
-    ...Array.from({ length: 6 }, (_, index) => request(app.url, '/api/boards', { cookie: user.cookie, method: 'POST', body: { name: `Pendant ${index}` } })),
-  ]);
-  assert.deepEqual(migration, { migrated: true });
-  assert.ok(writes.every(result => result.status === 201));
-  for (const result of writes) assert.equal((await request(app.url, `/api/boards/${result.data.board.id}`, { cookie: user.cookie })).status, 200);
-  const old = new DatabaseSync(backup.path, { readOnly: true });
-  try { assert.equal(old.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'account_color_palettes'").get(), undefined); }
-  finally { old.close(); }
-  assert.equal((await request(app.url, '/api/ready')).status, 200);
-  assert.deepEqual((await call(app, user)).data, empty);
-  const answer = { colors: ['#123456'], revision: 1 };
-  assert.deepEqual((await call(app, user, 'PUT', { ...answer, revision: 0 })).data, answer);
-  const another = await launch(db, true);
-  assert.deepEqual((await call(another, user)).data, answer);
-  assert.equal((await request(another.url, `/api/boards/${create.data.board.id}`, { cookie: user.cookie })).status, 200);
-  assert.deepEqual(await migrateAccountColorPalette(db.path, backup.path, { legacyDrained: true }), { migrated: false });
-  assert.deepEqual((await call(app, user)).data, answer);
-});
-
-test('palette migration recognizes the exact SSO registry and ranking variant, and rejects schema drift', async t => {
-  const { temporary, onClose } = resources(t);
-  const db = await temporary();
-  const backup = await temporary();
-  const options = { audienceQuizRankingEnabled: true };
-  createStore(db.path, {}, {}, undefined, options).close();
-  transform(db.path, 'DROP TABLE account_color_palettes;' + organizationSsoPolicySchema);
-  const bridge = createStore(db.path, {}, {}, undefined, { ...options, rolling: true });
-  onClose(() => bridge.close());
-  assert.deepEqual(await migrateAccountColorPalette(db.path, backup.path, { legacyDrained: true }), { migrated: true });
-  assert.equal(bridge.isDatabaseReady(), true);
-  const reopened = createStore(db.path, {}, {}, undefined, { ...options, rolling: true });
-  try { assert.equal(reopened.isDatabaseReady(), true); }
-  finally { reopened.close(); }
-  const drift = await temporary();
-  const untouched = await temporary();
-  createStore(drift.path).close();
-  transform(drift.path, 'DROP TABLE account_color_palettes; CREATE TABLE future (id INTEGER)');
-  await assert.rejects(migrateAccountColorPalette(drift.path, untouched.path, { legacyDrained: true }), { code: 'rolling_schema_incompatible' });
-  assert.equal(existsSync(untouched.path), false);
-  const check = new DatabaseSync(drift.path, { readOnly: true });
-  try { assert.equal(check.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'account_color_palettes'").get(), undefined); }
-  finally { check.close(); }
-});
-
-test('standalone startup refuses a malformed existing palette table', async t => {
-  const { temporary } = resources(t);
-  const db = await temporary();
-  createStore(db.path).close();
-  transform(db.path, 'DROP TABLE account_color_palettes; CREATE TABLE account_color_palettes (user_id TEXT PRIMARY KEY)');
-  assert.throws(() => createStore(db.path), /Unsupported account color palette schema/);
 });

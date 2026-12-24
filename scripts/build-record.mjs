@@ -91,8 +91,7 @@ const containerFiles = process.argv.includes('--container') ? [
 ] : [];
 const releaseFiles = [
   ...files('dist'), ...files('server'), 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-  'scripts/backup.mjs', 'scripts/migrate-account-color-palette.mjs', 'scripts/migrate-facilitator-lock-v3.mjs', 'scripts/migrate-visitor-history-v13.mjs', 'scripts/migrate-workspace-administration.mjs', 'scripts/check-classification-rollback.mjs', 'scripts/managed-release-preflight.mjs',
-  'scripts/prepare-facilitator-lock-return.mjs', bomPath, buildPath,
+  bomPath, buildPath,
   ...containerFiles,
 ].sort();
 writeFileSync(buildPath, JSON.stringify({ revision: process.env.GITHUB_SHA ?? null, node: process.version, files: releaseFiles.length }, null, 2) + '\n');

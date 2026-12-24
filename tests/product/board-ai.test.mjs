@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { designate, request, startServer } from './support.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { manageAdministrators } from '../../server/manage-accounts.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { code, everyKind, fixture, note } from './ai-board.mjs';
@@ -193,7 +193,7 @@ test('la vérification de l’administration générale dit ce qui manque, sans 
   const f = await fixture(t, { answer: body => body.response_format ? '{"n":[1,2,3]}' : 'Prêt' });
   assert.equal((await f.call(f.owner, '/api/application/ai')).status, 404);
   await f.app.close();
-  await migrateWorkspaceAdministration(f.database.path, `${f.database.path}.avant`, { legacyDrained: true, rollbackReady: true, application: true });
+  installAdministration(f.database.path, { application: true });
   const cookie = f.owner.cookie;
   manageAdministrators(f.database.path, { email: f.owner.email });
   const ask = async (env, method) => {

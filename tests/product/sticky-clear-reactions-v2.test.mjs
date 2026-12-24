@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createStore, installStickyReactionCounterMigration, installStickyReactionCompensationMigration } from '../../server/store.mjs';
+import { installContracts } from '../support/contracts.mjs';
+import { createStore } from '../../server/store.mjs';
 import { createStickyReactionCompensation, stickyClearReactionBatchInput, stickyClearReactionBatchType, stickyClearReactionContentHash } from '../../server/sticky-clear-reactions.mjs';
 import { publicOperation } from '../../server/live.mjs';
 import { stickyReactionCompensationReceipts as receipts, stickyReactionCompensationNotes as notes,
@@ -23,18 +24,13 @@ async function fixture(t, { activate = true } = {}) {
   const db = new DatabaseSync(file.path);
   resources.push(db);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500;');
+  if (activate) installContracts(db, 'sticky-reaction-compensation');
   const open = enabled => {
-    const store = createStore(file.path, {}, { now: () => time }, undefined, { rolling: true, stickyClearReactionBatchesEnabled: enabled });
+    const store = createStore(file.path, {}, { now: () => time }, undefined, { stickyClearReactionBatchesEnabled: enabled });
     resources.push(store);
     return store;
   };
   const first = open(true), second = open(true), old = open(false);
-  if (activate) {
-    installStickyReactionCounterMigration(db);
-    for (const store of [first, second, old]) assert.equal(store.isDatabaseReady(), true);
-    installStickyReactionCompensationMigration(db);
-    for (const store of [first, second, old]) assert.equal(store.isDatabaseReady(), true);
-  }
   function member(name) {
     const user = first.createUser(name, randomUUID() + '@example.test', 'fixture-unused');
     const sessionHash = randomUUID();

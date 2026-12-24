@@ -3,7 +3,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { manageAdministrators } from '../../server/manage-accounts.mjs';
 import { createStore } from '../../server/store.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
@@ -39,7 +39,7 @@ async function installation(browser, serve, execute) {
   let app;
   try {
     createStore(database.path).close();
-    await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true, application: true });
+    installAdministration(database.path, { application: true });
     app = await serve(database.path);
     const visit = async name => {
       const context = await browser.newContext({ baseURL: app.url, viewport: { width: 1440, height: 844 }, ignoreHTTPSErrors: app.url.startsWith('https') });

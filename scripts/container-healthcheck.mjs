@@ -5,7 +5,7 @@ const headers = publicOrigin ? { Host: new URL(publicOrigin).host } : {};
 const request = get({
   hostname: '127.0.0.1',
   port: Number(process.env.PORT ?? 4173),
-  path: process.env.MONAPP_ROLLING === '1' ? '/api/ready' : '/api/health',
+  path: '/api/health',
   headers,
 }, response => {
   response.resume();

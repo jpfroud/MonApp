@@ -1,7 +1,7 @@
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { manageOrganization } from './home-support.mjs';
 import { registerByApi } from './support.mjs';
@@ -27,7 +27,7 @@ test('an owner invites a guest, who enters as one, then becomes a member', async
   const contexts = [];
   try {
     createStore(database.path).close();
-    await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+    installAdministration(database.path);
     app = await startServer(database.path);
     const visit = async name => {
       const context = await browser.newContext({ baseURL: app.url, viewport: { width: 1440, height: 844 } });

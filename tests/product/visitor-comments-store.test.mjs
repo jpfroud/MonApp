@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { createStore } from '../../server/store.mjs';
 import { createVisitorComments, visitorCommentSchema } from '../../server/visitor-comments.mjs';
 import { visitorLinkIssue, visitorSessionHash } from '../../server/visitor-links.mjs';
@@ -129,7 +129,7 @@ test('visitor comments are anchored to the exact incarnation and survive archive
   f.store.visitorLinks.writeComment(...visitor, f.send(second));
   const readRestored = await temporaryDatabase();
   t.after(() => readRestored.close());
-  await backupMonApp(f.database.path, readRestored.path);
+  await copyBase(f.database.path, readRestored.path);
   const restored = open(readRestored.path);
   try {
     assert.deepEqual(restored.visitorLinks.writeComment(...visitor, request), { comment: saved, duplicate: true });

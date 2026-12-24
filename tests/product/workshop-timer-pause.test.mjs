@@ -1,19 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
-import { fileDigest } from '../../scripts/managed-release-preflight.mjs';
-import { prepareFacilitatorLockReturn } from '../../scripts/prepare-facilitator-lock-return.mjs';
 import { createWorkshop, workshopSchema } from '../../server/workshop.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-// Le second passage prépare aussi une base pour une version antérieure, avec l’outil propre à SQLite.
-for (const [title, older] of [
-  ['a frozen workshop timer survives restart and can resume only once', false],
-  ['a frozen workshop timer survives the return to an older SQLite facilitator lock', true],
-]) test(title, { timeout: 15_000 }, async t => {
+test('a frozen workshop timer survives restart and can resume only once', { timeout: 15_000 }, async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path);
   let live;
@@ -71,37 +63,6 @@ for (const [title, older] of [
 
   await live.close();
   await app.close();
-  const backupPath = join(dirname(database.path), 'timer-backup.sqlite');
-  const rollbackPath = join(dirname(database.path), 'timer-facilitator-rollback.sqlite');
-  await backupMonApp(database.path, backupPath);
-  if (older) {
-    const restored = await prepareFacilitatorLockReturn({
-      source: backupPath, output: rollbackPath, stoppedDatabaseSha256: fileDigest(backupPath),
-    });
-    assert.equal(restored.facilitatorLockSchema, 'sqlite-v1');
-  }
-
-  for (const filename of older ? [backupPath, rollbackPath] : [backupPath]) {
-    using db = new DatabaseSync(filename);
-    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    const read = db.prepare('SELECT remaining_ms, token FROM workshop_timer_phases WHERE board_id = ?');
-    assert.deepEqual({ ...read.get(id) }, { remaining_ms: paused.pausedRemainingMs, token: paused.pauseToken });
-    // These are the previous package's statements. An older start/stop supersedes this pause.
-    if (filename === backupPath) {
-      db.prepare('UPDATE workshop_timers SET ends_at = NULL WHERE board_id = ?').run(id);
-    } else {
-      db.prepare(`INSERT INTO workshop_timers (board_id, ends_at, duration_seconds) VALUES (?, ?, ?)
-        ON CONFLICT(board_id) DO UPDATE SET ends_at = excluded.ends_at, duration_seconds = excluded.duration_seconds`).run(id, Date.now() + 60_000, 60);
-    }
-    const phase = read.get(id);
-    if (filename === backupPath) assert.equal(phase, undefined);
-    else {
-      assert.equal(phase.remaining_ms, null);
-      assert.match(phase.token, /^[a-f0-9]{32}$/u);
-      assert.notEqual(phase.token, paused.pauseToken);
-    }
-  }
-
   app = await startServer(database.path);
   const recovered = await connect();
   assert.equal(recovered.revision, original.revision);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { attachmentKinds } from '../../server/attachment-kinds.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
@@ -17,7 +17,7 @@ async function workspace(t, { installed = true } = {}) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  if (installed) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  if (installed) installAdministration(database.path);
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'guest', 'outsider']) people[name] = await account(app.url, name);

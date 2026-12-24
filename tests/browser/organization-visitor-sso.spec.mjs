@@ -4,7 +4,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../server/organization-sso-proof.mjs';
@@ -103,7 +103,7 @@ async function organizationUnderSso(browser, execute, { contract = true } = {}) 
     const stopped = app;
     app = undefined;
     await stopped.close();
-    if (contract) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+    if (contract) installAdministration(database.path);
     const db = new DatabaseSync(database.path);
     try {
       db.exec(organizationSsoPolicySchema);

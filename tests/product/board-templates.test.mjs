@@ -6,7 +6,7 @@ import { templateLimits } from '../../server/template-categories.mjs';
 import { templateScene } from '../../server/template-scene.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { fullContent } from './portable-content.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -20,7 +20,7 @@ async function workspace(t) {
   const sockets = [];
   t.after(async () => { await Promise.all(sockets.map(socket => socket.close())); await app?.close(); await database.close(); });
   createStore(database.path).close();
-  await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  installAdministration(database.path);
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'other', 'guest', 'outsider']) people[name] = await account(app.url, `Prénom-${name}`);

@@ -7,7 +7,6 @@ import { connectorCells, followedCells } from '../../src/connector-cells.ts';
 import { lineEndPatch } from '../../src/line-end.ts';
 import { rankChange, relinkedStep } from '../../src/connector-history.ts';
 import { emptyTableStyle, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
-import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const grid = (rows, columns) => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => `${row}.${column}`));
@@ -148,20 +147,4 @@ test('annuler un changement de lignes suit les liaisons telles qu’elles sont',
   assert.deepEqual(undo(link({ x: 5, points: moved }))[1], { ...step([...moved.slice(0, 5), { x: 1, y: 3 }]), patch: { x: 5, y: 0, points: [...moved.slice(0, 5), { x: 1, y: 3 }] }, expectedFrameLayout: { x: 5, y: 0, parentId: null } }, 'déplacée depuis');
   assert.deepEqual(undo(link({ points: at(1, 1) })), [write], 'elle vise une ligne qui ne bouge pas');
   assert.deepEqual(undo(link({ points: at(3, 4) }), link({ id: 'neuve', points: at(2, 4) }))[2].patch.points[5], { x: 2, y: 3 }, 'arrivée depuis');
-});
-
-for (const release of publishedReleases) test(`une liaison vers une cellule traverse un retour à ${release}`, { skip: missingRelease(release), timeout: 60_000 }, async t => {
-  const { state, read, live } = await session(t, [table(), note, link()]);
-  await state.app.close();
-  state.app = await startRelease(release, state.database.path);
-  const page = await live();
-  assert.deepEqual(page.snapshot.objects.find(({ id }) => id === 'lien').points, link().points);
-  // Déplacer le tableau, écrire sur la liaison : ses points restent.
-  for (const [objectId, patch] of [['grille', { x: 80 }], ['lien', { text: 'Suit' }], ['lien', { color: '#ff0000' }]]) assert.equal(await page.operate({ kind: 'update', objectId, patch }), undefined);
-  assert.deepEqual((await read()).get('lien').points, link().points);
-  page.close();
-  await state.app.close();
-  state.app = await startServer(state.database.path);
-  const objects = await read();
-  assert.deepEqual(connectionEndpoints(objects.get('lien'), objects)[1], { x: 380, y: 150 });
 });

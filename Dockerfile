@@ -26,7 +26,7 @@ RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 FROM runtime-dependencies AS runtime-artifact
 COPY --from=build /opt/monapp/dist ./dist
 COPY server ./server
-COPY scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/migrate-facilitator-lock-v3.mjs scripts/migrate-visitor-history-v13.mjs scripts/migrate-workspace-administration.mjs scripts/prepare-organization-sso.mjs scripts/prepare-facilitator-lock-return.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
+COPY scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs scripts/container-storage.mjs ./scripts/
 COPY scripts/build-record.mjs /tmp/monapp-build-record.mjs
 RUN pnpm list --prod --depth Infinity --json > /tmp/monapp-dependencies.json \
     && node /tmp/monapp-build-record.mjs --container < /tmp/monapp-dependencies.json
@@ -40,7 +40,6 @@ WORKDIR /opt/monapp
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=4173 \
-    MONAPP_DB=/var/lib/monapp/monapp.sqlite \
     MONAPP_SECURE_COOKIES=1
 
 # Complete non-directory entries of the three signed Debian amd64 package layers.

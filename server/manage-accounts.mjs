@@ -1,12 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { applicationAdministrationContract, inspectApplicationAdministrationObjects, repairApplicationAdministration } from './application-administration-schema.mjs';
 import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
-import { isPostgres, openDatabase as openFile, runTransaction } from './database.mjs';
+import { openDatabase as openAddress, runTransaction } from './database.mjs';
 import { oidcOptions } from './oidc.mjs';
 import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
 import { createScimDirectory, reissueDraftScopes } from './scim-directory.mjs';
@@ -16,10 +15,10 @@ import { emailAddress, personName } from './validation.mjs';
 /** Un nom enregistré avant la règle des noms peut contenir des commandes de terminal ou inverser l’ordre de lecture. */
 const printable = text => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\uFFFD');
 
-function openDatabase(path) {
-  if (!path || !isPostgres(path) && !statSync(path).isFile()) throw new Error('Base Canevif introuvable.');
-  const db = openFile(path);
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+function openDatabase(address) {
+  if (!address) throw new Error('Donner la base : MONAPP_DB ou --db.');
+  const db = openAddress(address);
+  db.exec('PRAGMA busy_timeout = 5000');
   return db;
 }
 
@@ -133,7 +132,7 @@ const usage = `Usage, sur le serveur, avec la configuration de l’installation 
   node server/manage-accounts.mjs administrator --email <adresse> --reactivate  lever la suspension d’un compte
   node server/manage-accounts.mjs administrator --repair                      remettre en place les protections de la base
   node server/manage-accounts.mjs administrator --reset-settings              rendre les réglages généraux à leur état de départ
-Option commune : --db <base SQLite>, MONAPP_DB par défaut.`;
+Option commune : --db <adresse postgres://…>, MONAPP_DB par défaut.`;
 
 async function main() {
   const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: {

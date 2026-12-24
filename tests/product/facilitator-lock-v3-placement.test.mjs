@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { dirname, join } from 'node:path';
 import { copyFile } from 'node:fs/promises';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { migrateFacilitatorLockV3 } from '../../scripts/migrate-facilitator-lock-v3.mjs';
+import { installContractsAt } from '../support/contracts.mjs';
 import { createStore } from '../../server/store.mjs';
 import { inspectFacilitatorLocks } from '../../server/facilitator-locks.mjs';
 import { organizationSsoPolicySchema, organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-policy.mjs';
@@ -22,7 +22,7 @@ const rectangle = fields => ({ id: randomUUID(), type: 'rect', text: 'Consigne',
 async function fixture(t) {
   const database = await temporaryDatabase();
   createStore(database.path).close();
-  const app = await startServer(database.path, { staticDir: null, rollingAsset: async () => undefined });
+  const app = await startServer(database.path, { staticDir: null });
   const resources = [app];
   const sockets = [];
   t.after(async () => {
@@ -54,7 +54,7 @@ async function fixture(t) {
     await socket.open;
     return { socket, snapshot: await socket.next(message => message.type === 'snapshot') };
   }
-  const activate = () => migrateFacilitatorLockV3(database.path, join(dirname(database.path), 'before.sqlite'), attestation);
+  const activate = () => installContractsAt(database.path, 'facilitator-lock-v3');
   const statePath = target => `/object-lock/${target.id}?v3=1`;
   const scopeHeaders = live => ({ 'X-MonApp-Draft-Scope': live.snapshot.draftScope });
   const read = (actor, live, target, url) => call(actor, statePath(target), 'GET', undefined, scopeHeaders(live), url);
@@ -122,76 +122,6 @@ test('V3 individual placement is negotiated only after migration, preserves perm
   assert.equal((await call(owner, '/archive', 'POST')).data.code, 'facilitator_lock_archive_blocked');
 });
 
-test('V3 mixed batch placement and receipts stay distinct from V2, and the exact bridge releases active claims after handover', { skip: !process.env.MONAPP_FACILITATOR_V3_BRIDGE }, async t => {
-  const f = await fixture(t);
-  const { owner, shape, second, note, ordinary, editor, call, connect, activate, patch } = f;
-  assert.deepEqual(await activate(), { migrated: true });
-  const live = await connect(owner);
-  const peer = await connect(editor);
-  const selection = targets => ({ draftScope: live.snapshot.draftScope, observedRevision: live.snapshot.revision, objectIds: targets.map(item => item.id) });
-  const chosen = selection([shape, second, note, ordinary]);
-  const old = await call(owner, '/object-lock?facilitator=1', 'POST', chosen);
-  assert.notEqual(old.status, 200);
-  const preview = await call(owner, '/object-lock?facilitator=3', 'POST', chosen);
-  assert.equal(preview.status, 200, preview.data.code);
-  assert.deepEqual(preview.data.preview, { open: 3, ordinary: 1, facilitator: 0, version: preview.data.preview.version });
-  assert.equal((await call(editor, '/object-lock?facilitator=3', 'POST', { ...chosen, draftScope: peer.snapshot.draftScope })).status, 403);
-  const command = { ...chosen, requestId: randomUUID(), version: preview.data.preview.version, mode: 'facilitator' };
-  const placed = await call(owner, '/object-lock?facilitator=3', 'PUT', command);
-  assert.equal(placed.status, 201, placed.data.code);
-  assert.equal(placed.data.receipt.changed, 3);
-  assert.deepEqual((await call(owner, '/object-lock?facilitator=3', 'PUT', command)).data, placed.data);
-  assert.equal((await call(owner, '/object-lock?facilitator=1', 'PUT', command)).data.code, 'operation_id_conflict');
-  assert.equal((await patch(peer, shape.id, { locked: false })).code, 'object_locked');
-  const bridgeModule = await import(pathToFileURL(process.env.MONAPP_FACILITATOR_V3_BRIDGE).href);
-  const archive = join(dirname(f.database.path), 'active-v3.sqlite');
-  const restored = join(dirname(f.database.path), 'restored-v3.sqlite');
-  await backupMonApp(f.database.path, archive);
-  await copyFile(archive, restored);
-  {
-    using archived = new DatabaseSync(archive, { readOnly: true });
-    assert.equal(inspectFacilitatorLocks(archived).requiresV3, true);
-    assert.equal(archived.prepare('SELECT count(*) AS count FROM board_facilitator_locks').get().count, 3);
-  }
-  const restoredBridge = bridgeModule.createMonAppServer({ dbPath: restored, authRateLimit: false, staticDir: null });
-  restoredBridge.server.listen(0, '127.0.0.1');
-  await once(restoredBridge.server, 'listening');
-  f.resources.push(restoredBridge);
-  const restoredUrl = `http://127.0.0.1:${restoredBridge.server.address().port}`;
-  const restoredLive = await connect(owner, undefined, restoredUrl);
-  assert.equal(restoredLive.snapshot.facilitatorLockV3Release, true);
-  assert.equal(restoredLive.snapshot.facilitatorLockV3Placement, undefined);
-  const restoredPath = `/object-lock/${shape.id}?v3-release=1`;
-  const restoredState = await call(owner, restoredPath, 'GET', undefined, f.scopeHeaders(restoredLive), restoredUrl);
-  assert.equal(restoredState.data.mode, 'facilitator');
-  assert.equal((await call(owner, restoredPath, 'PUT', f.command(restoredLive, restoredState.data.generation, restoredState.data.token, 'open'), {}, restoredUrl)).status, 200);
-  assert.equal((await patch(restoredLive, second.id, { locked: false })).code, 'object_locked');
-
-  const bridge = bridgeModule.createMonAppServer({ dbPath: f.database.path, authRateLimit: false, staticDir: null, rollingAsset: async () => undefined });
-  bridge.server.listen(0, '127.0.0.1');
-  await once(bridge.server, 'listening');
-  f.resources.push(bridge);
-  const bridgeUrl = `http://127.0.0.1:${bridge.server.address().port}`;
-  const rollbackLive = await connect(owner, undefined, bridgeUrl);
-  assert.equal(rollbackLive.snapshot.facilitatorLockV3Placement, undefined);
-  assert.equal(rollbackLive.snapshot.facilitatorLockV3Release, true);
-  assert.equal((await call(owner, '/object-lock?facilitator=3', 'PUT', command, {}, bridgeUrl)).status, 404);
-  assert.equal((await call(owner, `/object-lock/${shape.id}?v3=1`, 'GET', undefined, f.scopeHeaders(rollbackLive), bridgeUrl)).status, 404);
-  assert.equal((await patch(rollbackLive, shape.id, { locked: false })).code, 'object_locked');
-  for (const rect of [shape, second]) {
-    const path = `/object-lock/${rect.id}?v3-release=1`;
-    const state = await call(owner, path, 'GET', undefined, f.scopeHeaders(rollbackLive), bridgeUrl);
-    assert.equal(state.data.mode, 'facilitator');
-    const release = f.command(rollbackLive, state.data.generation, state.data.token, 'open');
-    assert.equal((await call(owner, path, 'PUT', release, {}, bridgeUrl)).status, 200);
-    assert.equal((await call(owner, path, 'PUT', release, {}, bridgeUrl)).status, 200);
-  }
-  using db = new DatabaseSync(f.database.path, { readOnly: true });
-  assert.equal(inspectFacilitatorLocks(db).requiresV3, false);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM board_facilitator_locks').get().count, 1);
-});
-
-
 test('linked copies and a changed mixed selection cannot be protected', async t => {
   const f = await fixture(t);
   await f.activate();
@@ -229,7 +159,7 @@ test('visitor movement followed by undo invalidates the V3 mixed batch preview',
   const shape = rectangle({ x: 250 });
   const board = seed.importBoard(owner.id, 'Atelier partagé', [shape, note]);
   seed.close();
-  await migrateFacilitatorLockV3(database.path, join(dirname(database.path), 'before.sqlite'), attestation);
+  installContractsAt(database.path, 'facilitator-lock-v3');
   const store = createStore(database.path, undefined, undefined, undefined, flags);
   try {
     const snapshot = () => store.snapshot(board.id, owner.id);
@@ -284,7 +214,7 @@ test('V3 pose checks SSO again before the commit and before receipt recovery, fo
     db.prepare('INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)')
       .run(issuer, subject, owner.id, new Date(created).toISOString());
   }
-  await migrateFacilitatorLockV3(database.path, join(dirname(database.path), 'before.sqlite'), attestation);
+  installContractsAt(database.path, 'facilitator-lock-v3');
   let now = created;
   let duringWrite = false;
   const store = createStore(database.path, undefined, undefined, undefined, {

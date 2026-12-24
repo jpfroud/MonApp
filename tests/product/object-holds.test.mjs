@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
-import { missingRelease, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -264,25 +263,3 @@ test('le filet de la base arrête une écriture qui oublierait le contrôle, et 
 });
 
 // Versions auxquelles une installation peut revenir.
-for (const release of ['63cd2828', '7fd81eda']) {
-  test(`la version ${release} n’y voit qu’un verrou ordinaire ; ce qu’un membre y libère reste libre au retour`, { skip: missingRelease(release), timeout: 60_000 }, async t => {
-    const [rect, image, , , , , , , , , , note] = everyType();
-    const f = await fixture(t, [rect, image, note]);
-    await f.protect([rect, image, note]);
-    await f.start(path => startRelease(release, path));
-    assert.equal(f.lead.snapshot.objectHolds, undefined);
-    assert.equal((await f.scene()).objects.length, 3);
-    // Le verrou posé dans la table reste gardé ; l’autre se lève comme un verrou de membre.
-    assert.equal((await f.op(f.member, { kind: 'update', objectId: note.id, patch: { locked: false } })).code, 'object_locked');
-    assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { locked: false } })).type, 'op');
-    await f.start();
-    assert.equal((await f.state(rect)).data.mode, 'open');
-    // Le verrou d’un membre ne ranime pas le niveau levé là-bas.
-    for (const locked of [true, false]) assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { locked } })).type, 'op');
-    assert.equal((await f.op(f.member, { kind: 'update', objectId: rect.id, patch: { x: 7 } })).type, 'op');
-    for (const kept of [image, note]) {
-      assert.equal((await f.state(kept)).data.mode, 'facilitator', 'intact, il retrouve son niveau');
-      assert.equal((await f.op(f.member, { kind: 'update', objectId: kept.id, patch: { locked: false } })).code, 'object_locked');
-    }
-  });
-}

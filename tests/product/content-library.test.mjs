@@ -8,7 +8,7 @@ import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } 
 import { scenePlacementInput } from '../../server/scene-placement.mjs';
 import { createStore } from '../../server/store.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const path = '/api/content-library';
@@ -503,7 +503,7 @@ test('zone en grille, texte mis en forme et tableau typé reviennent à l’iden
 
   const copy = await temporaryDatabase();
   t.after(copy.close);
-  await backupMonApp(app.database.path, copy.path);
+  await copyBase(app.database.path, copy.path);
   const restored = await startServer(copy.path);
   t.after(restored.close);
   assert.deepEqual((await call(restored, owner, 'GET', saved.id)).data, read);

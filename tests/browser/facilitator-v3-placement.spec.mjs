@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
-import { migrateFacilitatorLockV3 } from '../../scripts/migrate-facilitator-lock-v3.mjs';
+import { installContractsAt } from '../support/contracts.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { chooseContextCommand, contextCommand, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
@@ -18,7 +18,7 @@ const versioned = (url, objectId) => url.pathname.endsWith(`/object-lock/${objec
 async function service() {
   const database = await temporaryDatabase();
   createStore(database.path).close();
-  await migrateFacilitatorLockV3(database.path, join(dirname(database.path), 'before.sqlite'), { legacyDrained: true, rollbackReady: true });
+  installContractsAt(database.path, 'facilitator-lock-v3');
   const app = createMonAppServer({ dbPath: database.path, authRateLimit: false });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');

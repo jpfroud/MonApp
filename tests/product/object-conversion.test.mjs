@@ -5,7 +5,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
-import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 
 const previousServer = process.env.MONAPP_OBJECT_CONVERSION_PREVIOUS;
 const body = 'Réviser le parcours\nAccepter un retour';
@@ -687,36 +686,6 @@ test('a note or a paragraph takes any shape, leaves it again and history restore
   await appliedConversion(f, f.owner, intent(await f.scene(), ellipse, null, { target: 'ellipse', look: { shape: 'star' } }));
   assert.deepEqual(byId(await f.scene(), ellipse.id), { ...ellipse, shape: 'star' });
 });
-
-for (const release of publishedReleases) {
-  test(`version ${release} shows the fallback of converted shapes and leaves them whole`, { skip: missingRelease(release) }, async t => {
-    const f = await fixture(t);
-    const owner = await f.open(f.owner);
-    const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined });
-    const { object: shape } = await f.add(owner, { type: 'ellipse', shape: 'ellipse', x: 300 });
-    const clouded = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'rect', look: { shape: 'ellipse', figure: 'cloud' } }));
-    const starred = await appliedConversion(f, f.owner, intent(await f.scene(), shape, null, { target: 'ellipse', look: { shape: 'star' } }));
-    const converted = await f.scene();
-    const undoNote = intent(converted, byId(converted, note.id), null, { look: null, previousId: clouded.requestId });
-    const undoShape = intent(converted, byId(converted, shape.id), null, { target: 'ellipse', look: null, previousId: starred.requestId });
-
-    await f.restart((dbPath, options) => startRelease(release, dbPath, options));
-    const seen = await f.scene();
-    assert.deepEqual(seen.objects.map(object => [object.type, object.shape]), [['rect', 'ellipse'], ['ellipse', 'star']]);
-    // Avec ou sans le champ qu'elle ne connaît pas, elle refuse plutôt que d'annuler à moitié.
-    for (const undo of [undoNote, undoShape]) for (const look of [null, undefined]) {
-      const refused = await f.convert(f.owner, { ...undo, currentObject: byId(seen, undo.currentObject.id), look });
-      assert.ok([400, 404, 409].includes(refused.status), JSON.stringify(refused.data));
-    }
-    assert.equal((await f.scene()).revision, converted.revision);
-
-    await f.restart();
-    assert.deepEqual((await f.scene()).objects, converted.objects);
-    await appliedConversion(f, f.owner, undoNote);
-    await appliedConversion(f, f.owner, undoShape);
-    assert.deepEqual((await f.scene()).objects, [note, shape]);
-  });
-}
 
 test('a connected object keeps its connector when it changes type', async t => {
   const f = await fixture(t);

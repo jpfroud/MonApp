@@ -1,6 +1,6 @@
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { createStore } from '../../server/store.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { manageOrganization } from './home-support.mjs';
@@ -26,7 +26,7 @@ async function look(page, name, { axe = true } = {}) {
 async function installation(browser, names, { installed = true } = {}) {
   const database = await temporaryDatabase();
   createStore(database.path).close();
-  if (installed) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  if (installed) installAdministration(database.path);
   const app = await startServer(database.path);
   const contexts = [];
   const close = async () => { await Promise.all(contexts.map(context => context.close())); await app.close(); await database.close(); };

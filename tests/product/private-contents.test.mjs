@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import WebSocket from 'ws';
 import { createHeldContent, heldLimits } from '../../server/private-held-content.mjs';
 import { packPrivateObject, unpackPrivateObject } from '../../server/private-object-style.mjs';
-import { missingRelease, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const secret = 'Budget-secret-quartz';
@@ -227,26 +226,6 @@ test('without authors, a revealed picture or table names nobody, and a removed t
   const history = await f.send(f.owner, `${f.path}/history`);
   assert.ok(!JSON.stringify([data.objects, history.data]).includes(f.author.id));
 });
-
-for (const release of ['63cd2828', '7fd81eda']) {
-  test(`version ${release} never shows a kept content, and what it leaves is swept at the next start`, { timeout: 60_000, skip: missingRelease(release) }, async t => {
-    const f = await fixture(t);
-    const roundId = await f.start();
-    for (const [id, object] of [['photo', image], ['grille', table]]) assert.equal((await f.round(f.author, save(roundId, id, object))).status, 200);
-    await f.restart(path => startRelease(release, path));
-    for (const user of [f.owner, f.viewer, f.author]) {
-      const { frames } = await f.listen(user);
-      assert.ok(!frames.some(reveals) && !reveals(JSON.stringify((await f.round(user)).data)));
-    }
-    assert.equal((await f.round(f.owner, { action: 'close', roundId })).status, 200);
-    const { objects } = (await f.send(f.owner, f.path)).data;
-    assert.ok(!reveals(JSON.stringify(objects)));
-    assert.deepEqual(objects.map(({ type }) => type), ['sticky', 'sticky'], 'deux post-it vides à leur place : écrit dans le guide de retour');
-    await f.restart();
-    assert.ok(!reveals(JSON.stringify((await f.send(f.owner, f.path)).data)));
-    assert.deepEqual(f.hidden(), []);
-  });
-}
 
 test('leftovers never prevent a start while another server holds the database', { timeout: 30_000 }, async t => {
   const f = await fixture(t);

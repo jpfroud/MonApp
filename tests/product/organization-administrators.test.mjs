@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { createStore } from '../../server/store.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 const consent = { legacyDrained: true, rollbackReady: true };
@@ -16,7 +16,7 @@ async function workspace(t, { installed = true } = {}) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  if (installed) assert.deepEqual(await migrateWorkspaceAdministration(database.path, database.path + '.avant', consent), { migrated: true });
+  if (installed) assert.equal(installAdministration(database.path), true);
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'second', 'member', 'outsider']) people[name] = await account(app.url, name);
@@ -212,7 +212,7 @@ test('under required single sign-on, the space goes only to a linked, active per
   const [owner, linked, unlinked] = ['Nour', 'Camille', 'Luc'].map(name => seed.createUser(name, `${name}@example.test`, 'fixture-unused'));
   const organization = seed.organizations.create(owner.id, 'Atelier');
   seed.close();
-  await migrateWorkspaceAdministration(database.path, database.path + '.avant', consent);
+  installAdministration(database.path);
   const db = new DatabaseSync(database.path);
   t.after(() => db.close());
   db.exec(organizationSsoPolicySchema);

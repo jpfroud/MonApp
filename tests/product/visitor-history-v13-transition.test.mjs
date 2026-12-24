@@ -4,26 +4,21 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { createStore, inspectFacilitatorV3Migration, inspectVisitorHistoryV13Migration, installFacilitatorV3Migration, installVisitorHistoryV13Migration } from '../../server/store.mjs';
-import { migrateVisitorHistoryV13 } from '../../scripts/migrate-visitor-history-v13.mjs';
-import { migrateFacilitatorLockV3 } from '../../scripts/migrate-facilitator-lock-v3.mjs';
+import { createStore } from '../../server/store.mjs';
 import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
-import { visitorHistoryV13Table, visitorHistoryV13Trigger } from '../../server/visitor-note-history.mjs';
-import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
+import { visitorHistoryV13Table } from '../../server/visitor-note-history.mjs';
+import { installContracts } from '../support/contracts.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const attestation = { legacyDrained: true, rollbackReady: true };
-const incompatible = { code: 'rolling_schema_incompatible' };
 const options = { visitorLinksEnabled: true, visitorContributionEnabled: true, visitorHistoryV13StylesEnabled: true };
-const loadStore = async path => path ? (await import(pathToFileURL(path).href)).createStore : createStore;
 const schemaVersion = db => db.prepare('PRAGMA schema_version').get().schema_version;
 const schema = db => db.prepare(`SELECT type, name, tbl_name, sql FROM main.sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name`).all();
 const historyRows = (db, author) => db.prepare(`SELECT * FROM ${visitorHistoryV13Table} WHERE author_id = ? ORDER BY original_revision`).all(author);
 
-async function fixture(t, { ranking = false, sso = false } = {}) {
+/** Les deux premiers gestes datent d’avant l’historique V13 ; les services ouverts ensuite l’ont tous. */
+async function fixture(t, { contract = true } = {}) {
   const database = await temporaryDatabase();
   const resources = [];
   t.after(async () => {
@@ -35,20 +30,14 @@ async function fixture(t, { ranking = false, sso = false } = {}) {
     resources.push(resource);
     return resource;
   };
-  const configured = { ...options, audienceQuizRankingEnabled: ranking };
-  const initial = createStore(database.path, {}, {}, undefined, configured);
+  const initial = createStore(database.path, {}, {}, undefined, options);
   const owner = initial.createUser('Membre', 'visitor-v13@example.test', 'fixture-unused');
   const board = initial.createBoard(owner.id, 'Historique visiteur V13');
   const link = initial.visitorLinks.create(board.id, owner.id, 60 * 60 * 1000, null, 'contribute');
   const { token } = initial.visitorLinks.redeem(link.token, null);
   const actor = { sessionHash: visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } }), linkId: link.link.id };
-  initial.close();
   const db = open(path => new DatabaseSync(path));
-  if (sso) db.exec(organizationSsoPolicySchema);
-  const openStore = (create = createStore, rolling = true, styles = configured.visitorHistoryV13StylesEnabled) =>
-    open(path => create(path, {}, {}, undefined, { ...configured, rolling, visitorHistoryV13StylesEnabled: styles }));
-  const first = openStore();
-  const second = openStore();
+  const openStore = styles => open(path => createStore(path, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: styles }));
   const snapshot = store => store.visitorLinks.snapshot(actor.sessionHash, null, actor.linkId);
   function write(store, input) {
     const request = visitorNoteOperation(input);
@@ -56,10 +45,14 @@ async function fixture(t, { ranking = false, sso = false } = {}) {
     return store.visitorLinks.writeNote(actor.sessionHash, actor.linkId, request, state.scope).receipt;
   }
   const note = { id: randomUUID(), type: 'sticky', text: 'Départ', x: 0, y: 0, w: 188, h: 160 };
-  const created = write(first, { id: randomUUID(), kind: 'create', object: note });
-  const edited = write(second, { id: randomUUID(), kind: 'update', objectId: note.id,
+  const created = write(initial, { id: randomUUID(), kind: 'create', object: note });
+  const edited = write(initial, { id: randomUUID(), kind: 'update', objectId: note.id,
     expectedCreatedRevision: created.createdRevision, expected: { text: note.text }, patch: { text: 'Suite' } });
   const author = db.prepare('SELECT author_id FROM board_visitor_operations WHERE board_id = ? ORDER BY revision DESC LIMIT 1').get(board.id).author_id;
+  initial.close();
+  if (contract) installContracts(db, 'visitor-history-v13');
+  const first = openStore(true);
+  const second = openStore(true);
   const state = store => store.snapshot(board.id, owner.id);
   function seedV13() {
     // Synthetic stand-in for a future V13 action. This bridge itself never offers one.
@@ -69,155 +62,6 @@ async function fixture(t, { ranking = false, sso = false } = {}) {
   return { path: database.path, db, openStore, first, second, owner, board, note, created, edited, author, actor, snapshot, write, state, seedV13,
     archive: name => join(dirname(database.path), name + '.sqlite') };
 }
-
-test('visitor V13 and facilitator V3 migrate in either order with exact final schema and live readiness', async t => {
-  let combined;
-  for (const visitorFirst of [true, false]) await t.test(visitorFirst ? 'visitor then facilitator' : 'facilitator then visitor', async child => {
-    const f = await fixture(child, { ranking: true, sso: true });
-    const { db, first, second, path, archive, state, write, snapshot } = f;
-    const before = schemaVersion(db);
-    const expectedScene = state(first);
-    const visitor = () => migrateVisitorHistoryV13(path, archive('visitor-before'), attestation);
-    const facilitator = () => migrateFacilitatorLockV3(path, archive('lock-before'), attestation);
-    assert.equal(inspectVisitorHistoryV13Migration(db).hasV13, false);
-    assert.equal(first.facilitatorLockV3ReleaseSupported(), false);
-    assert.equal(second.isDatabaseReady(), true);
-    await assert.rejects(migrateVisitorHistoryV13(path, archive('denied'), { legacyDrained: true }), /paquet de retour/);
-    assert.equal(existsSync(archive('denied')), false);
-    assert.deepEqual(await (visitorFirst ? visitor : facilitator)(), { migrated: true });
-    assert.equal(schemaVersion(db), before + 2);
-    assert.equal(first.isDatabaseReady(), true);
-    assert.equal(second.isDatabaseReady(), true);
-    assert.equal(first.facilitatorLockV3PlacementSupported(), !visitorFirst);
-    assert.equal(snapshot(first).contribution.history.undo, f.edited.operationId);
-    assert.deepEqual(state(second).objects, expectedScene.objects);
-    const marker = db.prepare("SELECT json_extract(payload, '$.visitorHistoryVersion') AS marker FROM board_visitor_operations WHERE board_id = ? ORDER BY revision DESC LIMIT 1").get(f.board.id);
-    assert.equal(marker.marker, null);
-    assert.deepEqual(await (visitorFirst ? facilitator : visitor)(), { migrated: true });
-    assert.equal(schemaVersion(db), before + 4);
-    assert.equal(first.isDatabaseReady(), true);
-    assert.equal(second.isDatabaseReady(), true);
-    assert.equal(first.facilitatorLockV3PlacementSupported(), true);
-    assert.equal(inspectFacilitatorV3Migration(db).hasV3, true);
-    assert.equal(inspectVisitorHistoryV13Migration(db).hasV13, true);
-    assert.equal(snapshot(second).contribution.history.undo, f.edited.operationId);
-    assert.equal(historyRows(db, f.author).length, 0);
-    const beforeCombined = schema(db);
-    if (combined) assert.deepEqual(beforeCombined, combined);
-    else combined = beforeCombined;
-    assert.deepEqual(await visitor(), { migrated: false });
-    assert.deepEqual(await facilitator(), { migrated: false });
-    const classic = f.openStore(createStore, false);
-    assert.equal(classic.isDatabaseReady(), true);
-    assert.deepEqual(schema(db), combined);
-    assert.equal(classic.facilitatorLockV3PlacementSupported(), true);
-    const saved = new DatabaseSync(archive('visitor-before'), { readOnly: true });
-    try {
-      assert.equal(inspectVisitorHistoryV13Migration(saved, { requireWal: false }).hasV13, false);
-      assert.equal(inspectFacilitatorV3Migration(saved, { requireWal: false }).hasV3, !visitorFirst);
-      assert.equal(saved.prepare('SELECT count(*) AS count FROM board_visitor_operations').get().count, 2);
-    } finally { saved.close(); }
-    // The feature remains absent and all old operations continue on their original generation.
-    assert.equal(snapshot(classic).contribution.stickyAppearance, undefined);
-    assert.throws(() => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: f.note.id,
-      expectedCreatedRevision: f.created.createdRevision, expected: { tags: [] }, patch: { tags: ['Atelier'] } }));
-    const moved = write(classic, { id: randomUUID(), kind: 'update', objectId: f.note.id,
-      expectedCreatedRevision: f.created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 150, y: 0 } });
-    assert.equal(snapshot(first).contribution.history.undo, moved.operationId);
-    assert.equal(historyRows(db, f.author).length, 0);
-  });
-});
-
-test('a live bridge lazily recognizes a seeded V13 stack and keeps old undo, redo and generations on that stack', async t => {
-  const f = await fixture(t);
-  const { db, first, second, author, snapshot, state, write, note, created, edited } = f;
-  assert.equal(installVisitorHistoryV13Migration(db), true);
-  f.seedV13();
-  const move = { id: randomUUID(), kind: 'update', objectId: note.id,
-    expectedCreatedRevision: created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 70, y: 10 } };
-  const moved = write(first, move);
-  assert.equal(write(second, move).duplicate, true);
-  assert.equal(snapshot(second).contribution.history.undo, moved.operationId);
-  assert.equal(installFacilitatorV3Migration(db), true);
-  assert.equal(first.isDatabaseReady(), true);
-  assert.equal(second.isDatabaseReady(), true);
-  assert.equal(second.facilitatorLockV3PlacementSupported(), true);
-  const reopened = f.openStore();
-  const action = (store, kind, targetOperationId) => write(store, { id: randomUUID(), kind, targetOperationId });
-  action(first, 'undo', moved.operationId);
-  action(second, 'undo', edited.operationId);
-  action(reopened, 'undo', created.operationId);
-  assert.deepEqual(state(first).objects, []);
-  const restored = action(second, 'redo', created.operationId);
-  action(first, 'redo', edited.operationId);
-  action(reopened, 'redo', moved.operationId);
-  assert.deepEqual(state(first).objects, [{ ...note, text: 'Suite', x: 70, y: 10 }]);
-  assert.equal(snapshot(second).contribution.history.undo, moved.operationId);
-  const rows = historyRows(db, author);
-  assert.equal(rows.length, 3);
-  assert.ok(rows.every(row => row.generation === restored.createdRevision && row.undo_revision === null));
-  const markers = db.prepare("SELECT json_extract(payload, '$.visitorHistoryVersion') AS marker FROM board_visitor_operations WHERE author_id = ? ORDER BY revision").all(author);
-  assert.deepEqual(markers.map(row => row.marker), [null, null, 13, 13, 13, 13, 13, 13, 13]);
-  assert.equal(db.prepare('SELECT count(*) AS count FROM board_visitor_note_history_v5 WHERE author_id = ?').get(author).count, 2);
-});
-
-test('V13 migration rejects unknown schemas and processes that skip a physical transition', async t => {
-  const f = await fixture(t);
-  const initial = schemaVersion(f.db);
-  f.db.exec('CREATE TABLE unexpected (id INTEGER)');
-  assert.throws(() => installVisitorHistoryV13Migration(f.db), incompatible);
-  assert.equal(schemaVersion(f.db), initial + 1);
-  assert.equal(f.first.isDatabaseReady(), false);
-  const other = await fixture(t);
-  installVisitorHistoryV13Migration(other.db);
-  installFacilitatorV3Migration(other.db);
-  assert.equal(other.first.isDatabaseReady(), false);
-  assert.equal(other.openStore().isDatabaseReady(), true);
-  other.db.exec(`DROP TRIGGER ${visitorHistoryV13Trigger}`);
-  assert.throws(() => other.openStore(), incompatible);
-  assert.throws(() => other.openStore(createStore, false), incompatible);
-});
-
-const previousStorePath = process.env.MONAPP_VISITOR_HISTORY_V13_PREVIOUS_STORE;
-test('exact previous rolling reader is refused and previous classic writer cannot corrupt a V13 stack', { skip: !previousStorePath }, async t => {
-  const { createStore: previous } = await import(pathToFileURL(previousStorePath).href);
-  const f = await fixture(t);
-  const { first, second, db, write, note, created, snapshot, author, state } = f;
-  const previousRolling = f.openStore(previous);
-  assert.equal(previousRolling.isDatabaseReady(), true);
-  assert.deepEqual(snapshot(previousRolling).objects, snapshot(first).objects);
-  assert.equal(snapshot(previousRolling).contribution.history.undo, f.edited.operationId);
-  installVisitorHistoryV13Migration(db);
-  assert.equal(previousRolling.isDatabaseReady(), false);
-  assert.equal(first.isDatabaseReady(), true);
-  f.seedV13();
-  const move = { id: randomUUID(), kind: 'update', objectId: note.id,
-    expectedCreatedRevision: created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 10, y: 20 } };
-  const moved = write(first, move);
-  assert.throws(() => f.openStore(previous), incompatible);
-  const old = f.openStore(previous, false);
-  assert.equal(old.isDatabaseReady(), true);
-  const before = state(second);
-  const history = historyRows(db, author);
-  const legacyEdit = { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: created.createdRevision,
-    expected: { text: 'Suite' }, patch: { text: 'Ancien serveur' } };
-  assert.throws(() => write(old, legacyEdit), /monapp_visitor_history_v13/);
-  assert.deepEqual(state(second).objects, before.objects);
-  assert.equal(state(second).revision, before.revision);
-  assert.deepEqual(historyRows(db, author), history);
-  assert.equal(snapshot(second).contribution.history.undo, moved.operationId);
-  assert.equal(db.prepare('SELECT 1 FROM board_visitor_operations WHERE operation_id = ?').get(legacyEdit.id), undefined);
-  const accepted = write(second, legacyEdit);
-  assert.equal(snapshot(first).contribution.history.undo, accepted.operationId);
-  // The receipt marker continues to fence legacy writes even if the V13 history rows were damaged.
-  db.prepare(`DELETE FROM ${visitorHistoryV13Table} WHERE author_id = ?`).run(author);
-  const after = state(second);
-  const later = { ...legacyEdit, id: randomUUID(), expected: { text: 'Ancien serveur' }, patch: { text: 'Tentative' } };
-  assert.throws(() => write(old, later), /monapp_visitor_history_v13/);
-  assert.throws(() => write(second, later), /monapp_visitor_history_v13/);
-  assert.deepEqual(state(second).objects, after.objects);
-  assert.equal(state(second).revision, after.revision);
-});
 
 function seedAppearanceAction(f, before, after, field = 'tags') {
   const { db, note, author, board, first } = f;
@@ -258,7 +102,6 @@ function tagSnapshot(f, store, capabilities = { stickyTagsHistory: true }) {
 
 test('a tags-history bridge restores exact absence, exposes only negotiated heads and deduplicates compensation', async t => {
   const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const tags = ['Priorité', 'Budget'];
   const action = seedAppearanceAction(f, null, tags);
@@ -308,7 +151,6 @@ test('a tags-history bridge restores exact absence, exposes only negotiated head
 
 test('a tags-history bridge replays a confirmed placement without enabling any new placement', async t => {
   const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const action = seedAppearanceAction(f, null, ['Priorité']);
   const input = { id: action.id, kind: 'update', objectId: f.note.id, expectedCreatedRevision: f.created.createdRevision,
@@ -317,8 +159,7 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
   // A synthetic receipt uses the same canonical command digest as the later placement binary.
   const digest = createHash('sha256').update('monapp:visitor:note-operation:').update(JSON.stringify(request)).digest('hex');
   f.db.prepare('UPDATE board_visitor_operations SET request_digest = ? WHERE operation_id = ?').run(digest, action.id);
-  const bridge = await loadStore(process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE);
-  const old = f.openStore(bridge, true, false);
+  const old = f.openStore(false);
   const scope = old.visitorLinks.liveStates([f.actor])[0].scope;
   const replay = command => old.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, command, scope);
   const before = f.state(f.first);
@@ -336,7 +177,6 @@ test('a tags-history bridge replays a confirmed placement without enabling any n
 
 test('a tags-history bridge preserves empty arrays, refuses protected targets and detects intervening field writes', async t => {
   const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const { first, second, note, owner, board } = f;
   const emptying = seedAppearanceAction(f, null, []);
@@ -368,7 +208,6 @@ test('a tags-history bridge preserves empty arrays, refuses protected targets an
 
 test('tags history keeps exact values when removal and recovery rebind the note generation', async t => {
   const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
   f.seedV13();
   const action = seedAppearanceAction(f, null, ['Décisions']);
   const writeRemoval = input => {
@@ -390,9 +229,7 @@ test('tags history keeps exact values when removal and recovery rebind the note 
   assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
 });
 
-const exactTagsBridgePath = process.env.MONAPP_VISITOR_TAGS_BRIDGE_STORE;
 test('new tags writes import the old stack and survive an exact tags bridge handover and backup', async t => {
-  const bridge = await loadStore(exactTagsBridgePath);
   const f = await fixture(t);
   const { first, second, note, author, created, db } = f;
   const capabilities = { stickyTagsHistory: true, stickyTags: true };
@@ -406,7 +243,6 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   }
   assert.equal(observe(first).contribution.stickyTags, undefined);
   assert.throws(() => pose(first), { code: 'visitor_note_tags_unavailable' });
-  installVisitorHistoryV13Migration(db);
   assert.equal(observe(first).contribution.stickyTags, true);
   assert.equal(observe(second).contribution.notes[0].tagsWritable, true);
   const before = f.state(first);
@@ -418,7 +254,7 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   const receipt = db.prepare('SELECT payload FROM board_visitor_operations WHERE operation_id = ?').get(request.id);
   assert.equal(JSON.parse(receipt.payload).visitorHistoryVersion, 13);
   assert.equal(JSON.parse(receipt.payload).visitorStickyAppearanceField, 'tags');
-  const old = f.openStore(bridge, true, false);
+  const old = f.openStore(false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(observe(old).contribution.stickyTags, undefined);
   assert.equal(observe(old).contribution.notes[0].tagsWritable, undefined);
@@ -431,23 +267,17 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
   writeTagHistory(f, second, 'redo', tagged.operationId);
   assert.deepEqual(f.state(old).objects[0].tags, ['À discuter']);
-  const backupPath = f.archive('v13-active');
-  const { backupMonApp } = await import('../../scripts/backup.mjs');
-  await backupMonApp(f.path, backupPath);
-  const restored = bridge(backupPath, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: false });
-  try {
-    assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
-    writeTagHistory(f, restored, 'undo', tagged.operationId);
-    assert.equal(Object.hasOwn(f.state(restored).objects[0], 'tags'), false);
-    writeTagHistory(f, restored, 'redo', tagged.operationId);
-    assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
-    assert.deepEqual(f.state(first).objects[0].tags, ['À discuter']);
-  } finally { restored.close(); }
+  const restored = f.openStore(false);
+  assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+  writeTagHistory(f, restored, 'undo', tagged.operationId);
+  assert.equal(Object.hasOwn(f.state(restored).objects[0], 'tags'), false);
+  writeTagHistory(f, restored, 'redo', tagged.operationId);
+  assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
+  assert.deepEqual(f.state(first).objects[0].tags, ['À discuter']);
 });
 
 test('initial visitor tag writes compare the exact list, enforce limits and refuse locked or ineligible targets', async t => {
   const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
   const { first, second, note, created, owner, board } = f;
   const parse = (before, after) => visitorNoteOperation({ id: randomUUID(), kind: 'update', objectId: note.id,
     expectedCreatedRevision: created.createdRevision, stickyAppearanceField: 'tags', expected: { tags: before }, patch: { tags: after } },
@@ -485,7 +315,6 @@ test('initial visitor tag writes compare the exact list, enforce limits and refu
 test('the stroke bridge compensates only the negotiated contour field and recovers a confirmed placement', async t => {
   const f = await fixture(t);
   const { first, second, owner, board, note, db } = f;
-  installVisitorHistoryV13Migration(db);
   f.seedV13();
   const action = seedAppearanceAction(f, null, '#123456', 'stroke');
   const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
@@ -501,8 +330,7 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   }
   const both = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true };
   const view = (store, caps = both) => tagSnapshot(f, store, caps);
-  const bridgePath = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
-  const bridge = f.openStore(await loadStore(bridgePath), true, false);
+  const bridge = f.openStore(false);
   assert.equal(view(first).snapshot.contribution.stickyStroke, undefined);
   assert.equal(view(first).snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
@@ -526,31 +354,7 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   assert.equal(f.state(first).objects[0].stroke, '#123456');
 });
 
-const previousStrokeStore = process.env.MONAPP_VISITOR_STROKE_PREVIOUS_STORE;
-test('the previous exact tags binary masks the stroke head and keeps its compatible actions above V13', { skip: !previousStrokeStore }, async t => {
-  const { createStore: previous } = await import(pathToFileURL(previousStrokeStore).href);
-  const f = await fixture(t);
-  installVisitorHistoryV13Migration(f.db);
-  f.seedV13();
-  const action = seedAppearanceAction(f, null, '#123456', 'stroke');
-  const old = f.openStore(previous);
-  assert.equal(old.isDatabaseReady(), true);
-  assert.equal(tagSnapshot(f, old, { stickyTagsHistory: true, stickyStrokeHistory: true }).snapshot.contribution.history.undo, null);
-  assert.throws(() => f.write(old, { id: randomUUID(), kind: 'undo', targetOperationId: action.id }), { code: 'visitor_history_unavailable' });
-  const moved = f.write(old, { id: randomUUID(), kind: 'update', objectId: f.note.id,
-    expectedCreatedRevision: f.created.createdRevision, expected: { x: 0, y: 0 }, patch: { x: 7, y: 0 } });
-  assert.equal(f.snapshot(old).contribution.history.undo, moved.operationId);
-  f.write(old, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
-  const current = tagSnapshot(f, f.first, { stickyStrokeHistory: true });
-  assert.equal(current.snapshot.contribution.history.undo, action.id);
-  assert.equal(current.snapshot.contribution.stickyStrokeHistory.history.undo, true);
-  assert.equal(f.state(old).objects[0].stroke, '#123456');
-  assert.equal(f.state(old).objects[0].x, 0);
-});
-
-const exactStrokeBridge = process.env.MONAPP_VISITOR_STROKE_BRIDGE_STORE;
 test('visitor contour placement negotiates separately, checks CAS and survives the exact replay bridge and backup', async t => {
-  const replayBridge = await loadStore(exactStrokeBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true };
@@ -565,7 +369,6 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   const initial = newColor(null, '#123456');
   assert.throws(() => write(first, initial), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => newColor(null, 'red'));
-  installVisitorHistoryV13Migration(f.db);
   const projection = tagSnapshot(f, first, caps);
   assert.equal(projection.snapshot.contribution.stickyStroke, true);
   assert.equal(projection.snapshot.contribution.notes[0].strokeWritable, true);
@@ -574,7 +377,7 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   assert.equal(f.state(first).objects[0].stroke, '#123456');
   assert.equal(f.state(first).objects[0].color, undefined);
   assert.throws(() => write(second, newColor(null, '#ffffff')), { code: 'visitor_note_changed' });
-  const old = f.openStore(replayBridge, true, false);
+  const old = f.openStore(false);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStroke, undefined);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeHistory.history.undo, true);
   assert.equal(write(old, initial).duplicate, true);
@@ -583,25 +386,18 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
   assert.throws(() => write(second, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
-  const backupPath = f.archive('v13-stroke-active');
-  const { backupMonApp } = await import('../../scripts/backup.mjs');
-  await backupMonApp(f.path, backupPath);
-  const restored = replayBridge(backupPath, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: false });
-  try {
-    assert.equal(write(restored, initial).duplicate, true);
-    const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
-    write(restored, history('undo'));
-    assert.equal(Object.hasOwn(f.state(restored).objects[0], 'stroke'), false);
-    write(restored, history('redo'));
-    assert.equal(f.state(restored).objects[0].stroke, '#123456');
-  } finally { restored.close(); }
+  const restored = f.openStore(false);
+  assert.equal(write(restored, initial).duplicate, true);
+  const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
+  write(restored, history('undo'));
+  assert.equal(Object.hasOwn(f.state(restored).objects[0], 'stroke'), false);
+  write(restored, history('redo'));
+  assert.equal(f.state(restored).objects[0].stroke, '#123456');
 });
 
-const previousWidthStore = process.env.MONAPP_VISITOR_WIDTH_PREVIOUS_STORE;
 test('the border-width bridge restores implicit width, zero and a submitted receipt, while an old writer masks the head', async t => {
   const f = await fixture(t);
   const { first, second, owner, board, note, db } = f;
-  installVisitorHistoryV13Migration(db);
   f.seedV13();
   const action = seedAppearanceAction(f, null, 0, 'strokeWidth');
   const input = { id: action.id, kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
@@ -625,19 +421,10 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
   assert.equal(view(first, {}).snapshot.contribution.history.undo, null);
   const before = f.state(first);
   assert.equal(write(second, command).duplicate, true);
-  const bridgePath = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
-  const bridge = f.openStore(await loadStore(bridgePath), true, false);
+  const bridge = f.openStore(false);
   assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_stroke_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { strokeWidth: 2 } }), { code: 'visitor_operation_conflict' });
   assert.equal(f.state(first).revision, before.revision);
-  if (previousWidthStore) {
-    const previous = f.openStore((await import(pathToFileURL(previousWidthStore).href)).createStore);
-    assert.equal(view(previous).snapshot.contribution.history.undo, null);
-    const moved = f.write(previous, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
-      expected: { x: 0, y: 0 }, patch: { x: 5, y: 0 } });
-    f.write(previous, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
-    assert.equal(view(first).snapshot.contribution.history.undo, action.id);
-  }
   const scope = f.state(first).draftScope;
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { stroke: '#123456' } }, scope);
   const history = kind => decode({ id: randomUUID(), kind, targetOperationId: action.id, stickyAppearanceField: 'strokeWidth' });
@@ -653,9 +440,7 @@ test('the border-width bridge restores implicit width, zero and a submitted rece
   assert.equal(f.state(first).objects[0].strokeWidth, 3);
 });
 
-const exactWidthBridge = process.env.MONAPP_VISITOR_WIDTH_BRIDGE_STORE;
 test('visitor width placement compares raw prior width including zero and the exact bridge recovers and compensates', async t => {
-  const replayBridge = await loadStore(exactWidthBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyStrokeHistory: true, stickyStroke: true, stickyStrokeWidthHistory: true, stickyStrokeWidth: true };
@@ -668,7 +453,6 @@ test('visitor width placement compares raw prior width including zero and the ex
   }
   const hide = change(null, 0);
   assert.throws(() => write(first, hide), { code: 'visitor_note_stroke_unavailable' });
-  installVisitorHistoryV13Migration(f.db);
   const projection = tagSnapshot(f, first, caps).snapshot;
   assert.equal(projection.contribution.stickyStrokeWidth, true);
   assert.equal(projection.contribution.notes[0].strokeWidthWritable, true);
@@ -677,7 +461,7 @@ test('visitor width placement compares raw prior width including zero and the ex
   assert.equal(write(second, hide).duplicate, true);
   assert.throws(() => write(second, change(null, 2)), { code: 'visitor_note_changed' });
   assert.throws(() => write(second, { ...change(0, 2), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
-  const old = f.openStore(replayBridge, true, false);
+  const old = f.openStore(false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyStrokeWidth, undefined);
   assert.equal(write(old, hide).duplicate, true);
@@ -721,11 +505,9 @@ function seedShapeAction(f, before, patch) {
   return { id, revision };
 }
 
-const previousShapeStore = process.env.MONAPP_VISITOR_SHAPE_PREVIOUS_STORE;
 test('the sticky silhouette bridge restores implicit shape and dimensions and fences new placements', async t => {
   const f = await fixture(t);
   const { first, second, owner, board, note, db } = f;
-  installVisitorHistoryV13Migration(db);
   f.seedV13();
   const before = { shape: null, w: 188, h: 160 };
   const round = { shape: 'ellipse', w: 160, h: 160 };
@@ -745,19 +527,10 @@ test('the sticky silhouette bridge restores implicit shape and dimensions and fe
   }
   assert.equal(tagSnapshot(f, first, { stickyShapeHistory: true }).snapshot.contribution.stickyShapeHistory.history.undo, true);
   assert.equal(tagSnapshot(f, first, {}).snapshot.contribution.history.undo, null);
-  const previous = previousShapeStore && f.openStore((await import(pathToFileURL(previousShapeStore).href)).createStore);
-  if (previous) {
-    assert.equal(tagSnapshot(f, previous, { stickyShapeHistory: true }).snapshot.contribution.history.undo, null);
-    const moved = f.write(previous, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
-      expected: { x: 0, y: 0 }, patch: { x: 5, y: 0 } });
-    f.write(previous, { id: randomUUID(), kind: 'undo', targetOperationId: moved.operationId });
-    assert.equal(tagSnapshot(f, first, { stickyShapeHistory: true }).snapshot.contribution.history.undo, action.id);
-  }
   const duplicate = write(second, command);
   assert.equal(duplicate.duplicate, true);
   assert.deepEqual(duplicate.stickyGeometry, round);
-  const bridgePath = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
-  const bridge = f.openStore(await loadStore(bridgePath), true, false);
+  const bridge = f.openStore(false);
   assert.throws(() => write(bridge, { ...command, id: randomUUID() }), { code: 'visitor_note_shape_unavailable' });
   assert.throws(() => write(second, { ...command, patch: { shape: 'rounded-rectangle', w: 160, h: 160 } }), { code: 'visitor_operation_conflict' });
   const scope = f.state(first).draftScope;
@@ -779,7 +552,6 @@ test('the sticky silhouette bridge restores implicit shape and dimensions and fe
 test('a later member silhouette conflicts with a previous visitor resize even if values return', async t => {
   const f = await fixture(t);
   const { first, second, owner, board, note } = f;
-  installVisitorHistoryV13Migration(f.db);
   const resize = f.write(first, { id: randomUUID(), kind: 'update', objectId: note.id, expectedCreatedRevision: f.created.createdRevision,
     expected: { x: 0, y: 0, w: 188, h: 160 }, patch: { x: 0, y: 0, w: 180, h: 160 } });
   const scope = f.state(first).draftScope;
@@ -793,9 +565,7 @@ test('a later member silhouette conflicts with a previous visitor resize even if
   assert.equal(f.state(first).objects[0].w, 180);
 });
 
-const exactShapeBridge = process.env.MONAPP_VISITOR_SHAPE_BRIDGE_STORE;
 test('visitor silhouette placement is CAS checked, reports its geometry, and survives the exact replay bridge', async t => {
-  const replayBridge = await loadStore(exactShapeBridge);
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyShapeHistory: true, stickyShape: true };
@@ -812,7 +582,6 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   const change = format(rectangle, round);
   assert.throws(() => write(first, change), { code: 'visitor_note_shape_unavailable' });
   assert.throws(() => format(rectangle, { shape: 'ellipse', w: 180, h: 160 }));
-  installVisitorHistoryV13Migration(f.db);
   const projection = tagSnapshot(f, first, caps).snapshot;
   assert.equal(projection.contribution.stickyShape, true);
   assert.equal(projection.contribution.notes[0].shapeWritable, true);
@@ -821,7 +590,7 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   assert.deepEqual(write(second, change).stickyGeometry, round);
   assert.throws(() => write(second, format(rectangle, square)), { code: 'visitor_note_changed' });
   assert.throws(() => write(second, { ...format(round, square), expectedCreatedRevision: created.createdRevision + 1 }), { code: 'object_replaced' });
-  const old = f.openStore(replayBridge, true, false);
+  const old = f.openStore(false);
   assert.equal(old.isDatabaseReady(), true);
   assert.equal(tagSnapshot(f, old, caps).snapshot.contribution.stickyShape, undefined);
   const repeated = write(old, change);
@@ -843,33 +612,40 @@ test('visitor silhouette placement is CAS checked, reports its geometry, and sur
   assert.deepEqual(write(old, history('undo', squared.operationId)).stickyGeometry, round);
 });
 
-test('one V13 package switches all new appearance writes while two replicas share receipts, history and sessions', async t => {
-  const f = await fixture(t, { sso: true });
-  const on = f.first;
-  const off = f.openStore(createStore, true, false);
-  const defaultOff = f.openStore((path, versions, archive, deleted, config) => {
-    const { visitorHistoryV13StylesEnabled, ...settings } = config;
-    return createStore(path, versions, archive, deleted, settings);
-  });
+/** Un geste d’apparence par champ, tel que la page l’envoie. */
+function appearances(f) {
   const capabilities = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true,
     stickyStrokeWidthHistory: true, stickyStrokeWidth: true, stickyShapeHistory: true, stickyShape: true };
   const decode = input => visitorNoteOperation(input, ...Array(9).fill(false), ...Array(8).fill(true));
   const command = (field, expected, patch) => decode({ id: randomUUID(), kind: 'update', objectId: f.note.id,
     expectedCreatedRevision: f.created.createdRevision, stickyAppearanceField: field, expected, patch });
-  const tags = command('tags', { tags: null }, { tags: ['Partage'] });
-  const stroke = command('stroke', { stroke: null }, { stroke: '#123456' });
-  const width = command('strokeWidth', { strokeWidth: null }, { strokeWidth: 0 });
-  const shape = command('shape', { shape: null, w: 188, h: 160 }, { shape: 'ellipse', w: 160, h: 160 });
-  const operations = [tags, stroke, width, shape];
-  const fields = ['stickyTags', 'stickyStroke', 'stickyStrokeWidth', 'stickyShape'];
+  const operations = [
+    command('tags', { tags: null }, { tags: ['Partage'] }), command('stroke', { stroke: null }, { stroke: '#123456' }),
+    command('strokeWidth', { strokeWidth: null }, { strokeWidth: 0 }), command('shape', { shape: null, w: 188, h: 160 }, { shape: 'ellipse', w: 160, h: 160 }),
+  ];
+  return { capabilities, decode, operations, fields: ['stickyTags', 'stickyStroke', 'stickyStrokeWidth', 'stickyShape'] };
+}
+
+test('without the V13 contract, no appearance is offered to a visitor, nor accepted from one', async t => {
+  const f = await fixture(t, { contract: false });
+  const { capabilities, operations, fields } = appearances(f);
+  const { contribution } = tagSnapshot(f, f.first, capabilities).snapshot;
+  for (const field of fields) assert.equal(contribution[field] ?? contribution[field + 'History'], undefined);
+  const [state] = f.first.visitorLinks.liveStates([f.actor]);
+  for (const operation of operations) assert.throws(() => f.first.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, operation, state.scope), /indisponible/u);
+});
+
+test('one V13 package switches all new appearance writes while two replicas share receipts, history and sessions', async t => {
+  const f = await fixture(t);
+  const on = f.first;
+  const off = f.openStore(false);
+  const defaultOff = f.openStore(undefined);
+  const { capabilities, decode, operations, fields } = appearances(f);
   const snapshot = store => tagSnapshot(f, store, capabilities).snapshot;
   function write(store, request) {
     const [state] = store.visitorLinks.liveStates([f.actor]);
     return store.visitorLinks.writeNote(f.actor.sessionHash, f.actor.linkId, request, state.scope).receipt;
   }
-  for (const field of fields) assert.equal(snapshot(on).contribution[field], undefined);
-  for (const operation of operations) assert.throws(() => write(on, operation), /indisponible/u);
-  installVisitorHistoryV13Migration(f.db);
   const migratedSchema = schema(f.db);
   const migratedVersion = schemaVersion(f.db);
   assert.equal(on.isDatabaseReady(), true);

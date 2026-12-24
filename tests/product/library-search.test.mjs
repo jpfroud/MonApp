@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { createLibrarySearch, librarySearchSchema } from '../../server/library-search.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -242,7 +242,7 @@ test('an existing database backfills visible rows and SQLite backup keeps the de
   assert.equal(result.length, 3);
   assert.equal(new Set(result.map(hit => hit.boardId)).size, 3);
   assert.ok(result.every(hit => hit.sourceId === 'old-note'));
-  await backupMonApp(database.path, backup.path);
+  await copyBase(database.path, backup.path);
   await f.stop();
   await f.restart(backup.path);
   assert.deepEqual((await f.search(owner, 'ecureuil')).data.results, result);

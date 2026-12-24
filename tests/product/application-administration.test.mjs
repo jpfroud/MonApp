@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { copyBase } from '../support/copies.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { applicationAdministrationContract, inspectApplicationAdministrationObjects } from '../../server/application-administration-schema.mjs';
 import { reassignmentDelay } from '../../server/application-administration.mjs';
 import { createApplicationRules } from '../../server/application-rules.mjs';
@@ -12,11 +12,9 @@ import { issuePassword, manageAdministrators, recoverOwnership } from '../../ser
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationVisitorPolicyInput } from '../../server/organization-visitor-policy.mjs';
 import { createStore } from '../../server/store.mjs';
-import { missingRelease, publishedReleases, releaseModule, startRelease } from './previous-release.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
-const consent = { legacyDrained: true, rollbackReady: true, application: true };
-const incompatible = { code: 'rolling_schema_incompatible' };
+const incompatible = { code: 'schema_incompatible' };
 const hour = 3_600_000;
 const start = { visitorMode: 'contribute', visitorMaxHours: 8760, visitorsUnderSso: true, spaceCreation: 'everyone' };
 const visitors = { visitorLinksEnabled: true, visitorContributionEnabled: true };
@@ -26,7 +24,7 @@ async function installation(t, { contract = true, visitorOptions = visitors } = 
   const f = { path: database.path };
   t.after(async () => { await f.app?.close(); f.store?.close(); f.db?.close(); await database.close(); });
   createStore(database.path).close();
-  if (contract) assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, consent), { migrated: true });
+  if (contract) assert.equal(installAdministration(database.path, { application: true }), true);
   f.app = await startServer(database.path);
   // Un second processus porte les options des visiteurs, qui demandent HTTPS : il relit le réglage dans la base.
   f.store = createStore(database.path, {}, {}, undefined, visitorOptions);
@@ -300,31 +298,6 @@ test('no new file tests the directory suspension alone', async () => {
   assert.deepEqual(found.sort(), reviewed);
 });
 
-for (const commit of publishedReleases) test(`a return to ${commit} opens nothing wider, then nothing is lost`, { skip: missingRelease(commit), timeout: 60_000 }, async t => {
-  const f = await installation(t);
-  f.designate();
-  const { admin, owner, member } = f.people;
-  const { board } = await f.ok(member, '/api/boards', 'POST', { name: 'Tableau' });
-  await f.settings({ visitorMode: 'closed' });
-  await f.ok(admin, `/api/application/accounts/${owner.id}/suspension`, 'PUT', { suspended: true });
-  const { password } = await issuePassword(f.path, f.email(owner));
-  const login = () => request(f.app.url, '/api/auth/login', { method: 'POST', body: { email: f.email(owner), password } });
-  await f.app.close();
-  f.store.close();
-  f.app = await startRelease(commit, f.path);
-  const { createStore: previousStore } = await releaseModule(commit, 'store.mjs');
-  assert.throws(() => previousStore(f.path, {}, {}, undefined, { rolling: true }), incompatible, 'refus propre en mode roulant');
-  f.store = previousStore(f.path, {}, {}, undefined, visitors);
-  assert.ok((await login()).status >= 400, 'le compte suspendu n’entre pas');
-  assert.throws(() => f.link(board, member), /monapp_visitor_ceiling/u, 'le plafond tient');
-  assert.equal((await f.call(member, '/api/boards')).status, 200);
-  assert.equal((await f.call(admin, '/api/application/settings')).status, 404);
-  await f.app.close();
-  f.app = await startServer(f.path);
-  assert.equal((await f.ok(admin, '/api/application/settings')).installation.settings.visitorMode, 'closed');
-  assert.equal((await login()).status, 401);
-});
-
 test('an account suspended across a restart comes back able to edit, from the page and from the command', async t => {
   const f = await installation(t);
   f.designate();
@@ -352,10 +325,10 @@ test('an account suspended across a restart comes back able to edit, from the pa
 test('a start installs nothing, and refuses a partial contract', async t => {
   const f = await installation(t);
   assert.equal(inspectApplicationAdministrationObjects(f.db), applicationAdministrationContract);
-  createStore(f.path, {}, {}, undefined, { rolling: true }).close();
-  assert.deepEqual(await migrateWorkspaceAdministration(f.path, `${f.path}.encore`, consent), { migrated: false });
+  createStore(f.path).close();
+  assert.equal(installAdministration(f.path, { application: true }), false);
   f.db.exec('DROP TRIGGER application_suspended_account_session');
-  for (const options of [undefined, { rolling: true }]) assert.throws(() => createStore(f.path, {}, {}, undefined, options), { ...incompatible, message: /manage-accounts\.mjs administrator --repair/u });
+  assert.throws(() => createStore(f.path), { ...incompatible, message: /manage-accounts\.mjs administrator --repair/u });
   manageAdministrators(f.path, { repair: true });
   createStore(f.path).close();
   // Suspendu pendant que le déclencheur manquait : la réparation ferme son tableau intégré et le journal la note, une seule fois.
@@ -380,18 +353,17 @@ test('the command installs it only when asked, and a backup restores roles, sett
   const database = await temporaryDatabase();
   t.after(() => database.close());
   createStore(database.path).close();
-  const { application: _application, ...usual } = consent;
-  assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.un`, usual), { migrated: true });
+  assert.equal(installAdministration(database.path), true);
   const contract = path => { const db = new DatabaseSync(path); try { return inspectApplicationAdministrationObjects(db); } finally { db.close(); } };
   assert.equal(contract(database.path), 'absent');
-  assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.deux`, consent), { migrated: true });
+  assert.equal(installAdministration(database.path, { application: true }), true);
   assert.equal(contract(database.path), applicationAdministrationContract);
 
   const f = await installation(t);
   f.designate();
   await f.settings({ visitorMode: 'read' });
   await f.ok(f.people.admin, `/api/application/accounts/${f.people.owner.id}/suspension`, 'PUT', { suspended: true });
-  await backupMonApp(f.path, `${f.path}.copie`);
+  await copyBase(f.path, `${f.path}.copie`);
   const restored = await startServer(`${f.path}.copie`);
   t.after(() => restored.close());
   const get = path => request(restored.url, path, { cookie: f.people.admin.cookie, headers: { 'X-MonApp-Account': f.people.admin.id } });

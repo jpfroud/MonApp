@@ -1,6 +1,6 @@
 /**
  * À charger par NODE_OPTIONS=--import : les essais, le serveur, ses fils et ses processus enfants reçoivent
- * la base PostgreSQL d’essai là où ils demandent node:sqlite. Sert aux essais seulement (lot 44, tranche 2).
+ * la base PostgreSQL d’essai là où ils demandent node:sqlite, et le serveur accepte un chemin de fichier à la place d’une adresse. Sert aux essais seulement (lot 44, tranche 2).
  */
 import processes from 'node:child_process';
 import { registerHooks, syncBuiltinESMExports } from 'node:module';
@@ -10,9 +10,19 @@ import threads from 'node:worker_threads';
 // Le dossier voyage dans l’adresse du module : certains fils du serveur démarrent sans aucune variable d’environnement.
 const { search } = new URL(import.meta.url);
 if (!search) throw new Error('Adresse attendue : register.mjs?dossier-du-postgresql-d-essai');
-const bridge = new URL(`./sqlite.mjs${search}`, import.meta.url).href;
+const own = name => new URL(`./${name}.mjs${search}`, import.meta.url).href;
+const product = name => new URL(`../../server/${name}.mjs`, import.meta.url).href;
+/** Module demandé, depuis tel module du produit seulement. */
+const replaced = new Map([
+  [`./postgres/connection.mjs ${product('database')}`, own('served-path')],
+  [`./postgres/location.mjs ${product('database')}`, own('served-path')],
+  [`./board-desks.mjs ${product('index')}`, own('served-desks')],
+]);
 registerHooks({
-  resolve: (specifier, context, next) => specifier === 'node:sqlite' ? { url: bridge, shortCircuit: true } : next(specifier, context),
+  resolve(specifier, context, next) {
+    const url = specifier === 'node:sqlite' ? own('sqlite') : replaced.get(`${specifier} ${context.parentURL}`);
+    return url ? { url, shortCircuit: true } : next(specifier, context);
+  },
 });
 // Un fil créé avec « env: {} » et « execArgv: [] » ne lirait pas NODE_OPTIONS : il reçoit ce module par son adresse.
 threads.Worker = class extends threads.Worker {

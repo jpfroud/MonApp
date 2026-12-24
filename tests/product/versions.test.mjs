@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 test('a named version survives edits and restores independent private copies', { timeout: 15_000 }, async (t) => {
@@ -191,7 +191,7 @@ for (const [title, migrates] of [
   assert.deepEqual(listed.data.versions, []);
   const saved = await send(`${path}/versions`, 'POST', { name: 'Point de reprise' });
   assert.equal(saved.status, 201);
-  assert.equal(await backupMonApp(source.path, backup.path), backup.path);
+  await copyBase(source.path, backup.path);
 
   assert.equal((await send(path, 'DELETE')).status, 200);
   assert.equal((await send(path)).status, 404);

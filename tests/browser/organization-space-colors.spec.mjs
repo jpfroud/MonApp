@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { manageOrganization } from './home-support.mjs';
 import { openAtStartView, openBoardSettings, registerByApi, writeAs } from './support.mjs';
@@ -26,7 +26,7 @@ async function look(page, name, part = 'html') {
 async function workspace(browser) {
   const database = await temporaryDatabase();
   createStore(database.path).close();
-  await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  installAdministration(database.path);
   const app = await startServer(database.path);
   const contexts = [];
   const visit = async name => {

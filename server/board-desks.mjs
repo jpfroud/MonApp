@@ -18,7 +18,6 @@
  */
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
-import { isPostgres } from './database.mjs';
 import { deskWork, hearNews, lostWith, receivedError, receivedValue } from './desk-work.mjs';
 
 /** Un poste rend toujours une réponse avant ce délai, plus long que celui de sa liaison ; au-delà, son fil est perdu. */
@@ -40,9 +39,8 @@ export function deskCount(env) {
   if (!/^[0-8]$/u.test(asked)) throw new Error(`MONAPP_BOARD_DESKS attend un nombre de 0 à ${mostDesks}.`);
   return Number(asked);
 }
-/** Ce qu’un poste reçoit pour ouvrir le même stockage ; undefined s’il ne peut pas : un fichier SQLite, ou un essai qui prête ses propres fonctions. */
-export function deskOptions(dbPath, options) {
-  if (!isPostgres(dbPath)) return undefined;
+/** Ce qu’un poste reçoit pour ouvrir le même stockage ; undefined s’il ne peut pas : un essai qui prête ses propres fonctions. */
+export function deskOptions(options) {
   try { return structuredClone(options.map(item => item ?? {})); } catch { return undefined; }
 }
 

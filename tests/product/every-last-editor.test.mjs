@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { createStore } from '../../server/store.mjs';
 import { manageAdministrators } from '../../server/manage-accounts.mjs';
 import { accepted, visitorWorkshop } from '../support/visitor-guests.mjs';
@@ -24,7 +24,7 @@ async function fixture(t, { administered = false } = {}) {
   const database = await temporaryDatabase();
   if (administered) {
     createStore(database.path).close();
-    await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true, application: true });
+    installAdministration(database.path, { application: true });
   }
   const sockets = [];
   let app = await startServer(database.path, { secureCookies: false, staticDir: null });

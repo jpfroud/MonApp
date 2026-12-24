@@ -6,7 +6,7 @@ import { request as streamRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { account, connectBoard, request, temporaryDatabase } from './support.mjs';
 
@@ -49,9 +49,9 @@ async function fixture(t, roles) {
     async restoreFromBackup() {
       const archivePath = join(dirname(database.path), 'attachments-backup.sqlite');
       const restoredPath = join(dirname(database.path), 'attachments-restored.sqlite');
-      await backupMonApp(database.path, archivePath);
+      await copyBase(database.path, archivePath);
       await app.close();
-      await backupMonApp(archivePath, restoredPath);
+      await copyBase(archivePath, restoredPath);
       app = await launch(restoredPath);
     },
   };

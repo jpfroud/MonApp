@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
 import { createVisitorLinkKey } from '../../server/visitor-link-key.mjs';
-import { backupMonApp } from '../../scripts/backup.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const oneHour = 3_600_000;
@@ -48,10 +49,15 @@ test('the owner alone gets the address of the current link back, after a restart
 test('neither the database nor its backup holds the address or its key', async t => {
   const f = await fixture(t);
   const { link, token } = f.store.links.create(f.board.id, f.owner.id, oneHour);
-  await backupMonApp(f.path, `${f.path}.copie`);
+  await copyBase(f.path, `${f.path}.copie`);
   const key = readFileSync(f.keyPath);
-  const copy = readFileSync(`${f.path}.copie`);
-  for (const secret of [token, key, key.toString('hex'), key.toString('base64url')]) assert.equal(copy.includes(secret), false);
+  // Toutes les lignes de toutes les tables, les valeurs binaires en trois écritures.
+  using copied = new DatabaseSync(`${f.path}.copie`, { readOnly: true });
+  const tables = copied.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%\\_fts%' ESCAPE '\\' AND name NOT LIKE 'sqlite_%'").all();
+  const rows = tables.flatMap(({ name }) => copied.prepare(`SELECT * FROM "${name}"`).all()).flatMap(row => Object.values(row));
+  const copy = rows.map(value => value instanceof Uint8Array ? ['hex', 'base64url', 'latin1'].map(form => Buffer.from(value).toString(form)).join(' ') : String(value)).join('\n');
+  assert.ok(copy.includes(link.id) && copy.includes(f.board.id), 'la recherche lit bien les lignes');
+  for (const secret of [token, key.toString('latin1'), key.toString('hex'), key.toString('base64url')]) assert.equal(copy.includes(secret), false);
   assert.equal(existsSync(`${f.path}.copie.visitor-link-key`), false);
   const restored = f.open(`${f.path}.copie`);
   assert.equal(restored.links.recall(f.board.id, f.owner.id, link.id), null);

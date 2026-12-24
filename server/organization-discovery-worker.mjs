@@ -1,5 +1,5 @@
 import { parentPort, Worker, workerData } from 'node:worker_threads';
-import { databaseAddress, openDatabase } from './database.mjs';
+import { openDatabase } from './database.mjs';
 import { createOrganizationDiscovery } from './organization-discovery.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
@@ -33,9 +33,8 @@ if (parentPort && workerData?.operation === scanWorker) runScan(workerData);
 
 export function createOrganizationDiscoveryExecutor(databasePath) {
   if (typeof databasePath !== 'string' || !databasePath || databasePath === ':memory:') {
-    throw new TypeError('L’analyse parallèle exige une base SQLite persistante.');
+    throw new TypeError('L’analyse parallèle exige une base persistante.');
   }
-  const absolutePath = databaseAddress(databasePath);
   const workers = new Set();
   let closing;
   async function scanSnapshot(boardId, organizationId, signal) {
@@ -47,7 +46,7 @@ export function createOrganizationDiscoveryExecutor(databasePath) {
     let worker;
     try {
       worker = new Worker(new URL(import.meta.url), {
-        workerData: { operation: scanWorker, databasePath: absolutePath, boardId, organizationId },
+        workerData: { operation: scanWorker, databasePath, boardId, organizationId },
       });
     } catch {
       throw unavailable();

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import * as client from 'openid-client';
@@ -103,83 +103,9 @@ function flowCookie(token, age) {
   return `${flowCookieName}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 }
 
-// Private IPC only, after HTTP drain. The supervisor must deliver to a single
-// successor or return the same envelope to the source if cutover is aborted.
-function rollingTransfer(config, pending) {
-  const maxEncodedSize = 4 * 1024 * 1024;
-  const gcmTagBytes = 16;
-  const incompatible = () => new Error('Invalid or incompatible OIDC handoff');
-  let canImport = true;
-  let rollback;
-  function key() {
-    const context = JSON.stringify(['monapp.oidc.handoff.v1', config.issuer, config.clientId,
-      new URL(oidcCallbackPath, config.publicOrigin).href, config.autoLogin]);
-    return hkdfSync('sha256', config.secret, '', digest(context), 32);
-  }
-  function handoverProof(source, target) {
-    return config ? createHmac('sha256', key()).update(JSON.stringify(['handover', source, target])).digest('hex') : null;
-  }
-  function exportPending() {
-    const packet = { version: 1, sealed: null };
-    if (config) {
-      const time = config.now();
-      const rows = [];
-      for (const [hash, entry] of pending) {
-        if (entry.claimed || entry.expiresAt <= time) continue;
-        const { mode, state, nonce, verifier, session, subject, startedAt, expiresAt,
-          identity, accountId, associationId, attempts, proof } = entry;
-        rows.push([hash, { mode, state, nonce, verifier, subject, startedAt, expiresAt,
-          identity, accountId, associationId, attempts, proof,
-          session: session && { hash: session.hash, user: { id: session.user.id } } }]);
-      }
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key(), iv, { authTagLength: gcmTagBytes });
-      const ciphertext = cipher.update(JSON.stringify(rows), 'utf8');
-      packet.sealed = Buffer.concat([iv, ciphertext, cipher.final(), cipher.getAuthTag()]).toString('base64url');
-      if (packet.sealed.length > maxEncodedSize) throw incompatible();
-      pending.clear();
-    }
-    canImport = false;
-    rollback = digest(JSON.stringify(packet));
-    return packet;
-  }
-  function importPending(packet) {
-    try {
-      const { version, sealed } = packet;
-      if (version !== 1 || Object.keys(packet).length !== 2 || pending.size
-        || (config ? typeof sealed !== 'string' || sealed.length > maxEncodedSize : sealed !== null)
-        || (!canImport && rollback !== digest(JSON.stringify({ version, sealed })))) throw incompatible();
-      if (config) {
-        const bytes = Buffer.from(sealed, 'base64url');
-        if (bytes.length <= 12 + gcmTagBytes || bytes.toString('base64url') !== sealed) throw incompatible();
-        const decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12), { authTagLength: gcmTagBytes });
-        decipher.setAuthTag(bytes.subarray(-gcmTagBytes));
-        const rows = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(12, -gcmTagBytes)), decipher.final()]).toString());
-        const time = config.now();
-        if (!Array.isArray(rows) || rows.length > maxPending || new Map(rows).size !== rows.length) throw incompatible();
-        for (const [hash, entry] of rows) {
-          if (!/^[a-f0-9]{64}$/.test(hash) || !Number.isSafeInteger(entry.expiresAt)
-            || entry.expiresAt > time + flowLifetime || entry.claimed) throw incompatible();
-        }
-        for (const [hash, entry] of rows) if (entry.expiresAt > time) pending.set(hash, entry);
-      }
-      closeImport();
-    } catch {
-      // Do not surface decryption or JSON parser errors to the supervisor.
-      throw incompatible();
-    }
-  }
-  function closeImport() {
-    canImport = false;
-    rollback = undefined;
-  }
-  return { exportPending, importPending, closeImport, handoverProof };
-}
-
 export function createOidc(config, auth, store) {
   const pending = new Map();
-  const { closeImport, ...transfer } = rollingTransfer(config, pending);
-  if (!config) return { enabled: false, ...transfer, cleanup() {}, cancel() {}, endSessions() {} };
+  if (!config) return { enabled: false, cleanup() {}, cancel() {}, endSessions() {} };
   const profileFingerprint = organizationSsoProfileFingerprint({
     publicOrigin: config.publicOrigin.origin, issuer: config.issuer, clientId: config.clientId,
   });
@@ -262,7 +188,7 @@ export function createOidc(config, auth, store) {
   }
 
   const service = {
-    enabled: true, cleanup, ...transfer,
+    enabled: true, cleanup,
     verificationOwner({ userId, sessionHash, expiresAt }) {
       const required = { status: 'verification-required', freshUntil: null };
       const proof = store.sessionOidcProof(userId, sessionHash);
@@ -326,7 +252,6 @@ export function createOidc(config, auth, store) {
         ...(session || challenge ? { prompt: 'login', max_age: '0' } : {}),
       });
       const expiresAt = challenge?.entry.expiresAt ?? time + flowLifetime;
-      closeImport();
       pending.set(digest(handle), { mode, state, nonce, verifier, session, subject, startedAt: time, expiresAt, claimed: false,
         ...(challenge && { identity: challenge.entry.identity, accountId: challenge.accountId }) });
       response.appendHeader('Set-Cookie', flowCookie(handle, Math.ceil((expiresAt - time) / 1000)));

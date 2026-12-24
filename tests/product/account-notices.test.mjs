@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -12,7 +12,7 @@ async function fixture(t, { installed = true } = {}) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  if (installed) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  if (installed) installAdministration(database.path);
   app = await startServer(database.path, { generalAccessAccounts: true });
   const people = Object.fromEntries(await Promise.all(['owner', 'lea', 'max'].map(async name => [name, await account(app.url, name)])));
   const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });

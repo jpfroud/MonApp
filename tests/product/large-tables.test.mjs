@@ -7,7 +7,6 @@ import { validateTableFieldCells } from '../../server/table-field-data.mjs';
 import { setTableCapacity } from '../../src/table-capacity.ts';
 import { insertTableLine, tableAxisFull } from '../../src/table-structure.ts';
 import { cellKey, emptyTableStyle, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
-import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const grid = (rows, columns, text = '') => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => text || `${row}.${column}`));
@@ -111,56 +110,4 @@ test('le serveur écrit un grand tableau, refuse un grand texte ailleurs et une 
   const back = (await objects(id)).find(object => object.id === start.id);
   assert.deepEqual([back.text, back.x], [changed, 40]);
   page.close(); earlier.close();
-});
-
-for (const release of publishedReleases) test(`un grand tableau traverse un retour à ${release} sans être abîmé`, { skip: missingRelease(release), timeout: 60_000 }, async t => {
-  const { state, call, live, board, objects } = await session(t);
-  const points = writeTableStyle({ ...emptyTableStyle, fills: new Map([[cellKey(99, 25), '#ff0000']]), sizes: { columns: [], rows: Array.from({ length: 100 }, () => 30) },
-    dynamic: { name: 'Grand', columns: [] } });
-  const tables = [table(grid(100, 26), { points }), table(grid(25, 1, 'a')), table(grid(2, 11, 'b')), table(grid(20, 5, 'z'.repeat(100)))];
-  const id = await board(tables);
-  assert.equal((await call(`/api/boards/${id}/versions`, 'POST', { name: 'Avant' })).status, 201);
-  await state.app.close();
-
-  state.app = await startRelease(release, state.database.path);
-  const same = async () => {
-    const kept = new Map((await objects(id)).map(object => [object.id, object]));
-    for (const { id, text, points } of tables) assert.deepEqual([kept.get(id)?.text, kept.get(id)?.points], [text, points]);
-  };
-  await same();
-  const page = await live(id);
-  assert.equal(page.snapshot.objects.length, 4);
-  for (const { id: objectId, text } of tables) {
-    const update = (patch, more) => page.operate({ kind: 'update', objectId, patch, ...more });
-    // Ce que cette version enverrait en écrivant dans le tableau, ou en changeant l’aspect d’une cellule.
-    assert.ok((await update({ text: serializeTableText([['Écrasé']]) }, { expectedText: text })).code);
-    assert.ok((await update({ text, points: [] }, { expectedText: text })).code);
-    assert.equal((await update({ y: 70 })).code, undefined);
-  }
-  await same();
-  const copy = await call(`/api/boards/${id}/duplicate`, 'POST', {});
-  assert.ok(copy.status < 300, JSON.stringify(copy.data));
-  assert.equal((await call(`/api/boards/${id}/preview`)).status, 200);
-  const { data: { versions } } = await call(`/api/boards/${id}/versions`);
-  const removed = await page.operate({ kind: 'delete', objectId: tables[0].id });
-  assert.equal(removed.code, undefined, removed.message);
-  // Supprimé là-bas, un grand tableau n’y revient que par une version du tableau ; la corbeille attend la version récente.
-  assert.ok((await page.operate({ kind: 'create', object: tables[0] })).code);
-  const { data: { revision } } = await call(`/api/boards/${id}`);
-  const recover = draftScope => call(`/api/boards/${id}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope });
-  assert.equal((await recover(page.snapshot.draftScope)).status, 400);
-  const version = versions.find(({ name }) => name === 'Avant');
-  const older = await call(`/api/boards/${id}/versions/${version.id}`, 'POST', {});
-  assert.equal(older.status, 201, JSON.stringify(older.data));
-  page.close();
-  await state.app.close();
-
-  state.app = await startServer(state.database.path);
-  const again = await live(id);
-  const recovered = await recover(again.snapshot.draftScope);
-  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
-  again.close();
-  const back = new Map((await objects(id)).map(object => [object.id, object]));
-  for (const { id, text, points } of tables) assert.deepEqual([back.get(id)?.text, back.get(id)?.points, back.get(id)?.y], [text, points, 70]);
-  for (const other of [copy, older]) assert.equal((await objects(other.data.board.id)).filter(object => isLargeTableText(object.text)).length, 4);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { looseBoardLimit } from '../../server/organizations.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
@@ -10,7 +10,7 @@ test('a board is born in a workspace without a room, for its author alone, and o
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  installAdministration(database.path);
   app = await startServer(database.path);
   const [owner, member, guest, outsider] = await Promise.all(['owner', 'member', 'guest', 'outsider'].map(name => account(app.url, name)));
   const call = (person, path, method = 'GET', body) => request(app.url, path, { cookie: person.cookie, method, body, headers: { 'X-MonApp-Account': person.id } });

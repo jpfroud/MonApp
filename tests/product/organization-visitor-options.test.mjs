@@ -6,36 +6,20 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration, installContracts } from '../support/contracts.mjs';
 import { organizationSsoPolicySchema } from '../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { inspectVisitorOptionsObjects, visitorOptionsContract } from '../../server/organization-visitor-options-schema.mjs';
-import { createStore, inspectVisitorOptionsMigration, installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../../server/store.mjs';
+import { createStore } from '../../server/store.mjs';
 import { visitorLinkIssue, visitorSessionHash } from '../../server/visitor-links.mjs';
 import { temporaryDatabase } from './support.mjs';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
 const oneHour = 3_600_000, day = 24 * oneHour;
 const time = Date.UTC(2026, 11, 23, 9);
 const issuer = 'https://identity.example.test/oidc';
 const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ issuer, publicOrigin: 'https://boards.example.test', clientId: 'fixture-board' }) };
-const consent = { legacyDrained: true, rollbackReady: true };
-const incompatible = { code: 'rolling_schema_incompatible' };
+const incompatible = { code: 'schema_incompatible' };
 const closedLink = { status: 404, code: 'visitor_link_unavailable' };
-const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 256 * 1024 * 1024 });
-const known = commit => { try { git('cat-file', '-e', `${commit}^{commit}`); return true; } catch { return false; } };
-const extracted = [];
-after(() => Promise.all(extracted.map(directory => rm(directory, { recursive: true, force: true }))));
-
-async function previousStore(commit) {
-  const directory = await mkdtemp(join(tmpdir(), `monapp-${commit}-`));
-  extracted.push(directory);
-  await writeFile(join(directory, 'release.tar'), git('archive', commit, 'server', 'package.json'));
-  execFileSync('tar', ['-xf', 'release.tar'], { cwd: directory });
-  await symlink(join(root, 'node_modules'), join(directory, 'node_modules'));
-  return (await import(pathToFileURL(join(directory, 'server/store.mjs')).href)).createStore;
-}
-
 /** Une organisation en connexion obligatoire : propriétaire, administrateur, membre qui possède un tableau classé « Ouvert ». */
 async function installation(t, { contract = true, guarded = true } = {}) {
   const database = await temporaryDatabase();
@@ -51,7 +35,7 @@ async function installation(t, { contract = true, guarded = true } = {}) {
   const witness = first.organizations.create(owner.id, 'Témoin');
   opened.delete(first);
   first.close();
-  if (contract) assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, consent), { migrated: true });
+  if (contract) assert.equal(installAdministration(database.path), true);
   const db = track(new DatabaseSync(database.path));
   const iso = new Date(time).toISOString();
   for (const person of [admin, member]) db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES (?, ?, 'member')").run(organization.id, person.id);
@@ -293,35 +277,29 @@ test('without the contract nothing opens, and the setting says it has to be inst
   assert.throws(() => f.issue(f.boards[0]), closedLink);
 });
 
-test('one command installs both contracts, on a new database or after the administration alone; a serving process follows', async t => {
+test('one command installs both contracts, on a new database or after the administration alone', async t => {
   for (const administration of [false, true]) await t.test(administration ? 'administration already there' : 'neither', async child => {
     const database = await temporaryDatabase();
     const stores = [];
     child.after(async () => { for (const store of stores) store.close(); await database.close(); });
-    const open = options => { const store = createStore(database.path, {}, {}, undefined, options); stores.push(store); return store; };
+    const open = () => { const store = createStore(database.path); stores.push(store); return store; };
     const classic = open();
     classic.close();
     stores.pop();
     if (administration) {
       const db = new DatabaseSync(database.path);
       try {
-        assert.throws(() => installVisitorOptionsMigration(db), incompatible, 'jamais sans l’administration');
-        assert.equal(installWorkspaceAdministrationMigration(db), true);
+        assert.equal(installContracts(db, 'workspace-administration'), true);
       } finally { db.close(); }
     }
-    const serving = open({ rolling: true });
-    assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, consent), { migrated: true });
-    assert.deepEqual(await migrateWorkspaceAdministration(database.path, `${database.path}.encore`, consent), { migrated: false });
-    assert.equal(serving.isDatabaseReady(), true);
-    assert.equal(open({ rolling: true }).isDatabaseReady(), true);
+    assert.equal(installAdministration(database.path), true);
+    assert.equal(installAdministration(database.path), false);
     assert.equal(open().isDatabaseReady(), true);
     const db = new DatabaseSync(database.path);
     try {
       assert.equal(inspectVisitorOptionsObjects(db), visitorOptionsContract);
-      assert.equal(inspectVisitorOptionsMigration(db).hasVisitorOptions, true);
       db.exec('ALTER TABLE organization_visitor_options ADD COLUMN note TEXT');
       assert.throws(() => open(), incompatible);
-      assert.throws(() => open({ rolling: true }), incompatible);
     } finally { db.close(); }
   });
 });
@@ -362,34 +340,3 @@ test('an organization that allows reading only refuses to widen a link', async t
   assert.throws(() => f.store.visitorLinks.changeRole(board.id, f.member.id, issued.link.id, { role: 'contribute' }, f.verified(f.member)), { status: 404 });
   assert.equal(guest.read().role, undefined);
 });
-
-for (const commit of ['21e63d8', 'e45dd7c']) {
-  test(`${commit} closes a link given under mandatory sign-in, and never opens it wider`, { skip: known(commit) ? false : `Historique Git sans ${commit}` }, async t => {
-    const previous = await previousStore(commit);
-    const f = await installation(t);
-    const [board] = f.boards;
-    f.configure({ maxHours: 8_760 });
-    f.policy('contribute');
-    const issued = f.issue(board, 720 * oneHour, 'contribute');
-    const guest = visit(f.store, issued);
-    assert.ok(guest.read());
-    f.close(f.store);
-    assert.throws(() => f.open(previous, { rolling: true }), incompatible, 'en mode roulant, elle refuse de démarrer');
-    const old = f.open(previous);
-    assert.throws(() => guest.read(old), ended);
-    assert.throws(() => old.visitorLinks.redeem(issued.token), { status: 404 });
-    f.close(old);
-
-    // Même si la connexion cesse d’être obligatoire sous l’image antérieure, un lien donné avec le réglage ne revient pas.
-    f.enforce(false, 2);
-    const relaxed = f.open(previous);
-    assert.throws(() => relaxed.visitorLinks.redeem(issued.token), { status: 404 });
-    // Un lien créé par cette image ignore le réglage : l’image à jour le retire au démarrage.
-    const issuedBefore = relaxed.visitorLinks.create(board.id, f.member.id, 168 * oneHour, null, 'read', { principal: f.verified(f.member, relaxed) });
-    f.close(relaxed);
-    const back = f.open();
-    assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_links WHERE id = ?').get(issuedBefore.link.id).total, 0);
-    assert.throws(() => back.visitorLinks.redeem(issuedBefore.token), closedLink);
-    assert.equal(inspectVisitorOptionsObjects(f.db), visitorOptionsContract);
-  });
-}

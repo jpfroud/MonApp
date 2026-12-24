@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 
 /**
- * L’adresse d’une base PostgreSQL, donnée par MONAPP_DB à la place d’un chemin :
+ * L’adresse d’une base PostgreSQL, donnée par MONAPP_DB :
  *   postgres://COMPTE@HÔTE:PORT/BASE?passwordFile=/…&ca=/…&files=/…
  * — passwordFile : fichier qui contient le mot de passe, monté depuis un Secret. Un mot de passe dans l’adresse est refusé : elle passe dans
  *   les journaux et la liste des processus ;
@@ -16,7 +16,8 @@ const wrong = message => Object.assign(new Error(`MONAPP_DB : ${message}`), { co
 
 export function postgresLocation(address) {
   let url;
-  try { url = new URL(address); } catch { throw wrong('adresse PostgreSQL illisible.'); }
+  try { url = new URL(address); } catch { /* Un chemin, souvent. */ }
+  if (!/^postgres(?:ql)?:$/u.test(url?.protocol ?? '')) throw wrong('adresse postgres://… attendue. Canevif n’ouvre plus de fichier SQLite.');
   if (url.password) throw wrong('le mot de passe se lit dans un fichier (passwordFile), jamais dans l’adresse.');
   const options = Object.fromEntries(url.searchParams);
   for (const name of Object.keys(options)) if (!known.has(name)) throw wrong(`réglage inconnu « ${name} ».`);

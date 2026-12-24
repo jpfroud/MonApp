@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { installAdministration } from '../support/contracts.mjs';
 import { guestAllowedSections, guestDeniedSections } from '../../server/organization-guests.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
@@ -15,7 +15,7 @@ async function workspace(t, { installed = true } = {}) {
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  if (installed) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  if (installed) installAdministration(database.path);
   app = await startServer(database.path);
   const people = {};
   for (const name of ['owner', 'admin', 'member', 'guest', 'outsider']) people[name] = await account(app.url, name);
@@ -152,7 +152,7 @@ test('what a guest opened to others under an earlier release is closed again', a
   let app;
   t.after(async () => { await app?.close(); await database.close(); });
   createStore(database.path).close();
-  await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
+  installAdministration(database.path);
   Object.assign(process.env, settings);
   try { app = await startServer(database.path, { staticDir: null, secureCookies: true }); }
   finally { for (const [name, value] of before) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }

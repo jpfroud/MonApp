@@ -110,10 +110,8 @@ import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
 import { createBoardReads } from './board-reads.mjs';
 import { createBoardRequests } from './board-requests.mjs';
 import { noteClusters } from './desk-work.mjs';
-import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
+import { configuredDatabase, databaseLinkLost, databaseTaken } from './database.mjs';
 import { createStore } from './store.mjs';
-import { publishRollingAssets } from './rolling-assets.mjs';
-import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
@@ -326,7 +324,7 @@ async function fileInfo(path) {
   }
 }
 
-async function serveStatic(request, response, url, root, memberPage, rollingAsset, { defaultLanguage, secureCookies } = {}) {
+async function serveStatic(request, response, url, root, memberPage, { defaultLanguage, secureCookies } = {}) {
   if (!root || (request.method !== 'GET' && request.method !== 'HEAD')) return failNotFound();
   let pathname;
   try { pathname = decodeURIComponent(url.pathname); } catch { return failNotFound(); }
@@ -334,10 +332,6 @@ async function serveStatic(request, response, url, root, memberPage, rollingAsse
   let path = resolve(root, `.${pathname}`);
   if (path !== root && !path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) return failNotFound();
   let info = await fileInfo(path);
-  if (!info && rollingAsset && pathname.startsWith('/assets/')) {
-    path = await rollingAsset(pathname);
-    if (!path || !(info = await fileInfo(path))) return failNotFound();
-  }
   if (!info && (!extname(pathname) || request.headers.accept?.includes('text/html'))) {
     path = resolve(root, 'index.html');
     info = await fileInfo(path);
@@ -361,17 +355,17 @@ async function serveStatic(request, response, url, root, memberPage, rollingAsse
 }
 
 export function createMonAppServer({
-  dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite'), staticDir = defaultStaticDir,
+  dbPath = configuredDatabase(), staticDir = defaultStaticDir,
   secureCookies = process.env.MONAPP_SECURE_COOKIES === '1', authRateLimit = true, oidcTest, transcriptionTest, aiOptions, versionOptions, archiveOptions, deletedObjectOptions,
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
-  groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset, onDatabaseTaken,
+  groupCanvasWrites, groupCallTest, groupCallRuntime, onDatabaseTaken,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
   passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   const defaultLanguage = fallbackLanguage(env);
-  let maintenance = !rollingAsset;
+  let maintenance = true;
   const canvasWriteBatching = groupCanvasWrites ?? (env.MONAPP_CANVAS_WRITE_BATCHING !== '0');
   const ingress = createPublicIngress(env);
   const hasPublicOrigin = Boolean(env.MONAPP_PUBLIC_ORIGIN);
@@ -484,7 +478,7 @@ export function createMonAppServer({
   };
   let desks, live;
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
-    ...storeRules, rolling: Boolean(rollingAsset), publishComments,
+    ...storeRules, publishComments,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     onPassages: passages => desks?.tell([['passages', passages]]), onRestoredCovers: boardId => desks?.tell([['covers', boardId]]),
@@ -492,7 +486,7 @@ export function createMonAppServer({
     onObjectsForgotten(boardId) { desks?.tell([['objects', boardId]]); live?.forgetScene(boardId); },
   });
   desks = createBoardDesks({
-    store, dbPath, options: deskOptions(dbPath, [versionOptions, archiveOptions, deletedObjectOptions, storeRules]), count: deskCount(env), publishComments,
+    store, dbPath, options: deskOptions([versionOptions, archiveOptions, deletedObjectOptions, storeRules]), count: deskCount(env), publishComments,
     forgetScene: boardId => live.forgetScene(boardId),
     onLost: error => databaseLost(error),
   });
@@ -569,7 +563,7 @@ export function createMonAppServer({
       visitorLive?.invalidate();
     },
   });
-  let scheduledDiscovery = rollingAsset ? undefined : startDiscovery();
+  let scheduledDiscovery = startDiscovery();
   const limitEmbeds = versionEmbedsOrigin ? createVisitorRateLimits() : null;
   const limitLiveEmbeds = liveBoardEmbedsOrigin ? createVisitorRateLimits() : null;
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
@@ -790,7 +784,7 @@ export function createMonAppServer({
       const camera = callsAllowed ? '(self)' : '()';
       const capture = callsAllowed || recordingAllowed ? '(self)' : '()';
       response.setHeader('Permissions-Policy', `camera=${camera}, microphone=${capture}, display-capture=${capture}`);
-      return serveStatic(request, response, url, staticRoot, memberPage, rollingAsset, { defaultLanguage, secureCookies });
+      return serveStatic(request, response, url, staticRoot, memberPage, { defaultLanguage, secureCookies });
     }
     if (method === 'GET' && path === oidcCallbackPath && oidc.enabled) {
       const { location, previous } = ingress.allowsHost(request)
@@ -3696,7 +3690,6 @@ export function createMonAppServer({
   }
 
   let draining = false;
-  let parting = false;
   const revealTurns = new Map();
   /** Une part de révélation à la fois par tableau : demandées ensemble, elles se suivraient sans laisser passer le reste du travail. */
   async function revealTurn(boardId, work) {
@@ -3720,7 +3713,6 @@ export function createMonAppServer({
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('X-Frame-Options', 'DENY');
     response.setHeader('Referrer-Policy', 'no-referrer');
-    if (parting) response.setHeader('Connection', 'close');
     // A partial header may have arrived before admission was paused.
     if (draining) {
       response.setHeader('Connection', 'close');
@@ -3756,7 +3748,7 @@ export function createMonAppServer({
   }
   store.onDatabaseLost(databaseLost);
   if (versionCapture) server.once('listening', versionCapture.warm);
-  if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
+  if (quizPublisher) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
   // OpenShift's router keeps an idle connection for up to 305 s. Closing it first, as Node does after 6 s, makes the
   // router answer 502 when it reuses the connection at that moment. `headersTimeout` runs from the start of each request,
@@ -3777,16 +3769,6 @@ export function createMonAppServer({
       socket.destroy();
     }
   });
-
-  /**
-   * Avant une passation : encore servies, les demandes ferment chacune leur connexion. Un relais en a ainsi rendu l’essentiel avant que
-   * `drain` ferme celles qui restent au repos ; il n’en réemploie plus guère une à l’instant où elle se ferme, ce qui donnait un 502.
-   */
-  async function part(grace = 250) {
-    parting = true;
-    for (const response of responses) if (!response.headersSent) response.setHeader('Connection', 'close');
-    await new Promise(resolve => setTimeout(resolve, grace));
-  }
 
   async function drain() {
     draining = true;
@@ -3853,40 +3835,13 @@ export function createMonAppServer({
     }
     return closing;
   }
-  function resume() {
-    draining = false;
-    parting = false;
-    maintenance = true;
-    scheduledDiscovery ??= startDiscovery();
-    quizPublisher?.warm();
-  }
-
-  return { server, close, ready, part, drain, resume, desksReady: desks.ready,
-    ...(rollingAsset && {
-      exportPending: oidc.exportPending, importPending: oidc.importPending,
-      handoverProof: oidc.handoverProof,
-      handoverProfile: createHash('sha256').update(JSON.stringify([
-        secureCookies, hasPublicOrigin ? new URL(env.MONAPP_PUBLIC_ORIGIN).origin : null,
-        env.MONAPP_TRUSTED_PROXY_IPS ?? '', Boolean(allowsBoardNoteGrants),
-        // V13 placement can change during handover. Both settings support the same persisted history and replay.
-        visitorOrigin, visitorContributionEnabled, audienceOrigin, audienceQuizRankingEnabled,
-        versionEmbedsOrigin, liveBoardEmbedsOrigin, organizationSsoRuntime, directoryScope,
-        callsEnabled, Boolean(allowsRecording), Boolean(allowsTranscription),
-      ])).digest('hex'),
-    }) };
+  return { server, close, ready, drain, desksReady: desks.ready };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const rolling = process.env.MONAPP_ROLLING === '1';
-  if (rolling && process.env.MONAPP_BOARD_GROUP_CALLS && process.env.MONAPP_BOARD_GROUP_CALLS !== '0') {
-    throw new Error('Group relay cannot use rolling handover');
-  }
   const groupCallRuntime = await startBoardCallGroup();
   if (groupCallRuntime?.adapter.groupRelay.available() === false) console.error('MonApp group calls: unavailable');
-  const dbPath = process.env.MONAPP_DB ?? resolve('.local', 'monapp.sqlite');
-  if (rolling) requireSqliteFile(dbPath, 'MONAPP_ROLLING');
-  const rollingAsset = rolling ? await publishRollingAssets(defaultStaticDir, dbPath) : undefined;
-  const app = createMonAppServer({ groupCallRuntime, dbPath, rollingAsset,
+  const app = createMonAppServer({ groupCallRuntime,
     // Un autre processus écrit désormais dans la base : celui-ci ne peut plus rien servir de juste.
     onDatabaseTaken(error) { console.error(error.message); process.exit(1); },
   });
@@ -3895,20 +3850,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.env.HOST ?? '127.0.0.1';
   // Une arrivée avant l’ouverture des postes se jouerait dans ce fil et retiendrait toutes les autres.
   await app.desksReady;
-  const listening = () => console.log(`MonApp · http://${host}:${server.address().port}`);
-  const coordinator = rolling ? await startRolling(app, { dbPath, host, port }).catch(async error => {
-    await close();
-    throw error;
-  }) : null;
-  if (coordinator) listening();
-  else server.listen(port, host, listening);
+  server.listen(port, host, () => console.log(`MonApp · http://${host}:${server.address().port}`));
   let stopping;
   async function stop() {
     const forced = setTimeout(() => process.exit(1), 28000).unref();
     let drained = false;
     try {
-      await coordinator?.stop();
-      if (!coordinator) await app.drain();
+      await app.drain();
       drained = true;
     } finally {
       const closed = close();
