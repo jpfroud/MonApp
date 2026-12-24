@@ -100,8 +100,8 @@ Le guide donne les commandes à copier dans PowerShell : charger l’image, gard
 
 ## Vérifications
 
-- **Parcours automatiques** : passe complète en cours, résultats à écrire avant la mise en ligne.
-- **Détection de secrets** : rouge pour une fausse alerte connue, dans un ancien commit.
+- **Parcours automatiques** : 2 578 réussis avec Chromium et 1 échec, 2 544 avec Firefox sans échec, 2 545 avec WebKit et 1 échec. Le premier échec vient de l’essai, qui lisait une vidéo trop tôt. Le second montre un défaut léger sous Safari : après un `Échap` très rapide, le clavier peut perdre sa place. La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51562798083) est donc rouge.
+- **Essais du serveur** : 3 511 réussis, aucun échec. **Détection de secrets** : aucune alerte.
 - **Image** : mise à jour depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
 - **Sécurité de l’image** : aucune alerte critique, une haute (CVE-2026-146838) sans correctif, acceptée par le propriétaire du projet pour la recette jusqu’au 21 janvier 2027.
 - **IA** : essayée avec une IA imitée, pas avec un vrai modèle.

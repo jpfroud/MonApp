@@ -4,8 +4,8 @@ import pg from 'pg';
 /** Réglages de chaque session. Un plan générique évite de calculer d’avance les extractions JSON des déclencheurs. */
 const settings = {
   client_min_messages: 'error', plan_cache_mode: 'force_generic_plan', jit: 'off', search_path: 'public', timezone: 'UTC',
-  // Un pod disparu sans prévenir rend ainsi son verrou en 25 s environ.
-  tcp_keepalives_idle: '10', tcp_keepalives_interval: '5', tcp_keepalives_count: '3',
+  // Un pod disparu sans prévenir rend ainsi son verrou en 25 s environ, même si une réponse lui était en route ou une requête en cours.
+  tcp_keepalives_idle: '10', tcp_keepalives_interval: '5', tcp_keepalives_count: '3', tcp_user_timeout: '25000', client_connection_check_interval: '5s',
 };
 
 export function clientOf(location, extra = {}) {

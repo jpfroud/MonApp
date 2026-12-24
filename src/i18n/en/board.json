@@ -110,6 +110,7 @@
   "Ces lignes contiennent des objets. Voulez-vous les garder sur le tableau blanc ?": "These rows contain objects. Do you want to keep them on the whiteboard?",
   "Ces tableaux contiennent des objets. Voulez-vous les garder sur le tableau blanc ?": "These tables contain objects. Do you want to keep them on the whiteboard?",
   "Ces zones contiennent des objets. Voulez-vous les garder sur le tableau ?": "These areas contain objects. Do you want to keep them on the board?",
+  "Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.": "This object is wider than the grid area, so it stays on the board. Widen the area to place the object in it.",
   "Cet ordre sert à la présentation, au PDF, à PowerPoint et aux versions présentées. Un plan qui a des étapes passe avant lui quand on présente.": "This order is used for presenting, PDF, PowerPoint and presented versions. An outline that has steps takes priority over it when you present.",
   "Cette sélection ne peut pas être rangée pour le moment.": "This selection can’t be arranged right now.",
   "Cette sélection n’est pas groupée.": "This selection isn’t grouped.",
@@ -736,6 +737,8 @@
   "Un vote est déjà en cours sur ce tableau.": "A voting session is already running on this board.",
   "Une commande de connecteur attend sa confirmation.": "A connector command is waiting for confirmation.",
   "Une feuille devient un tableau": "A sheet becomes a table",
+  "Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.": "A grid area cannot contain another one. Move this area out before changing its layout.",
+  "Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.": "A grid area cannot contain another one. Move out the area that holds a grid before changing the layout.",
   "Une ligne par post-it": "One line per sticky note",
   "Une note révélée. | {count} notes révélées.": {
     "one": "One note revealed.",

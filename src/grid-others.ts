@@ -1,6 +1,7 @@
 import { fitsUnderGrid, insideGrid, layoutGridArea, otherBox, underOthers, type GridOther } from '../server/grid-area-layout.mjs';
-import { gridMembers, settledGridOrder, type GridPlace } from '../server/grid-area-settle.mjs';
+import { contentOfArea, gridMembers, settledGridOrder, type GridPlace } from '../server/grid-area-settle.mjs';
 import { frameBox } from '../server/frame-appearance.mjs';
+import { t } from './i18n/text.ts';
 import type { BoardObject, Point } from './model';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -10,7 +11,9 @@ type Grid = BoardObject & { gridArea: NonNullable<BoardObject['gridArea']> };
 /** Un trait posé sur les post-it les annote : il ne descend pas sous eux. */
 const annotates = ({ type }: BoardObject) => type === 'line' || type === 'connector' || type === 'pen';
 
-export const fitsGridBlock = (objects: readonly BoardObject[]) => objects.length > 0 && objects.every(fitsUnderGrid);
+/** `blocks` : la grille garde aussi une zone libre et une carte mentale ; dépend du serveur. */
+export const fitsGridBlock = (objects: readonly BoardObject[], blocks = false) => objects.length > 0
+  && objects.every(object => fitsUnderGrid(object) && (blocks || object.type !== 'frame' && !Object.hasOwn(object, 'mindMapParentId')));
 
 /** Ligne sous les post-it de la grille. */
 export function lineUnderNotes(grid: Grid, read: ReadObject) {
@@ -18,6 +21,9 @@ export function lineUnderNotes(grid: Grid, read: ReadObject) {
 }
 
 /** Vrai quand le milieu de l’objet tombe dans la grille telle qu’on la voit, titre compris. */
+/** Lu à l’affichage, dans la langue du moment. */
+export const wideForGridNotice = () => t('Cet objet est plus large que la zone en grille : il reste sur le tableau. Élargissez la zone pour l’y ranger.');
+
 export function overGrid(grid: BoardObject, box: Box) {
   const seen = frameBox(grid);
   const [x, y] = [box.x + box.w / 2, box.y + box.h / 2];
@@ -47,15 +53,23 @@ type Creation = Extract<Change, { kind: 'create' }>;
 
 const patched = (change: Extract<Change, { kind: 'update' }>) => change.patch as Partial<Point> & { frameParentId?: string | null };
 
+/** Grille où se trouve cette zone, elle-même ou celle qui la tient. */
 function gridNamed(id: string | null | undefined, read: ReadObject): Grid | undefined {
-  const area = id ? read(id) : undefined;
+  let area = id ? read(id) : undefined;
+  for (let depth = 0; area && !area.gridArea && area.frameParentId && depth < 12; depth += 1) area = read(area.frameParentId);
   return area?.gridArea ? area as Grid : undefined;
 }
 
-/** Zones que ces changements lisent ou touchent, pour un objet qui n’est pas un post-it. */
+/** Grille qui tient cet objet, directement ou par les zones où il se trouve. */
+export const gridAbove = (id: string, read: ReadObject) => gridNamed(read(id)?.frameParentId, read);
+
+/** Un post-it rangé par la grille a sa place à elle ; celui d’une zone posée dessous suit cette zone. */
+const isRanged = (object: BoardObject, read: ReadObject) => object.type === 'sticky' && Boolean(object.frameParentId && read(object.frameParentId)?.gridArea);
+
+/** Zones que ces changements lisent ou touchent, pour un objet que la grille ne range pas. */
 function parentsOf(change: Change, read: ReadObject) {
   const object = change.kind === 'create' ? change.object : read(change.objectId);
-  if (!object || object.type === 'sticky' || object.gridArea) return [];
+  if (!object || isRanged(object, read) || object.gridArea) return [];
   return [object.frameParentId, change.kind === 'update' ? patched(change).frameParentId : undefined];
 }
 
@@ -74,8 +88,10 @@ export function carryGridLines<T extends Change>(changes: readonly T[], lines: G
   if (!lines) return [...changes];
   const returning = new Map(changes.filter((change): change is T & Creation => change.kind === 'create').map(change => [change.object.id, change as Creation]));
   const now = new Map<string, { x: number; below: number }>();
+  const known: ReadObject = id => read(id) ?? returning.get(id)?.object;
   const step = (id: string | null | undefined, after: boolean) => {
-    const [seen, grid] = [id ? lines.get(id) : undefined, gridNamed(id, read)];
+    const grid = gridNamed(id, known);
+    const seen = grid && lines.get(grid.id);
     if (!seen || !grid) return { x: 0, y: 0 };
     const key = `${grid.id} ${after}`;
     let line = now.get(key);
@@ -97,27 +113,27 @@ export function carryGridLines<T extends Change>(changes: readonly T[], lines: G
   return changes.map(change => {
     if (change.kind === 'delete') return change;
     if (change.kind === 'create') {
-      if (change.object.type === 'sticky' || !change.object.frameParentId) return change;
+      if (isRanged(change.object, known) || !change.object.frameParentId) return change;
       return { ...change, object: moved(change.object, step(change.object.frameParentId, true)) };
     }
     const object = read(change.objectId);
-    if (!object || object.type === 'sticky' || object.gridArea) return change;
-    if (object.frameParentId && sliding.has(object.frameParentId)) return change;
+    if (!object || isRanged(object, known) || object.gridArea) return change;
+    if (sliding.has(gridNamed(object.frameParentId, known)?.id ?? '')) return change;
     const patch = patched(change);
     const parentId = patch.frameParentId === undefined ? object.frameParentId : patch.frameParentId;
     const guard = change.expectedFrameLayout;
     const from = step(guard?.parentId, false);
     const seen = guard && { x: guard.x + from.x, y: guard.y + from.y };
     // Seul le rangement a pu déplacer l’objet : bougé par quelqu’un, il garde sa place et l’annulation est refusée.
-    const same = guard && guard.parentId !== null && lines.has(guard.parentId) && (object.frameParentId ?? null) === guard.parentId
+    const same = guard && guard.parentId !== null && lines.has(gridNamed(guard.parentId, known)?.id ?? '') && (object.frameParentId ?? null) === guard.parentId
       && Math.abs(object.x - seen!.x) < 1 && Math.abs(object.y - seen!.y) < 1;
     return { ...change, patch: moved(patch, step(parentId, true)),
       ...(same && { expectedFrameLayout: { ...guard, x: object.x, y: object.y } }) };
   });
 }
 
-/** Objets posés sous les post-it de la grille, dans une scène donnée. */
+/** Objets posés sous les post-it de la grille, contenu de leurs zones compris, dans une scène donnée. */
 export const othersOf = (objects: Iterable<BoardObject>, gridId: string) =>
-  gridMembers([...objects].filter(object => object.frameParentId === gridId)).others;
+  gridMembers(contentOfArea(objects, gridId)).others;
 
 export { otherBox };

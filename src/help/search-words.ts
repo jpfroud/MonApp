@@ -1,16 +1,21 @@
 import { foldSearch } from '../board-panels/fold-search';
+import { language, t } from '../i18n/text.ts';
 import { keyName, keyWords } from './key-names';
 
-/** Mots d’une question qui ne disent rien du sujet. */
-const fillers = new Set(('a ai au aux avec c ce ces cet cette chose comment d dans de des deux dois du elle en est et etre faire fait faut il it j je l la le les leur ma me mes moi mon n ne nos notre on'
-  + ' ou par pas peut peux plus pour pourquoi puis qu quand que quel quelle quelqu quelque qui quoi rien s sa se ses si son sont suis sur ta te tes ton tu un une veux vos votre voudrais y').split(' '));
+/** Mots d’une question qui ne disent rien du sujet, sans accents. Chaque langue écrit les siens. */
+const fillers = new Set(t('a ai au aux avec c ce ces cet cette chose comment d dans de des deux dois du elle en est et etre faire fait faut il it j je l la le les leur ma me mes moi mon n ne nos notre on ou par pas peut peux plus pour pourquoi puis qu quand que quel quelle quelqu quelque qui quoi rien s sa se ses si son sont suis sur ta te tes ton tu un une veux vos votre voudrais y').split(' '));
 /** Annoncent une touche sans dire laquelle, comme dans « touche espace ». */
-const announcers = new Set(['touche', 'touches', 'raccourci', 'raccourcis']);
+const announcers = new Set(t('touche touches raccourci raccourcis').split(' '));
 
 /** Sans accents ni majuscules ; « nœud » se tape aussi « noeud ». */
 export const fold = (text: string) => foldSearch(text).replaceAll('œ', 'oe').replaceAll('æ', 'ae');
-/** Un x n’est un pluriel qu’après « au », « eu » ou « ou » : « voix » reste « voix ». */
-const singular = (word: string) => word.length > 3 ? word.replace(/s$|(?<=[aeo]u)x$/u, '') : word;
+/** Le mot et ses autres nombres. En français, un x n’est un pluriel qu’après « au », « eu » ou « ou » : « voix » reste « voix ». */
+const frenchForms = (word: string) => [word, word.length > 3 ? word.replace(/s$|(?<=[aeo]u)x$/u, '') : word];
+/** « boxes » vient de « box », « replies » de « reply » ; « canvas » et « status » ne sont pas des pluriels. */
+const englishForms = (word: string) => [word, word.length > 3 ? /[^aeiou]y$/u.test(word) ? word.replace(/y$/u, 'ies')
+  : word.replace(/ies$/u, 'y').replace(/(?<=x|ch|sh|ss)es$|(?<![sui]|canva)s$/u, '') : word];
+const forms = (word: string) => [...new Set(language === 'en' ? englishForms(word) : frenchForms(word))];
+const plural = language === 'en' ? /s/u : /[sx]/u;
 
 const inWord = /[\p{L}\p{N}]/u;
 const outside = (text: string, index: number) => !inWord.test(text[index] ?? ' ');
@@ -19,12 +24,11 @@ type Place = { from: number; to: number; whole: boolean };
 /** « it » ne se trouve pas dans « trait » ; « notes » retrouve aussi « note », mais pas « noter ». Une lettre seule est une touche, jamais un mot. */
 export function places(folded: string, word: string): Place[] {
   if (word.length === 1) return [];
-  const single = singular(word);
-  return (single === word ? [word] : [word, single]).flatMap(wanted => {
+  return forms(word).flatMap(wanted => {
     const at: Place[] = [];
     for (let from = folded.indexOf(wanted); from >= 0; from = folded.indexOf(wanted, from + 1)) {
       const end = from + wanted.length;
-      const to = outside(folded, end) ? end : /[sx]/u.test(folded[end]) && outside(folded, end + 1) ? end + 1 : 0;
+      const to = outside(folded, end) ? end : plural.test(folded[end]) && outside(folded, end + 1) ? end + 1 : 0;
       if (outside(folded, from - 1) && (to || wanted === word)) at.push({ from, to: to || end, whole: to > 0 });
     }
     return at;

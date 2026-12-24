@@ -203,13 +203,30 @@ export function canonicalFillColor(value: string) {
 
 /**
  * Ordre de peinture : les zones d’abord, chacune après celles qui la contiennent ou l’entourent, puis le reste par calque. Une grille
- * vient après toutes les zones libres ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
+ * vient après les zones libres, puis celles qu’elle tient sous ses post-it ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
  * qui l’entoure.
  */
 export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
   const levels = frameLevels(objects.filter(object => object.type === 'frame'));
   const level = (id: string) => levels.get(id) ?? 0;
+  const areas = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object] as const] : []));
+  const tiers = new Map<string, number>();
+  // Libre : 0 ; grille : 1 ; zone que tient une grille : un rang de plus qu’elle, et la grille posée dessus un rang de plus encore.
+  function tier(area: T): number {
+    const known = tiers.get(area.id);
+    if (known !== undefined) return known;
+    tiers.set(area.id, area.gridArea ? 1 : 0);
+    const parent = area.frameParentId ? areas.get(area.frameParentId) : undefined;
+    let rank = area.gridArea ? 1 : parent ? parent.gridArea ? tier(parent) + 1 : tier(parent) : 0;
+    if (area.gridArea) for (const other of kept) {
+      if (other !== area && other.w * other.h > area.w * area.h && other.x <= area.x && other.y <= area.y && other.x + other.w >= area.x + area.w && other.y + other.h >= area.y + area.h) rank = Math.max(rank, tier(other) + 1);
+    }
+    tiers.set(area.id, rank);
+    return rank;
+  }
+  const kept = [...areas.values()].filter(area => !area.gridArea && area.frameParentId && areas.get(area.frameParentId)?.gridArea);
+  for (const area of areas.values()) tier(area);
   return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
-    || (a.type === 'frame' && b.type === 'frame' ? Number(Boolean(a.gridArea)) - Number(Boolean(b.gridArea)) || level(a.id) - level(b.id) : 0)
+    || (a.type === 'frame' && b.type === 'frame' ? tiers.get(a.id)! - tiers.get(b.id)! || level(a.id) - level(b.id) : 0)
     || (a.layer ?? 0) - (b.layer ?? 0));
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { newPlanner } from '../../server/planner.mjs';
 import { nativeGridAreasFromObjects } from '../../server/board-native-grid-areas.mjs';
 import { gridAreaLimit, layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { createGridAreaWrites, gridSettleLimit } from '../../server/grid-area-writes.mjs';
@@ -164,7 +165,7 @@ test('a grid moved by fractions is still duplicated and restored from a version,
 test('a grid only takes notes it can keep in every copy of the board', { timeout: 12_000 }, async t => {
   const { owner, open, expectOrder } = await gridBoard(t, ids(2).map(id => sticky(id)));
   const author = await open(owner);
-  for (const fields of [{ fromId: 'n1' }, { toId: 'n1' }, { rotation: 10 }, { groupId: 'groupe' }, { type: 'frame' }]) {
+  for (const fields of [{ fromId: 'n1' }, { toId: 'n1' }, { rotation: 10 }, { groupId: 'groupe' }, { type: 'frame', points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points }]) {
     const reply = await author.operate({ kind: 'create', object: inGrid('intrus', fields) });
     assert.equal(reply.code, 'grid_area_managed', JSON.stringify(fields));
   }

@@ -226,7 +226,7 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : une seule demande refusée sur 3 685, en treize remplacements depuis `7d206f3` ou `7fd81ed` ou vers elles. Ce refus ne s’est pas reproduit et sa cause n’est pas établie. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
+Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : une seule demande refusée sur 4 856, en dix-sept remplacements depuis `7d206f3` ou `7fd81ed` ou vers elles. Ce refus ne s’est pas reproduit et sa cause n’est pas établie. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
 
 Ce que ce mode ne couvre pas :
 
@@ -553,6 +553,7 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
+- **Clavier sous Safari** : après un `Échap` donné juste après l’ouverture d’une fenêtre, le clavier peut perdre sa place dans la page. *En attendant* : cliquer sur la page, ou reprendre avec `Tab`.
 - **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.
 - **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition. Une correction faite après cette réouverture se perd si l’on ferme par la croix.
 - **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.

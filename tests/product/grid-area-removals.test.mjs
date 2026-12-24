@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { newPlanner } from '../../server/planner.mjs';
 import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 
 const remove = objectId => ({ kind: 'delete', objectId });
@@ -122,7 +123,7 @@ test('a locked grid or a locked note stops the removal', { timeout: 12_000 }, as
 
 test('a leaving note never slips into another grid, and no other note enters a returning one', { timeout: 12_000 }, async t => {
   const { open, owner, read, call, path, expectOrder } = await gridBoard(t, ids(3).map(id => sticky(id)),
-    { others: [sticky('b1', { x: -600 }), { id: 'petite', type: 'frame', text: 'Libre', x: -900, y: 0, w: 120, h: 40 }] });
+    { others: [sticky('b1', { x: -600 }), { id: 'petite', type: 'frame', text: 'Libre', x: -900, y: 0, w: 120, h: 40, points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points }] });
   const { draftScope, revision, byId } = await read(owner);
   const { x, y, w, h } = byId.get('b1');
   assert.equal((await call(owner, `${path}/grid-areas`, 'POST', { id: randomUUID(), draftScope, observedRevision: revision,

@@ -39,6 +39,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
+import { phrase } from './phrase.mjs';
 import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
@@ -2614,7 +2615,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         // La hauteur d’une colonne de planificateur suit les autres colonnes : elle ne dit rien de ce que la page visait ici.
         const now = gridAreaState(object);
         if (signature(isPlannerColumn(object) ? { ...now, h: expected.h } : now) !== signature(expected)) throw gridAreaChanged();
-        const { notes: members, others } = gridMembers(frameHierarchy.gridContents(boardId, id));
+        const { notes: members, others: below } = gridMembers(frameHierarchy.gridContents(boardId, id));
+        // Un post-it que le plan sort d’une zone posée dessous ne la suit plus.
+        const others = below.filter(object => !plan.notes.some(note => note.id === object.id));
         const expectedIds = new Set(expected.noteIds);
         if (members.length !== expectedIds.size || members.some(member => !expectedIds.has(member.id))) throw gridAreaChanged();
         // La page ne parle que des post-it : les objets posés dessous suivent, même si elle ne les a pas vus arriver.
@@ -2670,7 +2673,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (from != null && !originalParents.has(id)) originalOutsideFrames.set(id, outsideFrame(from));
       if (outside?.parentId != null) {
         const frame = outsideFrame(outside.parentId);
-        if (outside.frame && signature(frame) !== signature(outside.frame)) throw gridAreaChanged();
+        const held = [...othersByArea.values()].some(others => others.some(object => object.id === outside.parentId));
+        if (outside.frame && signature(held ? { ...frame, x: 0, y: 0 } : frame) !== signature(held ? { ...outside.frame, x: 0, y: 0 } : outside.frame)) throw gridAreaChanged();
       }
       notesById.set(id, object);
       if (outside) placed.set(id, { x: outside.x, y: outside.y, frameParentId: outside.parentId });
@@ -2678,6 +2682,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const operations = [];
     const deletes = [];
     const followers = [];
+    // Pas que fait chaque zone posée sous les post-it d’une grille du plan.
+    const steps = new Map([...othersByArea.values()].flat().flatMap(({ id, type }) => type === 'frame' ? [[id, { x: 0, y: 0 }]] : []));
     const resultingAreas = new Map();
     for (const { id, expected, next } of plan.areas) {
       if (next === null) {
@@ -2700,6 +2706,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         layout = layoutGridArea(frame, ordered, carried);
         for (const [index, { id: objectId, x, y }] of carried.entries()) {
           if (others[index].x === x && others[index].y === y) continue;
+          if (steps.has(objectId)) steps.set(objectId, { x: x - others[index].x, y: y - others[index].y });
           followers.push({ id: randomUUID(), kind: 'update', objectId, patch: { x: coordinate(x), y: coordinate(y) } });
         }
       }
@@ -2717,6 +2724,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       for (const point of layout.placements) {
         placed.set(point.id, { x: coordinate(point.x), y: coordinate(point.y), frameParentId: id });
       }
+    }
+    // Lâché dans une de ces zones, un post-it garde sa place par rapport à elle, où que le rangement l’ait menée depuis.
+    for (const { id, outside } of plan.notes) {
+      const step = outside && steps.get(outside.parentId);
+      if (!step) continue;
+      const { x, y } = outsideFrame(outside.parentId);
+      const seen = outside.frame ?? { x, y };
+      placed.set(id, { ...placed.get(id), x: coordinate(outside.x + (x - seen.x) + step.x), y: coordinate(outside.y + (y - seen.y) + step.y) });
     }
     for (const { id, expected, create, remove } of plan.notes) {
       if (remove) {
@@ -2863,8 +2878,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       rows.set(areaId, row);
       const { notes, others } = gridMembers(members);
       if (area.groupId != null || notes.some(note => note.groupId != null || (note.rotation ?? 0) !== 0 || Object.hasOwn(note, 'mindMapParentId'))
-        || others.some(object => !fitsUnderGrid(object)) || members.some(object => (object.frameParentId ?? null) !== areaId)) {
-        throw new RequestError(409, 'area_layout_unavailable', 'La grille range des post-it droits et hors groupe. Une zone ou une carte mentale n’y entre pas.');
+        || others.some(object => object.frameParentId === areaId && !fitsUnderGrid(object))) {
+        throw new RequestError(409, 'area_layout_unavailable', 'La grille range des post-it droits et hors groupe. Un planificateur n’y entre pas.');
+      }
+      if (!area.gridArea && underGrid(boardId, area)) {
+        throw new RequestError(409, 'area_layout_unavailable', phrase('Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.'));
       }
       if (!area.gridArea && others.length) frameHierarchy.requireWholeGroups(boardId, others);
       for (const object of [area, ...members]) {
@@ -2900,11 +2918,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           gridArea: result.noteIds && { version: 1, noteIds: result.noteIds } },
         expectedFrameLayout: { x: expected.x, y: expected.y, parentId: expected.parentId } }];
       const before = new Map(expected.notes.map(note => [note.id, note]));
+      const homes = new Map(members.map(({ id, frameParentId }) => [id, frameParentId]));
       for (const { id, x, y } of result.notes) {
         const from = before.get(id);
         if (from.x === x && from.y === y) continue;
         operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch: { x, y },
-          expectedFrameLayout: { x: from.x, y: from.y, parentId: areaId } });
+          expectedFrameLayout: { x: from.x, y: from.y, parentId: homes.get(id) } });
       }
       const time = revisionTime();
       const firstRevision = board.revision + 1;
@@ -5852,6 +5871,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (!object.frameParentId) return false;
     const parent = statement.objectById.get(boardId, object.frameParentId);
     return Boolean(parent && !parent.deleted && JSON.parse(parent.payload).gridArea);
+  }
+
+  /** Une grille tient cet objet, directement ou par les zones où il se trouve. */
+  function underGrid(boardId, object) {
+    const seen = new Set();
+    for (let id = object.frameParentId; id && !seen.has(id);) {
+      seen.add(id);
+      const row = statement.objectById.get(boardId, id);
+      const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+      if (area?.gridArea) return true;
+      id = area?.frameParentId;
+    }
+    return false;
   }
 
   // Range les grilles touchées par une écriture, à la suite de ses révisions et dans la même transaction.

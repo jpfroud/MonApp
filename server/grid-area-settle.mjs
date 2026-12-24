@@ -20,8 +20,26 @@ export function settledGridOrder(noteIds, memberIds, places = new Map()) {
   return order;
 }
 
-/** Post-it rangés d’un côté, autres objets de la zone de l’autre. */
-export const gridMembers = members => ({ notes: members.filter(({ type }) => type === 'sticky'), others: members.filter(({ type }) => type !== 'sticky') });
+/** Contenu d’une zone, à tout niveau. */
+export function contentOfArea(objects, areaId) {
+  const children = Map.groupBy([...objects].filter(({ frameParentId }) => frameParentId != null), ({ frameParentId }) => frameParentId);
+  const content = [...children.get(areaId) ?? []];
+  const seen = new Set([areaId]);
+  // Le parcours atteint aussi les zones ajoutées en route.
+  for (const { id, type } of content) if (type === 'frame' && !seen.has(id)) {
+    seen.add(id);
+    content.push(...children.get(id) ?? []);
+  }
+  return content;
+}
+
+/** Post-it rangés d’un côté, de l’autre les objets posés dessous, contenu de leurs zones compris. */
+export function gridMembers(members) {
+  const areas = new Set(members.flatMap(({ id, type }) => type === 'frame' ? [id] : []));
+  const [notes, others] = [[], []];
+  for (const member of members) (member.type === 'sticky' && !areas.has(member.frameParentId) ? notes : others).push(member);
+  return { notes, others };
+}
 
 /** Ligne sous les post-it, telle que la grille est rangée. */
 export function gridBelow(grid, members) {
@@ -39,10 +57,13 @@ export function settleGridArea(grid, members, places, { before, placed = new Set
   const noteIds = settledGridOrder(grid.gridArea.noteIds, notes.map(note => note.id), places);
   const ordered = noteIds.map(id => byId.get(id));
   const { below } = layoutGridArea(grid, ordered);
-  const carried = others.map(object => {
-    const [next] = before === undefined || placed.has(object.id) ? [object] : carriedOthers([object], { x: 0, below: before }, { x: 0, below });
-    return keptBelow(next, below);
-  });
+  // Une zone que l’écriture vient de poser l’a été avec son contenu.
+  const isPlaced = object => {
+    for (let item = object; item; item = byId.get(item.frameParentId)) if (placed.has(item.id)) return true;
+    return false;
+  };
+  const carried = keptBelow(others.flatMap(object => before === undefined || isPlaced(object) ? [object]
+    : carriedOthers([object], { x: 0, below: before }, { x: 0, below })), below);
   const { w, h, placements } = layoutGridArea(grid, ordered, carried);
   const settled = w === grid.w && h === grid.h && noteIds.length === grid.gridArea.noteIds.length
     && noteIds.every((id, index) => id === grid.gridArea.noteIds[index]);

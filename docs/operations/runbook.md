@@ -92,6 +92,8 @@ Le choix occupe une ligne réservée de `board_invites`, jeton `general:members:
 
 ## Sauvegarde et restauration
 
+Cette section vaut pour SQLite, la base par défaut. Avec PostgreSQL : [installer, sauvegarder, restaurer, reprendre une base](postgresql.md).
+
 ```powershell
 pnpm backup --db .local/monapp.sqlite --out .local/backups/monapp-reprise.sqlite
 ```

@@ -6,7 +6,7 @@
  * ou sans `apply`, elle s’annule et la base reste comme elle était.
  */
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, createReadStream, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { constants, copyFileSync, createReadStream, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { TextDecoder } from 'node:util';
@@ -152,8 +152,15 @@ async function requireEmpty(client, names, tables) {
   return true;
 }
 
+const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
 export async function importSqlite(location, { from, account, apply = false, report = () => {} }) {
+  const left = readdirSync(tmpdir()).filter(name => name.startsWith('canevif-reprise-'));
+  if (left.length) report(`Copies laissées par une reprise interrompue, à effacer de ${tmpdir()} : ${left.join(', ')}. Elles contiennent toute la base.`);
   const directory = mkdtempSync(join(tmpdir(), 'canevif-reprise-'));
+  const erase = () => rmSync(directory, { recursive: true, force: true });
+  // Interrompue, la reprise ne laisse pas derrière elle une copie de toute la base ; PostgreSQL annule de lui-même.
+  const interrupted = () => { erase(); process.exit(130); };
+  for (const signal of signals) process.once(signal, interrupted);
   const started = performance.now();
   try {
     const { copy, unchanged } = await copied(from, directory);
@@ -196,7 +203,7 @@ export async function importSqlite(location, { from, account, apply = false, rep
       report('La recherche se reconstruit au premier démarrage de Canevif.');
       return { ...result, applied: apply };
     } finally { db.close(); }
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } finally { for (const signal of signals) process.off(signal, interrupted); erase(); }
 }
 
 /** La clé des liens visiteurs vit hors de la base : sans elle, les liens déjà donnés marchent mais leur adresse ne se réaffiche plus. */

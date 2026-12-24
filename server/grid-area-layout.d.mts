@@ -1,6 +1,6 @@
 type Box = { x: number; y: number; w: number; h: number };
 /** Objet posé sous les post-it d’une grille. */
-export type GridOther = Box & { id: string; type: string; rotation?: number; rotationActive?: boolean; turned?: boolean; groupId?: string | null };
+export type GridOther = Box & { id: string; type: string; rotation?: number; rotationActive?: boolean; turned?: boolean; groupId?: string | null; frameParentId?: string | null; mindMapParentId?: string | null };
 export function layoutGridArea(
   /** `points` porte la hauteur commune des colonnes d’un planificateur. */
   frame: { x: number; y: number; w: number; points?: { x: number; y: number }[] },
@@ -11,7 +11,7 @@ export function gridColumns(frame: { w: number }, notes: readonly { w: number }[
 export const gridAreaLimit: number;
 export function otherBox(object: Omit<GridOther, 'id'>): Box;
 export function fitsUnderGrid(object: { type: string }): boolean;
-export function keptBelow<T extends GridOther>(object: T, below: number): T;
+export function keptBelow<T extends GridOther>(others: readonly T[], below: number): T[];
 export function carriedOthers<T extends GridOther>(others: readonly T[], from: { x: number; below: number }, to: { x: number; below: number }): T[];
 export function gatheredOthers<T extends GridOther>(others: readonly T[], below: number): T[];
 export function othersUnderGrid<T extends GridOther>(frame: Parameters<typeof layoutGridArea>[0], notes: Parameters<typeof layoutGridArea>[1],

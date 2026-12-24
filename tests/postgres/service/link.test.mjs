@@ -144,3 +144,57 @@ test('un processus coupé pendant qu’un autre a servi s’arrête au lieu de r
   assert.equal(status, 1);
   assert.match(first.said, /Un autre Canevif a servi cette base pendant la coupure/u);
 });
+
+test('coupé d’un seul côté, le service attend que sa propre session rende le verrou, au lieu d’accuser un autre Canevif', { timeout: 60_000 }, async t => {
+  const base = await serviceBase(t);
+  const link = await relay(t);
+  const store = createStore(base.address(link.directory));
+  t.after(() => store.close());
+  const told = [];
+  store.onDatabaseLost(error => told.push(error.code));
+  const { apply } = board(store);
+  apply(sticky());
+  await link.cutClient(); // PostgreSQL garde la session, donc le verrou.
+  assert.throws(() => { for (let turn = 0; turn < 5; turn++) apply(sticky()); }, { code: 'database_link_lost' });
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.equal(store.isDatabaseReady(), false);
+  await query(base.name, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = 2)");
+  await until(() => store.isDatabaseReady());
+  assert.equal(apply(sticky()).duplicate, false);
+  assert.deepEqual(told, ['database_link_lost']);
+});
+
+test('PostgreSQL arrêté en pleine écriture : une liaison perdue, dite une fois, et non une erreur quelconque', { timeout: 60_000 }, async t => {
+  const base = await serviceBase(t);
+  const store = createStore(base.address());
+  t.after(() => store.close());
+  const told = [];
+  store.onDatabaseLost(error => told.push(error.code));
+  const { apply } = board(store);
+  apply(sticky());
+  await query(base.name, `CREATE FUNCTION arret() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN PERFORM pg_terminate_backend(pg_backend_pid()); PERFORM pg_sleep(5); RETURN NULL; END $$;
+    CREATE TRIGGER arret AFTER INSERT ON board_operations FOR EACH ROW EXECUTE FUNCTION arret()`);
+  const operation = sticky();
+  assert.throws(() => apply(operation), { code: 'database_link_lost' });
+  await query(base.name, 'DROP TRIGGER arret ON board_operations');
+  await until(() => store.isDatabaseReady());
+  assert.equal(apply(operation).duplicate, false);
+  assert.deepEqual(told, ['database_link_lost']);
+});
+
+test('une protection du schéma coupée ou effacée : ni service, ni migration réussie', { timeout: 60_000 }, async t => {
+  const base = await serviceBase(t);
+  for (const [damage, repair, message] of [
+    ['ALTER TABLE boards DISABLE TRIGGER board_version_mark_dirty', 'ALTER TABLE boards ENABLE TRIGGER board_version_mark_dirty', /déclencheur board_version_mark_dirty ON boards/u],
+    ['ALTER TABLE board_objects DISABLE TRIGGER ALL', 'ALTER TABLE board_objects ENABLE TRIGGER ALL', /board_objects/u],
+    ['ALTER FUNCTION board_version_mark_dirty_fn() RENAME TO ailleurs', 'ALTER FUNCTION ailleurs() RENAME TO board_version_mark_dirty_fn', /fonction board_version_mark_dirty_fn|déclencheur board_version_mark_dirty/u],
+  ]) {
+    await query(base.name, damage);
+    assert.throws(() => createStore(base.address()), error => error.code === 'postgres_schema_incomplete' && message.test(error.message), damage);
+    await assert.rejects(base.manage('migrate'), /a perdu des protections/u);
+    await query(base.name, repair);
+  }
+  createStore(base.address()).close();
+  await query(base.name, 'DROP TRIGGER board_version_mark_dirty ON boards');
+  assert.throws(() => createStore(base.address()), { code: 'postgres_schema_incomplete' });
+});

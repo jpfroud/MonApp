@@ -1,12 +1,25 @@
 ## Contrôles de ce paquet
 
-**Parcours automatiques** : passe complète en cours, résultats à écrire avant la mise en ligne.
+**Parcours automatiques dans le navigateur**, 2 582 par moteur ([passe publique du commit](https://github.com/jpfroud/MonApp/actions/runs/51562798083)) :
+
+| Moteur | Réussis | Échecs | Non joués |
+|---|---|---|---|
+| Chromium, celui de Chrome et d’Edge | 2 578 | 1 | 3 |
+| Firefox | 2 544 | 0 | 38 |
+| WebKit, celui de Safari | 2 545 | 1 | 36 |
+
+**Essais du serveur** : 3 511 réussis, aucun échec, 67 non joués, faute de certificats ou d’outils dans cette suite. **Détection de secrets** : aucune alerte.
+
+La passe est donc rouge, pour deux échecs :
+
+- **Chromium, enregistrement du tableau en vidéo** : l’essai lisait la couleur de la vidéo avant sa première image, et trouvait du noir. L’image juste arrivait quelques millièmes de seconde plus tard. L’essai attend maintenant cette image, et passe 120 fois sur 120 sur une machine chargée. Le produit n’a pas de défaut ici ;
+- **WebKit, fenêtre d’import** : **défaut léger du produit**. Si l’on appuie sur `Échap` juste après l’ouverture d’une fenêtre, Safari peut oublier où était le clavier : il faut alors repartir du début de la page avec `Tab`. Rien n’est perdu. Ce défaut existait déjà avant cette version. Corrigé après ce commit, donc encore présent ici.
 
 **Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51562857361) :
 
 - démarrage sans privilège et en lecture seule, comme sur OpenShift : réussi ;
 - passage depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, puis retour, avec un vote ouvert ou terminé, un mode privé et ce que seule une version récente sait écrire : conforme aux tableaux de [retour](#revenir-à-la-version-davant), base relue à l’identique dans les deux sens ;
-- interruption pendant une mise à jour roulante, de `7d206f3` ou de `7fd81ed` vers cette version, puis au retour : une demande refusée sur 3 685, en treize remplacements, sans cause établie ni nouvelle occurrence ; aucun texte perdu. Mesuré avec un client d’essai qui se reconnecte vite, pas avec la page ;
+- interruption pendant une mise à jour roulante, de `7d206f3` ou de `7fd81ed` vers cette version, puis au retour : une demande refusée sur 4 856, en dix-sept remplacements, sans cause établie ni nouvelle occurrence ; aucun texte perdu. Mesuré avec un client d’essai qui se reconnecte vite, pas avec la page ;
 - cinq personnes sur un même tableau, avec les moteurs de Chrome, de Firefox et de Safari : déplacements et frappe vus en direct, quarante gestes lancés ensemble tous enregistrés, même tableau pour tous après rechargement, redémarrage et retour à `7d206f3` ;
 - visiteurs avec les réglages par défaut du modèle OpenShift, puis limités, puis coupés : conforme ;
 - lien visiteur sous connexion obligatoire : parcours complet, avec un fournisseur d’identité imité ;
