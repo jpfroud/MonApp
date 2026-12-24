@@ -66,7 +66,7 @@ Pages refusées à la lecture : communauté de Figma, Apie.
 
 ## Preuves, le 24 décembre 2026
 
-- **Regard.** Chaque modèle ouvert à 1440 px, en français et en anglais ; dix-sept ont été repris après ce premier regard. La fenêtre a été regardée à 1440 px dans les deux langues et à 390 px en français.
+- **Regard.** Chaque modèle ouvert à 1440 px, en français et en anglais ; une vingtaine ont été repris après ce premier regard. La fenêtre a été regardée à 1440 px dans les deux langues et à 390 px en français.
 - **Suite produit.** 3 608 essais passés, 67 ignorés, aucun échec. Après les corrections de la relecture, seuls les essais des modèles et de la bibliothèque ont été rejoués.
 - **Navigateur.** Modèles, bibliothèque, icônes et langues, treize fichiers : 106 essais passés sur 106 sous Chromium et WebKit. Firefox : 104, puis les deux restants après correction de l’essai, trois passes de suite. L’un lisait les vignettes d’attente ; l’autre rencontrait le défaut du Firefox d’essai décrit au [lot 63](63-tenue-en-charge.md).
 - **Ce que ces essais prouvent.** Chaque modèle se crée depuis l’accueil, se pose et s’annule en une fois. Une tâche glisse d’une grille à l’autre, change de colonne et d’étiquette, ou reste où on la pose. Aucun texte ne déborde, dans aucune langue, et chacun a un contraste de 4,5 au moins.
