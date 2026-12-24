@@ -39,6 +39,7 @@ Consigne du propriétaire, 22 décembre 2026 : prendre le choix recommandé et l
 | A-020 | Bases pendant l’étape B du lot 44 | PostgreSQL choisi par réglage ; SQLite reste la base par défaut jusqu’à la partie B2 | Retirer SQLite dès l’étape B | Les préversions continuent pendant que le propriétaire essaie. A-017 est mis à jour : l’ADR 0007 est accepté depuis le 24 décembre |
 | A-021 | IA (demande du propriétaire, 24 décembre) | Tout service compatible OpenAI, réglé par l’exploitation, plusieurs modèles à la fois (lot 68). Permise hors des espaces au départ | La refuser hors des espaces | Rien n’apparaît sans réglage. Reste au propriétaire : accepter le risque TM-080 avant un usage par d’autres personnes |
 | A-022 | Langues (demande du propriétaire, 24 décembre) | Français, puis anglais, par parcours entiers (lot 69) | Tout traduire en une fois | Plusieurs milliers de textes ; la sixième préversion n’attend pas |
+| A-023 | Données SQLite au retrait de SQLite (propriétaire, 24 décembre : « Pas besoin de reprendre les données. ») | L’étape B2 du lot 44 part d’une base PostgreSQL vide, sans reprise | Garder l’outil de reprise et le retour vers SQLite | Seules des données d’essai existent. L’ancien volume n’est jamais effacé par le guide |
 
 ## Décisions prises en autonomie dans les lots
 
