@@ -2,6 +2,8 @@ import { identifier, invalid, RequestError, requireRecord } from '../validation.
 import { parseTableText } from '../table-text.mjs';
 import { withoutPeople } from '../template-scene.mjs';
 import { aiObjectLimit, features } from './features.mjs';
+import { plainLine } from './text.mjs';
+import { inReadingOrder } from './whole-board.mjs';
 
 // Ce que l’IA peut lire d’un tableau, et qui peut le lui demander. Le réglage d’un espace tient dans une ligne de `boards` à l’état 3,
 // comme la bibliothèque de contenu : aucune lecture de tableau ne la voit, et une version antérieure l’ignore et la garde.
@@ -10,6 +12,7 @@ const untouched = Object.freeze({ enabled: true, blockedLabels: [], revision: 0 
 const labelPattern = /^[a-z0-9_-]{1,64}$/u;
 const labelLimit = 30;
 export const aiPromptLimit = 2000;
+const voteLimit = 3;
 const invalidPolicy = () => invalid('Le réglage de l’IA est invalide.');
 
 export const aiOff = () => new RequestError(403, 'ai_unavailable_here', 'L’IA n’est pas disponible sur ce tableau.');
@@ -44,7 +47,7 @@ function readableText(object) {
 }
 
 export function createBoardAi(db, { transaction, access, organizations, requireCurrentSession, requireWriteBoard, canEdit, privateRound, curtain, mayReveal, linkedCopy,
-  replicationRestricted, labelOf, labelsOf, recordEvent, now = Date.now }) {
+  replicationRestricted, labelOf, labelsOf, closedVotes, recordEvent, now = Date.now }) {
   const key = organizationId => `space-ai:${organizationId}`;
   const statement = {
     read: db.prepare("SELECT payload FROM board_objects WHERE board_id = ? AND id = 'settings'"),
@@ -53,6 +56,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     write: db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, 'settings', ?, 0)
       ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`),
     object: db.prepare('SELECT payload, created_revision FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0'),
+    objects: db.prepare('SELECT id, payload, created_revision FROM board_objects WHERE board_id = ? AND deleted = 0'),
   };
   function policy(organizationId) {
     const row = statement.read.get(key(organizationId));
@@ -80,6 +84,23 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     return board;
   }
 
+  /** Tout ce que cette personne peut faire lire, dans l’ordre de lecture, avec les totaux des derniers votes terminés. Ce qui en est écarté ne se compte pas. */
+  function wholeBoard(boardId, hides) {
+    const visible = statement.objects.all(boardId).filter(({ id, created_revision: revision }) => !hides?.(id) && !linkedCopy(boardId, id, revision));
+    const read = inReadingOrder(visible.map(({ id, payload }) => ({ ...JSON.parse(payload), id }))).flatMap(object => {
+      const text = readableText(object);
+      return text ? [{ id: object.id, type: object.type, text }] : [];
+    });
+    const known = new Set(read.map(({ id }) => id));
+    const votes = closedVotes(boardId, voteLimit).flatMap(({ name, entries }) => {
+      const results = entries.filter(({ objectId, count }) => count > 0 && known.has(objectId)).map(({ objectId, count }) => ({ id: objectId, count })).sort((left, right) => right.count - left.count);
+      return results.length ? [{ name: plainLine(name, 80) || 'Vote', results }] : [];
+    });
+    const received = new Map();
+    for (const { name, results } of votes) for (const { id, count } of results) received.set(id, { ...received.get(id), [name]: count });
+    return { items: read.map(item => received.has(item.id) ? { ...item, votes: received.get(item.id) } : item), votes: votes.map(({ name, results }) => ({ name, results: results.slice(0, 5) })) };
+  }
+
   function administers(organizationId, principal) {
     requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
     organizations.requireMembership(organizationId, principal.accountId, principal, 'administrator');
@@ -94,7 +115,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
       transaction(() => {
         requireAllowed(boardId, userId, input, principal);
         const hides = items.length && !mayReveal(boardId, userId) ? curtain(boardId) : null;
-        if (hides && items.some(({ id }) => hides(id))) throw new RequestError(409, 'ai_source_hidden', 'Une étape masquée cache maintenant une partie de la sélection. Refaites la demande.');
+        if (hides && items.some(({ id }) => hides(id))) throw new RequestError(409, 'ai_source_hidden', 'Une étape masquée cache maintenant une partie de ce que l’IA a lu. Refaites la demande.');
       }, 'DEFERRED');
     },
     /**
@@ -108,6 +129,11 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
         const { minimum, first, reads, accepts = () => true } = features[feature];
         if (reads === 'nothing') return { items: [], skipped: 0, space: board.organization_id };
         const hides = mayReveal(boardId, userId) ? null : curtain(boardId);
+        if (reads === 'board') {
+          const contents = wholeBoard(boardId, hides);
+          if (!contents.items.length) throw new RequestError(422, 'ai_nothing_to_read', 'Ce tableau ne contient aucun texte que l’IA puisse lire.');
+          return { ...contents, skipped: 0, space: board.organization_id };
+        }
         let skipped = 0;
         const items = objectIds.flatMap(id => {
           const row = statement.object.get(boardId, id);

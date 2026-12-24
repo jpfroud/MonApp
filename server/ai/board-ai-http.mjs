@@ -18,7 +18,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
   let heart;
   let watch;
   try {
-    const { items, skipped, space } = boardAi.source(boardId, userId, input, principal);
+    const { items, skipped, votes, space } = boardAi.source(boardId, userId, input, principal);
     response.once('close', disconnected);
     if (response.destroyed) disconnected();
     const check = sources => {
@@ -34,6 +34,8 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
     watch = setInterval(() => { try { check(items); } catch (error) { lifetime.abort(error); } }, 1000).unref();
     let shown = 0;
     const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, items, person: userId, space, board: boardId, signal: lifetime.signal,
+      // Un grand tableau part en plusieurs fois : les droits et ce qui se voit se relisent avant chacune.
+      beforeNext: () => check(items), onProgress: (step, steps) => send({ type: 'progress', step, steps }),
       onText(written) {
         // Le texte entier à chaque fois, quatre fois par seconde au plus : la page remplace, sans rien recoller.
         const time = Date.now();
@@ -46,7 +48,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
       } });
     lifetime.signal.throwIfAborted();
     check(items);
-    send({ type: 'done', result: { ...result, ...(skipped && { skipped }) } });
+    send({ type: 'done', result: { ...result, ...(skipped && { skipped }), ...(feature === 'report' && { votes }) } });
   } catch (error) {
     if (response.destroyed) return;
     // Rien n’est encore parti : l’erreur garde son code HTTP.

@@ -31,12 +31,12 @@ La recette de parité d’usage comprend aussi deux critères demandés le 15 d�
 
 | Domaine | Couvert | Différé ou absent |
 |---|---|---|
-| Canevas, objets, diagrammes | Gestes, formes, liaisons, zones, planificateur, cartes mentales, imports Visio, Draw.io, Mermaid et PowerPoint | Schémas proposés par une IA |
+| Canevas, objets, diagrammes | Gestes, formes, liaisons, zones, planificateur, cartes mentales, imports Visio, Draw.io, Mermaid et PowerPoint ; schéma et organigramme proposés par l’IA de l’organisation | — |
 | Collaboration | Présence, frappe en direct, suivi, commentaires, avis, versions | Appels et partage d’écran livrés éteints, sans essai sur un vrai relais |
 | Partage et espaces | Invitations, accès général, visiteurs, salons, modèles | Courriels ; accès de tout compte et administration à plusieurs livrés éteints |
 | Ateliers et présentation | Minuteur, vote, mode privé, plan, présentation commune, activités | Sessions à grand public livrées éteintes |
 | Documents et données | Documents, tableaux, cartes, Kanban, chronologie, exports | Aperçu des fichiers Word, Excel et PowerPoint |
-| IA et automatisation | Avec le LLM de l’organisation, sur la sélection : résumer, regrouper par thème ou par ton, corriger, réécrire, raccourcir, traduire, proposer un titre. Sans IA : résumé par extraits et regroupement par mots | Générer, compte rendu, questions au tableau ([lot 68](../../specs/018-experience-mural/lots/68-ia.md)) |
+| IA et automatisation | Avec le LLM de l’organisation, sur la sélection : résumer, regrouper par thème ou par ton, corriger, réécrire, raccourcir, traduire, proposer un titre. Sur le tableau : créer, compte rendu, questions. Sans IA : résumé par extraits et regroupement par mots | Images et diapositives générées, agents ([lot 68](../../specs/018-experience-mural/lots/68-ia.md)) |
 | Interopérabilité | Imports, exports, lecture par API | Intégrations et catalogue d’apps : non prioritaires, décision du propriétaire |
 | Administration | Membres, groupes, connexion d’entreprise, annuaire, journal, classification | Suppression définitive d’un compte ou d’un tableau ; essai avec un vrai fournisseur d’identité |
 | Exploitation | Une instance, base SQLite, mesurée avec 45 000 comptes inventés | PostgreSQL et plusieurs pods : [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md), après la recette |

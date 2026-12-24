@@ -41,7 +41,7 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 
 - `name` : nom court, en minuscules. `label` : nom montré aux personnes avant leur premier envoi vers ce modèle. Obligatoire dès deux modèles.
 - Autres champs, comme les variables : `baseUrl`, `model`, `keyFile`, `caFile`, `headersFile`, `plainHttpHosts`, `timeoutSeconds`, `contextTokens`, `outputTokens`, `unsupported`, `extraBody`, `thinking`.
-- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton), `title` (titre), `correct`, `rewrite`, `shorten` et `translate` (corriger, réécrire, raccourcir, traduire), puis `ideas`, `mindmap`, `diagram`, `grid` et `branch` (créer des post-it, une carte mentale, un schéma ou un organigramme, un tableau, prolonger une branche). Les autres prennent `default`.
+- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton), `title` (titre), `correct`, `rewrite`, `shorten` et `translate` (corriger, réécrire, raccourcir, traduire), puis `ideas`, `mindmap`, `diagram`, `grid` et `branch` (créer des post-it, une carte mentale, un schéma ou un organigramme, un tableau, prolonger une branche), enfin `report` et `question` (compte rendu et questions sur tout le tableau). Donner à ces deux dernières un modèle au grand contexte. Les autres prennent `default`.
 - **Aucune clé dans ce fichier**, seulement le chemin du fichier qui la contient. Ce fichier et celui des en-têtes se trouvent dans `/run/secrets/canevif-ai`, ou dans le dossier que donne `MONAPP_AI_SECRETS_DIR`.
 - Une seule erreur retire l’IA entière : la vérification la nomme.
 
@@ -54,6 +54,8 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 | `MONAPP_AI_TOTAL_PER_HOUR` | Pour toute l’installation, reprises comprises ; la moitié au plus hors des espaces | 3000 |
 | `MONAPP_AI_CONCURRENT` | En même temps ; les tableaux hors d’un espace en prennent la moitié au plus | 4 |
 | `MONAPP_AI_PERSONAL_BOARDS` | `0` refuse l’IA hors d’un espace ; conseillé si chacun peut créer un compte | `1` |
+
+Un tableau plus grand que le contexte du modèle se lit en huit parties au plus, puis une dernière demande les réunit. Chacune compte dans la limite de l’espace et de l’installation ; l’ensemble compte pour une demande de la personne. Ce qui n’a pas été lu est annoncé.
 
 Un réglage incomplet n’empêche pas Canevif de démarrer : l’IA reste absente et la vérification dit pourquoi.
 
@@ -118,11 +120,12 @@ Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge 
 
 - Part : le texte des objets que la personne a choisis, leur nature et un numéro. Ni l’auteur, ni les personnes d’une colonne « Personne », ni un commentaire, une image ou le nom du tableau. Un nom écrit à la main dans un texte part avec lui.
 - Pour une création depuis la barre de gauche, seule la demande écrite part. Pour prolonger une branche : ce nœud, ceux qui mènent à lui et ses sous-nœuds.
+- Pour un compte rendu ou une question : le texte de tout le tableau que cette personne voit, et les totaux des trois derniers votes terminés. Un avis à part le dit avant le premier envoi.
 - Ne part jamais : le contenu d’un mode privé, d’une étape masquée à cette personne, ou d’une carte liée venue d’un autre tableau.
 - Peuvent demander : les membres qui modifient le tableau. Ni les visiteurs, ni les invités d’un espace, ni les lecteurs.
 - Le propriétaire d’un espace coupe l’IA, entièrement ou pour certains niveaux, dans **Administration → Données et classification → IA**. Une copie faite hors de l’espace échappe à ce réglage : pour un niveau sensible, réserver aussi la copie, ou régler `MONAPP_AI_PERSONAL_BOARDS` à `0`.
 
-Chaque demande écrit une ligne `ai.request` dans le journal du serveur : date, identifiants de la personne et du tableau, fonction, modèle, nombre d’objets, tailles, durée et issue. Aucun contenu n’y figure.
+Chaque demande écrit une ligne `ai.request` dans le journal du serveur : date, identifiants de la personne et du tableau, fonction, modèle, nombre d’objets, nombre de demandes au modèle, tailles, durée et issue. Aucun contenu n’y figure.
 
 ## Couper
 

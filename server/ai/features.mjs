@@ -2,6 +2,7 @@ import { invalid } from '../validation.mjs';
 import { generation } from './generate.mjs';
 import { numbers, readPassages } from './contents.mjs';
 import { choice, UnusableAnswer, wrapped } from './prompts.mjs';
+import { wholeBoard } from './whole-board.mjs';
 import { firstJson, plainLine, plainText, rewrittenText, squeezed } from './text.mjs';
 
 // Chaque fonction décrit ce qu’elle demande au modèle et ce qu’elle accepte de lui. Rien ici n’écrit sur le tableau :
@@ -135,4 +136,5 @@ Réponds seulement par un objet JSON de cette forme : {"titres":["…","…","�
     language: ({ language }) => `Écris en ${languages[language]}.`,
   }),
   ...generation,
+  ...wholeBoard,
 };

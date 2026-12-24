@@ -3,6 +3,8 @@ import { RequestError } from '../validation.mjs';
 import { readAiConfig } from './config.mjs';
 import { fittedContents } from './contents.mjs';
 import { features } from './features.mjs';
+import { boardParts, fittedNotes, gatheredNotes } from './whole-board.mjs';
+import { estimatedTokens } from './text.mjs';
 import { UnusableAnswer } from './prompts.mjs';
 import { AiFailure, createChatProvider } from './provider.mjs';
 
@@ -63,6 +65,46 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
     }
   }
 
+  /**
+   * Un tableau entier. S’il tient dans une demande, il part d’un coup ; sinon chaque partie rend ses notes, puis une dernière demande les réunit.
+   * `next` compte et vérifie chaque demande après la première.
+   */
+  async function readWhole(definition, { chosen, prompt, provider, next, onProgress, use, onText }, given) {
+    const room = roomFor(provider) - estimatedTokens(prompt ?? '');
+    let items = given;
+    let plan = boardParts(items, room);
+    if (!plan.parts.length) throw publicFailure('too_long');
+    const fits = plan.parts.length === 1 && plan.read === items.length;
+    if (!fits && definition.order) {
+      items = definition.order(items, prompt);
+      plan = boardParts(items, room);
+      if (!plan.parts.length) throw publicFailure('too_long');
+    }
+    const { parts, read, shortened } = plan;
+    let [{ lines }] = parts;
+    let cut = false;
+    if (!fits) {
+      const points = Math.max(3, Math.min(12, Math.floor(room / (parts.length * 45))));
+      const notes = [];
+      for (const [index, part] of parts.entries()) {
+        if (index) next();
+        onProgress?.(index + 1, parts.length + 1);
+        const found = await use({ messages: definition.gather(part.lines, { prompt, points }) }, text => ({ notes: gatheredNotes(text, items, part, points) }));
+        notes.push(...found.notes);
+        cut ||= Boolean(found.cut);
+      }
+      lines = fittedNotes(notes, room);
+      if (!lines) throw publicFailure('too_long');
+      if (!lines.length && definition.nothing) return { ...definition.nothing(), read, total: items.length, ...(cut && { cut }), shortened };
+      if (!lines.length) throw new AiFailure('unusable');
+      next();
+      onProgress?.(parts.length + 1, parts.length + 1);
+    }
+    const result = await use({ messages: definition.messages(lines, chosen, { prompt, gathered: !fits }), schema: definition.schema?.(items, chosen), onText },
+      text => definition.read(text, items, chosen));
+    return { ...result, read, total: items.length, shortened, ...((cut || result.cut) && { cut: true }) };
+  }
+
   return {
     enabled: Boolean(providers),
     config,
@@ -83,12 +125,12 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
      * `space` compte pour tout l’espace ; absent, le tableau est hors d’un espace. `onText` reçoit de quoi lire le texte déjà écrit et nettoyé,
      * à appeler seulement quand il va se montrer.
      */
-    async run({ feature, options, prompt, items, person, space, board, signal, onText }) {
+    async run({ feature, options, prompt, items, person, space, board, signal, onText, onProgress, beforeNext }) {
       const definition = features[feature];
       const provider = providerFor(feature);
       const chosen = definition.options(options);
       // Un texte à réécrire part entier, et sa nouvelle version doit tenir dans une réponse.
-      const fitted = definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      const fitted = definition.reads === 'board' ? { shortened: 0 } : definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
       if (!fitted || definition.whole && fitted.shortened) throw publicFailure('too_long');
       if (!space) {
         // Les tableaux personnels ne prennent jamais toutes les places : la moitié reste aux espaces.
@@ -97,28 +139,38 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
         outside('all', false);
         if (running.has(person)) running.set(person, true);
       } else perSpace(space, false);
+      const charge = () => {
+        overall('all');
+        if (space) perSpace(space);
+        else outside('all');
+      };
       perPerson(person);
-      overall('all');
-      if (space) perSpace(space);
-      else outside('all');
-      const messages = definition.messages(fitted.lines, chosen, { prompt, items });
+      charge();
       const started = now();
-      const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length,
-        sentChars: messages.reduce((total, { content }) => total + content.length, 0) };
+      const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length };
       let outcome = 'ok';
+      let sent = 0;
       let received = 0;
+      let calls = 0;
+      const use = async (request, read) => {
+        calls += 1;
+        sent += request.messages.reduce((total, { content }) => total + content.length, 0);
+        const { received: length, ...result } = await ask(provider, { maxTokens: provider.outputTokens, ...request }, read, signal);
+        received += length;
+        return result;
+      };
+      const written = onText && definition.preview && (shown => onText(() => definition.preview(shown())));
       try {
-        const result = await ask(provider, { messages, schema: definition.schema?.(items, chosen), maxTokens: provider.outputTokens,
-          onText: onText && definition.preview && (shown => onText(() => definition.preview(shown()))) }, text => definition.read(text, items, chosen), signal);
-        ({ received } = result);
-        delete result.received;
-        return { ...result, ...(fitted.shortened && { shortened: fitted.shortened }) };
+        const { shortened = fitted.shortened, ...result } = definition.reads === 'board'
+          ? await readWhole(definition, { chosen, prompt, provider, next() { beforeNext?.(); charge(); }, onProgress, use, onText: written }, items)
+          : await use({ messages: definition.messages(fitted.lines, chosen, { prompt, items }), schema: definition.schema?.(items, chosen), onText: written }, text => definition.read(text, items, chosen));
+        return { ...result, ...(shortened && { shortened }) };
       } catch (error) {
         outcome = signal?.aborted ? 'cancelled' : error instanceof AiFailure ? error.reason : 'error';
         if (signal?.aborted || !(error instanceof AiFailure)) throw error;
         throw publicFailure(error.reason);
       } finally {
-        log({ ...entry, receivedChars: received, ms: now() - started, outcome });
+        log({ ...entry, calls, sentChars: sent, receivedChars: received, ms: now() - started, outcome });
       }
     },
     close() { for (const provider of providers?.values() ?? []) provider.close(); },

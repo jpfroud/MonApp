@@ -25,9 +25,9 @@ test('créer des post-it : l’outil en tête de barre, l’avis, la proposition
     const board = await create(existing);
     const tools = page.getByRole('toolbar', { name: 'Outils' }).or(page.locator('.board-toolbar')).first();
     const named = await tools.getByRole('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')));
-    expect(named.indexOf('Créer avec l’IA')).toBeGreaterThan(-1);
-    expect(named.indexOf('Créer avec l’IA')).toBeLessThan(named.indexOf('Post-it (N)'));
-    await button(page, 'Créer avec l’IA').click();
+    expect(named.indexOf('Assistant IA')).toBeGreaterThan(-1);
+    expect(named.indexOf('Assistant IA')).toBeLessThan(named.indexOf('Post-it (N)'));
+    await button(page, 'Assistant IA').click();
     await expect(panel(page)).toContainText('Assistant maison');
     await expect(panel(page)).toContainText('Le contenu du tableau ne part pas.');
     await expect(button(panel(page), 'Proposer')).toBeDisabled();
@@ -49,7 +49,7 @@ test('créer des post-it : l’outil en tête de barre, l’avis, la proposition
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await board.objects()).map(({ id }) => id)).toEqual(['n']);
     // L’avis lu ne revient pas.
-    await button(page, 'Créer avec l’IA').click();
+    await button(page, 'Assistant IA').click();
     await expect(panel(page)).not.toContainText('Assistant maison');
   });
 });
@@ -60,7 +60,7 @@ for (const [choice, types, prompt] of [
 ]) test(`${choice} : aperçu, pose en objets modifiables, une seule annulation`, async ({ browser }) => {
   await installation(browser, { answer }, async ({ page, create }) => {
     const board = await create(existing);
-    await button(page, 'Créer avec l’IA').click();
+    await button(page, 'Assistant IA').click();
     await propose(page, choice, prompt);
     if (choice === 'Tableau') await expect(panel(page).getByRole('cell', { name: '900 €' })).toBeVisible();
     else {

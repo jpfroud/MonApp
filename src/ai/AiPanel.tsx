@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, Copy, LocateFixed, Minus, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Copy, Minus, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
 import AiRewrites from './AiRewrites';
+import { Source } from './AiSource';
 import { aiLanguages, aiNoticeRead, aiUnreachable, askAi, lastAiLanguage, rememberAiLanguage, rememberAiNotice, summaryText, type AiAnswer, type AiLanguage, type AiRewrite, type AiGroup, type AiSelectionFeature } from './ai-request';
 import './ai-panel.css';
 
@@ -231,11 +232,6 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
       <button type="button" className="button button-secondary" disabled={placing} onClick={close}>Ne rien poser</button>
     </div>
   </div>;
-}
-
-function Source({ id, text, show }: { id: string; text: string; show: (id: string) => void }) {
-  return <button type="button" className="ai-panel__source" onClick={() => show(id)} aria-label={`Montrer « ${text} » sur le tableau`}>
-    <span>{text}</span><LocateFixed size={14} aria-hidden="true"/></button>;
 }
 
 function Group({ group: { title, ids }, index, groups, fixed, excerpt, show, move, rename }: {

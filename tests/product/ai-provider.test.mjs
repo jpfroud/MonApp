@@ -221,7 +221,7 @@ test('une réponse absurde est redemandée une fois, puis abandonnée ; le journ
   assert.deepEqual(await run(), { groups: [{ title: 'Nombres', ids: ['id-1', 'id-2', 'id-3', 'id-4'] }], rest: [] });
   await assert.rejects(run(), { status: 429, code: 'rate_limited' });
   assert.deepEqual(logs.map(({ outcome }) => outcome), ['unusable', 'ok']);
-  assert.deepEqual(Object.keys(logs[1]).sort(), ['at', 'board', 'event', 'feature', 'model', 'ms', 'objects', 'outcome', 'person', 'receivedChars', 'sentChars']);
+  assert.deepEqual(Object.keys(logs[1]).sort(), ['at', 'board', 'calls', 'event', 'feature', 'model', 'ms', 'objects', 'outcome', 'person', 'receivedChars', 'sentChars']);
   assert.doesNotMatch(JSON.stringify(logs), /quatre|Nombres|hum/u);
   assert.equal(contentsOf(llm.calls[0].body).length, 4);
 });
