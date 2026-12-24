@@ -78,14 +78,16 @@ test('the received place is approached smoothly, and a gesture that ends or a lo
   const x = () => { const positions = new Map(scene); overlay.overlay.apply(positions, none); return positions.get('a').x; };
   const motion = { id: 1, key: 1, ids: ['a'], from: [0, 0, 100, 100, 0], kind: 'at', values: [10, 0] };
   overlay.receive({ started: [motion, { ...motion, id: 2, key: 9, values: [999, 0] }], moved: [], ended: [] });
-  overlay.overlay.step(1000);
+  overlay.overlay.step(performance.now());
+  await new Promise(resolve => { setTimeout(resolve, 50); });
   overlay.receive({ started: [], moved: [[1, [110, 0]]], ended: [] });
-  assert.equal(overlay.overlay.step(1016), true);
+  const heard = performance.now();
+  assert.equal(overlay.overlay.step(heard + 16), true);
   assert.ok(x() > 10 && x() < 110);
-  assert.equal(overlay.overlay.step(1016), true, 'deux images de même heure ne finissent pas le mouvement');
-  for (let time = 1032; time < 3000; time += 16) overlay.overlay.step(time);
+  assert.equal(overlay.overlay.step(heard + 16), true, 'deux images de même heure ne finissent pas le mouvement');
+  for (let time = heard + 32; time < heard + 2000; time += 16) overlay.overlay.step(time);
   assert.equal(x(), 110);
-  assert.equal(overlay.overlay.step(3016), false);
+  assert.equal(overlay.overlay.step(heard + 2016), false);
   overlay.receive({ started: [], moved: [], ended: [1] });
   await new Promise(resolve => { setTimeout(resolve, 120); });
   assert.equal(x(), 0);
@@ -94,7 +96,27 @@ test('the received place is approached smoothly, and a gesture that ends or a lo
   assert.equal(overlay.overlay.active, false);
 });
 
-test('a gesture is announced once, then at most ten times a second, and ends after its save', async () => {
+test('un objet lâché finit son chemin jusqu’à sa place enregistrée, sans y sauter ni revenir', async () => {
+  const overlay = createMotionOverlay(() => false, 20);
+  let scene = byId([note('a')]);
+  const x = () => { const positions = new Map(scene); overlay.overlay.apply(positions, none); return positions.get('a').x; };
+  overlay.receive({ started: [{ id: 1, key: 1, ids: ['a'], from: [0, 0, 100, 100, 0], kind: 'at', values: [100, 0], at: 0 }], moved: [], ended: [] });
+  overlay.overlay.step(performance.now());
+  // Le geste va jusqu’à 130, mais son dernier envoi s’est arrêté à 100.
+  scene = byId([note('a', 130)]);
+  overlay.receive({ started: [], moved: [], ended: [1] });
+  assert.equal(x(), 100);
+  const now = performance.now();
+  assert.equal(overlay.overlay.step(now + 20), true);
+  assert.ok(x() > 100 && x() < 130, String(x()));
+  for (let time = now; time < now + 300; time += 16) overlay.overlay.step(time);
+  assert.equal(x(), 130);
+  await new Promise(resolve => { setTimeout(resolve, 60); });
+  assert.equal(overlay.overlay.active, false);
+  overlay.clear();
+});
+
+test('a gesture is announced once, then at most twenty times a second, and ends after its save', async () => {
   const sent = [];
   let saving = true;
   const sender = createMotionSender({ ready: () => true, busy: () => false, send: message => sent.push(message), awaits: () => saving });
@@ -105,7 +127,7 @@ test('a gesture is announced once, then at most ten times a second, and ends aft
     place += 1;
     sender.follow(action, read);
   }
-  assert.ok(sent.length >= 3 && sent.length <= 6, String(sent.length));
+  assert.ok(sent.length >= 3 && sent.length <= 10, String(sent.length));
   assert.equal(sent.filter(({ ids }) => ids).length, 1);
   assert.ok(sender.isOwn(sent[0].key));
   sender.finish();

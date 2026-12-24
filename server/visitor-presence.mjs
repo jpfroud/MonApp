@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { startsCycle } from './follow-control.mjs';
 import { liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
-import { followedView } from './followed-view.mjs';
+import { followedView, viewTimes } from './followed-view.mjs';
+import { createSenderClock } from './cursor-paths.mjs';
 import { paceVisitorTyping, typingInput } from './typing-previews.mjs';
 import { coordinate, invalid } from './validation.mjs';
 import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
@@ -13,7 +14,7 @@ const cursorSilence = 30_000;
 const guestPrefix = 'visiteur-';
 /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
 export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch', 'visitor-typing', 'visitor-motion-watch', 'visitor-motion']);
+const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch', 'visitor-typing', 'visitor-motion-watch', 'visitor-motion', 'visitor-paths-watch']);
 /** Un aperçu de frappe tient dans la mémoire d’envoi d’un visiteur ; au-delà, il attend le texte enregistré. */
 const typingBytes = 12 * 1024;
 const motionBytes = 12 * 1024;
@@ -23,7 +24,7 @@ export const isVisitorPresence = message => messageTypes.has(message?.type);
 const rounded = value => Math.round(value * 10) / 10;
 /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
 const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
-  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {}, typing() {}, typed() {} };
+  presentation: () => undefined, refresh() {}, changed() {}, pointed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {}, typing() {}, typed() {} };
 
 /**
  * Présence des visiteurs : la seule passerelle entre leur salle et celle des membres.
@@ -66,7 +67,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   function boardOf(boardId) {
     let board = boards.get(boardId);
     if (!board) {
-      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, hidden: cursorsHidden(boardId), look: { theme: readTheme(boardId) } };
+      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, places: true, listed: new Set(), hidden: cursorsHidden(boardId), look: { theme: readTheme(boardId) } };
       boards.set(boardId, board);
       timer ??= setInterval(flush, flushInterval).unref();
       members.refresh(boardId);
@@ -149,7 +150,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true, voting: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 1 });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 1, paths: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -157,22 +158,25 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
 
   const invitation = ({ tell }, { id, name }, mode) => tell({ type: 'visitor-focus-request', id, name: withoutAddress(name), mode });
 
-  function move({ presence: { guest, boardId } }, input, active) {
+  function move({ presence: { guest, boardId } }, input, active, at) {
     const board = boards.get(boardId);
     const place = active && { x: coordinate(input.x), y: coordinate(input.y) };
+    const before = guest.cursor.active;
     // La place d’un curseur caché n’est pas gardée : elle ne reparaît pas quand les curseurs reviennent.
     // Une manche commencée depuis le dernier envoi groupé l’efface à l’envoi suivant, avant que quiconque la lise.
     guest.cursor = place && !(board.hidden && cursorsHidden(boardId)) ? { ...place, active, changedAt: now() } : { x: 0, y: 0, active: false, changedAt: now() };
-    board.cursors = true;
-    members.changed(boardId);
+    board.places = true;
+    members.pointed(boardId, guest.id, guest.cursor, before, at);
   }
 
-  function look({ presence: { guest, boardId } }, message) {
+  function look({ presence: { guest, boardId } }, message, at) {
     const view = followedView(message);
     if (suspended(boardId)) return;
     guest.view = view;
-    boards.get(boardId).views.add(guest.id);
-    members.moved(boardId, guest.id);
+    if (at !== undefined) viewTimes.set(view, at);
+    const board = boards.get(boardId);
+    board.views.add(guest.id);
+    members.moved(boardId, guest.id, board.followers.has(guest.id));
   }
 
   function follow(client, id) {
@@ -266,7 +270,21 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   function cursorsMessage(board) {
     const cursors = board.hidden ? [...board.people.values()].filter(({ active }) => active)
       : [...[...board.people.values()].filter(({ active }) => active), ...[...board.guests.values()].filter(visible).map(({ id, cursor }) => ({ id, ...cursor }))];
-    return { type: 'visitor-cursors', cursors: cursors.slice(0, visitorPresenceLimits.cursors).map(({ id, x, y }) => [id, rounded(x), rounded(y)]) };
+    return { type: 'visitor-cursors', at: Math.round(performance.now()), cursors: cursors.slice(0, visitorPresenceLimits.cursors).map(({ id, x, y }) => [id, rounded(x), rounded(y)]) };
+  }
+
+  /** La liste entière à qui l’attend. Une page qui suit les chemins n’en a besoin que si quelqu’un paraît, part ou se cache. */
+  function publishCursors(board) {
+    const { cursors: changed, places } = board;
+    board.cursors = board.places = false;
+    let message;
+    let payload;
+    for (const { presence } of board.clients) {
+      if (!changed && !presence.late.cursors && (presence.paths || !places)) continue;
+      message ??= cursorsMessage(board);
+      if (presence.paths) board.listed = new Set(message.cursors.map(([id]) => id));
+      presence.late.cursors = !presence.offer(payload ??= JSON.stringify(message));
+    }
   }
 
   /** L’étape que suit un public : sa zone ou son objet, son rang, et le nom de qui présente. */
@@ -318,7 +336,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     for (const [id, followers] of board.followers) {
       const view = moved.has(id) || [...followers].some(({ late }) => late.view) ? viewOf(boardId, board, id) : undefined;
       if (!view) continue;
-      for (const { late, offer } of followers) if (moved.has(id) || late.view) late.view = !offer(JSON.stringify({ type: 'visitor-follow-view', id, view }));
+      for (const { late, offer } of followers) if (moved.has(id) || late.view) late.view = !offer(JSON.stringify({ type: 'visitor-follow-view', id, view, ...(moved.has(id) && viewTimes.has(view) && { at: viewTimes.get(view) }) }));
     }
   }
 
@@ -352,7 +370,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       publishViews(boardId, board);
       publishFollowers(boardId, board);
       publish(board, 'roster', () => JSON.stringify(rosterMessage(board)));
-      publish(board, 'cursors', () => JSON.stringify(cursorsMessage(board)));
+      publishCursors(board);
       publish(board, 'timer', () => timerMessage(boardId));
       publish(board, 'presentation', () => JSON.stringify(presentationMessage(boardId, board)));
       publish(board, 'voting', () => '{"type":"visitor-voting"}');
@@ -382,6 +400,9 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       if (!presence) throw invalid('Présence indisponible.');
       if (type === 'visitor-identity' && fields === 3) return identify(client, message);
       if (!presence.guest) throw invalid('Le visiteur ne s’est pas présenté.');
+      const at = message.at === undefined ? undefined : (presence.stamp ??= createSenderClock())(message.at);
+      /** Nombre de champs sans l’heure du geste, que seule une page récente donne. */
+      const place = Object.hasOwn(message, 'at') ? fields - 1 : fields;
       if (type === 'visitor-typing-watch' && (fields === 1 || fields === 2 && message.writes === true)) {
         // Une page restée sur la version précédente ne connaît pas ces messages : elle ne les demande pas.
         presence.typing ??= new Map();
@@ -394,13 +415,18 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         presence.moves = () => Boolean(client.presence?.writes());
         return;
       }
-      if (type === 'visitor-motion' && fields <= 6) {
+      if (type === 'visitor-motion' && fields <= (at === undefined ? 6 : 7)) {
         // Une lecture seule n’annonce rien. Une demande mal formée s’ignore, comme celle d’un membre.
-        if (presence.moves?.()) members.moving(presence.boardId, presence.guest.id, presence, message);
+        if (presence.moves?.()) members.moving(presence.boardId, presence.guest.id, presence, message, at);
         return;
       }
-      if (type === 'visitor-cursor' && (fields === 1 || fields === 3)) return move(client, message, fields === 3);
-      if (type === 'visitor-view' && (fields === 4 || fields === 6 && message.width !== undefined && message.height !== undefined)) return look(client, message);
+      if (type === 'visitor-paths-watch' && fields === 1) {
+        presence.paths = true;
+        presence.late.cursors = true;
+        return;
+      }
+      if (type === 'visitor-cursor' && (place === 1 || place === 3)) return move(client, message, place === 3, at);
+      if (type === 'visitor-view' && (place === 4 || place === 6 && message.width !== undefined && message.height !== undefined)) return look(client, message, at);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
       if (type === 'visitor-release' && fields === 1) return release(presence.boardId, presence.guest.id, 'released');
       if (type === 'visitor-reaction' && (fields === 2 || fields === 3 && Object.hasOwn(message, 'count'))) return react(client, message);
@@ -462,14 +488,48 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       }));
       board.people = people;
       board.byUser = new Map([...people.values()].map(({ id, userId }) => [userId, id]));
-      board.cursors = true;
+      board.places = true;
+      board.cursors ||= before.size !== people.size || [...people.values()].some(({ id, active }) => before.get(id)?.active !== active);
       board.roster ||= before.size !== people.size || [...people.values()].some(({ id, name, color }) => before.get(id)?.name !== name || before.get(id).color !== color);
       for (const id of before.keys()) if (!people.has(id)) endFollowers(board, id, 'left');
     },
+    size: boardId => boards.get(boardId)?.clients.size ?? 0,
+    /** Visiteurs dont le curseur se montre en ce moment. */
+    pointing(boardId) {
+      const board = boards.get(boardId);
+      return new Set(board && !cursorsHidden(boardId) ? [...board.guests.values()].filter(visible).map(({ id }) => id) : []);
+    },
+    /** Chemins des curseurs depuis le dernier envoi, membres et visiteurs. */
+    pointed(boardId, { at, moves }) {
+      const board = boards.get(boardId);
+      if (!board) return;
+      const told = [];
+      for (const [userId, ...path] of moves) {
+        const id = board.guests.has(userId) ? userId : board.byUser.get(userId);
+        if (!id) continue;
+        const active = path.length > 0;
+        const person = board.people.get(id);
+        if (person) Object.assign(person, active ? { x: path.at(-3), y: path.at(-2), active } : { x: 0, y: 0, active });
+        if (active ? board.listed.size >= visitorPresenceLimits.cursors && !board.listed.has(id) : !board.listed.has(id)) continue;
+        board.listed[active ? 'add' : 'delete'](id);
+        told.push([id, ...path]);
+      }
+      board.places = true;
+      if (!told.length) return;
+      const payload = JSON.stringify({ type: 'visitor-cursor-paths', at, moves: told });
+      for (const { presence } of board.clients) if (presence.paths && !presence.late.cursors && !presence.offer(payload)) presence.late.cursors = true;
+    },
+    /** Rend vrai si un visiteur suit cette personne. */
     viewChanged(boardId, userId) {
       const board = boards.get(boardId);
       const id = board?.byUser.get(userId);
-      if (id && board.followers.has(id)) board.views.add(id);
+      if (!id || !board.followers.has(id)) return false;
+      board.views.add(id);
+      return true;
+    },
+    showViews(boardId) {
+      const board = boards.get(boardId);
+      if (board && !paused(boardId)) publishViews(boardId, board);
     },
     /** Visiteurs qui suivent cette personne. */
     followersOf(boardId, userId) {
@@ -531,9 +591,10 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         const started = [];
         const moved = [];
         let bytes = 0;
-        for (const [id, { key, ids, from, kind, values }] of streams) {
+        for (const [id, { key, ids, from, kind, values, at }] of streams) {
           if (motions.get(id) === values) continue;
-          const entry = motions.has(id) ? [id, values] : { id, key, ids, from, kind, values };
+          const timed = at !== undefined;
+          const entry = motions.has(id) ? timed ? [id, values, at] : [id, values] : { id, key, ids, from, kind, values, ...(timed && { at }) };
           const weight = Buffer.byteLength(JSON.stringify(entry));
           // Un trop grand choix ne tiendrait dans aucun envoi : ce visiteur le voit bouger à l’enregistrement.
           if (weight > motionBytes) continue;
@@ -604,7 +665,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     },
     laser(boardId, trails) {
       const board = boards.get(boardId);
-      if (board) stream(board, { type: 'visitor-laser', trails: trails.map(({ id, userId, color, points }) => ({ id, person: board.byUser.get(userId) ?? null, color, points })) });
+      if (board) stream(board, { type: 'visitor-laser', trails: trails.map(({ id, userId, color, points, at }) => ({ id, person: board.byUser.get(userId) ?? null, color, points, ...(at !== undefined && { at }) })) });
     },
     laserCleared(boardId, ids) {
       const board = boards.get(boardId);

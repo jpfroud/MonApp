@@ -1219,6 +1219,13 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (!session.contribution) throw new RequestError(403, 'visitor_read_only', 'Ce lien ouvre le tableau en lecture seule.');
       return session.id;
     },
+    /** Tableau dont ce visiteur peut lire les votes terminés : ils suivent le droit de lire le tableau, comme pour un membre. */
+    votesBoard(sessionHash, linkId, scope) {
+      if (!linkId || !scope) throw accessUnavailable();
+      const session = authorizedSession(sessionHash, linkId, now());
+      if (scope !== liveScope(session, sessionHash)) throw accessUnavailable();
+      return session.id;
+    },
     canWatchComments(sessionHash, linkId, scope, anchor) {
       try {
         return transaction(() => authorizeComments(sessionHash, linkId, scope, anchor, now()), 'DEFERRED');

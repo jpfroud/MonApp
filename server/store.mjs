@@ -25,7 +25,7 @@ import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createBoardAi } from './ai/board-ai.mjs';
 import { planNoteThemeClusters } from './note-theme-cluster-layout.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
-import { tableCopyShift } from './table-copy-place.mjs';
+import { copyShift } from './copy-place.mjs';
 import { isTableContentField, tableObjectPatch } from './table-content-patch.mjs';
 import { carryHighlights, hasRichTextLinks, isEditableRichTextLabelType, keepUnseenHighlights, normalizeEditableLabelFormat, projectEditableLabelFormat, richTextShapeLabelTypes,
   restoreEditableLabelLinks, seesFormat } from './board-rich-text.mjs';
@@ -65,6 +65,7 @@ import { createAccountProfile } from './account-profile.mjs';
 import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
+import { createVisitorPresentation } from './visitor-presentation.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
   from './presentation-quiz.mjs';
@@ -138,6 +139,7 @@ import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObje
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
+import { pictogramColor, recolorPictogram } from './icons/color.mjs';
 import { isPictogram, recolorsPictogram } from './pictogram-png.mjs';
 import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
 import { drawingFrame, requireHonestCrop } from './image-crop-drawing.mjs';
@@ -4460,6 +4462,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { op, revision, userId };
   }
 
+  /** Même place que dans la page : à droite de la sélection, et dans sa zone libre si elle y tient. */
+  function workshopCopyShift(boardId, sources) {
+    const [{ frameParentId }] = sources;
+    const row = frameParentId && sources.every(source => source.frameParentId === frameParentId) ? statement.objectById.get(boardId, frameParentId) : undefined;
+    const area = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    return copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds,
+      zone: area && !area.locked && !area.gridArea ? area : undefined });
+  }
+
   function duplicateWorkshopShape(boardId, userId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
@@ -4474,8 +4485,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { receipt: { requestId, objectId, revision: existing.revision } };
       }
       const { source, generation } = workshopCopySource(board, input);
+      const shift = workshopCopyShift(boardId, [source]);
       const { object, textFormat } = previousId ? restoreWorkshopCopy(boardId, userId, previousId, input, generation) : {
-        object: { ...source, id: objectId, x: source.x + 28, y: source.y + 28, locked: false },
+        object: { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false },
         textFormat: boardRichText.read(boardId, sourceId, generation),
       };
       if (!previousId) releaseOutsideAreas(boardId, [object]);
@@ -4560,8 +4572,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
       const origins = workshopBatchSources(board, input);
       const bounds = paste && boardCanvasBounds.read(boardId).bounds;
-      let dx = 28;
-      let dy = 28;
+      let { x: dx, y: dy } = workshopCopyShift(boardId, origins.map(({ source }) => source));
       if (paste && !previous) {
         const proof = workshopPasteProof(boardId, userId, principal, input, origins);
         if (!timingSafeEqual(proof, Buffer.from(paste.proof, 'hex'))) throw pasteChanged();
@@ -4675,6 +4686,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || !imageSizeWithinCanvas(object, boardCanvasBounds.read(board.id).bounds)) throw pictogramChanged();
     // Only the palette may change. The known pixel data, dimensions and every checksum must match.
     if (!recolorsPictogram(url, operation.patch.url)) throw invalid('La couleur doit conserver le pictogramme d’origine.');
+    const crop = imageCrops.read(board.id, object.id, generation, url);
+    return crop && { objectId: object.id, generation, crop };
+  }
+
+  /** L’original enregistré suit la couleur : une version précédente retrouve ainsi l’icône entière. */
+  function recolorRecordedCrop(boardId, { objectId, generation, crop }, url, revision) {
+    const originalUrl = recolorPictogram(crop.originalUrl, pictogramColor(url));
+    if (isPictogram(originalUrl)) imageCrops.write(boardId, objectId, generation, revision, crop.sourceRevision, originalUrl, url, crop);
   }
 
   function carriedCrop(url) {
@@ -4828,11 +4847,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function restoreImageCropAction(board, userId, state, command) {
     const { object, generation, crop } = state;
     const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
-    // Un changement de couleur défait depuis a effacé l’annexe : l’image, le cadre et le cadrage identiques suffisent alors,
+    // Après un changement de couleur défait, l’annexe ne vient plus d’un recadrage : l’image, le cadre et le cadrage identiques suffisent alors,
     // si personne d’autre n’a écrit cette image entre-temps, même à l’identique.
-    const carried = Boolean(crop) && crop.cropRevision === null;
-    if (carried && previous) crop.sourceRevision = previous.journal.sourceRevision;
-    const active = carried ? null : activeImageCropJournal(board.id, state);
+    const active = activeImageCropJournal(board.id, state);
+    const carried = Boolean(crop) && !active && Boolean(carriedCrop(object.url));
+    if (previous && crop?.cropRevision === null) crop.sourceRevision = previous.journal.sourceRevision;
     if (carried && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
     if (!previous || !crop || previous.receipt.generation !== generation || !carried && (crop.cropRevision !== state.editStamp
       || active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
@@ -5076,7 +5095,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (board.revision - observedRevision > 2048 || statement.objectById.get(boardId, objectId)) throw tableCopyConflict();
       const source = activeTableCopyTarget(board, sourceId, sourceGeneration, observedRevision);
       requireTableCopyBounds(boardId, source);
-      const shift = group?.shift ?? tableCopyShift([source], boardCanvasBounds.read(boardId).bounds);
+      const shift = group?.shift ?? copyShift([rotatedShapeBounds(source)], { bounds: boardCanvasBounds.read(boardId).bounds });
       const copy = { ...source, id: objectId, x: source.x + shift.x, y: source.y + shift.y, locked: false };
       releaseOutsideAreas(boardId, [copy]);
       object = boardObjectInput(copy);
@@ -5199,7 +5218,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const row = statement.objectById.get(boardId, sourceId);
         return row && !row.deleted ? [JSON.parse(row.payload)] : [];
       });
-      const shift = sources?.length ? tableCopyShift(sources, boardCanvasBounds.read(boardId).bounds) : undefined;
+      const shift = sources?.length ? copyShift(sources.map(source => rotatedShapeBounds(source)), { bounds: boardCanvasBounds.read(boardId).bounds }) : undefined;
       for (let index = 0; index < size; index++) {
         const itemId = tableCopyGroupMemberId(id, index);
         // A partial receipt can never be resumed as a new group.
@@ -5464,7 +5483,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const voting = createVoting(db, { requireBoard: requireBoardWithSso, canFacilitate: facilitation.canFacilitate, transaction: activityTransaction,
     recordDeletion: (boardId, userId) => recordBoardEvent(boardId, 'board.voting.deleted', userId),
-    authorizeVisitor: visitorLinks.votingBoard, privateRoundActive: privateWorkshop.isActive });
+    authorizeVisitor: visitorLinks.votingBoard, authorizeVisitorReader: visitorLinks.votesBoard, curtain: presentationOutline.curtain,
+    privateRoundActive: privateWorkshop.isActive });
+  const visitorPresentation = createVisitorPresentation({ transaction: activityTransaction, authorize: visitorLinks.votingBoard, requireTurn: voting.requireVisitorTurn,
+    breakoutActive: visitorBreakoutActive, outline: presentationOutline, sequences: presentationSequences });
 
   function memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision) {
     if (principal?.kind !== 'member' || principal.accountId !== userId || !principal.sessionHash
@@ -5631,8 +5653,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const threadsBefore = objectThreads.mark();
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
-      if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
-      const write = () => writeWithGrids(board, userId, operation, payload, revision, time);
+      const recorded = operation.expectedFrameLayout?.pictogramColor && checkPictogramColor(board, operation);
+      const write = () => {
+        const written = writeWithGrids(board, userId, operation, payload, revision, time);
+        if (recorded) recolorRecordedCrop(boardId, recorded, operation.patch.url, revision);
+        return written;
+      };
       if (operation.boardTags) ({ written: changes, tags } = boardTags.write(boardId, operation.boardTags, write));
       else changes = write();
     }
@@ -7138,6 +7164,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     workshop,
     activities,
     voting,
+    visitorPresentation,
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,

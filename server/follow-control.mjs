@@ -136,7 +136,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   return {
     paused: client => pausedBy(client) !== null,
 
-    cursorHidden: client => client.room.follow.cursorsHidden && !client.animator,
+    /** Dès la commande, sans attendre l’envoi groupé qui l’annonce : un chemin peut partir avant lui. */
+    cursorHidden: client => (client.room.follow.hideCursors || client.room.follow.cursorsHidden) && !client.animator,
 
     /** Personne qui guide le groupe, une fois l’annonce faite. */
     guide: room => activeHold(room) && room.follow.announcedHold || undefined,

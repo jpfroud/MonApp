@@ -1,5 +1,5 @@
 import type { Landing } from '../use-unaimed-landing';
-import { Camera, Hand, Image as ImageIcon, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
+import { Camera, Hand, Image as ImageIcon, MessageCirclePlus, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
 import { emojiImage, emojiWaits } from '../emoji/emoji-image';
@@ -24,7 +24,7 @@ import { t } from '../i18n/text.ts';
 export type VisitorPanel = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'import' | 'more';
 
 /** Barre d’outils et panneaux des membres, sans l’animation, les composants réservés aux membres ni les imports qu’ils ouvrent. */
-export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, focused, objects, surface, placement, bar, host, connectionPoints,
+export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, focused, objects, surface, placement, bar, host, connectionPoints, comment,
   chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center, landing, view }: {
   module: typeof import('../Canvas');
   editing: VisitorEditing;
@@ -41,6 +41,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   bar: RefObject<HTMLDivElement | null>;
   host: RefObject<HTMLDivElement | null>;
   connectionPoints: { enabled: boolean; change: (enabled: boolean) => void };
+  /** Commenter un post-it. Absent si ce lien ne le permet pas. */
+  comment?: { active: boolean; run: () => void };
   chooseTool: (tool: Tool) => void;
   toggle: (panel: VisitorPanel, trigger: HTMLButtonElement, keyboard: boolean) => void;
   show: (panel: VisitorPanel) => void;
@@ -158,6 +160,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     ...(tools.sticky ? [stickyTool()] : []),
     ...(compact ? [...drawTools(), ...photoTools()] : []),
     ...(tools.text ? [panelTool('text', t('Texte'), <Type size={20}/>, { shortcut: 'T' })] : []),
+    ...(comment ? [{ id: 'comment', label: t('Commentaire'), shortcut: 'C', icon: <MessageCirclePlus size={20}/>, disabled: !enabled, active: comment.active || undefined, run: comment.run }] : []),
     ...(tools.shapes ? [panelTool('shapes', t('Formes et connecteurs'), <Shapes size={20}/>, { active: shapeTool && !panel || undefined })] : []),
     ...(tools.icons ? [panelTool('icons', t('Icônes'), <Smile size={20}/>)] : []),
     ...(tools.images ? [panelTool('images', t('Images'), <ImageIcon size={20}/>)] : []),

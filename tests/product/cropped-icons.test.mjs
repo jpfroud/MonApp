@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { zlibSync } from 'fflate';
 import { emojiCropOf, emojiIdOf, emojiOriginalOf, emojiSide, encodeEmojiCrop } from '../../server/emojis/image.mjs';
 import { bytesOf, chunk, croppedPrefix, drawingOffset, iconCropOf, latin, looksLikeIcon, pictogramColor, pictogramPalette, recolorPictogram } from '../../server/icons/color.mjs';
@@ -145,7 +147,7 @@ async function fixture(t, url) {
     const { x, y, w, h, url: current } = objects.find(({ id }) => id === image.id);
     return { ...update({ url: next }), expectedFrameLayout: { x, y, parentId: null, pictogramColor: { w, h, observedRevision: revision, url: current } } };
   };
-  return { owner, editor, viewer, call, base, draftScope, scene, object, crops, crop, step, open, update, paint };
+  return { database: database.path, owner, editor, viewer, call, base, draftScope, scene, object, crops, crop, step, open, update, paint };
 }
 
 test('recadrer, recolorer, puis tout défaire et refaire : chaque étape revient exactement', async t => {
@@ -164,6 +166,7 @@ test('recadrer, recolorer, puis tout défaire et refaire : chaque étape revient
   const source = (await f.crops()).data;
   assert.equal(source.originalUrl, libraryIcon('rocket', blue));
   assert.deepEqual(source.crop, region);
+  assert.ok(source.version, 'l’original reste enregistré, pour une version précédente aussi');
 
   assert.equal((await editor.send(await f.paint(cropped('rocket')))).type, 'op');
   const undone = await f.step('undo', first.data.receipt.requestId);
@@ -203,6 +206,25 @@ test('une image réécrite par une autre personne, même à l’identique, prot�
     assert.deepEqual([refused.status, refused.data.code], [409, 'image_crop_changed']);
     assert.deepEqual(await f.object(), before);
   }
+});
+
+const previous = process.env.MONAPP_PICTOGRAM_PREVIOUS_SERVER;
+test('la version précédente retrouve l’icône entière, dans sa couleur, d’une icône recadrée puis recolorée', {
+  skip: previous ? false : 'Définir MONAPP_PICTOGRAM_PREVIOUS_SERVER avec le chemin du serveur précédent.',
+}, async t => {
+  const f = await fixture(t, libraryIcon('rocket', ink));
+  const editor = await f.open(f.editor);
+  await f.crop(region, cropped('rocket'));
+  assert.equal((await editor.send(await f.paint(cropped('rocket', blue)))).type, 'op');
+  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const old = createMonAppServer({ dbPath: f.database, staticDir: null, secureCookies: false });
+  old.server.listen(0, '127.0.0.1');
+  await once(old.server, 'listening');
+  t.after(() => old.close());
+  const kept = await request('http://127.0.0.1:' + old.server.address().port, f.base + '/image-crops/repere', { cookie: f.editor.cookie,
+    headers: { 'X-MonApp-Account': f.editor.id, 'X-MonApp-Draft-Scope': f.draftScope } });
+  assert.equal(kept.status, 200, kept.data?.message);
+  assert.deepEqual([kept.data.originalUrl, kept.data.crop], [libraryIcon('rocket', blue), region]);
 });
 
 test('la copie d’une icône ou d’un émoji recadré retrouve son image entière', async t => {

@@ -298,6 +298,11 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       return { steps: publicOutline(boardId, live, everyStep).steps, watched: new Set(live.map(step => step.id)),
         sketches: live.some(step => (step.currentKind ?? step.kind) === 'pen') };
     }, 'DEFERRED'),
+    /** Le plan d’un visiteur qui présente pour lui-même, sans titre ni consigne. L’appelant a établi son droit et retire les étapes masquées. */
+    visitorDeck(boardId, breakoutActive) {
+      requireAvailable(boardId, breakoutActive);
+      return currentOutline(boardId, everyStep).steps.map(({ id }) => ({ id }));
+    },
     covers: covers.list,
     hides: covers.hides,
     curtain: covers.curtain,

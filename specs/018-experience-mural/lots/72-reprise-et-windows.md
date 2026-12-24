@@ -59,7 +59,7 @@ Mineurs corrigés : un autre onglet ne réécrit plus la dernière vue après un
 
 **Restent à accepter par le propriétaire :**
 
-- **Caddy 2.11.9 a des failles connues de gravité haute** (Trivy, 24 décembre 2026) : OpenSSL et BusyBox de son système, bibliothèques Go. D’après leurs intitulés, ce sont surtout des dénis de service, et Caddy ne se sert ni d’OpenSSL ni de BusyBox. Aucune image officielle plus récente ce jour-là. Changer l’empreinte dans `canevif.ps1` et `compose.https.yaml` dès qu’il en paraît une : ni Dependabot ni la fabrication du ZIP ne la surveillent.
+- **Caddy 2.11.9 a 13 failles connues de gravité haute** (Trivy, 24 décembre 2026). Une est joignable sans compte, vérifié sur une instance jetable : un message de 60 Ko occupe un cœur plus de dix secondes. Exception préparée, non acceptée : [EXC-05](../../../docs/security/controls.md#exc-05--failles-de-caddy). Ni Dependabot ni la fabrication du ZIP ne surveillent cette image. nginx, HAProxy et Traefik officiels ont tous au moins une faille haute ce jour-là, dans BusyBox, qu’ils n’appellent pas.
 - Une adresse de compte n’est pas vérifiée : désigner la personne qui administre avant d’ouvrir au réseau.
 - Les copies de la base ont les droits du dossier où elles sont.
 

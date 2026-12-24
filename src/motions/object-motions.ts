@@ -5,6 +5,7 @@ import { isConnectionLine } from '../connection-line.ts';
 import { canShapeConnector } from '../shape-connector.ts';
 import { isRoute, routedLine, sameRouteShape } from './route-motion.ts';
 import { turnedAngle, turnedSelection } from '../turn-selection.ts';
+import { createDelays, createTrack, type Track } from '../live-playback/track.ts';
 
 /** Place d’un objet : x, y, largeur, hauteur, angle, puis taille de sa lettre si elle change. */
 export type MotionPlace = [number, number, number, number, number, number | null];
@@ -16,8 +17,9 @@ export type MotionPlace = [number, number, number, number, number, number | null
 export type MotionShape = { kind: 'at' | 'turn' | 'scale' | 'route'; values: number[] } | { kind: 'places'; values: MotionPlace[] };
 /** `from` : place du premier objet au départ, sans laquelle un mouvement déjà enregistré s’appliquerait deux fois. */
 export type Motion = { ids: string[]; from: number[] } & MotionShape;
-type StartedMotion = Motion & { id: number; key: number };
-export type MotionFrame = { started: StartedMotion[]; moved: [number, MotionShape['values']][]; ended: number[]; reset?: boolean };
+/** `at` : heure du geste, dite par un serveur récent. */
+type StartedMotion = Motion & { id: number; key: number; at?: number };
+export type MotionFrame = { started: StartedMotion[]; moved: [id: number, values: MotionShape['values'], at?: number][]; ended: number[]; reset?: boolean };
 
 const handles: readonly SelectionHandle[] = ['nw', 'ne', 'se', 'sw'];
 export const scaleValues = (handle: SelectionHandle, end: Point, { x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
@@ -26,11 +28,12 @@ export const motionOrigin = (object: BoardObject) => [object.x, object.y, object
 export const motionPlace = (object: BoardObject, before: BoardObject): MotionPlace =>
   [object.x, object.y, object.w, object.h, shapeRotationDegrees(object), object.fontSize !== before.fontSize ? object.fontSize ?? null : null];
 
-/** Rattrape la place reçue : dix envois par seconde se voient comme un mouvement continu. */
-const catchUp = 60;
 const close = 0.05;
 /** Le serveur redit un geste tenu immobile. Sans nouvelle, sa fin s’est perdue : l’objet revient à sa place. */
 const silence = 9000;
+/** Dernier bout de chemin d’un objet lâché, puis le temps laissé pour le finir. */
+const landing = 45;
+const longestLanding = 500;
 const lengths = { at: 2, turn: 3, scale: 7 };
 const lines = new Set(['pen', 'line', 'arrow', 'connector']);
 
@@ -46,26 +49,20 @@ function drawable({ type, x, y, w, h }: BoardObject) {
   return [x, y, w, h].every(Number.isFinite) && (lines.has(type) || w > 0 && h > 0);
 }
 
-function approach(shown: number, target: number, share: number, angle: boolean) {
-  const distance = target - shown;
-  return Math.abs(distance) < close || angle && Math.abs(distance) > 180 ? target : shown + distance * share;
-}
-
-function nearer({ kind, values }: MotionShape, target: MotionShape['values'], share: number): MotionShape {
+/** Entre deux places reçues. Un angle qui passe le demi-tour ne revient pas en arrière. */
+function between(kind: MotionShape['kind'], from: MotionShape['values'], to: MotionShape['values'], share: number): MotionShape['values'] {
+  const mix = (start: number, end: number, angle: boolean) => angle && Math.abs(end - start) > 180 ? end : start + (end - start) * share;
   if (kind === 'places') {
-    const places = target as MotionPlace[];
-    return { kind, values: values.map((place, index) => place.map((value, field) => {
+    const places = to as MotionPlace[];
+    return (from as MotionPlace[]).map((place, index) => place.map((value, field) => {
       const wanted = places[index][field];
-      return value === null || wanted === null ? wanted : approach(value, wanted, share, field === 4);
-    }) as MotionPlace) };
+      return value === null || wanted === null ? wanted : mix(value, wanted, field === 4);
+    }) as MotionPlace);
   }
+  const [start, end] = [from as number[], to as number[]];
   // Un segment de plus ou de moins, un autre côté : le tracé change de forme, il ne glisse pas.
-  if (kind === 'route') {
-    const wanted = target as number[];
-    if (!sameRouteShape(values, wanted)) return { kind, values: wanted };
-    return { kind, values: values.map((value, index) => Math.abs(wanted[index] - value) < 1e-4 ? wanted[index] : value + (wanted[index] - value) * share) };
-  }
-  return { kind, values: values.map((value, index) => approach(value, (target as number[])[index], share, kind === 'turn' && index === 2)) };
+  if (kind === 'route' && !sameRouteShape(start, end)) return start;
+  return start.map((value, index) => mix(value, end[index], kind === 'turn' && index === 2));
 }
 
 /** Un trait redimensionné seul garde son dessin, à l’échelle de son cadre. */
@@ -131,29 +128,29 @@ export type MotionOverlay = {
 
 /** `settleDelay` laisse la page peindre l’enregistrement, arrivé avant l’effacement. */
 export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay = 80) {
-  type Stream = StartedMotion & { shown: MotionShape; heardAt: number };
+  type Stream = StartedMotion & { shown: MotionShape; track: Track<MotionShape['values']>; heardAt: number; leaving?: boolean };
   const streams = new Map<number, Stream>();
+  /** Le premier mouvement d’un geste profite de ce que les autres ont appris du réseau. */
+  const nextDelay = createDelays();
   let timers = new Set<number>();
-  let steppedAt = 0;
   let watch: number | undefined;
 
   const overlay: MotionOverlay = {
     get active() { return streams.size > 0; },
     step(time, still) {
-      const share = still ? 1 : 1 - Math.exp(-Math.min(200, Math.max(0, time - steppedAt)) / catchUp);
-      steppedAt = time;
       let moving = false;
       for (const stream of streams.values()) {
-        stream.shown = nearer(stream.shown, stream.values, share);
-        // Deux images peuvent porter la même heure : ne pas avancer ne veut pas dire être arrivé.
-        moving ||= JSON.stringify(stream.shown.values) !== JSON.stringify(stream.values);
+        const values = still ? stream.track.target : stream.track.step(time);
+        stream.shown = { kind: stream.kind, values } as MotionShape;
+        moving ||= !still && stream.track.moving;
       }
       return moving;
     },
     apply(positions, mine) {
       const changed = new Set<string>();
       let contents: Map<string, string[]> | undefined;
-      for (const { ids, from, shown } of streams.values()) {
+      for (const stream of streams.values()) {
+        const { ids, from, shown } = stream;
         const anchor = positions.get(ids[0]);
         if (shown.kind === 'places') {
           ids.forEach((id, index) => {
@@ -175,6 +172,8 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
           continue;
         }
         if (shown.kind === 'at') {
+          // Lâché et enregistré : le geste finit son chemin jusqu’à la place gardée au lieu d’y sauter.
+          if (stream.leaving && !mine.has(anchor.id) && (Math.abs(anchor.x - from[0]) > close || Math.abs(anchor.y - from[1]) > close)) land(stream, [anchor.x, anchor.y]);
           const [dx, dy] = [values[0] - anchor.x, values[1] - anchor.y];
           if (!dx && !dy) continue;
           for (const id of withContents(ids, positions, () => contents ??= contentsOf(positions.values()))) {
@@ -202,6 +201,31 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
       return changed;
     },
   };
+
+  function land(stream: Stream, place: number[]) {
+    stream.leaving = false;
+    const [x, y] = stream.track.target as number[];
+    if (Math.abs(x - place[0]) <= close && Math.abs(y - place[1]) <= close) return;
+    stream.track.finish(place, landing);
+    overlay.repaint?.();
+  }
+
+  /** L’enregistrement arrive avant ou après l’effacement : le geste se retire une fois son chemin fini. */
+  function leave(leaving: Stream[], delay = settleDelay, until = performance.now() + settleDelay + longestLanding) {
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      const late = performance.now() >= until;
+      const waiting: Stream[] = [];
+      for (const stream of leaving) {
+        if (streams.get(stream.id) !== stream) continue;
+        if (stream.track.moving && !late) waiting.push(stream);
+        else streams.delete(stream.id);
+      }
+      if (waiting.length) leave(waiting, landing, until);
+      overlay.repaint?.();
+    }, delay);
+    timers.add(timer);
+  }
 
   /** Retire tout sur-le-champ : manche privée, coupure, nouvel état du tableau. */
   function clear() {
@@ -233,21 +257,21 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
       for (const motion of started) {
         if (isOwn(motion.key) || !matches(motion, motion.values)) continue;
         const known = streams.get(motion.id);
-        streams.set(motion.id, { ...motion, heardAt, shown: known?.shown.kind === motion.kind ? known.shown : { kind: motion.kind, values: motion.values } as MotionShape });
+        const at = motion.at ?? heardAt;
+        const track = known?.kind === motion.kind && known.ids.length === motion.ids.length ? known.track
+          : createTrack<MotionShape['values']>(motion.values, at, (from, to, share) => between(motion.kind, from, to, share), nextDelay());
+        if (track === known?.track) track.push(motion.values, at, heardAt);
+        streams.set(motion.id, { ...motion, heardAt, track, shown: track === known?.track ? known.shown : { kind: motion.kind, values: motion.values } as MotionShape });
       }
-      for (const [id, values] of moved) {
+      for (const [id, values, at = heardAt] of moved) {
         const stream = streams.get(id);
-        if (stream && matches(stream, values)) Object.assign(stream, { values, heardAt });
+        if (!stream || !matches(stream, values)) continue;
+        stream.track.push(values, at, heardAt);
+        Object.assign(stream, { values, heardAt });
       }
       const leaving = gone.flatMap(id => streams.get(id) ?? []);
-      if (leaving.length) {
-        const timer = window.setTimeout(() => {
-          timers.delete(timer);
-          for (const stream of leaving) if (streams.get(stream.id) === stream) streams.delete(stream.id);
-          overlay.repaint?.();
-        }, settleDelay);
-        timers.add(timer);
-      }
+      for (const stream of leaving) stream.leaving = true;
+      if (leaving.length) leave(leaving);
       if (!streams.size) return;
       watch ??= window.setInterval(forget, 1000);
       overlay.repaint?.();

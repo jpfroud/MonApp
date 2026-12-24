@@ -1072,6 +1072,16 @@ export function createMonAppServer({
         }
         return failNotFound();
       }
+      const visitedVote = /^\/api\/visitors\/voting\/([^/]+)$/u.exec(path)?.[1];
+      if ((visitedVote || path === '/api/visitors/presentation') && visitorContributionEnabled) {
+        if (method !== 'GET' || url.search) return failNotFound();
+        const visit = [visitorSessionHash(request), visitorLinkPin(request), visitorScopePin(request)];
+        limitVisitors(visitedVote ? 'voting' : 'read', ingress.clientAddress(request));
+        const voteId = visitedVote && visitedVote !== 'history' && votingSessionId(segment(visitedVote));
+        // Un grand plan se relit en entier : ces lectures attendent leur tour, comme celles du tableau.
+        return await visitorReadTurn(() => json(response, 200, !visitedVote ? store.visitorPresentation.read(...visit)
+          : voteId ? store.voting.visitorResults(visit, voteId) : store.voting.visitorHistory(visit)), () => response.destroyed);
+      }
       if (path === '/api/visitors/comments' && visitorContributionEnabled) {
         const linkId = visitorLinkPin(request);
         const scope = visitorScopePin(request);

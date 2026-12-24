@@ -1,12 +1,12 @@
 import { focusPanel as focusPanelContent } from '../board-shell/focus-panel';
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Plus, Map as MapIcon, MessageSquare,
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Plus, Presentation as PresentationIcon, Vote, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
-import { acceptsVote } from '../../server/voting-objects.mjs';
+import { acceptsVote, voteText } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
 import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
@@ -60,7 +60,12 @@ import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
 import { useScreenChange, type ShowFollowedView } from '../board-panels/use-followed-view';
 import { useVisitorPresence } from './use-visitor-presence';
+import { useOwnPresentation } from './use-own-presentation';
 import { useVisitorStage } from './use-visitor-stage';
+import { useVisitorVotes } from './use-visitor-votes';
+import { voteMenuActions } from '../facilitation/vote-menu';
+import VotingResults from '../facilitation/VotingResults';
+import VotingSteps from '../facilitation/VotingSteps';
 import { useLastView, visitorViews } from '../last-view';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
@@ -68,7 +73,7 @@ import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
-import VisitorPresentation from './VisitorPresentation';
+import VisitorPresentation, { VisitorOwnPresentation } from './VisitorPresentation';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
@@ -131,7 +136,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const focusTrigger = useRef<HTMLButtonElement>(null);
   const [zoom, setZoom] = useState(1);
   const [menu, setMenu] = useState(false);
-  const [barMenu, setBarMenu] = useState<{ id: 'help' | 'visitor' | 'more'; anchor: HTMLButtonElement }>();
+  const [barMenu, setBarMenu] = useState<{ id: 'help' | 'visitor' | 'vote'; anchor: HTMLButtonElement }>();
   const [context, setContext] = useState<CanvasContextRequest & { anchor?: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<Dialog>();
   const [linkFrom, setLinkFrom] = useState<BoardObject>();
@@ -141,6 +146,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [touch, setTouch] = useState(false);
   const touchScreen = useTouchScreen() || touch;
   const [placing, setPlacing] = useState<BoardObject>();
+  const [commenting, setCommenting] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [showCursors, setShowCursors] = useState(true);
   const canvasArea = useRef<HTMLDivElement>(null);
@@ -188,12 +194,16 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const { changed: votingChanged } = voting;
   const observeRoom = connection?.observe;
   useEffect(() => observeRoom?.(message => { if (message.type === 'visitor-voting') votingChanged(); }), [observeRoom, votingChanged]);
+  // Un lien en lecture ne vote pas, mais lit les votes terminés comme le reste du tableau.
+  const votesAccess = useMemo(() => liveLink && votingScope ? visitorVoting(liveLink, votingScope) : null, [liveLink, votingScope]);
+  const votes = useVisitorVotes({ access: votesAccess, voting, observe: observeRoom, say });
+  const { marks: shownTotals } = votes;
   const voteMarks = useMemo(() => {
-    if (!voting.joined) return voting.closed ? new Map(voting.closed.entries.map(entry => [entry.objectId, entry.count])) : undefined;
+    if (!voting.joined) return shownTotals ? new Map(shownTotals.map(entry => [entry.objectId, entry.count])) : undefined;
     const counts = new Map<string, number>();
     for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
     return counts;
-  }, [voting.joined, voting.closed, voting.mine]);
+  }, [voting.joined, shownTotals, voting.mine]);
 
   const showView = useCallback<ShowFollowedView>((view, canApply) => moveCamera('follow', { view, canApply }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
@@ -201,7 +211,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     say(t('La présentation est terminée.'));
     moveCamera('fit');
   }, [moveCamera, say]) });
-  const presenting = stage.shown !== null;
+  const contributes = tools !== undefined;
+  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : readHiddenSteps(editing.objects), [contributes, editing.editable, editing.objects]);
+  const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
+  const own = useOwnPresentation({ linkId: contributionLink, scope: votingScope, scene, covered, stopped: paused || !contributes, say });
+  const presenting = stage.shown !== null || own.shown !== undefined;
   const keepLastView = useLastView(visitorViews, snapshot.linkId, presenting, cameraCommand);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
@@ -226,7 +240,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     moveCamera(action, extra);
   };
 
-  const contributes = tools !== undefined;
   const canEdit = editing.scope !== null && !voting.joined && !presenting;
   const tool = temporaryConnector ? 'connector' : chosenTool;
   const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser' && canvasToolAllowed(hiddenTools, next),
@@ -238,8 +251,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const inkTools = useDrawingTools(shownTool, setTool);
   const { drawing } = inkTools;
 
-  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : readHiddenSteps(editing.objects), [contributes, editing.editable, editing.objects]);
-  const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
   const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
@@ -260,7 +271,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     if (drawn.length && shownTool === 'select' && !selectedIds.length) setSelectedIds(drawn);
   });
   const gestures = useVisitorGestures({ landing, sketch, connectorStyle: connector.style, editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView(), view: phoneView });
+    show: bounds => command('center', { bounds }), reveal: bounds => { if (placement.current?.reveal(bounds)) presence.navigate(); }, holdView: () => placement.current?.holdView(), view: phoneView });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
@@ -325,6 +336,21 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   }, [currentSnapshot, readyEpoch]);
   const closeComments = useCallback(() => setCommentTarget(undefined), []);
   const commentable = selected?.type === 'sticky' && !voting.joined ? currentCommentTarget(snapshot, connection, snapshotRead, selected.id) : undefined;
+  useEffect(() => {
+    // Pendant l’appui sur C, l’outil est un connecteur provisoire : le relâcher décide.
+    if (!commenting || temporaryConnector) return;
+    if (!canEdit || shownTool !== 'select' || panel) return setCommenting(false);
+    if (!selection.length) return;
+    setCommenting(false);
+    if (commentable) { setReader(undefined); setCommentTarget(commentable); } else say(t('Ce contenu ne se commente pas ici. Choisissez un post-it.'));
+  }, [canEdit, commentable, commenting, panel, say, selection.length, shownTool, temporaryConnector]);
+  useEffect(() => {
+    if (!commenting) return;
+    // Avant le tableau, qui garde Échap pour lui.
+    const leave = (event: KeyboardEvent) => { if (event.key === 'Escape') setCommenting(false); };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, [commenting]);
   const commentCurrent = commentTarget && currentCommentTarget(snapshot, connection, snapshotRead, commentTarget.objectId);
   const commentEpoch = commentTarget && commentCurrent && sameCommentTarget(commentTarget, commentCurrent) ? connection?.epoch : undefined;
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
@@ -443,6 +469,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         chooseTool('select');
         setMenu(false);
       } else if (key === '?') act(() => setDialog('shortcuts'));
+      else if (letter === 'c' && !shiftKey && commentsNotes && canEdit) act(askComment);
       else if (letter === 'f' && shiftKey) { if (!paused && !presenting) act(() => { if (!repeat) toggleFocusMode(); }, false); }
       else if (key === '0') act(() => command('fit'));
       else if (key === '=' || key === '+') act(() => command('in'), false);
@@ -492,7 +519,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     { label: t('Fermer la visite'), icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
   ];
   const ownName = visitorName(identity, use(VisitorThemeContext));
-  const own: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? t('Visiteur') : t('Visiteur en lecture seule'), own: true, actions: [
+  const ownPerson: PresencePerson = { id: 'visitor', name: ownName, animal: identity.animal, color: presence.ownColor, role: contributes ? t('Visiteur') : t('Visiteur en lecture seule'), own: true, actions: [
     ...(presence.available ? [
       { label: t('Partager mon curseur'), icon: <MousePointer2 size={16}/>, checked: !presence.cursorHidden, checkType: 'checkbox' as const, run: presence.toggleCursor },
       { label: t('Afficher les curseurs'), icon: <MousePointer2 size={16}/>, checked: showCursors, checkType: 'checkbox' as const, run: () => setShowCursors(shown => !shown) }] : []),
@@ -518,9 +545,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const peopleShown = peopleOpen && presence.available;
   const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
   const focused = focusMode && !paused && !presenting;
-  const joinPresentation = () => {
-    if (following?.held) return say(followBlocked!);
-    if (busyTyping()) return;
+  /** Le tableau se range avant une présentation, la sienne ou celle que l’on rejoint. */
+  const clearForPresentation = () => {
     follow(null);
     setMenu(false);
     setBarMenu(undefined);
@@ -529,13 +555,45 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     closeComments();
     chooseTool('select');
     setSelectedIds([]);
+  };
+  const joinPresentation = () => {
+    if (following?.held) return say(followBlocked!);
+    if (busyTyping()) return;
+    clearForPresentation();
+    own.stop();
     stage.join();
   };
+  const presentable = useRef<() => boolean>(() => true);
+  useLayoutEffect(() => { presentable.current = () => !stage.shown && !following?.held && !drafting.current && !voting.joined && !paused; });
+  const presentAlone = () => {
+    if (following?.held) return say(followBlocked!);
+    if (paused) return say(t('La présentation reprend à la fin du mode privé.'));
+    if (voting.joined) return say(t('Revenez au tableau avant de présenter : vous êtes en train de voter.'));
+    if (busyTyping()) return;
+    void own.start(() => {
+      if (!presentable.current()) return false;
+      clearForPresentation();
+      return true;
+    });
+  };
   const leavePresentation = () => {
-    flushSync(stage.leave);
+    flushSync(() => { if (own.shown) own.stop(); else stage.leave(); });
     moveCamera('fit');
     focusCanvas();
   };
+  const canPresent = Boolean(contributionLink) && contributes;
+  const commentsNotes = contributes && Boolean(snapshot.contribution?.noteComments);
+  /** Choisir « Commentaire » ouvre ceux du post-it choisi, sinon ceux du prochain que l’on désigne. Un second appui y renonce. */
+  const askComment = () => {
+    if (commenting) { setCommenting(false); return; }
+    if (commentable) { setReader(undefined); setCommentTarget(commentable); return; }
+    if (busyTyping()) return;
+    setSelectedIds([]);
+    chooseTool('select');
+    setCommenting(true);
+  };
+  const voteActions = () => voteMenuActions({ finished: votes.finished, open: Boolean(voting.round), shown: Boolean(votes.shown), openResults: () => votes.openPage(),
+    show: () => void votes.show(), hide: votes.hide });
   const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
   const react = presence.connected && !paused && contributes ? stage.react : undefined;
   const leaveFocusMode = () => {
@@ -553,7 +611,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     say(focusModeStart(touchScreen));
     focusCanvas();
   };
-  const openBarMenu = (id: 'help' | 'visitor' | 'more') => (event: { currentTarget: HTMLButtonElement }) => {
+  const openBarMenu = (id: 'help' | 'visitor' | 'vote') => (event: { currentTarget: HTMLButtonElement }) => {
     setMenu(false);
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
@@ -593,13 +651,19 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       </div>
       <div className="board-bar board-actions" role="group" aria-label={t('Commandes du tableau')}>
         {stage.offered?.dismissed && <BarButton label={t('Rejoindre la présentation')} text={t('Rejoindre')} icon={<Radio size={18} aria-hidden="true"/>} onClick={joinPresentation}/>}
+        {!compact && votes.available && <BarButton label={t('Vote')} icon={<Vote size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'vote'}
+          onClick={event => { votes.refresh(); openBarMenu('vote')(event); }}/>}
+        {!compact && canPresent && <BarButton id="present-board" label={t('Présenter')} icon={<PresentationIcon size={20} aria-hidden="true"/>} disabled={paused} onClick={presentAlone}/>}
         {!compact && presence.available && <BarButton label={t('Personnes')} icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
         {!compact && <BarButton label={t('Aide')} icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
         <BarButton label={t('Votre visite : {ownName}', { ownName })} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
-          popup="menu" expanded={barMenu?.id === 'visitor'} onClick={openBarMenu('visitor')}/>
+          popup="menu" expanded={barMenu?.id === 'visitor'} onClick={event => { if (compact) votes.refresh(); openBarMenu('visitor')(event); }}/>
       </div>
-      {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? t('Aide') : t('Votre visite')}
-        actions={barMenu.id === 'help' ? helpActions : compact ? [...(presence.available ? [{ label: t('Personnes'), icon: <UsersRound size={16}/>, run: togglePeople }] : []),
+      {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={{ help: t('Aide'), vote: t('Vote'), visitor: t('Votre visite') }[barMenu.id]}
+        actions={barMenu.id === 'help' ? helpActions : barMenu.id === 'vote' ? voteActions() : compact ? [
+          ...(votes.available ? [{ label: t('Vote'), icon: <Vote size={16}/>, submenu: voteActions() }] : []),
+          ...(canPresent ? [{ label: t('Présenter'), icon: <PresentationIcon size={16}/>, disabled: paused, run: presentAlone }] : []),
+          ...(presence.available ? [{ label: t('Personnes'), icon: <UsersRound size={16}/>, run: togglePeople }] : []),
           ...visitorActions, ...helpActions] : visitorActions}
         close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
     </header>
@@ -647,18 +711,20 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             else if (action === 'connector') { if (allowed('connector')) gestures.insert(point, 'connector'); } else if (tools?.images) pickImage();
           }}
           onPlaceText={(point, variant) => gestures.insert(point, variant)}
-          onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
+          onCommentKey={commentsNotes ? askComment : undefined} onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
-          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
+          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
         {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">{t('Projection en pause.')}</div>}
         {!presenting && liveTimer()}
+        {commenting && <div className="board-lens" role="status">{t('Commentaire')}
+          <span>{touchScreen ? t('Touchez un post-it pour le commenter') : t('Cliquez un post-it pour le commenter · Échap pour annuler')}</span></div>}
         {armed && <div className="board-lens" role="status">{armed}
           <span>{touchScreen ? touchHint(shownTool) : shownTool === 'connector' ? t('Tracez d’un objet à l’autre · Échap pour annuler') : t('Cliquez ou tracez sur le tableau · Échap pour annuler')}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
@@ -669,9 +735,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       <Celebration reactions={stage.reactions}/>
       {stage.shown && <VisitorPresentation presentation={stage.shown} scene={scene} covered={covered} timer={liveTimer} react={react} reactionError={stage.reactionError}
         moveCamera={moveCamera} dock={setDock} leave={leavePresentation}/>}
+      {own.shown && !stage.shown && <VisitorOwnPresentation {...own.shown} currentId={own.currentId} choose={own.setCurrentId} scene={scene} timer={liveTimer} react={react}
+        reactionError={stage.reactionError} moveCamera={moveCamera} dock={setDock} leave={leavePresentation}/>}
       <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} focused={focused} objects={objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
-        chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
+        comment={commentsNotes ? { active: commenting, run: askComment } : undefined}
+        chooseTool={next => { setCommenting(false); chooseTool(next); }} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
         arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
         create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
         pickImage={pickImage} dropImages={files => void gestures.importImages(files, landing.imported(center()))} center={center} landing={landing} view={phoneView}/>
@@ -682,7 +751,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo, awaited: editing.settling }}
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
-        <PresenceBar people={[own, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
+        <PresenceBar people={[ownPerson, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
           showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
           reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{t('{participants} visiteurs', { participants: connection.participants })}</span>}
@@ -706,8 +775,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}
       </div>
       {paused ? <PrivateNotice detail={t('Votre contribution reprend à la fin')}/>
-        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
-          shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
+        : (voting.round || !presenting) && <VotingBar voting={{ ...voting, join: () => { own.stop(); setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
+          shown={votes.shown} openResults={votes.available ? votes.openPage : undefined} hideResults={votes.hide}
+          steps={votes.shown && votes.access && !presenting && <VotingSteps access={votes.access} current={votes.shown.id} changes={votes.changes} show={votes.choose}/>}/>}
+      {votes.page && votes.access && !paused && <VotingResults access={votes.access} changes={votes.changes} initialId={votes.page.id} canManage={false} voteOpen={Boolean(voting.round)}
+        textOf={id => voteText(scene.find(object => object.id === id)!).slice(0, 500)} exists={id => objects.some(object => object.id === id)}
+        close={() => { votes.closePage(); voting.dismissEnded(); }}
+        show={results => { votes.choose(results); votes.closePage(); command('fit'); }}
+        locate={id => { votes.closePage(); chooseTool('select'); setSelectedIds([id]); command('selection', { selectionIds: [id] }); }}/>}
       {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
         label={context.objectId ? t('Actions de la sélection') : t('Actions du tableau')} actions={context.objectId ? context.anchor ? objectActions() : tableCellActions(selected, canEdit ? gestures.tableCells : undefined, { whole: objectActions() }) : boardActions(context.point)} close={closeContext}/>}
       {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
@@ -729,7 +804,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
       connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
       close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
-    {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} close={() => setDialog(undefined)}/>}
+    {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} comments={commentsNotes} close={() => setDialog(undefined)}/>}
     {dialog === 'leave' && <VisitorLeaveDialog saving={editing.saving} leave={leave} close={() => setDialog(undefined)}/>}
     {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
   </div>;
