@@ -49,7 +49,8 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 - Relecture `enterprise-security-reviewer` : aucun point bloquant, quatre importants, tous corrigés.
 - Écrans regardés aux deux largeurs : connexion, accueil, réglages, tableau, menus et partage.
 - D et E : `languages-administration` et `languages-files`, 7 scénarios à 1440 et 390 px. Le second exporte en anglais un dessin Visio, un PowerPoint modifiable et une copie JSON, puis les rouvre dans un Canevif en français.
-- D et E : `tests/product/files-english.test.mjs`, aller-retour de l’organigramme et de Mermaid entre les deux langues.
+- D et E : `tests/product/files-english.test.mjs`, aller-retour de l’organigramme et de Mermaid entre les deux langues. Parcours français voisins : 73 fichiers sur Chromium, une trentaine sur Firefox et WebKit, aucun échec.
+- D et E : relecture `enterprise-reviewer`, aucun point bloquant, trois importants ; deux corrigés, le diagnostic de l’IA attend la tranche G. Les écrans ont montré un bouton coupé à 390 px dans l’export : corrigé, et l’essai mesure maintenant les fenêtres.
 
 ## Limites
 
