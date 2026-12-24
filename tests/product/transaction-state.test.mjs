@@ -34,3 +34,25 @@ test('a transaction played twice by a remote database starts again from nothing'
   runTransaction(db, () => { held().push('x'); seen.push(held().length); });
   assert.deepEqual(seen, [1, 1]);
 });
+
+test('aucun module du serveur que la page importe n’entraîne la base', async () => {
+  const { readdir, readFile } = await import('node:fs/promises');
+  const root = new URL('../../', import.meta.url);
+  const imports = async url => [...(await readFile(url, 'utf8')).matchAll(/^(?:import|export)\b(?! type)[^;]*?from '([^']+)'/gmu)].map(([, name]) => name);
+  const queue = [];
+  for (const file of await readdir(new URL('src/', root), { recursive: true })) {
+    if (!/\.tsx?$/u.test(file)) continue;
+    const url = new URL(file.replaceAll('\\', '/'), new URL('src/', root));
+    for (const name of await imports(url)) if (/server\/.*\.mjs$/u.test(name)) queue.push([file, new URL(name, url).href]);
+  }
+  assert.ok(queue.length > 20);
+  const seen = new Set();
+  for (const [from, href] of queue) {
+    if (seen.has(href)) continue;
+    seen.add(href);
+    for (const name of await imports(new URL(href))) {
+      assert.ok(!name.endsWith('/database.mjs'), `${from} → ${href} → ${name}`);
+      if (name.startsWith('.') && name.endsWith('.mjs')) queue.push([from, new URL(name, href).href]);
+    }
+  }
+});

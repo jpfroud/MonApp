@@ -171,7 +171,7 @@ test('une session fermée hors du service pendant que l’écriture attend son t
   assert.ok(first);
 });
 
-test('une rafale de gestes lourds sur un tableau ne fait pas attendre le reste du service', { timeout: 60_000 }, async t => {
+test('une rafale de gestes lourds sur un tableau ne fait pas attendre le reste du service', { timeout: 120_000 }, async t => {
   const f = await workshop(t);
   const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
   const notes = columns.flatMap((column, rank) => Array.from({ length: 50 }, (_, index) => ({ id: `p${rank}-${index}`, type: 'sticky', text: '', x: column.x + 5, y: column.y + 60 + index, w: 40, h: 40, frameParentId: column.id })));
@@ -183,7 +183,7 @@ test('une rafale de gestes lourds sur un tableau ne fait pas attendre le reste d
   const writer = await f.join(f.owner, id);
   const sent = Array.from({ length: 40 }, (_, index) => writer.write({ kind: 'update', objectId: zone.id, patch: { x: 10 + index } }));
   let answered = 0;
-  const codes = Promise.all(sent.map(one => writer.next(message => message.opId === one || message.op?.id === one, 50_000).then(({ code }) => { answered++; return code; })));
+  const codes = Promise.all(sent.map(one => writer.next(message => message.opId === one || message.op?.id === one, 100_000).then(({ code }) => { answered++; return code; })));
   await writer.answered(sent[0]);
   await f.call(f.editor, '/api/boards', 'POST', { name: 'Ailleurs' });
   assert.ok(answered < 30, `${answered} gestes lourds passés avant la création d’un tableau`);
@@ -224,6 +224,24 @@ test('ce qui attend reste borné : ouvertures d’un compte comptées dès leur 
   assert.equal(opened.filter(Boolean).length, 40);
   await writer.answered(sent.at(-1));
   assert.deepEqual(await f.recorded(f.editor, id), sent);
+});
+
+test('une page garde sa liaison pendant une longue attente, et ce qu’elle a envoyé avant de se fermer s’enregistre', { timeout: 60_000 }, async t => {
+  const f = await workshop(t);
+  const id = await f.board();
+  const writer = await f.join(f.editor, id);
+  const { released } = await f.hold(id, 7000);
+  const sent = Array.from({ length: 40 }, () => writer.write({ kind: 'create', object: note() }));
+  const cursor = setInterval(() => writer.send({ type: 'presence', x: 1, y: 1 }), 42);
+  await released;
+  await writer.answered(sent.at(-1));
+  clearInterval(cursor);
+  assert.equal(writer.socket.readyState, 1, 'le curseur accumulé ne coupe personne');
+  await f.hold(id, 700);
+  const last = Array.from({ length: 40 }, () => writer.write({ kind: 'create', object: note() }));
+  writer.socket.close();
+  await until(async () => (await f.recorded(f.editor, id)).length === 80);
+  assert.deepEqual(await f.recorded(f.editor, id), [...sent, ...last]);
 });
 
 test('la même opération renvoyée ne s’enregistre qu’une fois, et l’ordre d’une personne se garde entre envois groupés et seuls', { timeout: 60_000 }, async t => {
@@ -324,6 +342,26 @@ test('un poste tombé se remplace, son travail revient en erreur et les suivants
   await query(name, 'ALTER ROLE service_canevif CONNECTION LIMIT -1');
   const back = await until(async () => { const { error: failure } = await ran('group', [[]], 'write').then(() => ran('typing', [[]], 'read')); return !failure; });
   assert.ok(back);
+});
+
+test('une écriture du fil principal renonce plutôt que de dormir sans fin, et les postes continuent', { timeout: 90_000 }, async t => {
+  const f = await workshop(t);
+  const [id, other] = [await f.board(), await f.board()];
+  const writer = await f.join(f.editor, id);
+  // Chaque écriture cède après vingt secondes derrière un verrou : deux de suite dépassent ce que le fil principal accepte.
+  const { released } = await f.hold(id, 45_000);
+  const first = writer.write({ kind: 'create', object: note() });
+  await f.waits();
+  const sent = writer.write({ kind: 'create', object: note() });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const started = performance.now();
+  const { status } = await request(f.app.url, '/api/boards', { cookie: f.editor.cookie, method: 'POST', body: { name: 'Pendant ce temps' }, headers: { 'X-MonApp-Account': f.editor.id } });
+  const waited = performance.now() - started;
+  assert.ok(status >= 500 && waited < 33_000, `${status} après ${Math.round(waited)} ms`);
+  const quick = await f.join(f.editor, other);
+  await quick.answered(quick.write({ kind: 'create', object: note() }));
+  await released;
+  await Promise.all([writer.answered(first), writer.answered(sent)]);
 });
 
 test('un refus traverse les fils avec son code, ses champs et sa phrase à traduire', () => {

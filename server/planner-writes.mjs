@@ -2,7 +2,7 @@ import { carriedOthers, keptBelow, layoutGridArea, otherBox, widthOfOthers } fro
 import { gridMembers } from './grid-area-settle.mjs';
 import { arrangePlanner, columnTag, isPlanner, isPlannerColumn, movedTags, plannerLimit, plannerMarks, plannersOf } from './planner.mjs';
 import { gridSettleLimit } from './grid-area-writes.mjs';
-import { transactionState } from './database.mjs';
+import { transactionState } from './transaction-state.mjs';
 import { RequestError } from './validation.mjs';
 import { stickyTagLimit } from './sticky-tags.mjs';
 

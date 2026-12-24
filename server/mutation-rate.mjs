@@ -1,4 +1,4 @@
-import { beforeReplay } from './database.mjs';
+import { beforeReplay } from './transaction-state.mjs';
 import { RequestError } from './validation.mjs';
 
 /**

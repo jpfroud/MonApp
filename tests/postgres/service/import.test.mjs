@@ -122,7 +122,7 @@ test('le service refuse un compte trop puissant, une base sans schéma ou un aut
   // Un compte à part : les rôles valent pour tout le PostgreSQL d’essai.
   const reader = `lecteur_${randomBytes(6).toString('hex')}`;
   await query(base.name, `CREATE ROLE ${reader} LOGIN IN ROLE service_canevif`);
-  t.after(() => query(base.name, `DROP OWNED BY ${reader}`).then(() => query('postgres', `DROP ROLE ${reader}`)));
+  t.after(() => query('postgres', `DROP ROLE ${reader}`));
   const inherited = base.address().replace('service_canevif', reader);
   for (const role of ['pg_read_server_files', 'pg_write_all_data', 'pg_signal_backend', 'pg_monitor']) {
     await query(base.name, `GRANT ${role} TO ${reader}`);

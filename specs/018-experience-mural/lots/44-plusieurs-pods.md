@@ -109,6 +109,12 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | B1 : image `sclorg/postgresql-16-c9s`, figée par empreinte | L’image officielle `postgres` ; un opérateur | Faite pour un UID quelconque et la racine en lecture seule ; aucun opérateur à installer | L’option `--image` |
 | B1 : un rendu à part, appliqué en dernier | Changer le modèle OpenShift | SQLite reste le défaut ; même usage que le SSO et l’IA | Ne pas l’appliquer |
 | B1 : index de recherche refait au premier démarrage | Le recopier | SQLite ne rend pas le texte qu’il a reçu | – |
+| C passe avant B2 ; SQLite reste la base par défaut jusqu’à la fin de C (décision du pilotage, 24 décembre) | Retirer SQLite d’abord | Le propriétaire essaie chaque préversion et garde ses données dans SQLite | Chaque push se livre sur les deux bases |
+| C : des postes, plusieurs fils ayant chacun son stockage et sa connexion | Réécrire les 926 `prepare` en asynchrone, domaine par domaine | Les règles et leur ordre ne changent pas ; SQLite garde son chemin ; le gain arrive par les travaux chauds | `MONAPP_BOARD_DESKS=0` |
+| C : le cœur du tableau et l’ouverture d’abord | L’ordre de la tranche 5, du plus isolé au plus risqué | Mesuré : ils portent l’accusé et l’ouverture ; les autres domaines ne pèsent rien dans la charge | – |
+| C : avant d’écrire, le fil principal attend ce que les postes ont en cours | Verrouiller chaque lecture de droit | Un droit retiré s’enregistre avant ou après une écriture et sa publication, jamais entre | `settle` dans `board-desks.mjs` |
+| C : une page n’a qu’une seconde de travail en attente | Refuser au-delà d’un nombre fixe | Un gros planificateur prend une seconde sur PostgreSQL ; un nombre fixe bloquait tout le service | `writesAllowed` dans `live.mjs` |
+| C : la même demande de création rend le même tableau, rangée avec les demandes d’import | Une table neuve | Aucun changement du schéma SQLite | `earlierBoard` dans `store.mjs` |
 | B1 : JSON lu une fois par déclencheur, comparaison exacte en cas de doute | Récrire les déclencheurs à la main | Une seule source, le schéma SQLite | `cachedJson` dans `dialect.mjs` |
 
 ## Résultat de l’étape 1
@@ -304,14 +310,48 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 **Limites.**
 
 - Un seul pod sert, et un seul PostgreSQL : sa mise à jour interrompt le service.
-- Un geste qui attend la base arrête tout le processus, 45 s au plus si elle ne répond plus. La sonde de vie du rendu tolère ce délai.
-- Une création HTTP sans identifiant de geste, comme un tableau neuf, peut se doubler si la réponse se perd et que la personne recommence. Le recensement route par route demandé par l’ADR reste à faire, avant l’étape C.
+- Un geste qui attend la base arrête tout le processus, 90 s au plus depuis C1 si elle ne répond plus. La sonde de vie du rendu tolère ce délai.
+- Une création HTTP sans identifiant de geste (un tableau neuf en a un depuis C1) peut se doubler si la réponse se perd et que la personne recommence. Le recensement route par route demandé par l’ADR reste à faire, avant l’étape D.
 - Un SQLite vide, en mémoire, répond encore aux questions sur le schéma. Il ne contient jamais de ligne et part avec B2.
 - `prepare-organization-sso.mjs`, `backup.mjs` et le mode roulant ne travaillent que sur SQLite et le disent. La connexion d’organisation **obligatoire** se prépare donc avant la reprise, pas sur une base PostgreSQL déjà en service.
 - Un objet JSON dont seul l’ordre des clés change passe pour inchangé dans un déclencheur ; SQLite y voyait un changement.
 - Aucune sauvegarde n’est planifiée : fréquence, durée et lieu reviennent au propriétaire.
 - Suites : PostgreSQL, 3 486 essais, 3 391 réussis, 57 ignorés, 35 écarts attendus et un gros lot trop lent, connu ; plus deux fichiers tombés dans V8 par la faute du pont, corrigé et rejoués verts, et un fichier coupé à 180 s. SQLite, 3 612 essais, 3 544 réussis, 67 ignorés ; un échec, un nettoyage périodique compté dans un geste, corrigé dans l’essai et rejoué vert. Aucune des deux n’a été rejouée entière après les corrections de la relecture ; la CI s’en charge.
 - CI : la suite entière tourne sur PostgreSQL à chaque changement du serveur, mais n’est pas encore obligatoire.
+
+## Résultat de l’étape C, première partie (C1)
+
+**Où partait le temps.** Une seule connexion, et tout le serveur endormi pendant chaque appel. À 120 éditeurs, l’accusé et l’ouverture venaient des écritures du tableau et de sa lecture à l’arrivée.
+
+**Ce qui change sous PostgreSQL.**
+
+- Le contexte de transaction : ce que les écritures de planificateur, les places de commentaires, les étapes masquées, le plan de présentation et les liens visiteurs gardaient pour tout le processus appartient à une transaction (`transactionState`).
+- Des **postes** (`server/board-desks.mjs`), 2 à 4 selon les cœurs. Ils enregistrent les gestes, contrôles des aperçus et ouvertures. Un tableau a sa file ; un autre n’attend pas.
+- Un verrou par tableau dans PostgreSQL. Une écriture qui sort de son tableau se rejoue seule, sous le verrou unique (`footprint.mjs`).
+- Les droits et la session se relisent dans la transaction de l’écriture.
+- Le numéro de révision s’écrit une fois par envoi groupé, sur les deux bases.
+
+**Mesures**, 120 éditeurs, 5 000 objets, 20 s, 4 cœurs, 1 ms de réseau, écriture durable, 80 ms de réseau client comptés. Temps p95 en millisecondes.
+
+| | Accusé | Ouverture | Frappe vue | Déplacement vu |
+|---|---|---|---|---|
+| PostgreSQL avant, écriture durable | 1 238 | 3 217 | 609 | 354 |
+| PostgreSQL après, trois passages | 182, 217, 426 | 1 939 à 2 071 | 306 à 315 | 177 à 180 |
+| SQLite, même code | 145 | 1 105 | 261 | 195 |
+
+**Le seuil de 250 ms est tenu deux fois sur trois**, pas à coup sûr : l’écart vient de la pointe de 600 gestes par seconde. L’ouverture reste à presque deux fois celle de SQLite. Le disque de la session confirme en 0,07 ms ; un vrai disque ajoutera son temps.
+
+**Coût des deux bases.** Le chemin SQLite n’a pas de poste et ne change presque pas. Le prix est surtout de rejouer deux suites ; rien ne justifie de devancer B2.
+
+**Petits défauts de B1 corrigés** : un tableau créé ne se double plus si la réponse se perd ; un travail rejoué ne débite les compteurs qu’une fois.
+
+**Limites.**
+
+- Tout le reste du serveur écrit et lit encore par le fil principal, une demande à la fois. Une écriture hors du tableau attend les travaux en cours, une seconde de travail par page au plus, sauf si la base ne répond plus : 90 s, que la sonde de vie tolère.
+- Supprimer un objet, déplacer un planificateur ou une grille restent sous le verrou unique. Un planificateur de 153 objets demande environ 0,8 s par déplacement : le plus gros point lent restant.
+- Les crédits de relecture (étapes masquées, objets lourds) se comptent par poste, et non plus pour tout le serveur. Ils protègent le temps d’un fil, ce qu’ils font toujours.
+- Un poste prend environ 100 Mo.
+- Un seul pod sert, comme avant.
 
 ## Relecture
 
@@ -327,6 +367,8 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 
 Étape B1, avec le code de l’étape A dans `server/postgres/` : un passage de `enterprise-security-reviewer`, aucun point bloquant, quatre importants, six mineurs. Corrigés : le démarrage ne lisait que l’étiquette du schéma, pas les déclencheurs réels ; coupé d’un seul côté, le service se croyait évincé ; la sonde de vie tuait un service qui attendait la base ; une reprise interrompue laissait une copie de la base ; un arrêt de PostgreSQL passait pour une erreur quelconque ; comptes puissants par rôle hérité ; essais PostgreSQL absents des PR extérieures ; droits du fichier de sauvegarde. Reste la création HTTP doublée, notée dans les limites. **Ces corrections n’ont pas été relues**, ni `foresight.mjs`, ni les neuf contrats facultatifs un à un. Le délai de 25 s après la perte d’un nœud suit la documentation de PostgreSQL et de Linux ; il n’est pas mesuré.
 
+Étape C1 : un passage de `enterprise-security-reviewer` sur les postes, un second sur les corrections de B1 jamais relues. Rien de critique, aucune fuite entre tableaux, aucune lecture de droit périmée trouvée. Corrigés, avec un essai chacun sauf mention : files sans borne et postes sains tués après 60 s ; ouvertures en cours non comptées ; crédit des gestes en cascade compté après coup ; `/api/ready` qui faisait attendre tout le service ; session non relue avant une écriture seule ; figeage d’un tableau effacé par une page ancienne ; poste jamais rouvert si la base refuse ; aperçu parti sous un ancien verdict (sans essai). Pour B1 : rôles PostgreSQL trop larges acceptés par héritage ; règles `CHECK`, unicité et colonnes obligatoires effacées sans refus ; contrat sans son étiquette ; schéma changé pendant une coupure ; sonde de vie trop courte ; reconnexion refusée en silence (sans essai) ; reprise interrompue pendant l’enregistrement (sans essai) ; droits d’une sauvegarde qui en remplace une autre (documentation). **Ces corrections n’ont pas été relues.** Assumé : après une bascule vers une réplique en retard, le numéro de service ne dit pas que des écritures ont disparu.
+
 ## Reste à faire
 
 - [x] Accord du propriétaire sur l’ADR-0007, 24 décembre. RPO et RTO restent des hypothèses.
@@ -336,21 +378,34 @@ Tranches 1 et 2, relues ensemble avant la suite : aucun défaut de comportement 
 - [x] Étape A : moins d’appels. La latence à 120 éditeurs sous PostgreSQL reste à atteindre en B et C.
 - [x] Étape B1 : PostgreSQL en service par réglage, un seul pod, SQLite toujours par défaut.
 - [ ] Étape B2 : retrait de SQLite, sur feu vert du pilotage.
-- [ ] Étapes C et D.
+- [x] Étape C1 : postes, une file par tableau, gestes et ouverture.
+- [ ] Suite de l’étape C, puis étape D.
 
 **Conditions à remplir avant les étapes suivantes.**
 
 - B : conditions remplies en B1 : refus certains, documents de sécurité, déclencheurs allégés et charge rejouée.
-- C : `RoundTrips` refuse de servir sans écrivain unique (`exclusive`). Pour retirer le verrou, les lectures de droits devront se verrouiller ou la transaction garder un instantané fixe, avec des essais de concurrence sur un droit retiré.
-- Limite connue : un travail rejoué débite deux fois les compteurs de débit tenus en mémoire. L’effet est un « Réessaie dans un instant » un peu plus tôt, jamais un accès.
+- C : remplies en C1 pour les travaux des postes, dans un seul processus. Pour D, entre deux pods, une lecture de droit devra se verrouiller ou passer par le canal : `settle` n’attend que les postes de son processus.
 
 ## Reprise
 
-État au 24 décembre : **étape B1 finie.** La suite attend le feu vert du pilotage pour B2.
+État au 24 décembre : **étape C1 finie.** SQLite reste la base par défaut.
 
-1. **B2, retrait de SQLite.** Remplacer le témoin en mémoire (`server/postgres/frozen.mjs`), porter `prepare-organization-sso.mjs`, retirer les migrations SQLite, les contrats de transition et le mode roulant, passer les essais qui copient un fichier de base (13 et 2, nommés dans `ecarts.mjs`), rendre la suite PostgreSQL obligatoire.
-2. **Avant la première mise en service**, geler `0001-socle` : ensuite, une étape `0002` par changement.
-3. **Étape C**, accès asynchrone : retirer le verrou unique et les points de reprise, puis écrire des essais de concurrence. `cv_next_id` est à revoir à ce moment. Voir les conditions ci-dessus.
+**Suite de C, un à deux lots.** Un travail se confie à un poste en l’ajoutant à `desk-work.mjs` ; il ne doit rien lire d’une salle. Ce qui reste, par domaine :
+
+| Domaine | Ce qui reste | Priorité |
+|---|---|---|
+| Tableau | Envois en lot, zones, grilles, planificateurs, mises en forme, réactions ; suppressions sous le verrou du tableau (`board_object_preimages`, `board_object_recovery_totals`) | 1 |
+| Déclencheurs | `board_workshop_tools_guard` et `board_grid_area_require_update_permit` : 0,28 ms sur 0,9 ms par geste | 1 |
+| Commentaires, votes, minuteur, présentation | Écritures courtes du fil principal, qui attendent les postes | 2 |
+| Lectures lourdes par HTTP : tableau entier, versions, exports, recherche | Les jouer sur un poste, comme l’ouverture | 2 |
+| Visiteurs | Leurs écritures passent par HTTP, donc par le fil principal | 2 |
+| Comptes, espaces, administration, annuaire | Rares : peuvent rester sur le fil principal | 3 |
+
+**Puis B2, un lot :** retrait de SQLite, `server/postgres/frozen.mjs`, `prepare-organization-sso.mjs`, migrations et contrats de transition, mode roulant, essais qui copient un fichier de base (13 et 2, nommés dans `ecarts.mjs`) ; suite PostgreSQL obligatoire. **Avant la première mise en service**, geler `0001-socle` : ensuite, une étape `0002` par changement.
+
+**Puis D**, plusieurs pods (tranche 6) : non réestimée.
+
+Essais des postes : `tests/postgres/service/desks.test.mjs`. Essais du produit sur le vrai service : `tests/postgres/served.sh` ; `MONAPP_BOARD_DESKS=0` les rejoue sans poste.
 
 Éprouver le service : `tests/postgres/run.sh tests/postgres/service/link.test.mjs` (coupures), `import.test.mjs` (reprise), `protection.test.mjs` (TLS, sauvegarde). Charge : `node tests/postgres/service/load.mjs`. Compose de bout en bout : `scripts/check-compose-postgres.sh <image>`.
 

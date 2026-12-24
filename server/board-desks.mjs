@@ -20,6 +20,8 @@ import { deskWork, hearNews, lostWith, receivedError, receivedValue } from './de
 
 /** Un poste rend toujours une réponse avant ce délai, plus long que celui de sa liaison ; au-delà, son fil est perdu. */
 const patience = 60_000;
+/** Le fil principal ne dort pas plus longtemps avant d’écrire, sonde de vie comprise : au-delà, son écriture est refusée, à refaire. */
+const longestSleep = 30_000;
 /** Un poste tombé se rouvre après une seconde, puis de plus en plus rarement tant que la base refuse. */
 const longestPause = 30_000;
 /** cv_meta garde seize compteurs, dont celui du fil principal. */
@@ -176,14 +178,14 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
   function resume() { paused = false; pump(); }
 
   /** Dort jusqu’à la fin des travaux des files que `concerns` désigne, écritures en attente comprises. Une lecture pas encore partie attendra. */
-  function wait(concerns) {
+  function wait(concerns, longest = longestSleep) {
     if (!parallel()) return;
     paused = true;
-    try { sleep(concerns); }
+    try { sleep(concerns, performance.now() + longest); }
     // Rien ne repart avant la fin de ce que le fil principal fait maintenant, sa transaction comprise.
     finally { queueMicrotask(resume); }
   }
-  function sleep(concerns) {
+  function sleep(concerns, limit) {
     while (parallel()) {
       const seen = Atomics.load(bell, 0);
       if (drain()) continue;
@@ -194,9 +196,10 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
       if (!awaited.length && !writing.some(({ jobs }) => jobs.some(({ kind }) => kind === 'write'))) break;
       // Le délai se compte par travail : une longue file ne fait pas tomber des postes qui avancent.
       const time = performance.now();
+      if (time >= limit) throw lostWith('trop de travail en cours avant cette écriture');
       const late = awaited.filter(({ since }) => time - since >= patience);
       for (const desk of late) { void desk.worker.terminate(); gone(desk, 'aucune réponse dans le délai'); }
-      if (!late.length) Atomics.wait(bell, 0, seen, awaited.length ? patience - (time - Math.min(...awaited.map(({ since }) => since))) + 1 : 1000);
+      if (!late.length) Atomics.wait(bell, 0, seen, Math.min(limit - time, awaited.length ? patience - (time - Math.min(...awaited.map(({ since }) => since))) + 1 : 1000));
     }
   }
   /** Prend toutes les réponses arrivées ; vrai s’il y en avait une. */
@@ -222,7 +225,7 @@ export function createBoardDesks({ store, dbPath, options, count, publishComment
     tell: events => spread(events),
     async close() {
       if (closed) return;
-      wait(line => line.key === line.boardId);
+      wait(line => line.key === line.boardId, Infinity);
       closed = true;
       const open = [...desks];
       desks.clear();

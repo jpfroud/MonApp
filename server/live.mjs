@@ -67,6 +67,8 @@ const waitingWriteLimit = 128;
 /** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
 const waitingWorkLimit = 1000;
 const supposedWriteTime = 60;
+/** Messages d’une page gardés derrière ses écritures : bien plus qu’un curseur pendant la plus longue attente de la base. */
+const inboxLimit = { messages: 6000, bytes: 8 * 1024 * 1024 };
 const laserBurst = 2;
 const operationInterval = 12;
 /** Caractères d’un tableau encodé que le serveur garde pour les prochaines arrivées. */
@@ -1185,7 +1187,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
    */
   function onceSaved(client, show) {
     if (!client.saving) show();
-    else if (client.afterSave.length < heldPreviewLimit) client.afterSave.push(show);
+    else {
+      // La fin d’un geste arrive en dernier : ce sont les plus anciens qui se perdent.
+      if (client.afterSave.length >= heldPreviewLimit) client.afterSave.shift();
+      client.afterSave.push(show);
+    }
   }
   /** Une base lente ralentit qui écrit beaucoup : ses messages suivants attendent hors de la file, que le reste du serveur doit vider avant d’écrire. */
   function writesAllowed(client) {
@@ -1199,27 +1205,37 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messages = 0;
     }
     if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
-    if (client.inbox) client.inbox.push([raw, binary]);
-    else receive(client, raw, binary);
+    if (!client.inbox) return receive(client, raw, binary);
+    client.inboxBytes += raw.length;
+    if (client.inbox.length >= inboxLimit.messages || client.inboxBytes > inboxLimit.bytes) return disconnect(client, 'Message limit exceeded');
+    client.inbox.push([raw, binary]);
   }
   function saving(client) {
     if (++client.saving < writesAllowed(client) || client.inbox) return;
     client.inbox = [];
-    client.socket.pause();
+    client.inboxBytes = 0;
   }
   /** Hors de l’écriture en cours : un message peut demander la sienne au fil principal. */
   function readInbox(client) {
     const waiting = client.inbox;
     client.inbox = undefined;
     while (waiting.length && !client.closed) {
-      receive(client, ...waiting.shift());
-      if (client.inbox) { client.inbox = waiting; return; }
+      const [raw, binary] = waiting.shift();
+      client.inboxBytes -= raw.length;
+      receive(client, raw, binary);
+      if (client.inbox) { client.inbox = waiting; client.inboxBytes = waiting.reduce((total, [{ length }]) => total + length, 0); return; }
     }
-    client.socket.resume();
+    if (client.departing && !client.saving) detach(client);
+  }
+  /** Une page fermée juste après ses dernières écritures : celles que le serveur a déjà reçues s’enregistrent d’abord, à leur rythme. */
+  function leave(client) {
+    if ((client.inbox || client.saving) && !client.closed && !client.accessRevoked) client.departing = true;
+    else detach(client);
   }
   function saved(client, writeTime) {
     client.saving--;
     if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
+    if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client); });
     if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2) {
       client.reading = true;
       setImmediate(() => { client.reading = false; readInbox(client); });
@@ -1816,7 +1832,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       departed = performance.now();
       if (room.group === group) room.group = undefined;
       const time = Date.now();
-      current = group.filter(({ client }) => canDeliver(client) && client.session.expiresAt > time && rooms.get(client.boardId) === room);
+      current = group.filter(({ client }) => !client.accessRevoked && (!organizationSsoActive || leaseCurrent(client)) && client.session.expiresAt > time && rooms.get(client.boardId) === room);
       return [current.map(({ request }) => request)];
     };
     room.writing++;
@@ -1846,10 +1862,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return commitCanvasWrites(room, current.slice(index + 1), true);
       }
       const error = outcome.ok ? outcome.value.rejection : outcome.error;
-      if (error) {
+      try {
+        if (error) throw error;
+        publishSingleOperation(client, operation, outcome.value);
+      } catch (thrown) {
         flushOperations(room);
-        sendOperationError(client, error, operation.id);
-      } else publishSingleOperation(client, operation, outcome.value);
+        sendOperationError(client, thrown, operation.id);
+      }
       saved(client, writeTime);
     }
     // La base a tout enregistré. Le minuteur de publication réunit ces révisions et les suivantes.
@@ -2406,7 +2425,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const { id: accountId } = session.user;
     opening.set(accountId, (opening.get(accountId) ?? 0) + 1);
     const asked = () => {
-      if (closing || socket.destroyed) throw new RequestError(404, 'not_found', 'Connexion fermée.');
+      if (closing || socket.destroyed) throw new URIError('closed'); // Refus sans suite : plus personne n’écoute.
       known = scenes.get(boardId);
       return [{ userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision }];
     };
@@ -2469,7 +2488,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       detach(client);
       websocket.terminate();
     });
-    websocket.once('close', () => detach(client));
+    websocket.once('close', () => leave(client));
     websocket.on('pong', () => { client.lastSeen = Date.now(); });
     websocket.on('message', (raw, binary) => intake(client, raw, binary));
     if (ssoLease) setSsoLease(client, ssoLease);

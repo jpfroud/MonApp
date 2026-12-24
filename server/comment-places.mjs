@@ -1,5 +1,5 @@
 import { commentCurtain, curtainHolds, curtainSurface, underCurtain } from './comment-curtains.mjs';
-import { transactionState } from './database.mjs';
+import { transactionState } from './transaction-state.mjs';
 import { gridTitleBand, shownFrame } from './frame-appearance.mjs';
 import { drawCurtains, shownPlace } from './outline-covered-view.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
