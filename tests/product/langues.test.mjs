@@ -108,6 +108,16 @@ test('le contrôle voit un fragment de deux mots et un refus porté par une fonc
   assert.deepEqual(server.calls.map(({ key }) => key), ['Trop tard.', 'Vous êtes propriétaire.', 'Fermé ici.']);
 });
 
+test('le contrôle voit le français sans accent, et laisse les noms techniques', () => {
+  const found = source => readTexts('src/x.tsx', source).hard.map(({ text }) => text.trim());
+  assert.deepEqual(found('const a = `${done} sur ${total}`; const b = `verrou ${level}`; const c = names.join(" et ");'), ['{done} sur {total}', 'verrou {level}', 'et']);
+  assert.deepEqual(found('const a = <Tile name="Salons" href="/salons"/>; const b = <button name="Salons" data-tooltip="Cliquer pour renommer"/>;'), ['Salons', 'Cliquer pour renommer']);
+  assert.deepEqual(found('const a = count(total, "objet", "objets"); const b = `${n} ${n < 2 ? "point" : "points"}`; const c = open ? "tous" : "fermés";'),
+    ['objet', 'objets', 'point', 'points', 'tous', 'fermés']);
+  assert.deepEqual(found('const a = <Section title="IA"/>; const b = `<text x="${x}">Bloc de code</text>`;'), ['IA', '<text x="{x}">Bloc de code</text>']);
+  assert.deepEqual(found('const a = "12px system-ui, sans-serif"; const b = open ? "largeur" : "x"; const c = "tete|visage de profil"; const d = /le la les/u; go("espace");'), []);
+});
+
 test('une raison garde sa phrase française et son modèle', () => {
   assert.deepEqual(spokenReason('Fermé.'), { reason: 'Fermé.' });
   assert.deepEqual(spokenReason(phrase('Attend {name}.', { name: 'A' })), { reason: 'Attend A.', reasonPhrase: { template: 'Attend {name}.', values: { name: 'A' } } });

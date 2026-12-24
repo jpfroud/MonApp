@@ -1,5 +1,5 @@
 import type { StickyReactionCount } from './model';
-import { locale, t } from './i18n/text.ts';
+import { locale, plural, t } from './i18n/text.ts';
 
 /** Réaction d’un post-it, avec les personnes lorsque le serveur les donne. */
 export type StickyReaction = StickyReactionCount & {
@@ -16,8 +16,8 @@ export function reactionNameParts({ count, mine, names = [] }: StickyReaction, s
   const others = names.slice(0, shown);
   const people = [...self, ...others];
   const missing = count - people.length;
-  const person = missing > 1 ? 'personnes' : 'personne';
-  if (missing > 0) people.push(people.length ? `${missing} ${missing > 1 ? 'autres' : 'autre'} ${person}` : `${missing} ${person}`);
+  if (missing > 0) people.push(people.length ? plural(missing, '{count} autre personne', '{count} autres personnes', { count: missing })
+    : plural(missing, '{count} personne', '{count} personnes', { count: missing }));
   let position = -1;
   return list.formatToParts(people).map(({ type, value }) => {
     if (type === 'element') position++;

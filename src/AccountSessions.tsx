@@ -20,7 +20,7 @@ const errorText = (failure: unknown) => failure instanceof Error ? failure.messa
 
 function formatted(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? 'indisponible' : dateTime.format(date);
+  return Number.isNaN(date.valueOf()) ? t('indisponible') : dateTime.format(date);
 }
 
 export default function AccountSessions({ request, accountId }: { request: ApiRequest; accountId: string }) {
