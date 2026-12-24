@@ -1,4 +1,4 @@
-import { Ban, Building2, Check, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, Settings2, UserPlus } from 'lucide-react';
+import { Ban, Building2, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, Settings2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { administers, spaceInitial, type Organization, type SuspendedSpace } from './home-data';
@@ -25,12 +25,12 @@ export default function SpaceMenu({ organizations, suspended = [], organization,
       { group: 'Espace', label: `Inviter dans ${managed.name}`, icon: <UserPlus size={16}/>, run: () => invite(managed, anchor) },
       ...(manage ? [{ group: 'Espace', label: `Gérer ${managed.name}`, icon: <Settings size={16}/>, run: () => manage(managed) }] : []),
     ] : []),
-    { group: 'Changer d’espace', label: organizations.length ? everySpace : label, icon: organization ? <LayoutGrid size={16}/> : <Check size={16}/>, checked: !organization, run: () => choose('') },
+    { group: 'Changer d’espace', label: organizations.length ? everySpace : label, icon: <LayoutGrid size={16}/>, checked: !organization, run: () => choose('') },
     ...organizations.map((item, index) => {
       // Deux espaces peuvent porter le même nom : le rang les distingue.
       const twins = organizations.slice(0, index).filter(other => other.name === item.name).length;
       return { group: 'Changer d’espace', label: twins ? `${item.name} (${twins + 1})` : item.name,
-        icon: item.id === organization?.id ? <Check size={16}/> : <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
+        icon: <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
     }),
     ...suspended.map(({ name }) => ({ group: 'Changer d’espace', label: `${name} (désactivé)`, icon: <Ban size={16}/>, run: showAll })),
     ...(organizations.length || suspended.length ? [{ group: 'Nouvel espace', label: 'Voir mes espaces', icon: <List size={16}/>, run: showAll }] : []),

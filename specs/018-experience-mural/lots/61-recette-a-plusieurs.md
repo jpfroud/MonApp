@@ -13,4 +13,44 @@
 
 ## Trouvé et corrigé
 
+| Gêne | Correction | Essai |
+|---|---|---|
+| Réseau perdu : la page restait « En direct » plus de dix secondes, sans rien dire, chez le membre comme chez le visiteur | Le signal du navigateur met la page hors ligne aussitôt ; elle repart dès le retour du réseau | `together-accidents` |
+| Une personne qui vient d’accepter l’invitation manquait dans **Membres**, et le journal montrait son identifiant technique | La liste se relit en revenant à **Membres** ou au **Journal d’audit** | `administration` |
+| Deux personnes présentes pouvaient porter la même couleur (44 % des ateliers à trois) | Couleur choisie hors de celles déjà présentes, douze teintes | `presence-colors.test` |
+| Session finie ailleurs : page de connexion sans un mot | « Votre session est terminée. Reconnectez-vous pour continuer. » | `together-accidents` |
+| Réseau coupé pendant le renouvellement d’une session : la page déconnectait à tort | Elle attend le réseau ; une session vraiment retirée reste refusée au retour | `together-accidents` |
+| Visiteur : texte tapé avant une coupure, à recopier à la main | **Remettre dans l’objet**, proposé seulement si personne n’a changé cet objet | `together-accidents` |
+| « Vote terminé » couvrait le titre de l’étape chez qui suit une présentation | Le bandeau attend la fin de la présentation | `together-accidents` |
+| Une invitation employée restait « en attente » dans **Partager** ouvert | La liste se relit quand une personne entre | `together-accidents` |
+| L’espace choisi portait deux coches dans son menu | Une seule | Regardé à l’écran |
+
+**Joué et regardé.** Parties 3, 4, 6 et 7 à trois navigateurs ; atelier entier, puis rejoué avec 250 ms, sans l’export ; accidents du point 3 ; accueil, compte, espace et administration sous connexion d’entreprise imitée ; administration générale installée sur une base d’essai ; 390 et 820 px au doigt : rejoindre, écrire, commenter, voter, suivre une présentation, la mener depuis le téléphone.
+
+**Limites**
+
+- Téléphone et tablette imités par Chromium : ni vrai appareil, ni clavier d’écran.
+- Si le réseau reste annoncé présent mais ne passe plus, la page l’apprend toujours tard : le navigateur n’en dit rien.
+- Connexion d’entreprise jouée sans la rendre obligatoire dans l’espace.
+- La couleur d’un visiteur peut changer à son arrivée ou à une reconnexion, pour rester distincte.
+
+**Vu, hors du lot**
+
+- Fermer **Partager** laisse les raccourcis du tableau muets jusqu’au prochain clic (lot 60).
+- Le visiteur ne contribue pas en mode privé ; après la révélation, sa phrase en cours ne se voit chez les autres qu’une fois terminée (lot 62).
+
 ## Décisions prises en autonomie
+
+| Choix | Écarté | Pourquoi |
+|---|---|---|
+| Sous connexion d’entreprise, la personne invitée se connecte puis rouvre son lien : gardé | Reprendre l’invitation seule après la connexion | Règle écrite dans [l’installation](../../../docs/operations/sso-installation.md) : le lien ne passe pas par le fournisseur. **À décider par le propriétaire** : c’est la plus grosse gêne qui reste à l’entrée |
+| Pastilles et outil de commentaire absents pendant une présentation commune : gardés | Les montrer à qui ne l’a pas rejointe | Règle PC4 des [pastilles](../../001-tableau-collaboratif/canvas-comment-pins.md), déjà essayée |
+| Le visiteur remet son texte par un bouton | Le renvoyer seul au retour du réseau | L’objet a pu changer ; la personne choisit |
+| Un objet mis en forme ou surligné ne propose pas la remise | Écraser la mise en forme | Le serveur refuse, et le travail d’un membre se perdrait |
+| Se déconnecter dans un autre onglet efface la saisie en cours : gardé | La garder | Effacement voulu sur un poste partagé |
+
+## Contrôles
+
+- `together-accidents` : 8 essais, trois moteurs. Parcours voisins (session, visiteur, vote, commentaires, administration) sous Chromium. Suite de navigateur entière laissée à la CI.
+- Suite produit : 3 339 passés, 67 ignorés, **2 échecs déjà présents sur la branche sans ce lot** (`export-choice`, `oidc`) : essais restés sur l’ancienne taille du PNG et l’ancienne réponse des salons, changées au lot 62.
+- Trois relectures de sécurité ; leurs défauts sont corrigés. La toute dernière correction, un essai resté sans réponse hors ligne, est essayée mais pas relue.
