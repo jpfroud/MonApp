@@ -52,6 +52,12 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 
 À surveiller aussi : `menu-lock-press:8`, essai accordé, a échoué une fois sur cinq ici sous WebKit, machine chargée ; le menu ne s’était pas ouvert.
 
+**Passe `51489548129` (`c90b1c3f`, lots 63 et 66).** Aucun défaut du produit :
+
+- `pictogram-picker:46`, trois moteurs : il ouvrait une catégorie dépliable, retirée par le lot 66. Essai accordé.
+- `people-follow:452`, Chromium, une fois : un redimensionnement tardif fermait le menu, ce qui est voulu. Même échec reproduit en envoyant ce redimensionnement après la touche ; l’essai l’attend maintenant.
+- Détection de secrets : à relire dans le journal, une seule alerte.
+
 ### Retours essayés avant le gel
 
 Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
