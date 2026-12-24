@@ -60,3 +60,11 @@ La même règle s’applique maintenant aux totaux envoyés au visiteur à la fi
 - Avec une étape masquée, un classement de plus de 100 objets ne dit pas au visiteur combien d’autres ont reçu des voix.
 - Pendant des groupes de travail, le refus de la présentation est écrit mais n’a pas d’essai propre à ce lot.
 - Si la contribution des visiteurs est coupée sur le serveur, un lien en lecture n’a pas non plus le menu « Vote ».
+
+## Preuves, le 24 décembre 2026
+
+- **Navigateur.** Quatorze fichiers (ce lot, votes, visiteurs, présentation, commentaires, connecteurs, dernière vue). Chromium : 142 essais passés sur 142. Firefox : 141 ; le dernier a révélé un vrai défaut, un appui long sur C rallumait l’outil Commentaire. Corrigé, puis le fichier du lot rejoué sur les trois moteurs. WebKit : 140 ; les deux autres, sur les commentaires, ont dépassé leur délai sous la charge et passent seuls.
+- **Un membre et un visiteur ensemble**, à 1440 et 390 px. Menu « Vote », page de résultats et présentation lus aussi en anglais ; contraste contrôlé sur la page de résultats, une date trop pâle corrigée.
+- **Suite produit.** 3 613 essais passés, 67 ignorés ; trois essais de durée ou de relais ont échoué sous la charge et passent seuls. Elle date d’avant la correction de la touche C, qui ne touche que la page.
+- **Refus vérifiés sur le serveur** : lien en lecture, expiré, retiré, autre portée, autre tableau, mode privé, vote en cours, étape masquée.
+- **Relecture de sécurité indépendante.** Aucun point bloquant, deux importants (nombre de voix d’un contenu masqué, coût d’un grand plan) et quatre mineurs, tous corrigés. Les corrections n’ont pas eu de seconde relecture. Restent sans essai propre : contribution coupée par l’organisation, sous-groupes actifs, quota dépassé, membre lecteur ou commentateur.

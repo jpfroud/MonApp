@@ -337,12 +337,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const closeComments = useCallback(() => setCommentTarget(undefined), []);
   const commentable = selected?.type === 'sticky' && !voting.joined ? currentCommentTarget(snapshot, connection, snapshotRead, selected.id) : undefined;
   useEffect(() => {
-    if (!commenting) return;
+    // Pendant l’appui sur C, l’outil est un connecteur provisoire : le relâcher décide.
+    if (!commenting || temporaryConnector) return;
     if (!canEdit || shownTool !== 'select' || panel) return setCommenting(false);
     if (!selection.length) return;
     setCommenting(false);
     if (commentable) { setReader(undefined); setCommentTarget(commentable); } else say(t('Ce contenu ne se commente pas ici. Choisissez un post-it.'));
-  }, [canEdit, commentable, commenting, panel, say, selection.length, shownTool]);
+  }, [canEdit, commentable, commenting, panel, say, selection.length, shownTool, temporaryConnector]);
   useEffect(() => {
     if (!commenting) return;
     // Avant le tableau, qui garde Échap pour lui.

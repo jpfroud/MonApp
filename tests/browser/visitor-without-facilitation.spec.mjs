@@ -194,10 +194,10 @@ test('the comment tool of a guest opens the comments of the sticky note chosen n
     await expect(guest.getByText('Cliquez un post-it pour le commenter', { exact: false })).toBeVisible();
     await guest.keyboard.press('Escape');
     await expect(guest.getByText('Cliquez un post-it pour le commenter', { exact: false })).toHaveCount(0);
-    // Un second appui sur C renonce aussi.
+    // Un second appui sur C renonce aussi, même s’il dure comme celui d’un doigt.
     await guest.keyboard.press('c');
     await expect(button(guest, 'Commentaire (C)')).toHaveAttribute('aria-pressed', 'true');
-    await guest.keyboard.press('c');
+    await guest.keyboard.press('c', { delay: 200 });
     await expect(button(guest, 'Commentaire (C)')).not.toHaveAttribute('aria-pressed', 'true');
     await button(guest, 'Commentaire (C)').click();
     await stage.click(-330, 330);
