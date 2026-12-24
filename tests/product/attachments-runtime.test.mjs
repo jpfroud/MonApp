@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { constants } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { request as streamRequest } from 'node:http';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -52,7 +51,7 @@ async function fixture(t, roles) {
       const restoredPath = join(dirname(database.path), 'attachments-restored.sqlite');
       await backupMonApp(database.path, archivePath);
       await app.close();
-      await copyFile(archivePath, restoredPath, constants.COPYFILE_EXCL);
+      await backupMonApp(archivePath, restoredPath);
       app = await launch(restoredPath);
     },
   };

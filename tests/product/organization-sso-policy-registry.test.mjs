@@ -29,7 +29,7 @@ test('the read-only runtime inspection leaves an absent or valid disabled regist
   assert.equal(openOrganizationSsoPolicyRegistry(db), null);
 });
 
-test('views, incomplete schemas and damaged policy rows are never interpreted as absence', t => {
+test('views and incomplete schemas are never interpreted as absence', t => {
   const db = fixture(t);
   db.exec("CREATE VIEW organization_sso_policies AS SELECT 'organization' AS organization_id, 0 AS enforced");
   assert.throws(() => openOrganizationSsoPolicyRegistry(db), unavailable);
@@ -37,7 +37,12 @@ test('views, incomplete schemas and damaged policy rows are never interpreted as
     CREATE TABLE organization_sso_policies (organization_id TEXT PRIMARY KEY, enforced INTEGER NOT NULL) STRICT, WITHOUT ROWID;
     INSERT INTO organization_sso_policies VALUES ('organization', 0)`);
   assert.throws(() => openOrganizationSsoPolicyRegistry(db), unavailable);
-  db.exec('DROP TABLE organization_sso_policies; ' + organizationSsoPolicySchema);
+});
+
+// Sur PostgreSQL : tests/postgres/service/organization-sso.test.mjs, où la règle CHECK se retire avec le compte propriétaire.
+test('damaged policy rows are never interpreted as absence', t => {
+  const db = fixture(t);
+  db.exec(organizationSsoPolicySchema);
   db.exec("PRAGMA ignore_check_constraints = ON; INSERT INTO organization_sso_policies VALUES ('organization', 1, 1, NULL, NULL, NULL, NULL)");
   assert.throws(() => openOrganizationSsoPolicyRegistry(db), unavailable);
   db.exec("UPDATE organization_sso_policies SET enforced = 9");
