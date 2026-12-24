@@ -150,6 +150,8 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
 
     await scenario({
       people, path, serve, maintain, call, read, live,
+      // Arrêt imprévu, au milieu d’un travail : « serve » remet ensuite le serveur en route sur le même volume.
+      kill: signal => docker('kill', '--signal', signal, tag),
       find: async text => (await read()).objects.find(object => object.text === text),
       update: (who, object, patch, more = {}) => live(who, { id: randomUUID(), kind: 'update', objectId: object.id, patch, ...more }),
       create: (who, object) => live(who, { id: randomUUID(), kind: 'create', object: { ...sticky('', 200, 300), ...object } }),

@@ -51,6 +51,8 @@ Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici
 Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
 
 - **Consignes d’étape mises en forme** (lot 66), image d’essai `4761e5c4`, `retour-consignes.mjs`, vers les cinq versions : le texte et les listes se lisent. La mise en forme revient si le plan n’a pas été touché ; ajouter une seule étape là-bas l’efface de toutes les consignes. Le texte reste.
+- **Manche pleine laissée ouverte** (lot 63, lignes `~private:`), image d’essai `c90b1c3f`, `retour-manche-pleine.mjs`, vers `7fd81eda` et `63cd2828`, 28 images de 0,5 Mo et deux auteurs. Sous l’ancienne version, aucun contenu dans la liaison, la lecture, l’historique, la copie, une version ni l’export. Au retour, le post-it écrit là-bas est relu et les images intactes reviennent. Écrire dans le post-it vide qui remplace une image la perd : inscrit au guide.
+- **Révélation coupée au milieu**, même essai : arrêt brutal, puis arrêt propre (réponse 503). À chaque fois, les images parues le restent, les autres demeurent privées et lisibles par leur seul auteur, la manche reste ouverte. Redemandée, elle finit sans perte ni doublon.
 - Chiffres en carré du lot 66 sous une version d’avant : repris de la fiche du lot, non rejoué ici.
 - Sous une version d’avant, un membre peut lever le verrou d’animation d’un rectangle ou d’un tableau, pas celui d’un post-it. `managed-release-preflight` l’annonce avant le retour.
 - Sous `e45dd7c`, `21e63d8` et `856a63a`, les post-it publiés après une manche portent des caractères invisibles dans leur texte : le type, la taille et l’empreinte du contenu.
@@ -161,6 +163,7 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-consignes.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-manche-pleine.mjs <ancienne image> <nouvelle image> <captures>
    for cas in terminee ouverte; do
      node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
    done
