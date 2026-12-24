@@ -11,7 +11,8 @@ const json = async (response, status = 200) => { expect(response.status(), respo
 async function look(page, name, scope, written = own) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth,
+      ...[...document.querySelectorAll('dialog[open], [role="dialog"]')].map(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)))).toBeLessThanOrEqual(0);
     await reads(page, written, scope);
     await shoot(page, `files-${name}`);
   }

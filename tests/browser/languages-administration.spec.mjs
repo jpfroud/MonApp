@@ -61,7 +61,8 @@ async function look(page, name, scope) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await expect(page.getByRole('status').filter({ hasText: /^(Loading|Checking)/u })).toHaveCount(0);
     // La fenêtre vient de changer de largeur : la page se remet en place avant d’être mesurée.
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth,
+      ...[...document.querySelectorAll('dialog[open], [role="dialog"]')].map(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)))).toBeLessThanOrEqual(0);
     await reads(page, own, scope);
     await shoot(page, name);
   }
