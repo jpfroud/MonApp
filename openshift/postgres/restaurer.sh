@@ -8,7 +8,7 @@ name=${1:-}
 if [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ ! -f "/sauvegardes/$name" ]; then
   echo 'Donner le nom d’une sauvegarde :' >&2; ls -1 /sauvegardes >&2; exit 2
 fi
-[ -r "/sauvegardes/$name" ] || { echo "Le compte de PostgreSQL ne peut pas lire $name : rendre le fichier lisible avant de le copier." >&2; exit 2; }
+[ -r "/sauvegardes/$name" ] || { echo "Le compte de PostgreSQL ne peut pas lire $name : docker compose exec --user 0 postgres chmod 640 /sauvegardes/$name" >&2; exit 2; }
 sql() { psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -At postgres "$@"; }
 present() { [ "$(sql -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'canevif' AND backend_type = 'client backend'")" != 0 ]; }
 if present; then echo 'Canevif sert encore cette base. L’arrêter d’abord : docker compose stop monapp' >&2; exit 1; fi
@@ -27,4 +27,5 @@ REVOKE ALL ON DATABASE canevif FROM PUBLIC;
 GRANT CONNECT ON DATABASE canevif TO canevif;
 COMMIT;
 SQL
-echo "Sauvegarde rendue : $name. L’ancienne base reste sous le nom $former. Relancer Canevif : docker compose up -d"
+echo "Sauvegarde rendue : $name. L’ancienne base reste sous le nom $former."
+echo "Droits et SSO obligatoire reviennent à la date de l’archive : les relire avant de relancer Canevif (docs/operations/postgresql.md)."

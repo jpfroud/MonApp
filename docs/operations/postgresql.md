@@ -106,22 +106,38 @@ Dans ces commandes, `docker compose` porte les mêmes `-f` qu’au démarrage.
 
 ```bash
 docker compose exec postgres bash /outils/sauvegarder.sh
-docker compose cp postgres:/sauvegardes ./sauvegardes
+mkdir sauvegardes   # la première fois ; de préférence hors du dépôt, dans un dossier privé
+docker compose cp postgres:/sauvegardes/. ./sauvegardes/
 docker compose cp monapp:/var/lib/monapp/visitor-link-key ./sauvegardes/
 ```
 
-La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. La deuxième la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. La troisième échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
+La première commande écrit l’archive dans un volume, la relit en entier et donne son nom. `cp` la sort sur le poste : une sauvegarde restée dans Docker disparaît avec lui. **Ce dossier contient tout**, adresses, empreintes de mots de passe et clé des liens visiteurs comprises : en limiter l’accès et le chiffrer. La dernière commande échoue tant qu’aucun lien visiteur n’a été créé. Ne pas remplacer ces commandes par `pg_dump … > fichier` : Windows PowerShell récrit ce qu’il redirige et abîme l’archive.
 
 Restaurer, avec le nom donné par la sauvegarde :
 
 ```bash
 docker compose cp ./sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump postgres:/sauvegardes/
+docker compose exec --user 0 postgres chmod 640 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient à root
 docker compose stop monapp
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
-docker compose up -d
 ```
 
-La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`.
+**Avant de relancer Canevif**, relire ce que la sauvegarde ramène. Droits, comptes retirés, liens visiteurs et SSO obligatoire reviennent à la date de l’archive : un accès retiré depuis est rouvert, un espace où le SSO est devenu obligatoire depuis ne l’exige plus. Comparer les deux bases, la seconde sous le nom affiché par la restauration :
+
+```bash
+docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
+docker compose exec postgres psql canevif_avant_… -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
+```
+
+Refaire les retraits et la [préparation du SSO](sso-installation.md#sur-postgresql) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
+
+La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
+
+```bash
+docker compose stop monapp
+docker compose exec postgres psql postgres -c "ALTER DATABASE canevif RENAME TO canevif_refusee" -c "ALTER DATABASE canevif_avant_… RENAME TO canevif"
+docker compose up -d
+```
 
 ### Sur OpenShift
 
@@ -131,7 +147,7 @@ set -o noclobber   # refuse d’écrire dans un fichier déjà là, dont les dro
 oc exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > canevif.dump
 ```
 
-Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. **Aucune sauvegarde n’est planifiée** ; la fréquence, la durée et le lieu sont à décider.
+Ce fichier contient tout, adresses et empreintes de mots de passe comprises : le chiffrer et en limiter l’accès. Une restauration ramène aussi les droits et le SSO obligatoire à la date de l’archive : même relecture qu’avec Compose. **Aucune sauvegarde n’est planifiée** ; la fréquence, la durée et le lieu sont à décider.
 
 Restaurer se fait dans une base neuve, l’ancienne restant à côté :
 

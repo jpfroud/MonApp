@@ -4,7 +4,7 @@ import { chmod, copyFile, lstat, mkdtemp, open, realpath, rm, stat } from 'node:
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { beginTransaction, commitTransaction, isPostgres, openDatabase, requireSqliteFile, rollbackTransaction } from '../server/database.mjs';
+import { beginTransaction, commitTransaction, databaseLinkLost, isPostgres, openDatabase, requireSqliteFile, rollbackTransaction } from '../server/database.mjs';
 import { oidcOptions } from '../server/oidc.mjs';
 import { maximumAuthAge, openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from '../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../server/organization-sso-proof.mjs';
@@ -154,6 +154,10 @@ function enforcePolicy(db, { organizationId, ownerId, expectedVersion, maxAuthAg
   }
 
   const prepared = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true });
+  // Relue après l’écriture : rien, dans la base, n’a changé ni écarté la décision.
+  const written = prepared?.read(organizationId);
+  if (written?.enforced !== 1 || written.version !== version || written.issuer !== profile.issuer || written.profileFingerprint !== profile.fingerprint
+    || written.minimumAuthTime !== minimumAuthTime || written.maxAuthAgeSeconds !== maxAuthAgeSeconds) throw denied('organization_sso_policy_unavailable');
   // Un autre espace, dont le propriétaire est absent, n’empêche pas de préparer celui-ci.
   if (requireOrganizationSsoRuntimeRegistry(db, prepared, profile).some(closed => closed.organizationId === organizationId)) throw denied('organization_sso_runtime_owner_unavailable');
   if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
@@ -168,11 +172,19 @@ function policyTriggers(db) {
     ?? db.prepare("SELECT name FROM main.sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = 'organization_sso_policies'").all();
 }
 
+/** Si la liaison tombe pendant l’enregistrement, la politique est peut-être écrite : le dire, plutôt qu’annoncer un échec. */
+export function commitPolicy(db) {
+  try { commitTransaction(db); } catch (error) {
+    if (error.code === databaseLinkLost) throw denied('policy_outcome_unknown');
+    throw error;
+  }
+}
+
 function decide(db, options, profile, keep) {
   beginTransaction(db);
   try {
     const version = enforcePolicy(db, options, profile);
-    if (keep) commitTransaction(db);
+    if (keep) commitPolicy(db);
     else rollbackTransaction(db);
     return version;
   } catch (error) {
@@ -269,7 +281,7 @@ const operatorErrors = new Set([
   ...bootErrors, 'invalid_arguments', 'invalid_snapshot_file', 'snapshot_changed', 'rollback_journal_present',
   'destination_aliases_snapshot', 'destination_exists', 'organization_not_found', 'policy_already_enforced',
   'policy_version_conflict', 'candidate_integrity_failed', 'private_cleanup_required', 'organization_sso_contract_required',
-  'postgres_in_use', 'postgres_account_too_powerful', 'postgres_location_invalid', 'postgres_schema_incompatible', 'postgres_schema_incomplete',
+  'policy_outcome_unknown', 'postgres_in_use', 'postgres_account_too_powerful', 'postgres_location_invalid', 'postgres_schema_incompatible', 'postgres_schema_incomplete',
 ]);
 
 /** `--source` et `--out` pour une copie de fichier SQLite ; sans eux, `--database`, ou MONAPP_DB, désigne la base PostgreSQL. */

@@ -6,6 +6,7 @@ import { openDatabase } from '../../../server/database.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../../../server/organization-sso-policy.mjs';
 import { organizationSsoProfileFingerprint } from '../../../server/organization-sso-proof.mjs';
 import { createStore } from '../../../server/store.mjs';
+import { commitPolicy } from '../../../scripts/prepare-organization-sso.mjs';
 import { node, query, serviceBase } from './support.mjs';
 
 const publicOrigin = 'https://monapp.recette.example.test';
@@ -94,8 +95,22 @@ test('un service en marche, un déclencheur étranger ou un contrat absent font 
   assert.equal((await f.prepare({}, { apply: true })).reason, 'organization_sso_policy_unavailable');
   assert.deepEqual(await f.policies(), []);
 
+  await query(f.base.name, `DROP TRIGGER etranger ON organization_sso_policies; INSERT INTO organizations (id, name) VALUES ('autre-espace', 'Autre')`);
+  await query(f.base.name, `INSERT INTO organization_sso_policies (organization_id, enforced, issuer, profile_fingerprint, minimum_auth_time, max_auth_age_seconds)
+    VALUES ('autre-espace', 1, $1, $2, 0, 180)`, [profile.issuer, profile.fingerprint]);
+  const [other] = await f.policies();
+  await query(f.base.name, 'CREATE RULE etranger AS ON INSERT TO organization_sso_policies DO INSTEAD NOTHING');
+  assert.equal((await f.prepare({}, { apply: true })).reason, 'organization_sso_policy_unavailable', 'une règle qui écarte l’écriture se voit à la relecture');
+  assert.deepEqual(await f.policies(), [other]);
+
   const bare = await fixture(t, []);
   assert.equal((await bare.prepare({}, { apply: true })).reason, 'organization_sso_contract_required');
+});
+
+test('une liaison perdue pendant l’enregistrement ne s’annonce pas comme un échec', () => {
+  const failing = code => ({ exec() { throw Object.assign(new Error(code), { code }); } });
+  assert.throws(() => commitPolicy(failing('database_link_lost')), { code: 'policy_outcome_unknown' });
+  assert.throws(() => commitPolicy(failing('autre')), { code: 'autre' });
 });
 
 test('un autre espace au propriétaire absent n’empêche pas de préparer celui-ci', { timeout: 60_000 }, async t => {

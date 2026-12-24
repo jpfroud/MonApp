@@ -18,7 +18,8 @@ person=$(printf '{"name":"Essai","email":"essai@example.test","password":"%s"}' 
 post() { curl --silent --output "$work/reponse" --write-out '%{http_code}' --max-time 20 -H "Origin: $site" -H 'Content-Type: application/json' "$site$1" -d "$person"; }
 expect() { [ "$2" = "$3" ] || { echo "ÉCHEC : $1 — attendu « $3 », obtenu « $2 »"; exit 1; }; echo "ok : $1"; }
 
-compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }
+up() { compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }; }
+up
 expect 'un compte se crée' "$(post /api/auth/register)" 201
 expect 'la liaison est chiffrée' "$(sql canevif -c "SELECT DISTINCT ssl FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE usename = 'canevif'")" t
 expect 'le compte du service ne crée rien' "$(sql canevif -c "SELECT has_schema_privilege('canevif', 'public', 'CREATE'), rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname = 'canevif'")" 'f|f'
@@ -31,20 +32,29 @@ expect 'le service reprend seul après un redémarrage de la base' "$code" 200
 
 # Les commandes de docs/operations/postgresql.md : archive prise en service, sortie sur le poste, puis rendue depuis le poste.
 expect 'une sauvegarde se vérifie' "$(compose exec -T postgres bash /outils/sauvegarder.sh | grep -c '^Sauvegarde vérifiée : canevif-')" 1
-compose cp postgres:/sauvegardes "$work/sauvegardes" >/dev/null 2>&1
+mkdir "$work/sauvegardes"
+compose cp postgres:/sauvegardes/. "$work/sauvegardes/" >/dev/null 2>&1
 archive=$(basename "$work"/sauvegardes/canevif-*.dump)
 expect 'une restauration refuse une base en service' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" 2>&1 | grep -c 'sert encore cette base' || true)" 1
 expect 'une archive inconnue est refusée' "$(compose exec -T postgres bash /outils/restaurer.sh ../run/canevif-postgres 2>&1 | grep -c 'Donner le nom' || true)" 1
 expect 'un compte se crée après la sauvegarde' "$(person=${person/essai@/tard@} post /api/auth/register)" 201
 compose stop monapp >/dev/null 2>&1
 compose exec -T postgres rm "/sauvegardes/$archive"
-printf 'tronquée' > "$work/abimee.dump"; chmod 644 "$work/abimee.dump" "$work/sauvegardes/$archive"
+printf 'tronquée' > "$work/abimee.dump"; chmod 600 "$work/abimee.dump"
+expect 'l’archive sortie n’est lisible que par son propriétaire' "$(stat -c %a "$work/sauvegardes/$archive")" 600
 compose cp "$work/abimee.dump" postgres:/sauvegardes/ >/dev/null 2>&1
 compose cp "$work/sauvegardes/$archive" postgres:/sauvegardes/ >/dev/null 2>&1
+compose exec -T --user 0 postgres chmod 640 /sauvegardes/abimee.dump "/sauvegardes/$archive"
 compose exec -T postgres bash /outils/restaurer.sh abimee.dump >/dev/null 2>&1 && { echo 'ÉCHEC : une archive abîmée a été acceptée'; exit 1; }
 expect 'une archive abîmée ne change rien' "$(sql postgres -c "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'canevif%'")" canevif
 expect 'la sauvegarde se rend' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" | grep -c '^Sauvegarde rendue')" 1
-compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }
+former=$(sql postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'canevif_avant_%'")
+sql postgres -c 'ALTER DATABASE canevif RENAME TO canevif_refusee' -c "ALTER DATABASE $former RENAME TO canevif" >/dev/null
+up
+expect 'le retour à l’ancienne base la rend entière' "$(person=${person/essai@/tard@} post /api/auth/login)" 200
+compose stop monapp >/dev/null 2>&1
+sql postgres -c "ALTER DATABASE canevif RENAME TO $former" -c 'ALTER DATABASE canevif_refusee RENAME TO canevif' >/dev/null
+up
 expect 'le compte se retrouve dans la base restaurée' "$(post /api/auth/login)" 200
 expect 'ce qui a suivi la sauvegarde reste dans l’ancienne base' "$(person=${person/essai@/tard@} post /api/auth/login)" 401
 expect 'l’ancienne base est gardée' "$(sql postgres -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'canevif_avant_%'")" 1
@@ -54,7 +64,6 @@ openssl rand -hex 16 > "$work/cle-ia"; openssl rand -hex 16 > "$work/secret-oidc
 export MONAPP_AI_BASE_URL=https://ia.example.test/v1 MONAPP_AI_MODEL=modele-essai CANEVIF_AI_KEY_PATH=$work/cle-ia
 export MONAPP_PUBLIC_ORIGIN=https://canevif.example.test MONAPP_OIDC_ISSUER=https://identite.example.test/oidc MONAPP_OIDC_CLIENT_ID=canevif CANEVIF_OIDC_SECRET_PATH=$work/secret-oidc
 layers+=(-f compose.ai.yaml -f compose.oidc.yaml)
-up() { compose up --detach --no-build --wait --wait-timeout 120 2>"$work/demarrage" || { cat "$work/demarrage"; exit 1; }; }
 up
 expect 'le SSO est réglé' "$(curl --silent --max-time 20 -H 'Host: canevif.example.test' "$site/api/auth/oidc/config" | grep -c '"enabled":true')" 1
 expect 'l’IA est réglée, son serveur manque' "$(compose exec -T monapp node server/ai/check.mjs 2>&1 | grep -c 'L’IA n’est pas utilisable' || true)" 1
