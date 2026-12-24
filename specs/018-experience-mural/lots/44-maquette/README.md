@@ -16,4 +16,4 @@ TX=chatty NETMS=1 node essai.mjs lease charge seconds=5   # 14 appels par geste,
 node essai.mjs bus charge boards=60 people=300 rate=5 pods=3 seconds=4
 ```
 
-`deux-modes.mjs` joue un même corps de transaction sur SQLite et sur PostgreSQL. `pont.mjs` mesure un appel synchrone par-dessus PostgreSQL. Depuis le dépôt, `node --import ./compte-requetes.mjs par-geste.mjs` compte les requêtes du vrai serveur pour un geste. Deux essais simultanés demandent deux bases (`base.sh init 2`, `CLUSTER=2`).
+`deux-modes.mjs` joue un même corps de transaction sur SQLite et sur PostgreSQL. `pont.mjs` mesure un appel synchrone par-dessus PostgreSQL. `ecarts.mjs` compare 150 expressions entre SQLite et le traducteur de la tranche 2, dans une base créée par `CREATE DATABASE dialecte TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`. Depuis le dépôt, `node --import ./compte-requetes.mjs par-geste.mjs` compte les requêtes du vrai serveur pour un geste. Deux essais simultanés demandent deux bases (`base.sh init 2`, `CLUSTER=2`).

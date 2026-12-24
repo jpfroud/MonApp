@@ -95,6 +95,7 @@ Aucune migration de données réelles, aucun déploiement, aucun service payant.
 | Recommander le bail | Le canal, qui supporte mieux la perte d’un pod | L’atelier reste dans un seul processus ; base moins chargée | L’ADR n’est que proposée ; la maquette joue les deux |
 | Une seule base à la fin | Garder SQLite pour les petites installations | Deux dialectes et deux suites d’essais à entretenir | Avant la tranche 8, SQLite est toujours là |
 | Garder la maquette dans le dépôt jusqu’à la fin du lot | La laisser disparaître avec la session | Les mesures se rejouent | Supprimer `44-maquette/` |
+| Traduire le SQL à la volée, par un traducteur et une bibliothèque de fonctions | Réécrire 335 requêtes à la main, ou tenir deux jeux de requêtes | Un seul SQL à entretenir tant que les deux bases vivent ; les écarts se corrigent au même endroit | Supprimer `server/postgres/` ; rien ne l’emploie |
 | Appliquer les axes de `plan-eng-review` sans ses questions | Interroger le propriétaire à chaque choix | Consigne d’autonomie | Relancer la revue |
 
 ## Résultat de l’étape 1
@@ -109,6 +110,23 @@ Mesures dans l’ADR. Limites :
 - La base est arrêtée net puis relancée sur le même disque ; la perte du disque n’est pas essayée.
 - Le comptage a joué deux fois la suite produit : 3 383 réussis, 67 ignorés ; puis un échec, dans `private-heavy-reveal`, machine chargée et comptage actif.
 
+## Résultat de la tranche 1
+
+`server/database.mjs` est la seule porte. `tests/product/database-gate.test.mjs` refuse le module SQLite et tout `BEGIN`, `COMMIT` ou `ROLLBACK` ailleurs dans `server/` et `scripts/`. Deux exceptions nommées, parce que leur code s’exécute dans une autre image : `scripts/check-container.mjs` et `retour-general.mjs`. Un cas à part, le traducteur de la tranche 2, qui lit le mot « begin » sans rien exécuter. L’essai regarde le texte des fichiers `.mjs`, `.js`, `.ts` : un nom de module construit à l’exécution lui échapperait. Les essais du produit, eux, ouvrent encore SQLite directement.
+
+Seule différence de comportement : si SQLite annule de lui-même la reprise des auteurs de notes, l’erreur d’origine remonte au lieu de « no transaction is active ».
+
+Suite produit : 3 454 essais, 3 387 réussis, 67 ignorés comme avant, aucun échec. Bancs du lot 63, ancien et nouveau code en alternance, 120 personnes, 5 000 objets, phases raccourcies à 12 et 15 s :
+
+| Mesure, p95 de confirmation en ms | Avant | Après |
+|---|---|---|
+| `load.mjs`, sans délai ajouté, trois passages | 26,4 ; 26,4 ; 26,7 | 27,1 ; 26,3 ; 26,9 |
+| `load-session.mjs`, édition, deux passages | 56 ; 53 | 51 ; 61 |
+| `load-session.mjs`, vote | 64 ; 68 | 54 ; 64 |
+| `load-session.mjs`, présentation | 64 ; 82 | 63 ; 68 |
+
+Aucune perte visible : l’écart entre deux passages du même code dépasse l’écart entre les deux codes. Phases `prive`, `suivi` et `coupure` non rejouées.
+
 ## Relecture
 
 Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et l’état commun aux transactions, sept importants, un mineur. Tous repris, dans la maquette quand elle pouvait les éprouver : pod isolé de la base, onglets muets, compte suspendu, cession de tableaux. La maquette ainsi modifiée n’a pas été relue une seconde fois.
@@ -116,4 +134,27 @@ Relecture indépendante : deux points bloquants sur l’ordre de la tranche 5 et
 ## Reste à faire
 
 - [ ] Accord du propriétaire sur l’ADR-0007, la fin de SQLite, le RPO et le RTO.
-- [ ] Tranches 1 à 8.
+- [x] Tranche 1.
+- [ ] Tranche 2, commencée : voir « Reprise ».
+- [ ] Tranches 3 à 8.
+
+## Reprise
+
+État au 24 décembre, tranche 2 commencée. **Point d’arrêt pas encore atteint : aucun essai du produit n’a tourné sur PostgreSQL.**
+
+**Fait.** `server/postgres/dialect.mjs` traduit le SQL écrit pour SQLite, sans changer le serveur ; `compatibility.sql` contient les fonctions appelées. Rien en service ne les emploie. Une construction inconnue est refusée.
+
+- Schéma d’une base neuve, créé dans PostgreSQL 16 : 202 tables, 127 index, 2 vues, 135 déclencheurs, tous. À part : la recherche plein texte et ses tables internes.
+- 1 392 requêtes sur 1 397 **préparées** par PostgreSQL. Les 5 autres tiennent à l’essai : commentaire aplati, ou même genre donné à tous les paramètres. 232 écartées : table absente, catalogue SQLite, plein texte. Être préparée ne prouve pas le même résultat.
+- 145 expressions sur 150 rendent la même valeur sur les deux bases. Écarts connus : `json()` garde les espaces, `substr` au-delà du début avec une longueur, `round` d’un demi-centième, deux constantes `'10' = 10`, et une valeur JSON recopiée par un alias, refusée.
+
+**Ensuite, dans l’ordre.**
+
+1. Le pont synchrone, dans `tests/` seulement : imiter `DatabaseSync` (`exec`, `prepare`, `get`, `all`, `run`, `iterate`, `isTransaction`, `close`) au-dessus de `Atomics.wait` ([modèle](44-maquette/pont.mjs)), et remplacer `node:sqlite` au chargement (`module.registerHooks`) : les 213 fichiers d’essai restent tels quels. Un chemin de fichier devient un schéma PostgreSQL. Traduction gardée en mémoire par requête et par genres de paramètres.
+2. `sqlite_schema` : une vraie table remplie à chaque `CREATE` avec le texte d’origine, pour que les contrôles de contrat passent sans changement. Puis les `PRAGMA`, `total_changes`, `cv_table_info` et `cv_foreign_key_list`, appelées par la traduction mais pas encore écrites.
+3. Un point de reprise avant chaque instruction dans une transaction : PostgreSQL abandonne toute la transaction à la première erreur, SQLite non. À traiter autrement en tranche 5.
+4. Traduire les erreurs (`errcode`, `UNIQUE constraint failed`, message de `RAISE`), que le serveur lit.
+5. Plein texte (`fts5`, `MATCH`, `rowid`) : à écrire à part, avec `tsvector`.
+6. Dépendance `pg`, verrouillée, et job CI avec un vrai PostgreSQL. La liste des essais propres au fichier SQLite (copie, WAL, retour à une ancienne image) reste nommée et motivée.
+
+**À surveiller.** Base en UTF-8, classement `C`. Un déclencheur `AFTER` joue à la fin de l’instruction sous PostgreSQL, ligne par ligne sous SQLite. Le caractère U+0000 est refusé dans un texte. Une division entre nombres sortis d’un JSON ne s’arrondit pas. `value` de `json_each` ne distingue plus `"12"` de `12`.

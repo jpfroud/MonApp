@@ -11,6 +11,9 @@ const gate = 'server/database.mjs';
 /** Ce code s’exécute dans une autre image, publiée avant la porte ou abîmée exprès : il ne peut pas l’importer. */
 const elsewhere = new Set(['scripts/check-container.mjs', 'scripts/agent/preversion-essais/retour-general.mjs']);
 
+/** Le traducteur lit le mot « begin » des déclencheurs ; il ne reçoit aucune connexion et n’exécute rien. */
+const translator = 'server/postgres/dialect.mjs';
+
 /** Un BEGIN de déclencheur suit une ligne de CREATE TRIGGER ; un BEGIN de transaction ouvre une chaîne ou suit un point-virgule. */
 const bypasses = [
   ['le module SQLite', /(?:node:|['"])sqlite['"]|\bDatabaseSync\b|better-sqlite3/u],
@@ -30,7 +33,13 @@ test('no server or script file reaches the database around the gate', async () =
   const found = [];
   for (const file of files) {
     if (file === gate) continue;
-    const names = bypassesIn(await readFile(new URL(file, root), 'utf8'));
+    const source = await readFile(new URL(file, root), 'utf8');
+    const names = bypassesIn(source);
+    if (file === translator) {
+      assert.deepEqual(names, ['une ouverture de transaction']);
+      assert.doesNotMatch(source, /^import|\.(?:exec|prepare|query)\(\s*['"`]|\bimport\(/mu);
+      continue;
+    }
     if (elsewhere.has(file)) assert.ok(names.length, `${file} n’a plus besoin d’exception`);
     else if (names.length) found.push(`${file} : ${names.join(', ')}`);
   }
