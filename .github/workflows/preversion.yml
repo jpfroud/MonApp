@@ -1,7 +1,8 @@
 name: Image d’une préversion
-# Construit l’image Linux du commit écrit ci-dessous et la garde 90 jours dans les artefacts de la passe.
+# Construit l’image Linux de la préversion suivante et la garde 90 jours dans les artefacts de la passe.
 # Ne publie rien et ne vaut pas accord : les risques acceptés sont dans docs/security/controls.md.
-# Autre préversion : changer PREVERSION_COMMIT, puis pousser.
+# PREVERSION_COMMIT est la préversion contrôlée, celle que le bouton publie : ne le changer qu’une fois la suivante contrôlée.
+# Autre préversion : changer PREVERSION_SUIVANTE, puis pousser. Quand les deux sont égaux, l’image existe déjà : rien n’est reconstruit.
 on:
   push:
     branches: [codex/canevif-suite-v3]
@@ -10,6 +11,7 @@ permissions:
   contents: read
 env:
   PREVERSION_COMMIT: c0af0de1b85708e399665373b2cee6321397c28f
+  PREVERSION_SUIVANTE: c2e490e91f2469b3e6fe25ee468fa398509b1a9d
 jobs:
   image:
     name: Image Linux à valider
@@ -21,13 +23,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Refuser un commit étranger à cette branche
-        run: git merge-base --is-ancestor "$PREVERSION_COMMIT" HEAD
+        run: git merge-base --is-ancestor "$PREVERSION_SUIVANTE" HEAD
       - name: Construire l’image
-        run: scripts/agent/preversion.sh "$PREVERSION_COMMIT" "$RUNNER_TEMP/preversion" | tee -a "$GITHUB_STEP_SUMMARY"
+        if: env.PREVERSION_SUIVANTE != env.PREVERSION_COMMIT
+        run: scripts/agent/preversion.sh "$PREVERSION_SUIVANTE" "$RUNNER_TEMP/preversion" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PREVERSION_SUIVANTE != env.PREVERSION_COMMIT
         with:
-          name: canevif-image-a-valider-${{ env.PREVERSION_COMMIT }}
+          name: canevif-image-a-valider-${{ env.PREVERSION_SUIVANTE }}
           path: ${{ runner.temp }}/preversion/paquet/canevif-linux-amd64.tar
           if-no-files-found: error
           retention-days: 90

@@ -12,7 +12,8 @@ finish() { status=$?; [ "$status" = 0 ] || compose logs --tail 40; compose down 
 trap finish EXIT
 sql() { compose exec -T postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -At "$@"; }
 site=http://127.0.0.1:4173
-person='{"name":"Essai","email":"essai@example.test","password":"mot-de-passe-synthetique-1"}'
+# Tiré au sort : une valeur écrite ici, même inventée, déclenche la détection de secrets.
+person=$(printf '{"name":"Essai","email":"essai@example.test","password":"%s"}' "$(openssl rand -hex 16)")
 post() { curl --silent --output "$work/reponse" --write-out '%{http_code}' --max-time 20 -H "Origin: $site" -H 'Content-Type: application/json' "$site$1" -d "$person"; }
 expect() { [ "$2" = "$3" ] || { echo "ÉCHEC : $1 — attendu « $3 », obtenu « $2 »"; exit 1; }; echo "ok : $1"; }
 
