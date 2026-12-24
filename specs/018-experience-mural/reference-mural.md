@@ -61,7 +61,7 @@ Pages : `link-an-object`, `hyperlink-text`, `draw-on-a-sticky-note`, `moving-obj
 
 ## 5. Sélection et liaisons
 
-- Contour bleu, poignées carrées aux coins (et sur les côtés pour un texte), quatre points de connexion ronds à 14 px. Aucune poignée de rotation : on survole un coin. Contour pointillé autour de plusieurs objets.
+- Contour bleu, poignées carrées aux coins (et sur les côtés pour un texte), quatre points de connexion ronds à 14 px. Cliquer un point crée le même objet, relié, de ce côté. Aucune poignée de rotation : on survole un coin. Contour pointillé autour de plusieurs objets.
 - Ligne sélectionnée : un rond bleu plein à chaque bout, sans cadre. Glisser vers un point accroche la ligne. `C` maintenu trace une liaison ; lâchée dans le vide, elle propose un objet relié.
 
 ## 6. Zones

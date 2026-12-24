@@ -62,3 +62,40 @@ Joué sur le code fusionné avec les lots 44, 71 et 72, le 24 décembre 2026.
 **Essais changés parce que le comportement voulu change** (ils fixaient le décalage de 28) : `board`, `grid-history-together`, `grid-note-copies`, `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `visitor-tools`, `workshop-tools` au navigateur ; `grid-area-clipboard`, `table-independent-duplicate`, `table-style`, `workshop-tools`, `mermaid-state` côté produit. Une partie de `workshop-tools` se joue à 1920 px, pour que le panneau des propriétés ne cache pas les copies.
 
 Essais permanents ajoutés : `tests/browser/duplicate-beside.spec.mjs` et `tests/product/copy-place.test.mjs`.
+
+## Retour 4 · Un clic sur un point de connexion crée la suite
+
+Ses mots : « Dans Mural, un simple clic sur la partie connecteur crée directement le même type de ticket à côté. Il faut le même comportement, il ne faut pas poser la question. C’est uniquement si on drag and drop qu’on ouvre le choix. »
+
+**Avant.** Le clic ouvrait un menu, et ne faisait rien si la place était prise. Un visiteur n’avait ni l’un ni l’autre.
+
+**Maintenant**, comme dans sa vidéo :
+
+| Geste | Effet |
+|---|---|
+| Survoler un point | aperçu pâle : la flèche et le même objet à son bout |
+| Cliquer ou toucher | même objet, vide, même taille et même aspect, aligné, à 135 unités, relié ; il devient la sélection, prêt pour le clic suivant ou pour la frappe |
+| Tirer dans le vide | panneau en trois colonnes : « Même objet », trois post-it, puis les formes, nom au survol ; le choix se pose au bout de la flèche et s’écrit aussitôt |
+| Tirer sur un objet | les relie, comme avant |
+
+Cela vaut pour les quatre côtés, pour tout objet qui a des points, pour un membre et pour un visiteur. Une annulation retire l’objet et sa flèche ; les rétablir garde la flèche attachée. Un nœud de carte mentale garde ses propres boutons.
+
+**Décisions prises en autonomie** (l’aide publique de Mural n’en dit rien)
+
+- **Contenu** : l’objet neuf est vide, sans étiquette ni lien. Une image, une vidéo ou un graphique garde le sien, sinon il ne montrerait rien ; un tableau garde ses lignes et ses colonnes, vides.
+- **Place prise** : l’objet s’y pose quand même et ne pousse personne, comme pour Ctrl+D.
+- **Bord d’un tableau fermé ou d’un sous-groupe** : il se rapproche, jusqu’à 24 unités. En deçà, un message le dit et rien n’est créé.
+- **Post-it d’une grille** : la suite se pose hors de la grille.
+- **Clic ou glisser** : 6 pixels d’écart à la souris, 12 au doigt.
+- **Panneau** : « Garder libre » et la croix restent. Départ verrouillé ou en copie liée : pas de panneau, la flèche reste libre, comme avant.
+- **Touche C tenue** : l’objet choisi ne s’ouvre pas à la saisie, la touche répétée s’y écrirait.
+
+**Défaut trouvé en chemin, corrigé aussi pour Ctrl+D** : sur une machine chargée, la première lettre tapée sur un objet tout juste créé se perdait, car l’objet attendait l’image suivante pour être affiché.
+
+**Limite.** Au clavier seul, il n’y a pas d’équivalent du clic sur un point.
+
+**Essais changés parce que le comportement voulu change** : dans `connector-drop`, les deux essais du clic (menu à un pas, rien si la place est prise) et les libellés du premier choix, désormais « Même objet ».
+
+Essais permanents ajoutés : `tests/browser/point-links.spec.mjs` et `tests/product/linked-object.test.mjs`.
+
+**Joué le 24 décembre 2026.** `point-links` passe sur les trois moteurs (19 essais sous Chromium, 18 sous Firefox et WebKit : le défilement tactile n’est simulé que dans Chromium). `connector-drop`, `connector-while-writing` et `duplicate-beside` passent aussi sur les trois. 40 fichiers voisins sous Chromium, ces trois-là compris : 432 passés. 44 fichiers du côté produit : 267 passés, 7 ignorés. Écrans regardés à 1440 et 390 px. Relecture indépendante : aucun défaut bloquant, les cinq points relevés sont corrigés.

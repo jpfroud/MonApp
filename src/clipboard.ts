@@ -296,8 +296,8 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
   return { objects, textFormats };
 }
 
-/** `shift` : trajet de la copie quand aucun point n’est visé ; à défaut, elle se pose à droite. */
-type CopyOptions = { restoreExternalFrameParents?: boolean; shift?: Point };
+/** `exists` : objet hors de la copie auquel une liaison reste attachée. `shift` : trajet de la copie quand aucun point n’est visé ; à défaut, elle se pose à droite. */
+type CopyOptions = { restoreExternalFrameParents?: boolean; exists?: (id: string) => boolean; shift?: Point };
 
 export { clipboardSelectionCenter };
 
@@ -311,9 +311,10 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
 }
 
 /** Refait à la même place une création annulée. `ids` donne la copie de chaque original, dont l’ordre peut changer. */
-export function recreateObjects(selection: BoardObject[]) {
+/** `exists` : objet encore sur le tableau, auquel une liaison rétablie se rattache. */
+export function recreateObjects(selection: BoardObject[], exists?: (id: string) => boolean) {
   withinObjectLimit(selection.length);
-  const { objects, ids } = copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true });
+  const { objects, ids } = copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true, exists });
   return { objects, ids, sources: copySources(ids) };
 }
 
@@ -351,7 +352,7 @@ function layoutClipboardGrids(objects: BoardObject[], gridAreas: NativeGridArea[
   return objects.map(({ id }) => byId.get(id)!);
 }
 
-function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false, shift }: CopyOptions = {}) {
+function copySelectionObjects(selection: BoardObject[], point?: Point, { restoreExternalFrameParents = false, exists, shift }: CopyOptions = {}) {
   if (!selection.length) return { objects: [], ids: new Map<string, string>() };
   const ranked = [...normalizeMindMapArchive(normalizeSelectionLinks(selection.map(staticGridArea)), { parentsFirst: true })]
     .sort((left, right) => Number(Boolean(left.cardDependency)) - Number(Boolean(right.cardDependency)));
@@ -368,8 +369,9 @@ function copySelectionObjects(selection: BoardObject[], point?: Point, { restore
   const { x: dx, y: dy } = point && origin ? { x: point.x - origin.x, y: point.y - origin.y } : shift ?? besideSelection(selection);
   const copies = ordered.map(({ fromId, toId, cardDependency, cardMirrorOf, groupId, mindMapParentId, frameParentId,
     prototypeTargetId, prototypeBranch, ...object }) => {
-    const from = fromId ? ids.get(fromId) : undefined;
-    const to = toId ? ids.get(toId) : undefined;
+    const linked = (id?: string) => id ? ids.get(id) ?? (exists?.(id) ? id : undefined) : undefined;
+    const from = linked(fromId);
+    const to = linked(toId);
     const originalParent = originalFrameParents?.get(object.id);
     const parent = frameParentId ? ids.get(frameParentId) ?? null : originalParent ?? frameParentId;
     if (groupId && !groups.has(groupId)) groups.set(groupId, crypto.randomUUID());

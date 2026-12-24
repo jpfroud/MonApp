@@ -42,6 +42,7 @@ import { centerOf, tablePoint, carriedPlaces, landingOnTables, layersUnderConten
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import type { TableContentChange } from './table-structure';
 import { besideSelection, roomOf, shownPlaces } from './copy-place';
+import { linkedCopy } from './linked-object';
 import { reshapedSince } from './route-history';
 import { restyledSince } from './table-history';
 import { tableFontSize } from './table-cell-format';
@@ -9066,8 +9067,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** « Dupliquer » pose à côté, sans viser : une copie sortie de la vue reste trouvable. */
   const revealCopies = useCallback((copies: readonly BoardObject[]) => {
+    // Sans attendre l’image suivante : la première lettre tapée tombe déjà dans la copie.
+    if (copies.length) publishScene();
     if (copies.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(copies)))) resumeNavigation();
-  }, [resumeNavigation]);
+  }, [publishScene, resumeNavigation]);
 
   const selectMindMapBranch = useCallback((childId: string, write?: boolean) => {
     onSelection([childId]);
@@ -12409,7 +12412,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else if (creationBatch) {
       const objects = replayed.map(operation => operation.object);
       try {
-        const recreated = recreateObjects(objects);
+        const recreated = recreateObjects(objects, id => Boolean(getProjectedObject(sync, id)));
         copies = recreated.ids;
         const places = recreatedGridPlaces(replayed, recreated.ids);
         operations = recreated.objects.map(object => creationOperation(object, recreated.sources, places.get(object.id)));
@@ -16190,19 +16193,43 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             accept: () => { connectedShapeSelection.current = { sourceId: source.id, targetId: pair[0].id, scope: access.scope, origin }; },
           });
           if (!queued) setNotice(t('Attendez la confirmation de la liaison précédente avant de réessayer.'));
-          else if (commands.still(origin)) replaceSelection([source.id], origin);
-          return queued;
+          else if (commands.still(origin)) replaceSelection([pair[0].id], origin);
+          return queued && pair[0];
         } catch (error) { setNotice(errorText(error)); return false; }
       };
-      return { source: visible, current, commit: drawn => {
-        let queued = current();
+      const ready = () => !canSendNow() || !selectionSettling() && settledObjects([visible.id], true);
+      return { source: visible, current, ready, commit: drawn => {
+        let queued: boolean | BoardObject = current();
         // Une liaison précédente encore en route doit d’abord poser son objet.
-        if (queued) commands.request({ run: () => { queued = extend(drawn); },
-          ready: () => !canSendNow() || !selectionSettling() && settledObjects([visible.id], true),
+        if (queued) commands.request({ run: () => { queued = extend(drawn); }, ready,
           lost: () => sync.others.since([visible.id], observedRevision) ? 'object' : current() ? undefined : 'context' });
         return queued;
       } };
     } : undefined;
+
+  /** Suite d’un objet depuis ses points de connexion : lui et sa flèche partent ensemble, une annulation les retire. */
+  const linkedObjects: CanvasProps['linkedObjects'] = canEdit && canReplicateContent && sync.connectorDropActions && !presenting && !privateRoundActive ? {
+    figures: sync.drawingChoices,
+    beside: (source, side) => {
+      if (!workshopCreationAllowed(source.type as Tool)) return workshopToolUnavailable;
+      const parent = source.frameParentId ? getProjectedObject(sync, source.frameParentId) : undefined;
+      return linkedCopy(source, side, { grid: parent, bounds: navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds }) ?? t('Il n’y a pas la place de ce côté du tableau.');
+    },
+    create: ([object, line]) => {
+      const bounds = declaredCanvasBoundsRef.current;
+      if (bounds && !canvasBoundsContainTarget(bounds, object)) {
+        setNotice(t('Relâchez la liaison plus loin du bord pour placer cet objet dans le tableau.'));
+        return false;
+      }
+      return afterHeld(() => {
+        canvasPlacement.current?.holdView();
+        const queued = enqueueAtomic(placeInAreas([object, line]).map(made => creationOperation(made)));
+        // Affichée sans attendre l’image suivante : la première lettre tapée y tombe déjà.
+        if (queued) publishScene();
+        return queued;
+      });
+    },
+  } : undefined;
 
   const canExtendShape = panel === 'properties' && workshopShapesAllowed && canEdit && status === 'live' && sync.connectedShapeActions
     && sync.ready && sync.writeAllowed && !sync.terminal && !presenting && !privateRoundActive && !navigationFrame
@@ -21619,7 +21646,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           keyboardLaser={canLaser && !coverPicking && !dialog && !projectionVeiled && !presentationOffer
             ? presenting ? 'presentation' : 'board' : undefined}
           onTemporaryLaser={setTemporaryLaser}
-          prepareConnectorDrop={prepareConnectorDrop}
+          prepareConnectorDrop={prepareConnectorDrop} linkedObjects={linkedObjects}
           onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           keyboardCreation={boardKeys && !dialog}
           onCreationShortcut={runCanvasCreationShortcut}

@@ -57,41 +57,39 @@ async function open(page, id) {
   return { canvas, drag, pairs, bounds, view: () => views.at(-1) };
 }
 
-test('le clic sur un point part du bon côté d’une forme tournée, et compte la place de la forme proposée', async ({ page }) => {
+test('le clic sur un point part du bon côté d’une forme tournée, sans menu', async ({ page }) => {
   const from = source({ rotation: 180 });
-  const { id } = await seed(page, from, source({ x: 230, y: -52, text: 'Voisine' }));
+  const { id, snapshot } = await seed(page, from, source({ x: 230, y: -52, text: 'Voisine' }));
   const { canvas } = await open(page, id);
   const area = await canvas.boundingBox();
   const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
   const middle = [from.x + from.w / 2, from.y + from.h / 2];
   const reach = from.h / 2 + 12;
   await page.mouse.click(...at(...middle));
-  // Retournée, son bas est en haut : la proposition part vers le haut, hors de la forme.
+  // Retournée, son bas est en haut : la suite se pose au-dessus.
   await page.mouse.click(...at(middle[0], middle[1] - reach));
-  await expect(palette(page)).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await snapshot()).objects.length).toBe(4);
+  expect((await snapshot()).objects.find(object => object.type === 'rect' && !object.text)).toMatchObject({ x: from.x, y: from.y - from.h - 135, rotation: 180 });
   await expect(palette(page)).toHaveCount(0);
 });
 
-test('un clic sur un point de liaison propose la suite à un pas de ce côté, et rien si la place est prise', async ({ page }) => {
+test('un clic sur un point de liaison crée la suite de ce côté, même si la place est prise', async ({ page }) => {
   const from = source();
   const { id, snapshot } = await seed(page, from, source({ x: -220, y: 110, text: 'Dessous' }));
   const { canvas } = await open(page, id);
   const area = await canvas.boundingBox();
   const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
   await page.mouse.click(...at(-150, 0));
-  // Le point du bas touche presque l’autre forme : aucun choix, aucun trait.
+  // L’autre forme occupe le bas : la suite s’y pose quand même, sans la pousser.
   await page.mouse.click(...at(-150, 64));
-  await expect(palette(page)).toHaveCount(0);
-  await page.mouse.click(...at(-66, 0));
-  await expect(palette(page)).toBeVisible();
-  await button(palette(page), 'Rectangle').click();
   await expect.poll(async () => (await snapshot()).objects.length).toBe(4);
+  await expect(palette(page)).toHaveCount(0);
   const { objects } = await snapshot();
   const line = objects.find(({ type }) => type === 'connector');
   const next = objects.find(object => object.id === line.toId);
   expect(line.fromId).toBe(from.id);
-  expect(next).toMatchObject({ x: from.x + from.w + 96, y: from.y, w: from.w, h: from.h, type: 'rect' });
+  expect(next).toMatchObject({ x: from.x, y: from.y + from.h + 135, w: from.w, h: from.h, type: 'rect', text: '' });
+  expect(objects.find(({ text }) => text === 'Dessous')).toMatchObject({ x: -220, y: 110 });
 });
 
 test('la palette reste disponible après un déplacement confirmé après affichage', async ({ page }) => {
@@ -154,7 +152,7 @@ test('la palette au clavier isole les commandes et le presse-papiers de la séle
   await drag();
   await page.keyboard.up('c');
   await page.keyboard.press('Tab');
-  const first = button(palette(page), 'Rectangle');
+  const first = button(palette(page), 'Même objet');
   await expect(first).toBeFocused();
   await page.keyboard.press('Control+d');
   await page.keyboard.press('Delete');
@@ -185,11 +183,11 @@ test('C propose le style du départ, crée une paire annulable et permet d’enc
   const before = await snapshot();
   await page.keyboard.down('c');
   await drag();
-  await expect(menu.getByRole('button').first()).toHaveAccessibleName('Rectangle');
+  await expect(menu.getByRole('button').first()).toHaveAccessibleName('Même objet');
   await expect(canvas).toBeFocused();
   expect(await snapshot()).toEqual(before);
   await page.screenshot({ path: test.info().outputPath('prolongement.png') });
-  await button(menu, 'Rectangle').click();
+  await button(menu, 'Même objet').click();
   await expect(canvas).toBeFocused();
   await expect(button(page, 'Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 2);
@@ -228,7 +226,7 @@ test('la touche L permet de choisir au clavier, d’abandonner ou de garder la l
   await drag();
   await expect(menu).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(button(menu, 'Post-it')).toBeFocused();
+  await expect(button(menu, 'Même objet')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(canvas).toBeFocused();
@@ -319,13 +317,13 @@ test('près du bord sur téléphone, les choix restent visibles et tactiles', as
       await touch('touchEnd');
       await session.detach();
     } else await drag(145, 200);
-    await expect(menu.getByRole('button').first()).toHaveAccessibleName('Même forme');
+    await expect(menu.getByRole('button').first()).toHaveAccessibleName('Même objet');
     const box = await menu.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(box.y + box.height).toBeLessThanOrEqual(844);
     await page.screenshot({ path: test.info().outputPath('prolongement-mobile.png') });
-    await button(menu, 'Même forme').tap();
+    await button(menu, 'Même objet').tap();
     await expect.poll(async () => (await snapshot()).objects.length).toBe(3);
     const [, target, connector] = (await snapshot()).objects;
     expect(target).toMatchObject({ type: 'rect', text: '', shape: 'diamond' });
