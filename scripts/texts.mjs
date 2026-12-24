@@ -17,9 +17,15 @@ import { parseSync } from 'vite';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const catalogueFolder = 'src/i18n';
 export const pendingFile = `${catalogueFolder}/pending.json`;
+/**
+ * Rang des règles qui cherchent les textes en dur. L’augmenter quand elles en voient davantage : la liste d’attente repart
+ * alors de ce qu’elles trouvent, une seule fois, et ne se compare plus qu’aux listes du même rang.
+ */
+const searchRules = 2;
+const listed = ({ rules, ...files }) => ({ rules, files });
 
 const callers = new Set(['t', 'tc', 'plural', 'rich', 'phrase', 'phrasePlural']);
-const shownAttributes = /^(aria-(label|description|roledescription|valuetext|placeholder)|title|placeholder|alt|label|hint|text|heading|description|caption|summary|legend|empty|action|message|note|help|tooltip)$/u;
+const shownAttributes = /^(aria-(label|description|roledescription|valuetext|placeholder)|title|placeholder|alt|label|hint|text|heading|description|caption|summary|legend|empty|action|message|note|help|tooltip|singular|plural)$/u;
 const technicalAttributes = /^(className|class|id|key|name|type|role|href|src|rel|target|method|style|d|viewBox|fill|stroke|transform|points|autoComplete|inputMode|enterKeyHint|pattern|accept|value|htmlFor|form|data-.*|aria-(live|current|haspopup|controls|labelledby|describedby|keyshortcuts|orientation|sort|autocomplete|activedescendant|owns))$/u;
 const technicalCalls = /^(querySelector|querySelectorAll|closest|matches|getAttribute|setAttribute|removeAttribute|hasAttribute|addEventListener|removeEventListener|getElementById|createElement|createElementNS|getItem|setItem|removeItem|import|fetch|startsWith|endsWith|includes|indexOf|split|exec|test|has|delete|prepare|run|contains|toggle|set|append|get|getPropertyValue|setProperty|requestPermission|registerProperty|supports|require|glob|actionGroup)$/u;
 // Noms propres, formats et touches de l’API du navigateur : les mêmes dans toutes les langues.
@@ -28,10 +34,18 @@ const sameEverywhere = /^(Aa|Canevif|MonApp|Mural|Miro|FigJam|Klaxoon|GitHub|Ope
 const letters = /\p{L}{2}/u;
 const accented = /[\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u017f’«»…]/u;
 
+// Mots qu’aucun nom technique ne contient, séparés par des espaces : « Tableaux actifs », « {name} sur {limit} ».
+const frenchWords = /(?<![\p{L}\d_:/.#-])(le|la|les|un|une|des|du|de|et|ou|par|pour|sur|sous|dans|avec|sans|est|sont|pas|puis|vers|chez|entre|depuis|encore|ici|ce|cet|cette|ces|votre|vos|notre|nos|leur|leurs|aucun|aucune|chaque|tous|tout|toute|toutes|au|aux|qui|que|il|elle|ne|se|voix|vide|nouveau|nouvelle|ajouter|annuler|choisir|cliquer|copier|effacer|enregistrer|exporter|fermer|importer|modifier|ouvrir|remplacer|retirer|supprimer|tableaux?|objets?|membres?|personnes?|lignes?|colonnes?|cartes?|salons?|espaces?|verrou|remplace|suspendus?|actifs?|indisponibles?|absente?s?|illisibles?|impossibles?)(?![\p{L}\d_:/=(-])/iu;
+/** Du français sans accent. Les listes de mots cherchés, le CSS, le XML et les expressions régulières n’en sont pas. */
+const plainFrench = value => /\s/u.test(value) && !/[|\n<>;$\\[\]]|sans-serif/u.test(value) && frenchWords.test(value);
+/** « <text x="3">Bloc de code</text> », « name="Objet 3" » : une phrase posée dans le SVG, le XML ou l’HTML qu’un fichier écrit. */
+const french = value => plainFrench(value)
+  || [...value.matchAll(/(?:>|(?:title|name|alt|aria-label|descr)=")(\p{L}[^<>"=;]*)(?=[<"])/gu)].some(([, inside]) => plainFrench(`${inside} `));
+
 /** Une phrase, et non un nom technique. */
 function reads(text) {
   const value = text.replace(/\{\w*\}/gu, ' ').replace(/ +/gu, ' ').trim();
-  if (value === 'à') return true;
+  if (value === 'à' || value === 'IA' || french(text.replace(/\{\w*\}/gu, ' '))) return true;
   if (!letters.test(value) || sameEverywhere.test(value)) return false;
   // « {count} objets restent », « {count} post-it » : un nombre ou un nom suivi de mots.
   if (/^\{\w*\} \p{Ll}{2,}[\p{Ll}' -]*[.:]?$/u.test(text.trim())) return true;
@@ -40,8 +54,12 @@ function reads(text) {
   return accented.test(value) || /^\p{Lu}\p{Ll}+-\p{Ll}/u.test(value) || /^\p{Lu}\p{Ll}+(?=$|[ \u00a0\u202f,.;:!?'])/u.test(value) || /^[\p{Ll}'-]{1,}( [\p{Ll}'-]+){2,}[ .,:;!?]*$/u.test(value)
     || /^[\p{Ll}'-]{2,} [\p{Ll}'-]{2,}$/u.test(value) && !/-/u.test(value) || /^(de|du|des|par|pour|sur|dans|avec|le|la|les) \{/u.test(text.trim());
 }
+/** Le nom d’un composant se lit à l’écran ; celui d’un champ, d’une image ou d’une balise non. */
+const componentText = (name, element, text) => (/^data-(tooltip|label)$/u.test(name) || name === 'name' && /^\p{Lu}/u.test(element?.name?.name ?? '')) && /^\p{Lu}/u.test(text) && letters.test(text);
+/** `count(total, 'objet')` : une fonction du fichier qui accorde un nom. */
+const counters = /^(count|counted|counts|quantity|quantities)$/u;
 const units = /^[^\p{L}]*(px|ms|cm|mm|ko|Mo)?[^\p{L}]*$/u;
-const shows = text => letters.test(text.replace(/\{\w*\}/gu, ' ')) && !units.test(text) && !sameEverywhere.test(text.trim());
+const shows = text => text.trim() === 'IA' || letters.test(text.replace(/\{\w*\}/gu, ' ')) && !units.test(text) && !sameEverywhere.test(text.trim());
 
 /** Ce que JSX garde d’un texte écrit sur plusieurs lignes. */
 const entities = { nbsp: '\u00a0', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", laquo: '«', raquo: '»', hellip: '…', middot: '·', rsquo: '’' };
@@ -161,6 +179,11 @@ export function readTexts(path, source) {
       if ((node.type === 'CallExpression' || node.type === 'NewExpression') && (/^(localeCompare|toLocale\w+)$/u.test(calleeName(node)) || node.callee.object?.name === 'Intl')) {
         for (const argument of node.arguments) if (/^fr(-FR)?$/u.test(literal(argument) ?? '')) report(argument, argument.value, 'locale');
       }
+      if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && counters.test(node.callee.name) && node.arguments.length > 1) {
+        for (const argument of node.arguments.slice(1)) if (shows(literal(argument) ?? '')) report(argument, literal(argument), 'string');
+        visit(node.arguments.filter(argument => literal(argument) === undefined), node, 'arguments', undefined);
+        return;
+      }
       if (node.type === 'JSXText') {
         const text = jsxText(node.value);
         if (shows(text)) report(node, text, 'jsx');
@@ -168,6 +191,7 @@ export function readTexts(path, source) {
       }
       if (node.type === 'JSXAttribute') {
         const name = node.name.type === 'JSXNamespacedName' ? '' : node.name.name;
+        if (node.value?.type === 'Literal' && technicalAttributes.test(name) && componentText(name, parent, node.value.value)) { report(node.value, node.value.value, 'attribute'); return; }
         if (technicalAttributes.test(name)) { if (node.value?.type === 'JSXExpressionContainer' && !/^(className|style|key|d|points|viewBox)$/u.test(name)) visit(node.value.expression, node, 'technical', { technical: true }); return; }
         if (node.value?.type === 'Literal') { if (shownAttributes.test(name) ? shows(node.value.value) : reads(node.value.value)) report(node.value, node.value.value, 'attribute'); return; }
         visit(node.value, node, 'value', { shown: shownAttributes.test(name) });
@@ -179,10 +203,17 @@ export function readTexts(path, source) {
         if (context?.shown ? shows(node.value) : reads(node.value)) report(node, node.value, 'string');
         return;
       }
+      // « membre » ou « membres », « permis » ou « fermés » : deux mots entre lesquels une phrase choisit.
+      if (node.type === 'ConditionalExpression' && !context?.shown && !context?.technical) {
+        const [one, other] = [node.consequent, node.alternate].map(literal);
+        if (one && other && (reads(one) || reads(other) || `${one}s` === other || `${other}s` === one)) context = { shown: true };
+      }
       if (node.type === 'TemplateLiteral') {
         const text = templateText(node);
         if (context?.shown ? shows(text) : reads(text)) report(node, text, 'template');
-        visit(node.expressions, node, 'expressions', undefined);
+        // « {count} {suspendu ou suspendus} » : les mots choisis dans une phrase en font partie.
+        const sentence = context?.shown ? shows(text) : reads(text);
+        for (const expression of node.expressions) visit(expression, node, 'expressions', sentence ? { shown: true } : undefined);
         return;
       }
       if (node.type === 'TaggedTemplateExpression') { visit(node.quasi.expressions, node, 'expressions', undefined); return; }
@@ -314,7 +345,10 @@ function pendingHistory() {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
   if (git('rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('L’historique Git est incomplet : impossible de vérifier que la liste rétrécit.');
   return git('log', '--full-history', '--format=%H', '--', pendingFile).split('\n').filter(Boolean).flatMap(commit => {
-    try { return [JSON.parse(git('show', `${commit}:${pendingFile}`))]; } catch { return []; }
+    try {
+      const { rules, files } = listed(JSON.parse(git('show', `${commit}:${pendingFile}`)));
+      return rules === searchRules ? [files] : [];
+    } catch { return []; }
   });
 }
 
@@ -334,10 +368,11 @@ function waiting(file, translated) {
 const translatedKeys = () => new Set(readCatalogues('en').flatMap(({ texts }) => Object.keys(texts)));
 
 function check() {
-  const pending = json(pendingFile);
+  const { rules, files: pending } = listed(json(pendingFile));
   const files = inspect();
   const translated = translatedKeys();
   const faults = pendingFaults(pending, pendingHistory());
+  if (rules !== searchRules) faults.push(`La liste d’attente date d’un ancien contrôle : \`node scripts/texts.mjs record\` la refait`);
   let lower = 0;
   for (const file of files) {
     const count = waiting(file, translated);
@@ -371,7 +406,8 @@ function check() {
 }
 
 function record() {
-  const before = existsSync(join(root, pendingFile)) ? json(pendingFile) : null;
+  const known = existsSync(join(root, pendingFile)) ? listed(json(pendingFile)) : undefined;
+  const before = known?.rules === searchRules ? known.files : null;
   const translated = translatedKeys();
   const pending = {};
   for (const file of inspect()) {
@@ -381,7 +417,7 @@ function record() {
     if (before && !Object.hasOwn(before, file.path)) continue;
     pending[file.path] = before ? Math.min(count, before[file.path]) : count;
   }
-  save(pendingFile, sorted(pending));
+  save(pendingFile, { rules: searchRules, ...sorted(pending) });
   console.log(`${Object.keys(pending).length} fichiers, ${Object.values(pending).reduce((sum, count) => sum + count, 0)} textes`);
 }
 
@@ -562,7 +598,7 @@ function withImport(source, path, module, names) {
 
 function missing(language = 'en') {
   const known = new Set(readCatalogues(language).flatMap(({ texts }) => Object.keys(texts)));
-  const list = [...new Map(requiredCalls(inspect(), json(pendingFile)).filter(call => !known.has(call.key)).map(call => [call.key, call])).values()];
+  const list = [...new Map(requiredCalls(inspect(), listed(json(pendingFile)).files).filter(call => !known.has(call.key)).map(call => [call.key, call])).values()];
   mkdirSync(join(root, '.local'), { recursive: true });
   save(`.local/textes-${language}.json`, list.map(({ key: text, plural }) => ({ text, plural })));
   let path = '';

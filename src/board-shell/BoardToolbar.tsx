@@ -120,7 +120,7 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
     {(tools.length > 0) && <div className="board-toolbar__block">
       {visible.map(tool => <ToolButton key={tool.id} tool={tool}
         {...tool.drag && handlers(tool.id, { click: event => tool.run(event.currentTarget, event.detail === 0), hold: tool.hold })}/>)}
-      {more && <button type="button" className="tool-button" aria-label={t('Plus d’outils')} data-tool="more" data-tooltip="Plus d’outils"
+      {more && <button type="button" className="tool-button" aria-label={t('Plus d’outils')} data-tool="more" data-tooltip={t('Plus d’outils')}
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
         onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>}
     </div>}

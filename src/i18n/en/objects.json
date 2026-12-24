@@ -26,6 +26,10 @@
     "one": "1 row",
     "other": "{count} rows"
   },
+  "1 point | {value} points": {
+    "one": "1 point",
+    "other": "{value} points"
+  },
   "10 filtres maximum.": "10 filters maximum.",
   "Abandonner la liaison": "Discard the connection",
   "Abandonner la liaison (Échap)": "Discard the connection (Esc)",

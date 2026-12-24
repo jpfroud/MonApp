@@ -456,7 +456,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
       {!mediaReady && <p className="board-call-notice" role="status">{t('Connexion à l’appel…')}</p>}
       {groupCall && media.display === 'pending' && <p className="board-call-notice" role="status">{t('Préparation du partage d’écran…')}</p>}
       <div className="board-call-tiles">
-        <CallTile name="Vous" stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
+        <CallTile name={t('Vous')} stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
           screen={media.display === 'sharing'} label={media.display === 'sharing' ? t('Écran partagé') : host ? t('Hôte') : undefined}/>
         {media.peers.map(peer => {
           const screen = groupCall ? peer.hasScreen : roster.screenPeerId === peer.peerId;

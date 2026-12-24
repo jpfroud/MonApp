@@ -46,7 +46,7 @@ function valueOf(card: BoardObject, field: Field): CellValue {
 
 function formattedMetric(stats: CardTableStats, metric: Metric) {
   const value = stats[metric];
-  return value === null || !stats.estimated ? '—' : `${numberFormat.format(value)} ${value === 1 ? 'point' : 'points'}`;
+  return value === null || !stats.estimated ? '—' : plural(value, '1 point', '{value} points', { value: numberFormat.format(value) });
 }
 
 export default function BoardCardTable({ boardName, initialCardId, objects, members, canEdit, canReplicateContent = true, addCard, openCard, update, assign }: CardTableProps) {

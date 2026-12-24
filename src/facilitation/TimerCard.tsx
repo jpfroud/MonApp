@@ -43,7 +43,7 @@ function SoundField({ common, save }: { common?: TimerSound; save?: (sound: Time
         {Object.entries(timerSounds).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
         <option value="none">{t('Aucun')}</option>
       </select>
-      <button type="button" className="facilitation-icon" aria-label={t('Écouter le son')} data-tooltip="Écouter le son" disabled={sound === 'none'}
+      <button type="button" className="facilitation-icon" aria-label={t('Écouter le son')} data-tooltip={t('Écouter le son')} disabled={sound === 'none'}
         onClick={() => void playTimerSound(sound)}><Volume2 size={17} aria-hidden="true"/></button>
     </label>
     <p className="field-hint" id={hint}>{save ? t('Le même pour tout le monde.') : t('Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.')}</p>

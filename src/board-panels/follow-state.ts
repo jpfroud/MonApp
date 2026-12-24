@@ -3,7 +3,7 @@ import { t } from '../i18n/text.ts';
 
 /** Quitter une vue retenue se demande deux fois dans ce délai, en millisecondes : la première prévient. */
 export const heldLeaveDelay = 5_000;
-export const heldLeaveNotice = (name: string) => `${name} garde votre vue. Recommencez pour la quitter.`;
+export const heldLeaveNotice = (name: string) => t('{name} garde votre vue. Recommencez pour la quitter.', { name });
 
 export type Follower = AvatarPerson & { id: string };
 
