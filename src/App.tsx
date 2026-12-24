@@ -392,6 +392,9 @@ import { duplicateIntoGrids, pasteIntoGrid, type GridCopies } from './grid-note-
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
+import { createCursorLayer } from './live-playback/cursors';
+import { createLaserReveal } from './live-playback/laser';
+import { viewInterval } from './live-playback/followed-view';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard, type ConnectorDrop } from '../server/connected-shape.mjs';
 import { createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, mindMapNodeSize, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
@@ -439,7 +442,7 @@ import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput,
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
+import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, FollowedOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { LanguageMenu } from './i18n/LanguageChoice';
 import { languageHeader, locale, plural, serverText, t, tc } from './i18n/text.ts';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
@@ -4474,7 +4477,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [sequenceError, setSequenceError] = useState('');
   const sequenceRead = useRef(0);
   const [peers, setPeers] = useState(emptyPeerRoster);
-  const cursorOverlay = useRef<CursorOverlay>({ peers: [] });
+  const [cursorLayer] = useState(createCursorLayer);
+  const followedOverlay = useRef<FollowedOverlay>({});
   const [following, setFollowing] = useState<BoardParticipant | null>(null);
   const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
   const [followControls, setFollowControls] = useState(noFollowControls);
@@ -4534,6 +4538,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const pendingGridStickyFollowers = useRef(new Map<string, GridStickyFollower>());
   const gridStickyCommit = useRef<(() => void) | undefined>(undefined);
   const laserOverlay = useRef<LaserOverlay>({ trails: [] });
+  const [revealLaser] = useState(createLaserReveal);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   // Les cellules ouvertes appartiennent au tableau choisi, et à lui seul.
@@ -6190,6 +6195,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }, [refresh, sync, workshopToolAllowed]);
 
+  const followerCount = useRef(0);
+  /** Heure de la dernière vue : l’envoi peut attendre, pas l’heure du geste. */
+  const viewCenterAt = useRef(0);
+  followerCount.current = followControls.followerCount;
   const publishView = useCallback(function sendView(immediate = false) {
     if (activeDiagram.current || votingPrivately.current || cursorChatPrivate.current) return;
     const connection = socket.current;
@@ -6198,7 +6207,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const previous = lastViewSent.current;
     if (previous?.connection === connection && previous.view === view) return;
     const now = performance.now();
-    const delay = previous?.connection === connection ? 125 - (now - previous.time) : 0;
+    const delay = previous?.connection === connection ? viewInterval(followerCount.current > 0) - (now - previous.time) : 0;
     if (!immediate && (delay > 0 || connection.bufferedAmount > 32_768)) {
       if (!viewTimer.current) viewTimer.current = window.setTimeout(() => {
         viewTimer.current = 0;
@@ -6207,13 +6216,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     const { clientWidth: width = 0, clientHeight: height = 0 } = canvasArea.current ?? {};
-    connection.send(JSON.stringify({ type: 'view', view: { ...view, ...(width && height && { width, height }) } }));
+    connection.send(JSON.stringify({ type: 'view', view: { ...view, ...(width && height && { width, height }) }, at: Math.round(viewCenterAt.current) }));
     lastViewSent.current = { view, connection, time: now };
   }, [sync]);
 
   // Un écran tourné garde son centre et son zoom, mais ne montre plus le même cadre.
   useScreenChange(useCallback(() => {
     viewCenter.current = { ...viewCenter.current };
+    viewCenterAt.current = performance.now();
     publishView();
   }, [publishView]));
 
@@ -6361,9 +6371,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
     function clearPresence() {
       state.peers = emptyPeerRoster;
-      const overlay = cursorOverlay.current;
-      overlay.peers = [];
-      overlay.repaint?.();
+      cursorLayer.clear();
     }
 
     function loseAccess(revoked: boolean) {
@@ -6543,6 +6551,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         outlineCovers: '1',
         typingPreviews: '1',
         objectMotions: '1',
+        cursorPaths: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
         presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1', presentationPlan: '1',
@@ -7641,18 +7650,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
           case 'presence': {
             const present = data.peers.filter(peer => peer.userId !== user.id);
-            const overlay = cursorOverlay.current;
-            overlay.peers = present;
-            overlay.repaint?.();
+            cursorLayer.setPlaces(present.flatMap(({ userId, x, y, active }) => active === false ? [] : [[userId, x, y] as const]), data.at);
             if (samePeerRoster(state.peers, present)) return;
             state.peers = present.map(({ userId, name, color, animal }) => ({ userId, name, color, animal }));
+            cursorLayer.setPeople(state.peers);
             setFocusOffer(offer => offer && state.peers.some(peer => peer.userId === offer.userId) ? offer : null);
             break;
           }
+          case 'cursors': return cursorLayer.move(data.moves, data.at);
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
               followedView.current = data.view;
-              showFollowedView(data.view, () => followedView.current !== null);
+              if (!followedOverlay.current.show?.(data.view, data.at)) showFollowedView(data.view, () => followedView.current !== null);
             }
             break;
           case 'follow-ended':
@@ -7735,7 +7744,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             const remote = data.trails.filter(trail => trail.userId !== user.id);
             if (!remote.length) return;
             const overlay = laserOverlay.current;
-            overlay.trails = updateLaserTrails(overlay.trails, remote, performance.now());
+            overlay.trails = updateLaserTrails(overlay.trails, revealLaser(remote, overlay.trails), performance.now());
             overlay.repaint?.();
             return;
           }
@@ -8909,7 +8918,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     finishDemo();
   }, [seedDemo, contentReady, status, enqueue, finishDemo, sync]);
 
-  const handlePresence = useCallback(function sharePointer(point: Point | null) {
+  /** `at` : heure du geste, gardée quand l’envoi attend. */
+  const handlePresence = useCallback(function sharePointer(point: Point | null, at: number = performance.now()) {
     window.clearTimeout(presenceTimer.current);
     if (activeDiagram.current || (point && (ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current))) return;
     if (point) moveCursorChatPointer(point);
@@ -8920,11 +8930,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const delay = connection.bufferedAmount > 32_768 ? 42 : 42 - (now - lastPresence.current);
     if (point && delay > 0) {
       // La dernière position d’un geste part toujours, sinon le curseur des autres s’arrêterait avant l’endroit montré.
-      presenceTimer.current = window.setTimeout(sharePointer, Math.ceil(delay), point);
+      presenceTimer.current = window.setTimeout(sharePointer, Math.ceil(delay), point, at);
       return;
     }
     lastPresence.current = now;
-    connection.send(JSON.stringify({ type: 'presence', x: point?.x ?? 0, y: point?.y ?? 0, active: !!point }));
+    connection.send(JSON.stringify({ type: 'presence', x: point?.x ?? 0, y: point?.y ?? 0, active: !!point, at: Math.round(at) }));
   }, [moveCursorChatPointer, sync]);
 
   function toggleOwnCursor() {
@@ -8947,13 +8957,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const connection = socket.current;
     if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
     if (points && (!canLaser || cursorChatPrivate.current)) return;
-    connection.send(JSON.stringify(points ? { type: 'laser', points } : { type: 'laser-clear' }));
+    connection.send(JSON.stringify(points ? { type: 'laser', points, at: Math.round(performance.now()) } : { type: 'laser-clear' }));
   }, [canLaser, sync]);
 
   const keepLastView = useLastView(accountViews(user.id), board.id, presentationOpen || Boolean(navigationFrame), cameraCommand);
   const rememberViewCenter = useCallback((point: Point, zoom: number) => {
     if (activeDiagram.current) return;
     viewCenter.current = { ...point, zoom };
+    viewCenterAt.current = performance.now();
     keepLastView(viewCenter.current);
     cursorChatLayer.current?.position(viewCenter.current);
     publishView();
@@ -21509,7 +21520,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} motions={motions.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorLayer.overlay} followedOverlay={followedOverlay.current} typing={typing.control} motions={motions.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
           onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
@@ -21741,7 +21752,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <BoardReactions reactions={shownReactions}/>
         <Celebration reactions={shownReactions}/>
         {snowing && <Snow/>}
-        {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
+        {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} cursors={cursorLayer.overlay} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">{t('Chargement des objets du tableau…')}</p></div>}
         {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? t('Un tableau à remplir') : t('Le tableau est vide')}</h2>{canEdit && <p>{compactBoard ? t('Touchez le post-it, en bas, pour écrire votre première idée.') : touchScreen ? t('Touchez deux fois où vous voulez pour ajouter un post-it.') : t('Double-cliquez où vous voulez pour ajouter un post-it.')}</p>}</div>}
         {presentationBar && <Presentation frames={(!activeShared && planSteps?.map(step => step.note)) || visibleSlides} titles={presentedTitles} currentId={presentedId} onCurrent={setPresentedId}

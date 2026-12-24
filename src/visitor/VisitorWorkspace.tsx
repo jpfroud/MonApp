@@ -653,7 +653,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onContentInView={setContentInView} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; keepLastView(shownView.current); shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
-          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
+          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} followedOverlay={presence.followedOverlay} typing={presence.typing} motions={presence.motions} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}
           onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
           onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>

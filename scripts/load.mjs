@@ -26,6 +26,10 @@ const { values } = parseArgs({ options: {
   typists: { type: 'string', default: '0' },
   /** Personnes qui déplacent sans arrêt un objet, dix envois par seconde chacune ; la première en déplace 200. */
   movers: { type: 'string', default: '0' },
+  /** Ce que reçoit une page pour les curseurs : « paths » (leur chemin daté) ou « former » (la dernière position, comme avant). */
+  cursors: { type: 'string', default: 'paths' },
+  /** Écart entre deux positions d’une même main. Une vraie page en envoie une toutes les 42 ms au plus. */
+  'hand-ms': { type: 'string', default: '100' },
   'exercise-search': { type: 'boolean', default: false },
   /** Une base PostgreSQL vide mais installée, à la place d’un fichier SQLite jetable (tests/postgres/service/load.mjs). */
   database: { type: 'string' },
@@ -53,7 +57,9 @@ const largeSelection = 200;
 const typingPeriod = 250;
 const typingWords = 'Une idée que cette personne écrit devant les autres, mot après mot, sans s’arrêter. '.repeat(3);
 const delay = rtt / 2;
-const presencePeriod = 100;
+const presencePeriod = integer(values['hand-ms'], 16, 1000, 'hand-ms');
+if (!['paths', 'former'].includes(values.cursors)) throw new Error('cursors: paths ou former attendu.');
+const cursorPaths = values.cursors === 'paths';
 const exerciseVersions = values['exercise-versions'];
 if (exerciseVersions && objects > 10_000) throw new Error('Le scénario de version accepte au maximum 10 000 objets.');
 
@@ -68,7 +74,10 @@ async function isolatedServer(path) {
   const [url] = await once(worker, 'message');
   let ended = false;
   worker.once('exit', () => { ended = true; });
-  return { url, async close() {
+  return { url, /** Temps de processeur du seul fil du serveur, en millisecondes. */ async busy() {
+    const { user, system } = await worker.cpuUsage();
+    return (user + system) / 1000;
+  }, async close() {
     if (ended) return; // L’erreur qui a arrêté le serveur reste celle qui s’affiche.
     const exit = once(worker, 'exit');
     worker.postMessage('close');
@@ -169,11 +178,14 @@ async function play() {
   let movingSent = 0;
   let movingFrames = 0;
   let movingBytes = 0;
+  let cursorEvents = 0;
+  let cursorBytes = 0;
+  let receivedBytes = 0;
   let finishing = false;
 
   for (const [index, actor] of actors.entries()) {
     const started = performance.now();
-    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live?${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
+    const socket = new WebSocket(`${service.url.replace(/^http/, 'ws')}${path}/live?${cursorPaths ? 'cursorPaths=1&' : ''}${typists ? 'typingPreviews=1&' : ''}${movers ? 'objectMotions=1' : ''}`, {
       headers: { Cookie: actor.cookie, Origin: service.url },
     });
     sockets.push(socket);
@@ -187,6 +199,7 @@ async function play() {
       const timer = setTimeout(() => reject(new Error(`Session ${index + 1} indisponible.`)), 10_000);
       socket.once('error', (error) => { clearTimeout(timer); reject(error); });
       socket.on('message', (raw) => {
+        receivedBytes += raw.length;
         const message = JSON.parse(raw.toString());
         if (message.type === 'snapshot') {
           assert.equal(message.objects.length, objects);
@@ -222,8 +235,14 @@ async function play() {
           }
           return;
         }
+        if (message.type === 'cursors') {
+          cursorEvents += 1;
+          cursorBytes += raw.length;
+          return;
+        }
         if (message.type === 'presence') {
           presenceEvents += 1;
+          cursorBytes += raw.length;
           return;
         }
         if (message.type !== 'op' && message.type !== 'ops') return;
@@ -261,6 +280,9 @@ async function play() {
   await Promise.all(schedule);
   console.log(`Charge active ${clients} éditeurs, ${seconds}s, RTT synthétique ${rtt}ms.`);
 
+  const busyBefore = await service.busy();
+  receivedBytes = 0;
+  cursorBytes = 0;
   const start = performance.now();
   const duration = seconds * 1000;
   const normalRate = clients * 2;
@@ -304,7 +326,7 @@ async function play() {
         const slot = Math.floor((presenceElapsed - presencePhases[index]) / presencePeriod);
         if (slot <= presenceSlots[index] || socket.readyState !== WebSocket.OPEN) continue;
         // A late tick publishes the latest position and leaves missed slots skipped.
-        socket.send(JSON.stringify({ type: 'presence', x: index * 3, y: Math.floor(presenceElapsed) % 800, active: true }));
+        socket.send(JSON.stringify({ type: 'presence', x: index * 3, y: Math.floor(presenceElapsed) % 800, active: true, ...(cursorPaths && { at: Math.round(performance.now()) }) }));
         presenceSlots[index] = slot;
         presenceSent[index]++;
       }
@@ -335,6 +357,7 @@ async function play() {
     if (elapsed === duration) break;
     await wait(10);
   }
+  const serverBusy = (await service.busy() - busyBefore) / duration;
   const drainUntil = performance.now() + 5000;
   while (pending.size && performance.now() < drainUntil) await wait(30);
   if (search) await search.drain();
@@ -410,6 +433,10 @@ async function play() {
       kibPerSecondPerReader: Math.round(typingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(typingTimes, 0.5), shownP95Ms: percentile(typingTimes, 0.95) } }),
     ...(movers && { moving: { movers, periodMs: movingPeriod, largeSelection, sent: movingSent, frames: movingFrames, receivedMiB: Math.round(movingBytes / 1024 ** 2 * 10) / 10,
       kibPerSecondPerReader: Math.round(movingBytes / 1024 / clients / seconds * 10) / 10, shownP50Ms: percentile(movingTimes, 0.5), shownP95Ms: percentile(movingTimes, 0.95) } }),
+    cursors: { protocol: values.cursors, frames: presenceEvents + cursorEvents, kibPerSecondPerReader: Math.round(cursorBytes / 1024 / clients / seconds * 10) / 10 },
+    received: { kibPerSecondPerReader: Math.round(receivedBytes / 1024 / clients / seconds * 10) / 10 },
+    serverCpuPercent: Math.round(serverBusy * 1000) / 10,
+    ackP50Ms: percentile(ackTimes, 0.5),
     joinP95Ms: percentile(joinTimes, 0.95), ackP95Ms: percentile(ackTimes, 0.95),
     remoteProtocolP95Ms: percentile(remoteTimes, 0.95), errors: Object.fromEntries(errors),
     disconnects, finalRevision: after.data.revision, converged, durableAfterRestart: true,
