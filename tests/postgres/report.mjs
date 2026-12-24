@@ -4,7 +4,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { gaps, slow } from './ecarts.mjs';
+import { delay, gaps, slow } from './ecarts.mjs';
 
 const [folder, ...files] = process.argv.slice(2);
 const wanted = new Set(files.map(file => basename(file, '.test.mjs')));
@@ -22,12 +22,13 @@ for (const file of readdirSync(folder).filter(item => item.endsWith('.tap') && w
   for (const block of text.split(/^(?=not ok )/mu).slice(1)) {
     const name = /^not ok \d+ - (.*)/u.exec(block)?.[1];
     const errors = [...block.split(/^ok /mu)[0].matchAll(/^ *error: (?:'(.*)'|"(.*)"|\|-\n((?: +.*\n){1,12}))/gmu)].map(match => (match[1] ?? match[2] ?? match[3]).trim().replace(/\s+/gu, ' ')).filter(item => !/subtests? failed/u.test(item));
-    const known = gaps[file.slice(0, -4)]?.[name];
-    if (known) expected.push([file, name, known]);
-    else if (slow[file.slice(0, -4)]?.includes(name)) late.push(`${file.slice(0, -4)} : ${name}`);
+    // Un essai de la liste qui échoue pour une autre raison que la sienne compte comme un échec.
+    const { reason: known, sign } = gaps[file.slice(0, -4)]?.[name] ?? {};
+    if (known && sign.test(block)) expected.push([file, name, known]);
+    else if (slow[file.slice(0, -4)]?.includes(name) && delay.test(block)) late.push(`${file.slice(0, -4)} : ${name}`);
     else failures.push([file, name, errors[0] ?? '?']);
   }
-  for (const name of Object.keys(gaps[file.slice(0, -4)] ?? {})) if (!expected.some(item => item[0] === file && item[1] === name)) outdated.push(`${file.slice(0, -4)} : ${name}`);
+  for (const name of Object.keys(gaps[file.slice(0, -4)] ?? {})) if (![...expected, ...failures].some(item => item[0] === file && item[1] === name)) outdated.push(`${file.slice(0, -4)} : ${name}`);
 }
 for (const [file, name, cause] of failures) {
   const key = cause.replace(/\b[0-9a-f-]{20,}\b|\d{4,}/gu, '…').slice(0, 260);

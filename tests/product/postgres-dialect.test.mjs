@@ -47,7 +47,7 @@ test('text in strings and comments is never taken for SQL', () => {
 });
 
 test('unknown constructions are refused instead of guessed', () => {
-  for (const sql of ['SELECT rowid FROM notes', "SELECT strftime('%s') FROM notes", 'REPLACE INTO notes (id) VALUES (1)', "SELECT id FROM notes WHERE notes MATCH 'a'",
+  for (const sql of ['SELECT rowid FROM notes', 'SELECT sum(rank) / 2 FROM notes', "SELECT max(json_extract(payload, '$.a'), json_extract(payload, '$.b')) FROM notes", "SELECT strftime('%s') FROM notes", 'REPLACE INTO notes (id) VALUES (1)', "SELECT id FROM notes WHERE notes MATCH 'a'",
     'PRAGMA foreign_keys', 'SELECT id FROM notes LIMIT 1, 2', 'CREATE VIRTUAL TABLE t USING fts5(body)', "SELECT id FROM notes WHERE id = 'a' id2 'b'", 'SELECT id FROM notes #']) {
     assert.throws(() => one(sql), UntranslatableSql, sql);
   }

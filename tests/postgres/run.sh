@@ -6,17 +6,18 @@ cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
 if [ -d /dev/shm ]; then memory=/dev/shm; else memory=${TMPDIR:-/tmp}; fi
 folder=${CANEVIF_TEST_POSTGRES:-$(mktemp -d "$memory/canevif-pg-XXXXXX")}
-[ -d "$folder/data" ] || tests/postgres/start.sh "$folder"
+started=
+if [ ! -d "$folder/data" ]; then tests/postgres/start.sh "$folder" || { echo 'PostgreSQL n’a pas démarré.'; exit 1; }; started=1; fi
 results=.local/logs/postgres
 mkdir -p "$results"
 [ $# -gt 0 ] || { set -- tests/product/*.test.mjs tests/postgres/*.test.mjs; rm -f "$results"/*.tap; }
 if [ -n "${SHARD:-}" ]; then mapfile -t files < <(printf '%s\n' "$@" | awk -v part="${SHARD%/*}" -v total="${SHARD#*/}" 'NR % total == part % total'); set -- "${files[@]}"; fi
 node tests/postgres/janitor.mjs "$folder" & janitor=$!
-trap 'kill "$janitor" 2>/dev/null' EXIT
+# N’arrête et n’efface que ce que ce passage a démarré.
+finish() { kill "$janitor" 2>/dev/null; [ -z "$started" ] || [ -n "${KEEP_POSTGRES:-}" ] || tests/postgres/stop.sh "$folder"; }
+trap finish EXIT
+trap 'exit 130' INT TERM
 export NODE_OPTIONS="--import=file://$PWD/tests/postgres/register.mjs?$folder --disable-warning=ExperimentalWarning"
 printf '%s\0' "$@" | xargs -0 -P "${PARTS:-4}" -I{} sh -c 'timeout "${FILE_SECONDS:-180}" node --test --test-reporter=tap "$1" > "$2/$(basename "$1" .test.mjs).tap" 2>&1' _ {} "$results"
 unset NODE_OPTIONS
 node tests/postgres/report.mjs "$results" "$@"
-status=$?
-[ -n "${KEEP_POSTGRES:-}" ] || tests/postgres/stop.sh "$folder"
-exit $status

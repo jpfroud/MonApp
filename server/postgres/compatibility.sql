@@ -1,6 +1,9 @@
 -- Fonctions que la traduction appelle (server/postgres/dialect.mjs) : elles rendent ce que rend SQLite.
 CREATE FUNCTION cv_number(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT CASE WHEN value ~ '^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$' THEN value::numeric END $$;
+-- Dans un calcul, un texte vaut le nombre par lequel il commence, sinon zéro.
+CREATE FUNCTION cv_operand(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT coalesce(substring(value from '^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')::numeric, 0) WHERE value IS NOT NULL $$;
 -- Tout texte vient après tout nombre : l’infini tient cette place dans une comparaison.
 CREATE FUNCTION cv_comparable(value text) RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT coalesce(cv_number(value), 'Infinity') WHERE value IS NOT NULL $$;
 CREATE FUNCTION cv_truth(value text) RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
@@ -171,6 +174,32 @@ CREATE FUNCTION cv_next_id(owner text, label text, counted boolean) RETURNS bigi
       INSERT INTO sqlite_sequence AS known (name, seq) VALUES (owner, found) ON CONFLICT (name) DO UPDATE SET seq = greatest(known.seq + 1, excluded.seq) RETURNING seq INTO found;
     END IF;
     RETURN found;
+  END $$;
+
+-- Un identifiant écrit par la requête fait aussi avancer le compteur.
+CREATE FUNCTION cv_counted() RETURNS trigger LANGUAGE plpgsql AS $$
+  DECLARE used bigint;
+  BEGIN
+    EXECUTE format('SELECT ($1).%I', TG_ARGV[0]) INTO used USING NEW;
+    INSERT INTO sqlite_sequence AS known (name, seq) VALUES (TG_TABLE_NAME, used) ON CONFLICT (name) DO UPDATE SET seq = excluded.seq WHERE known.seq < excluded.seq;
+    RETURN NULL;
+  END $$;
+-- Une table renommée garde son compteur, une table retirée le perd ; la valeur par défaut nomme la table.
+CREATE FUNCTION cv_rename_table(previous text, wanted text) RETURNS void LANGUAGE plpgsql AS $$
+  DECLARE item record;
+  BEGIN
+    EXECUTE format('ALTER TABLE %I RENAME TO %I', previous, wanted);
+    DELETE FROM sqlite_sequence WHERE name = wanted;
+    UPDATE sqlite_sequence SET name = wanted WHERE name = previous;
+    FOR item IN SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS expression FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+      WHERE d.adrelid = format('%I', wanted)::regclass AND pg_get_expr(d.adbin, d.adrelid) LIKE 'cv_next_id(%' LOOP
+      EXECUTE format('ALTER TABLE %I ALTER COLUMN %I SET DEFAULT cv_next_id(%L, %L, %s)', wanted, item.attname, wanted, item.attname, (item.expression LIKE '%true)')::text);
+    END LOOP;
+  END $$;
+CREATE FUNCTION cv_drop_table(wanted text, optional boolean) RETURNS void LANGUAGE plpgsql AS $$
+  BEGIN
+    EXECUTE format('DROP TABLE %s %I CASCADE', CASE WHEN optional THEN 'IF EXISTS' ELSE '' END, wanted);
+    DELETE FROM sqlite_sequence WHERE name = wanted;
   END $$;
 
 -- Plein texte : les mots du texte, entre deux espaces, découpés comme « unicode61 remove_diacritics 2 ». Un index pg_trgm pourra servir ces recherches.

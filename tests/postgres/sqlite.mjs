@@ -123,7 +123,7 @@ const kindOf = value => {
   if (value === null) return 'null';
   if (typeof value === 'string') return 'text';
   if (typeof value === 'bigint') return 'int';
-  if (typeof value === 'number') return Number.isSafeInteger(value) ? 'int' : 'real';
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? 'number' : 'real';
   if (ArrayBuffer.isView(value)) return 'blob';
 };
 function bound(statement, args) {
@@ -177,6 +177,13 @@ function stateOf(hash, shadow) {
 
 const guard = name => `position(${`',${name},'`} in coalesce(current_setting('cv.temps', true), '')) > 0`;
 const live = new Set();
+function isOpening() {
+  const { stackTraceLimit } = Error;
+  Error.stackTraceLimit = 60;
+  const { stack } = new Error();
+  Error.stackTraceLimit = stackTraceLimit;
+  return /\b(?:createStore|installSchema)\b.*\bstore\.mjs/u.test(stack);
+}
 let ids = 0;
 
 export class DatabaseSync {
@@ -186,6 +193,7 @@ export class DatabaseSync {
 
   constructor(path, { readOnly = false, enableForeignKeyConstraints = true, timeout = 0, open = true } = {}) {
     this.#path = path instanceof URL ? fileURLToPath(path) : String(path);
+    if (this.#path.startsWith('file:')) this.#path = fileURLToPath(new URL(this.#path)); // Avec « ?immutable=1 ».
     this.#memory = this.#path === ':memory:';
     if (!this.#memory) this.#path = resolve(this.#path);
     this.#readOnly = readOnly;
@@ -491,7 +499,7 @@ export class DatabaseSync {
     state.pending = state.pending.filter(link => !ready.includes(link));
     statements.push(...ready.map(link => link.sql));
     const sequence = this.#log.length + 1;
-    const text = [...statements, ...type === 'trigger' ? ['SELECT cv_always()'] : [], `INSERT INTO cv_log VALUES (${sequence}, $canevif_log$${sql}$canevif_log$)`].join(';\n');
+    const text = [...statements, ...type === 'trigger' || type === 'table' ? ['SELECT cv_always()'] : [], `INSERT INTO cv_log VALUES (${sequence}, $canevif_log$${sql}$canevif_log$)`].join(';\n');
     if (this.#transaction) {
       try { call('script', { id: this.#id, text: `SAVEPOINT cv_i; ${text}; RELEASE cv_i` }, text); }
       catch (error) { call('script', { id: this.#id, text: 'ROLLBACK TO cv_i; RELEASE cv_i' }); throw error; }
@@ -585,9 +593,11 @@ export class DatabaseSync {
       return { objects: this.#shadow.prepare(text).all(...args), changes: 0 };
     }
     if (this.#virgin) {
-      if (type === 'read') return { objects: this.#shadow.prepare(sql).all(...args), changes: 0 };
-      if (this.#queryOnly) throw sqliteError(8);
-      const changes = this.#rehearse(statement, args);
+      // Seule la création d’un magasin neuf, toujours la même, se joue sur l’ombre ; tout le reste interroge PostgreSQL.
+      const opening = isOpening();
+      if (type === 'read' && opening) return { objects: this.#shadow.prepare(sql).all(...args), changes: 0 };
+      if (type === 'write' && this.#queryOnly) throw sqliteError(8);
+      const changes = type === 'write' && opening ? this.#rehearse(statement, args) : undefined;
       if (changes !== undefined) return { rows: [], changes };
       this.#materialize();
     }

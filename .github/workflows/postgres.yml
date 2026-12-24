@@ -4,7 +4,7 @@ name: PostgreSQL
 on:
   push: # Sur une PR, le filtre porterait sur toute la branche ; sur un push, il porte sur ce qui vient d’être poussé.
     branches: ['codex/**']
-    paths: ['server/postgres/**', 'server/database.mjs', 'tests/postgres/**', '.github/workflows/postgres.yml']
+    paths: ['server/postgres/**', 'server/database.mjs', 'tests/postgres/**', 'pnpm-lock.yaml', '.github/workflows/postgres.yml']
   workflow_dispatch:
 permissions:
   contents: read

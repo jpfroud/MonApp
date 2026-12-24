@@ -40,8 +40,8 @@ test('expressions give the same value and the same type', t => {
     "'a_c' LIKE 'a\\_c' ESCAPE '\\'", "'abc' GLOB 'a*'", 'max(1, NULL)', 'max(1, 2.5)', 'min(3, 2)', "typeof('a')", 'typeof(1)', 'typeof(1.5)', 'typeof(NULL)', "length('é😀')", "hex('é')", "upper('é a')",
     "trim('  a ')", 'round(2.5)', 'round(1.25, 1)', 'abs(-3)', "nullif('a', 'a')", "iif(1, 'a', 2)", "CASE WHEN 0 THEN 1 ELSE 'x' END", "json_valid('{')", "json_array(1, 'a', NULL, json('[1]'))",
     "json_set('{\"a\":1}', '$.b', 'x', '$.a', json('[2]'))", "json_remove('{\"a\":1,\"b\":2}', '$.a')", "json_array_length('[1,2]')", "'10' < '9'", "CAST('12abc' AS INTEGER)", "CAST('x' AS INTEGER)", "CAST('1.5' AS REAL)",
-    "unixepoch('2026-12-24T10:00:00.123Z', 'subsec')", "unixepoch('2026-12-24T10:00:00.123Z')", "printf('%s-%04d', 'a', 7)", "replace('aXa', 'a', 'b')", "char(233, 97)", '1 IN (1, NULL)', '2 IN (1, NULL)']) same(`SELECT ${form} AS v`);
-  for (const value of [1, 1.5, '12', 'é', null, 2n ** 40n, new Uint8Array([0, 255])]) same('SELECT ? AS v', value);
+    "unixepoch('2026-12-24T10:00:00.123Z', 'subsec')", "unixepoch('2026-12-24T10:00:00.123Z')", "printf('%s-%04d', 'a', 7)", "replace('aXa', 'a', 'b')", "char(233, 97)", '1 << 3 - 1', '6 & 3 + 1', '1 IN (1, NULL)', '2 IN (1, NULL)']) same(`SELECT ${form} AS v`);
+  for (const value of [1, 1.5, '12', 'é', null, 2n ** 40n, new Uint8Array([0, 255])]) for (const form of ['?', 'typeof(?)', ...value instanceof Uint8Array ? [] : ['json_array(?)', '? / 2', "? || 'x'", 'CAST(? AS TEXT)']]) same(`SELECT ${form} AS v`, value);
 });
 
 test('sorts, groups, lists and joins give the same rows', t => {
@@ -95,6 +95,18 @@ test('a refused statement leaves its transaction usable, and a rollback gives ba
   }
   same("SELECT rank FROM notes WHERE id = 'a'");
   same('PRAGMA schema_version');
+});
+
+test('a renamed table keeps its counter, a dropped one loses it', t => {
+  const { both, same } = pair(t);
+  for (const db of both) db.exec(`CREATE TABLE file (id INTEGER PRIMARY KEY AUTOINCREMENT, mot TEXT) STRICT;
+    INSERT INTO file (mot) VALUES ('a'), ('b'); DELETE FROM file WHERE mot = 'b'; ALTER TABLE file RENAME TO suite;
+    INSERT INTO suite (id, mot) VALUES (40, 'c'); CREATE TABLE file (id INTEGER PRIMARY KEY AUTOINCREMENT, mot TEXT) STRICT;
+    INSERT INTO file (mot) VALUES ('d'); DROP TABLE file; CREATE TABLE file (id INTEGER PRIMARY KEY AUTOINCREMENT, mot TEXT) STRICT; INSERT INTO file (mot) VALUES ('e')`);
+  for (const db of both) db.exec("DELETE FROM suite WHERE id = 40; INSERT INTO suite (mot) VALUES ('f')");
+  same('SELECT * FROM suite ORDER BY id');
+  same('SELECT * FROM file ORDER BY id');
+  same("SELECT name, seq FROM sqlite_sequence WHERE name IN ('file', 'suite') ORDER BY name");
 });
 
 test('a null character or half an emoji in one field does not hide the others', t => {

@@ -148,6 +148,7 @@ class Translator {
   as(expression, kind) {
     const { sql, kind: from, text = `cv_text(${sql})` } = this.value(expression);
     if (sql === 'NULL' || kind === from || kind === undefined || from === 'any') return sql;
+    if (expression.bound && ['text', 'rawjson', 'json'].includes(kind)) return `((${sql})::text || '.0')`;
     if (from === 'json') return kind === 'num' ? `cv_number(${text})` : kind === 'fts' ? `cv_fts_tokens(${text})` : kind === 'blob' ? this.fail('valeur JSON dans un BLOB') : text;
     if (kind === 'json') {
       if (from === 'blob') this.fail('BLOB mêlé à une valeur JSON');
@@ -293,13 +294,16 @@ class Translator {
     return { sql: `(${lower(this.comparable(left, kind))} ${not}IN (${items.map(item => lower(this.comparable(item, kind))).join(', ')}))`, kind: 'bool' };
   }
   arithmetic(next, operators) {
+    const operand = item => ['text', 'json', 'rawjson'].includes(item.kind) ? `cv_operand(${this.as(item, 'text')})` : this.as(item, 'num');
     let left = next();
     while (this.peek()?.kind === 'op' && operators.includes(this.peek().text)) {
       const operator = this.tokens[this.at++].text;
       const right = next();
+      if (operator === '/' && (left.summed || right.summed)) this.fail('division d’une somme : préciser avec CAST');
       if (operator === '->' || operator === '->>') { left = this.member(left, operator, right); continue; }
+      if (operator === '/') for (const side of [left, right]) if (side.bound) Object.assign(side, { sql: `${side.sql}::double precision`, real: true, bound: false });
       left = operator === '||' ? { sql: `(${this.as(left, 'text')} || ${this.as(right, 'text')})`, kind: 'text' }
-        : { sql: `(${this.as(left, 'num')} ${operator} ${this.as(right, 'num')})`, kind: 'num', real: left.real || right.real };
+        : { sql: `(${operand(left)} ${operator} ${operand(right)})`, kind: 'num', real: left.real || right.real };
     }
     return left;
   }
@@ -310,7 +314,7 @@ class Translator {
     return operator === '->' ? { sql: `cv_json_member(${place})`, kind: 'rawjson' } : this.extracted(place);
   }
   extracted(place) { return { sql: `cv_json_extract(${place})`, kind: 'json', text: `cv_json_text(${place})`, number: `cv_json_comparable(${place})` }; }
-  additive() { return this.arithmetic(() => this.arithmetic(() => this.arithmetic(() => this.unary(), ['->', '->>', '||']), ['*', '/', '%']), ['+', '-', '&', '|', '<<', '>>']); }
+  additive() { return this.arithmetic(() => this.arithmetic(() => this.arithmetic(() => this.arithmetic(() => this.unary(), ['->', '->>', '||']), ['*', '/', '%']), ['+', '-']), ['&', '|', '<<', '>>']); }
   unary() {
     if (this.take('-')) return { sql: `(-${this.as(this.unary(), 'num')})`, kind: 'num' };
     if (this.take('+')) return this.unary();
@@ -329,8 +333,9 @@ class Translator {
     if (kind === 'null') return { sql: 'NULL', kind: 'any' }; // PostgreSQL ne devine pas le type d’un paramètre nul.
     let index = this.parameters.indexOf(key);
     if (index < 0) index = this.parameters.push(key) - 1;
-    const cast = { int: '::bigint', real: '::double precision', text: '::text', blob: '::bytea' }[kind] ?? '';
-    return { sql: `$${index + 1}${cast}`, kind: { int: 'num', real: 'num' }[kind] ?? kind, real: kind === 'real', parameter: true };
+    // « number » : un entier que Node lie comme un réel. Il se compare en entier, mais s’écrit « 1.0 » et ne se divise pas en entier.
+    const cast = { int: '::bigint', number: '::bigint', real: '::double precision', text: '::text', blob: '::bytea' }[kind] ?? '';
+    return { sql: `$${index + 1}${cast}`, kind: { int: 'num', number: 'num', real: 'num' }[kind] ?? kind, real: kind === 'real', bound: kind === 'number', parameter: true };
   }
   primary() {
     const token = this.peek();
@@ -411,6 +416,7 @@ class Translator {
     this.need('as');
     const type = this.identifier().toLowerCase();
     this.need(')');
+    if (type === 'text' && expression.bound) return { sql: this.as(expression, 'text'), kind: 'text' };
     if (type === 'text') return { sql: expression.kind === 'blob' ? `convert_from(${expression.sql}, 'UTF8')` : `(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})::text`, kind: 'text' };
     if (type === 'integer') return { sql: `cv_integer(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num' };
     if (type === 'real') return { sql: `cv_real(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num', real: true };
@@ -435,6 +441,7 @@ class Translator {
     let result = this.applied(called, items, { distinct, star, order });
     if (this.take('filter')) result = { ...result, sql: `${result.sql} FILTER (WHERE ${this.parenthesized(() => { this.need('where'); return this.condition(); })})` };
     if (this.take('over')) result = { ...result, sql: `${result.sql} OVER ${this.is('(') ? this.window() : name(this.identifier())}` };
+    if (called === 'sum') result.summed = true;
     if (['sum', 'avg'].includes(called)) result.sql = `(${result.sql})::${called === 'sum' ? 'numeric' : 'double precision'}`;
     return result;
   }
@@ -448,11 +455,13 @@ class Translator {
       const kind = this.common(items);
       if (items.length === 1 && kind === 'json') return { sql: `cv_json_${called}(${items[0].sql})`, kind };
       if (items.length === 1) return { sql: `${called}(${distinct}${this.value(items[0]).sql})`, kind: kind === 'bool' ? 'num' : kind };
+      if (kind === 'json') this.fail('ordre entre valeurs JSON : préciser avec CAST');
       const values = items.map(item => this.as(item, kind)); // SQLite rend NULL dès qu’un argument l’est.
       return { sql: `(CASE WHEN ${values.map(item => `${item} IS NULL`).join(' OR ')} THEN NULL ELSE ${called === 'max' ? 'GREATEST' : 'LEAST'}(${values.join(', ')}) END)`, kind };
     }
     if (called === 'trim') return { sql: `btrim(${items.map(item => this.as(item, 'text')).join(', ')})`, kind: 'text' };
     if (called === 'typeof' && items[0].kind === 'json') return { sql: `cv_json_typeof(${items[0].sql})`, kind: 'text' };
+    if (called === 'typeof' && items[0].bound) return { sql: `(CASE WHEN ${items[0].sql} IS NULL THEN 'null' ELSE 'real' END)`, kind: 'text' };
     if (called === 'typeof') return { sql: items[0].sql === 'NULL' ? "'null'" : `cv_typeof(${this.typed(items[0])})`, kind: 'text' };
     if (called === 'group_concat') return { sql: `string_agg(${distinct}${this.as(items[0], 'text')}, ${items[1]?.sql ?? "','"}${sorted})`, kind: 'text' };
     if (['json_group_array', 'jsonb_group_array'].includes(called)) return { sql: `cv_json_group_array(${distinct}${this.element(items[0])}${sorted})`, kind: 'rawjson' };
@@ -483,6 +492,7 @@ class Translator {
     const { sql, kind } = this.value(item);
     if (sql === 'NULL') return "'null'";
     if (kind === 'rawjson' || kind === 'json') return `COALESCE(${sql}, 'null')`;
+    if (item.bound) return this.as(item, 'json');
     return `cv_json_quote(${this.typed(item)})`;
   }
   /** Une constante de texte n’a pas de type pour PostgreSQL tant qu’on ne le dit pas. */
@@ -714,15 +724,15 @@ class Translator {
       const exists = this.take('if', 'exists');
       const target = this.table();
       if (type === 'trigger') return `SELECT cv_drop_trigger(${quote(short(target))}, ${exists})`;
-      if (type === 'table') this.schema.remove(target);
-      return `DROP ${type.toUpperCase()} ${exists ? 'IF EXISTS ' : ''}${name(type === 'index' ? short(target) : target)}${type === 'table' ? ' CASCADE' : ''}`;
+      if (type === 'table') { this.schema.remove(target); return `SELECT cv_drop_table(${quote(target)}, ${exists})`; }
+      return `DROP ${type.toUpperCase()} ${exists ? 'IF EXISTS ' : ''}${name(type === 'index' ? short(target) : target)}`;
     }
     return this.fail('instruction non traduite');
   }
   alter() {
     const table = this.table();
     const head = `ALTER TABLE ${name(table)}`;
-    if (this.take('rename', 'to')) return `${head} RENAME TO ${name(this.identifier())}`;
+    if (this.take('rename', 'to')) return `SELECT cv_rename_table(${quote(table)}, ${quote(this.identifier())})`;
     if (this.take('rename')) { this.take('column'); const column = this.identifier(); this.need('to'); return `${head} RENAME COLUMN ${name(column)} TO ${name(this.identifier())}`; }
     if (this.take('drop')) { this.take('column'); return `${head} DROP COLUMN ${name(this.identifier())} CASCADE`; }
     this.need('add');
@@ -888,7 +898,9 @@ class Translator {
     this.need(')');
     while (this.peek() && !this.is(';')) if (!this.take('strict') && !this.take('without', 'rowid') && !this.take(',')) this.fail('option de table inconnue');
     this.schema.add(table, columns);
-    return `CREATE TABLE ${exists ? 'IF NOT EXISTS ' : ''}${name(table)} (${parts.join(', ')})`;
+    const counted = columns.find(column => column.counted);
+    return `CREATE TABLE ${exists ? 'IF NOT EXISTS ' : ''}${name(table)} (${parts.join(', ')})${counted ? `;
+CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION cv_counted(${quote(counted.name)})` : ''}`;
   }
   columnDefinition(columns, table) {
     const column = columns.find(item => item.name === this.peek().text);
@@ -901,6 +913,7 @@ class Translator {
       if (this.take('primary', 'key')) {
         column.notNull = true;
         const counted = this.take('autoincrement');
+        if (counted) column.counted = true;
         sql += `${type === 'integer' ? ` DEFAULT cv_next_id(${quote(table)}, ${quote(label)}, ${counted})` : ''} PRIMARY KEY`;
         continue;
       }
