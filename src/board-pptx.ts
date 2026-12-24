@@ -27,6 +27,8 @@ export interface EditableBoardPresentationShape {
   textInset?: number;
   textAnchor?: 'center';
   paragraphs?: () => Iterable<EditableBoardPresentationParagraph>;
+  /** Titre d’une colonne de planificateur : il appartient à la colonne et ne compte pas comme un objet de plus. */
+  caption?: true;
 }
 
 export interface EditableBoardPresentationSlide {
@@ -376,7 +378,7 @@ export async function renderEditableBoardPresentationPptx(
   if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
   let objectCount = slides.length;
   for (const slide of slides) {
-    objectCount += slide.shapes.length;
+    objectCount += slide.shapes.filter(shape => !shape.caption).length;
     if (objectCount > limits.objects) throw new Error(`Réduisez la présentation à ${limits.objects} objets, zones incluses.`);
   }
 

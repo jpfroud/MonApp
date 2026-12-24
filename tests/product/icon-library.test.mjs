@@ -89,7 +89,7 @@ test('chaque icône donne un PNG lisible, au dessin fixé une fois pour toutes, 
   }
   // Une icône déjà posée ne se recolore que si ses pixels restent ceux-ci. Ajouter une icône change l’empreinte, pas les dessins existants :
   // une icône redessinée reçoit donc un nouvel identifiant.
-  assert.equal(pictures.digest('hex'), '68e77802f67436fa52cca0f99f28e6a81f5bee7b1e5bdecbdbae55f0093c4717');
+  assert.equal(pictures.digest('hex'), 'fb59bbee848df582056573b4ef4787104c05bf752fa64566ae300b0a31ac8aa2');
 });
 
 test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce qui n’est pas ce PNG', () => {

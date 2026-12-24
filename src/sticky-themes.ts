@@ -17,7 +17,7 @@ export const stickyThemes: readonly StickyTheme[] = [
 ];
 
 /**
- * Teinte de chaque post-it dans un thème. Les post-it d’une même couleur restent d’une même couleur ;
+ * Teinte de chaque objet dans un thème. Les objets d’une même couleur restent d’une même couleur ;
  * s’ils la partagent tous, le thème les répartit l’un après l’autre.
  */
 export function themedFills(fills: readonly string[], { colors }: StickyTheme): string[] {

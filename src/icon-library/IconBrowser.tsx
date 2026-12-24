@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { encodeIcon } from '../../server/icons/png.mjs';
@@ -7,6 +6,7 @@ import PlacementPreview from '../board-shell/PlacementPreview';
 import { colorContrast } from '../canvas-object-style';
 import type { PlaceChoice } from '../use-placement-drag';
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog';
+import IconCategories from './IconCategories';
 import { iconPath, loadedPaths, loadPaths, onPathsLoaded } from './paths';
 import { prepareSearch, searchIcons } from './search';
 import { useIconDrag } from './use-icon-drag';
@@ -51,7 +51,7 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
   ref: Ref<IconList>;
 }) {
   const body = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<readonly string[]>([]);
+  const [open, setOpen] = useState<readonly string[]>([iconCategories[0].id]);
   const [page, setPage] = useState({ query, limit: pageSize });
   const [incomplete, setIncomplete] = useState(false);
   useSyncExternalStore(onPathsLoaded, loadedPaths);
@@ -119,13 +119,8 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
         {found.icons.length > limit && <button type="button" className="icons-panel__more" onClick={showMore}>Afficher plus d’icônes</button>}
       </> : <>
         <div className="tool-panel__group"><h3>Courantes</h3><IconGrid label="Courantes" icons={commonIcons} held={held} handlers={handlers}/></div>
-        {iconCategories.map(({ id, label, icons }) => <details key={id} className="tool-panel__section" open={open.includes(id)} onToggle={event => {
-          const opened = event.currentTarget.open;
-          setOpen(ids => opened === ids.includes(id) ? ids : opened ? [...ids, id] : ids.filter(other => other !== id));
-        }}>
-          <summary>{label} <small>{icons.length}<span className="sr-only"> icônes</span></small><ChevronDown size={16} aria-hidden="true"/></summary>
-          {open.includes(id) && <IconGrid label={label} icons={icons} held={held} handlers={handlers}/>}
-        </details>)}
+        <IconCategories shown={open} show={(...asked) => setOpen(ids => asked.every(id => ids.includes(id)) ? ids : [...new Set([...ids, ...asked])])}
+          grid={(label, icons) => <IconGrid label={label} icons={icons} held={held} handlers={handlers}/>}/>
       </>}
     </div>
     <PlacementPreview surface={surface} box={preview} className="placement-preview--icon" style={{ color }}>

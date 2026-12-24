@@ -15,7 +15,9 @@ const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('group', { name: 'Pictogrammes', exact: true });
 const grid = (page, name) => panel(page).getByRole('group', { name, exact: true });
-const category = (page, name) => panel(page).locator('summary').filter({ hasText: name });
+/** Une catégorie, sous son titre dans la liste unique. Elle se remplit quand on l’approche. */
+const category = (page, name) => panel(page).locator('.icons-panel__category').filter({ has: page.getByRole('heading', { name: new RegExp('^' + name) }) });
+const reach = (page, name) => category(page, name).evaluate(section => section.scrollIntoView());
 const search = page => page.getByRole('searchbox', { name: 'Rechercher un pictogramme' });
 const canvas = page => page.getByTestId('board-canvas');
 const image = (id, url, x) => ({ id, type: 'image', imageAlt: 'Repère', x, y: -60, w: 120, h: 120, url, fill: '#00000000', strokeWidth: 0 });
@@ -52,7 +54,7 @@ async function showOnPhone(page) {
 const scripts = page => page.evaluate(() => performance.getEntriesByType('resource')
   .map(entry => /\/assets\/(.+)-[\w-]{8}\.js$/u.exec(new URL(entry.name).pathname)?.[1]).filter(Boolean));
 
-test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, puis chaque catégorie arrive à son tour', async ({ page }) => {
+test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, puis chaque catégorie arrive quand on l’approche', async ({ page }) => {
   const scene = await open(page, [image('fusee', libraryIcon('rocket', '#243e52'), -60)]);
   await canvas(page).click();
   await button(page, 'Couleur du pictogramme').click();
@@ -63,9 +65,11 @@ test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, 
   await page.keyboard.press('Escape');
   await show(page);
   expect((await icons()).sort()).toEqual(['IconBrowser', 'courantes']);
-  await category(page, 'Transports').click();
+  await reach(page, 'Transports');
   await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
-  expect((await icons()).sort()).toEqual(['IconBrowser', 'courantes', 'transports']);
+  expect(await icons()).toContain('transports');
+  // Sauter à une catégorie ne charge pas celles qui sont loin d’elle.
+  expect(await icons()).not.toContain('travail');
   const { length } = iconCategories.find(({ id }) => id === 'transports').icons;
   await expect(category(page, 'Transports')).toContainText(length + ' icônes');
   await expect(grid(page, 'Transports').getByRole('button')).toHaveCount(length);
@@ -74,7 +78,7 @@ test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, 
 test('une icône posée depuis une catégorie ou la recherche a exactement les octets que le serveur attend', async ({ page }) => {
   const scene = await open(page);
   const placed = [
-    ['car', 'Voiture', 'Sarcelle', '#087b74', async () => category(page, 'Transports').click()],
+    ['car', 'Voiture', 'Sarcelle', '#087b74', async () => reach(page, 'Transports')],
     ['fingerprint-pattern', 'Empreinte digitale', 'Corail', '#d03a54', async () => search(page).fill('empreinte digitale')],
     ['tb-windmill', 'Moulin à vent', 'Encre', '#243e52', async () => search(page).fill('moulin')],
   ];
@@ -199,7 +203,7 @@ test('Entrée pose une seule fois la première icône dès qu’elle arrive, jam
     await asked;
     await search(page).fill('');
     deliverCars();
-    await category(page, 'Transports').click();
+    await reach(page, 'Transports');
     await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
     // Prolonger la liste abandonne aussi la demande.
     const deliverFiles = await hold(page, 'documents');
@@ -342,11 +346,16 @@ test('au clavier, la recherche a le focus, chaque grille compte un arrêt de tab
   await expect(button(common, 'Étoile')).toBeFocused();
   await expect(common.locator('[tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('Tab');
-  await expect(category(page, 'Personnes et gestes')).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(grid(page, 'Personnes et gestes')).toBeVisible();
-  await page.keyboard.press('Tab');
   await expect(grid(page, 'Personnes et gestes').getByRole('button').first()).toBeFocused();
+  // La catégorie suivante se remplit pendant que l’on avance : aucune n’est sautée.
+  await expect(grid(page, 'Communication')).toBeAttached();
+  await page.keyboard.press('Tab');
+  await expect(grid(page, 'Communication').getByRole('button').first()).toBeFocused();
+  // En remontant, l’icône active reste entièrement sous le titre collant de sa catégorie.
+  for (let step = 0; step < 14; step++) await page.keyboard.press('ArrowDown');
+  for (let step = 0; step < 10; step++) await page.keyboard.press('ArrowUp');
+  const covered = await category(page, 'Communication').evaluate(section => section.querySelector('h3').getBoundingClientRect().bottom - document.activeElement.getBoundingClientRect().top);
+  expect(covered).toBeLessThanOrEqual(1);
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
   await expect(button(common, 'Étoile')).toBeFocused();
@@ -440,7 +449,7 @@ test('un chargement raté le dit et se redemande, sans rien poser de trop', asyn
     await expect(incomplete).toHaveCount(0);
 
     await lose('documents');
-    await category(page, 'Documents').click();
+    await reach(page, 'Documents');
     await expect(incomplete).toBeVisible();
     await expect(common).toBeEnabled();
     // Entrée redemande le dessin. S’il manque encore, la demande s’arrête là : il faut une nouvelle Entrée pour le poser.
@@ -610,7 +619,7 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     await showOnPhone(page);
     // Le curseur dans la recherche ouvrirait le clavier du téléphone par-dessus les icônes.
     await expect(button(panel(page), 'Fermer les pictogrammes')).toBeFocused();
-    await category(page, 'Transports').tap();
+    await reach(page, 'Transports');
     const list = panel(page).locator('.tool-panel__body');
     expect(await list.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
     const star = button(grid(page, 'Courantes'), 'Étoile');
@@ -760,4 +769,30 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
     await database.close();
   }
+});
+
+test('une seule liste, chaque catégorie sous son titre, et les chiffres en carré se posent', async ({ page }) => {
+  const scene = await open(page);
+  await show(page);
+  const headings = panel(page).getByRole('heading', { level: 3 });
+  await expect(headings).toHaveCount(iconCategories.length + 1);
+  await expect(headings.nth(1)).toContainText('Personnes et gestes');
+  // La hauteur est tenue d’avance : la liste ne s’allonge pas quand la dernière catégorie se remplit.
+  const list = panel(page).locator('.tool-panel__body');
+  const height = () => list.evaluate(element => element.scrollHeight);
+  const before = await height();
+  const last = iconCategories.at(-1);
+  await reach(page, last.label);
+  await expect(grid(page, last.label).getByRole('button')).toHaveCount(last.icons.length);
+  await expect(grid(page, last.label).getByRole('button').first()).toBeEnabled();
+  expect(Math.abs(await height() - before)).toBeLessThan(4);
+  if (process.env.SHOTS) {
+    await reach(page, 'Signes et symboles');
+    await expect(button(grid(page, 'Signes et symboles'), 'Chiffre 7 dans un carré')).toBeEnabled();
+    await page.screenshot({ path: `${process.env.SHOTS}/icones-1440.png` });
+  }
+  await search(page).fill('chiffre carré');
+  await expect(grid(page, 'Résultats').getByRole('button', { name: /^Chiffre \d dans un carré$/u })).toHaveCount(10);
+  await button(grid(page, 'Résultats'), 'Chiffre 7 dans un carré').click();
+  await expect.poll(async () => (await scene())[0]).toMatchObject({ type: 'image', imageAlt: 'Chiffre 7 dans un carré', url: libraryIcon('tb-square-number-7', '#243e52') });
 });

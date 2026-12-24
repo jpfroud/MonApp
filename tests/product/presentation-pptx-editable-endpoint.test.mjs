@@ -6,6 +6,8 @@ import { newPlanner } from '../../server/planner.mjs';
 import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 import { renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
+import { objectsOutsideBranches } from '../../src/export-coverage.ts';
+import { gridAreaPlan } from '../../src/grid-area.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const boardPath = id => '/api/boards/' + id;
@@ -256,13 +258,71 @@ test('an editable slide shows a new grid under its title, and never a hidden tit
   assert.ok(ranged.y >= heading.y + heading.height, `${ranged.y} sous ${heading.y + heading.height}`);
 });
 
-test('un planificateur est refusé, plutôt que de donner une diapositive vide', async t => {
+test('un planificateur est refusé à une page qui ne sait pas le dessiner, plutôt que de donner une diapositive vide', async t => {
   const f = await fixture(t);
   const { zone } = newPlanner({ x: 0, y: 0 }, randomUUID);
   const board = await f.importBoard([zone]);
   const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
   assert.equal(status, 409);
   assert.match(data.message, /planificateur « Planificateur »/u);
+  for (const headers of [{ ...richExport, 'X-MonApp-Pptx-Planners': '2' }, { 'X-MonApp-Pptx-Planners': '1' }]) {
+    assert.equal((await f.exportScene(f.owner, board.id, f.owner.id, headers)).status, 400);
+  }
+});
+
+test('un planificateur donne une diapositive : fond et titre de chaque colonne, puis ses post-it', async t => {
+  const f = await fixture(t);
+  const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const [first, second] = columns;
+  const notes = ['Maquette', 'Relecture'].map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: 3000 + index * 200, y: 0, w: 160, h: 160, fill: '#fff1a5' }));
+  const board = await f.importBoard([frame('Suite', 2000), ...notes]);
+  const path = boardPath(board.id);
+  const read = async () => (await f.call(f.owner, path)).data;
+  const laid = await f.call(f.owner, path + '/scene-placements', 'POST', { id: randomUUID(), draftScope: (await read()).draftScope, action: 'place', scene: {
+    objects: [zone, ...columns].map(({ gridArea, ...object }) => object), gridAreas: columns.map(({ id }) => ({ objectId: id, noteIds: [] })) } });
+  assert.equal(laid.status, 201, laid.data?.message);
+  for (const [index, column] of [first, second].entries()) {
+    const { objects, revision, draftScope } = await read();
+    const byId = new Map(objects.map(object => [object.id, object]));
+    const moved = await f.call(f.owner, path + '/grid-areas', 'POST', { id: randomUUID(), draftScope,
+      ...gridAreaPlan(byId, revision, { kind: 'note', source: byId.get(notes[index].id), destination: { areaId: column.id, index: 0 } }) });
+    assert.equal(moved.status, 200, moved.data?.message);
+  }
+  const live = (await read()).objects;
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, { ...richExport, 'X-MonApp-Pptx-Planners': '1' });
+  assert.equal(status, 200, data.message);
+  assert.equal(data.plannerColumnIds.length, 3);
+  const slides = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats, new Set(data.plannerColumnIds));
+  assert.deepEqual(slides.map(({ title }) => title).sort(), ['Planificateur', 'Suite']);
+  const { heading, shapes, width, height } = slides.find(({ title }) => title === 'Planificateur');
+  assert.equal(heading.text, 'Planificateur');
+  const placed = live.find(({ text }) => text === 'Planificateur');
+  assert.deepEqual([width, height], [placed.w, placed.h]);
+  const grounds = shapes.filter(({ kind, text }) => kind === 'rect' && !text);
+  assert.deepEqual(grounds.map(({ fill }) => fill), columns.map(({ fill }) => fill));
+  assert.ok(grounds.every(({ stroke, strokeWidth }) => stroke === '#cfd2e4' && strokeWidth === 1));
+  const titles = shapes.filter(({ kind }) => kind === 'text');
+  assert.deepEqual(titles.map(({ text }) => text), ['À faire', 'En cours', 'Fait']);
+  titles.forEach((title, index) => assert.ok(title.x > grounds[index].x && title.y > grounds[index].y && title.y + title.height < grounds[index].y + grounds[index].height));
+  const cards = shapes.filter(({ text }) => ['Maquette', 'Relecture'].includes(text));
+  cards.forEach((card, index) => {
+    assert.ok(shapes.indexOf(card) > shapes.indexOf(titles.at(-1)), 'un post-it passe devant les fonds');
+    assert.ok(card.x >= grounds[index].x && card.y >= titles[index].y + titles[index].height);
+  });
+  assert.equal(cards.length, 2);
+  const file = unzipSync(new Uint8Array(await (await renderEditableBoardPresentationPptx(slides)).arrayBuffer()));
+  const xml = Object.entries(file).filter(([name]) => /slides\/slide\d+\.xml$/u.test(name)).map(([, bytes]) => strFromU8(bytes)).join('');
+  for (const text of ['À faire', 'En cours', 'Fait', 'Maquette', 'Relecture']) assert.ok(xml.includes(text), text);
+  // Le compte des objets laissés de côté sait que les colonnes sont parties avec leur planificateur.
+  assert.deepEqual(objectsOutsideBranches(live, live.filter(({ text }) => ['Planificateur', 'Suite'].includes(text))), []);
+});
+
+test('le titre d’une colonne ne compte pas comme un objet : 512 objets passent, 513 non', async () => {
+  const zone = { ...frame('Suivi'), w: 2000, h: 2000 };
+  const columns = ['Un', 'Deux', 'Trois'].map((text, index) => ({ ...frame(text, 20 + index * 220), y: 100, w: 200, shape: 'rectangle', fill: '#e8f0fe', frameParentId: zone.id }));
+  const build = count => buildEditablePowerPointScene([zone, ...columns, ...Array.from({ length: count }, () => shape('', zone))], undefined, new Set(), [], new Set(columns.map(({ id }) => id)));
+  assert.ok((await renderEditableBoardPresentationPptx(build(508))).size > 0);
+  assert.throws(() => build(509), /dépasse 512 objets/u);
 });
 
 test('the modern editable export accepts a post-it as an editable object', async t => {
