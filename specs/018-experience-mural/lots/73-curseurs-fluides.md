@@ -23,7 +23,7 @@ La page demande les chemins (`cursorPaths=1`, ou `visitor-paths-watch` pour un v
 
 ## Mesures
 
-Deux vrais navigateurs, un geste à vitesse constante, la place du curseur relevée à chaque image. « Écart » : changement moyen de vitesse d’une image à la suivante ; 0 est parfait, les chiffres relevés chez Mural donnent environ 0,09. « Retard » : de la main d’Anne à l’écran de Bruno, sur la même machine. Même parcours sur le code d’avant (`02777e3e`), Chromium. L’outil comptait alors une image de trop dans le retard, soit 17 ms, avant comme après, sauf à 120 Hz ; il est corrigé depuis.
+Deux vrais navigateurs, un geste à vitesse constante, la place du curseur relevée à chaque image. « Écart » : changement moyen de vitesse d’une image à la suivante ; 0 est parfait, les chiffres relevés chez Mural donnent environ 0,09. « Retard » : de la main d’Anne à l’écran de Bruno, sur la même machine. Même parcours sur le code d’avant (`02777e3e`), Chromium. L’outil comptait alors une image de trop dans le retard, soit 17 ms, avant comme après, sauf à 120 Hz ; il est corrigé depuis, et le retard du curseur se lit maintenant à 58 ms à 1440 px (66 ms sous Firefox et WebKit).
 
 | Ce qui bouge | Écart avant | Écart après | Retard avant | Retard après |
 |---|---|---|---|---|
@@ -53,7 +53,8 @@ L’écart d’accusés à 120 tient au bruit de la machine : le nouveau serveur
 
 - **Essais permanents** : `live-fluidity` (navigateur, seuils de régularité et de retard), `live-playback`, `cursor-paths` et `live-cursor-paths` (produit : ordre, heures, page d’avant, curseurs cachés, manche privée).
 - **Relecture `enterprise-security-reviewer`** : rien de bloquant. Quatre points importants et quatre mineurs, tous corrigés : dernière place perdue après une rafale, retard partagé entre tous les gestes, horloges mélangées avec une page d’avant, curseur entrant dans l’écran sans être dessiné, curseurs cachés avec un envoi de retard, suivi interrompu par un redimensionnement, vue d’un autre onglet ignorée, modèle de menaces (TM-061).
-- **Contrôles** : en cours, complétés avant la livraison.
+- **Trouvé pendant les essais, corrigé** : après un changement de taille chez la personne suivie, sa vue repartait avec une heure ancienne et se rejouait au ralenti ; un objet lâché après une pause sautait à sa place au lieu d’y finir son chemin.
+- **Contrôles** : types, textes et construction verts. `live-fluidity` : 12 sur 12 sous chacun des trois moteurs. Treize parcours voisins sous les trois moteurs : 258 sur 258 ; après les deux dernières corrections, six d’entre eux rejoués sous Chromium seulement, 41 sur 41. Suite produit : 3 633 réussis, 67 ignorés, 1 délai dépassé (`one-person-load`, déjà vu sur une machine chargée au lot 66), réussi deux fois sur deux rejoué seul. L’apparence des curseurs n’a pas changé : les écrans n’ont pas été relus un à un.
 
 ## Décisions prises en autonomie
 
@@ -65,6 +66,8 @@ L’écart d’accusés à 120 tient au bruit de la machine : le nouveau serveur
 
 ## Limites
 
+- Sous le WebKit de Linux, sans carte graphique, un tableau entier qui se redessine ne donne qu’une douzaine d’images par seconde, avant ce lot (31 à 33 images par geste) comme après (32 et 33). L’essai y vérifie que l’objet arrive à sa place et que la vue suivie avance ; leur régularité n’est mesurée que sous Chromium et Firefox. Celle des curseurs et du laser l’est sous les trois. Safari sur un vrai Mac n’a pas été essayé.
+- Les mesures du tableau viennent de Chromium, avant la dernière correction de l’outil et des gestes d’essai.
 - Un dessin au stylo ne se transmet qu’une fois fini, comme avant ce lot : il n’y a rien à lisser pendant le tracé.
 - Plus de 40 personnes : les gestes restent réguliers, avec une soixantaine de millisecondes de retard de plus d’après la cadence d’envoi ; non mesuré au navigateur.
 - Devant une page ou un serveur de la version précédente, le mouvement est lissé, mais ses heures sont celles de l’arrivée : moins régulier.
