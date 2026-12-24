@@ -4,6 +4,7 @@ import { isMindMapNode, mindMapDescendantCount, type MindMapNode, type MindMapRe
 import type { BoardObject } from '../model';
 import type { MindMapSide } from './branch-layout';
 import './mind-map-tools.css';
+import { plural, t } from '../i18n/text.ts';
 
 export interface MindMapToolsHandle { hover: (id: string | null) => void }
 
@@ -18,10 +19,10 @@ export interface MindMapToolsControl {
 }
 
 const sides: readonly { side: MindMapSide; label: string }[] = [
-  { side: 'top', label: 'Ajouter un nœud enfant au-dessus' },
-  { side: 'right', label: 'Ajouter un nœud enfant à droite' },
-  { side: 'bottom', label: 'Ajouter un nœud enfant en dessous' },
-  { side: 'left', label: 'Ajouter un nœud enfant à gauche' },
+  { side: 'top', label: t('Ajouter un nœud enfant au-dessus') },
+  { side: 'right', label: t('Ajouter un nœud enfant à droite') },
+  { side: 'bottom', label: t('Ajouter un nœud enfant en dessous') },
+  { side: 'left', label: t('Ajouter un nœud enfant à gauche') },
 ];
 
 // Le clavier reste au tableau, ou au texte en cours : Tab et Entrée y font déjà ces ajouts.
@@ -64,22 +65,22 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
       const count = counts.get(id) ?? 0;
       const folded = collapsed.has(id);
       const growing = active.includes(id) && !node.locked && writable?.(node);
-      const name = node.text?.trim().split('\n')[0] || 'nœud sans texte';
-      return <div key={id} className="mind-map-tools__node" data-node-id={id} role="group" aria-label={`Branche : ${name}`}>
+      const name = node.text?.trim().split('\n')[0] || t('nœud sans texte');
+      return <div key={id} className="mind-map-tools__node" data-node-id={id} role="group" aria-label={t('Branche : {name}', { name })}>
         {growing && sides.map(({ side, label }) => <button key={side} type="button" tabIndex={-1} className="mind-map-tools__add" data-side={side}
           aria-label={label} title={label} onPointerDown={keepFocus} onClick={() => add(id, 'child', side)}><Plus aria-hidden="true"/></button>)}
         {growing && node.mindMapParentId !== null && <button type="button" tabIndex={-1} className="mind-map-tools__add mind-map-tools__add--sibling"
-          aria-label="Ajouter un nœud au même niveau" title="Ajouter un nœud au même niveau" onPointerDown={keepFocus}
+          aria-label={t('Ajouter un nœud au même niveau')} title={t('Ajouter un nœud au même niveau')} onPointerDown={keepFocus}
           onClick={() => add(id, 'sibling')}><Plus aria-hidden="true"/></button>}
         {folded && count > 0 ? <button type="button" className="mind-map-tools__fold" data-folded aria-expanded={false}
-          aria-label={count === 1 ? 'Afficher 1 nœud caché' : `Afficher ${count} nœuds cachés`} title="Afficher les nœuds enfants"
+          aria-label={plural(count, 'Afficher 1 nœud caché', 'Afficher {count} nœuds cachés', { count })} title={t('Afficher les nœuds enfants')}
           onPointerDown={keepFocus} onClick={event => {
             // Le bouton disparaît avec le repli : le clavier revient au tableau.
             if (document.activeElement === event.currentTarget) event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
             toggle(id);
           }}>{count}</button>
           : count > 0 && node.mindMapParentId !== null && active.includes(id) && <button type="button" tabIndex={-1} className="mind-map-tools__fold" aria-expanded
-            aria-label="Replier cette branche" title="Masquer les nœuds enfants" onPointerDown={keepFocus}
+            aria-label={t('Replier cette branche')} title={t('Masquer les nœuds enfants')} onPointerDown={keepFocus}
             onClick={() => toggle(id)}><Minus aria-hidden="true"/></button>}
       </div>;
     })}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronDown, Lock } from 'lucide-react';
 import type { LockLevel } from '../use-lock-level';
 import { BarAction, BarMenu, useObjectBar } from './ObjectBar';
+import { t } from '../i18n/text.ts';
 
 export type LockLevels = {
   /** Relit auprès du serveur qui peut lever le verrou en place ; absent, le menu ne le précise pas. */
@@ -26,9 +27,9 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
   // La lecture suit l’ouverture du menu, pas chaque rendu du tableau.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locked, Boolean(read)]);
-  return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText toggles busy={busy} align="start"
+  return <BarMenu id="lock" label={t('Options de verrouillage')} className="object-bar__button--split" endsText toggles busy={busy} align="start"
     icon={<ChevronDown size={12} strokeWidth={2.6} aria-hidden="true"/>}
-    choices={([['facilitator', 'Seuls les animateurs peuvent déverrouiller'], ['member', 'Tout membre peut déverrouiller']] as const).map(([value, label]) => ({
+    choices={([['facilitator', t('Seuls les animateurs peuvent déverrouiller')], ['member', t('Tout membre peut déverrouiller')]] as const).map(([value, label]) => ({
       label, checked: level === value, shortcut: shortcuts[value][0], shortcutText: shortcuts[value][1], interrupted: levels.interrupted,
       run: () => { if (level !== value) levels.choose(value); },
     }))}/>;

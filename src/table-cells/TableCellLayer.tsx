@@ -14,6 +14,7 @@ import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
+import { t } from '../i18n/text.ts';
 
 const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => ({
   start: selectionStart === 0 && selectionEnd === 0, end: selectionStart === value.length && selectionEnd === value.length,
@@ -222,7 +223,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     let expected = after ? undefined : object.text;
     const { length } = table.rows, { columns } = table;
     const write = () => control.edit(object.id, (current, rows, fields) => {
-      if (rows.length !== length || rows[0].length !== columns || expected !== undefined && current.text !== expected) return 'Le tableau vient de changer. Réessayez.';
+      if (rows.length !== length || rows[0].length !== columns || expected !== undefined && current.text !== expected) return t('Le tableau vient de changer. Réessayez.');
       expected = current.text;
       return next(current, rows, fields);
     });
@@ -248,7 +249,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const usable = 'rows' in found ? found.rows : undefined;
     // Un refus prévisible laisse la saisie en cours dans sa cellule.
     const planned = usable ? pasteTableRange(object, row, column, usable) : 'refused' in found && found.refused;
-    if (typeof planned === 'string' || !planned) { void control.edit(object.id, () => planned || 'Réessayez.'); return; }
+    if (typeof planned === 'string' || !planned) { void control.edit(object.id, () => planned || t('Réessayez.')); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
     const ranks = pastedRanks(object, row, column, usable!);
     editSame((current, _, fields) => pasteRows(current, { row, column }, usable!, fields), save());
@@ -261,7 +262,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   function holdsRefused() {
     const current = draft.current;
     if (!current || current.refused === undefined || current.text !== current.refused) return false;
-    void control.edit(object.id, () => 'Votre texte n’est pas enregistré. Corrigez-le, ou appuyez sur Échap pour l’abandonner.');
+    void control.edit(object.id, () => t('Votre texte n’est pas enregistré. Corrigez-le, ou appuyez sur Échap pour l’abandonner.'));
     field.current?.focus({ preventScroll: true });
     return true;
   }
@@ -279,10 +280,10 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     if (!cell || holdsRefused()) return;
     const { row, column } = cell, at = caret.current;
     editSame((_, rows, fields) => {
-      if (row && fields?.[column]?.formula) return 'Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.';
+      if (row && fields?.[column]?.formula) return t('Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.');
       const text = rows[row][column], before = text.slice(0, at), after = text.slice(at);
       const next = `${before}${before && !/\s$/u.test(before) ? ' ' : ''}${href}${after && !/^\s/u.test(after) ? ' ' : ''}${after}`;
-      return next.length > tableCellLimit ? 'Cette cellule est trop longue pour y ajouter un lien.'
+      return next.length > tableCellLimit ? t('Cette cellule est trop longue pour y ajouter un lien.')
         : { rows: rows.map((cells, index) => index === row ? cells.map((value, rank) => rank === column ? next : value) : cells) };
     }, save());
     change({ id: object.id, anchor: cell, focus: cell });
@@ -404,8 +405,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   return <div className="table-cells" ref={layer} style={{ width: shown.w, height: shown.h }}>
     <textarea ref={field} key={opened} className="table-cells__field" {...frozenPlace(cell, table.frozen)} data-testid="table-cell-editor" spellCheck
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
-      aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
-        : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}
+      aria-label={several ? t('Cellules {first} à {last}', { first: `${String.fromCharCode(65 + chosen.column)}${chosen.row + 1}`, last: `${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}` })
+        : t('Cellule {name}', { name: `${String.fromCharCode(65 + cell.column)}${cell.row + 1}` })}
       value={current?.text ?? saved()}
       onChange={event => {
         draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? saved(), text: event.currentTarget.value,

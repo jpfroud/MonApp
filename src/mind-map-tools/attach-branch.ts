@@ -1,6 +1,7 @@
 import { isMindMapNode, type MindMapNode } from '../mind-map.ts';
 import type { BoardObject, Point } from '../model';
 import { attachedMindMapMoves, mindMapBranchIds, type MindMapMoves } from './branch-layout.ts';
+import { t } from '../i18n/text.ts';
 
 /** Branche tirée seule : `members` réunit le nœud pris et ses descendants, `target` le nœud sous le pointeur. */
 export interface BranchDrag { id: string; parentId: string | null; members: ReadonlySet<string>; target?: string }
@@ -24,9 +25,9 @@ export function attachBranch(objects: readonly BoardObject[], nodeId: string, pa
   { node: MindMapNode; moves: MindMapMoves } | { refusal: string } {
   const byId = new Map(objects.map(object => [object.id, object]));
   const node = byId.get(nodeId), parent = byId.get(parentId);
-  if (!isMindMapNode(node) || !isMindMapNode(parent) || node.mindMapParentId === parentId) return { refusal: 'La carte mentale a changé. Vérifiez-la avant de réessayer.' };
+  if (!isMindMapNode(node) || !isMindMapNode(parent) || node.mindMapParentId === parentId) return { refusal: t('La carte mentale a changé. Vérifiez-la avant de réessayer.') };
   const branch = [...mindMapBranchIds(objects, [nodeId])];
-  if (branch.includes(parentId)) return { refusal: 'Une branche ne peut pas se rattacher à elle-même.' };
+  if (branch.includes(parentId)) return { refusal: t('Une branche ne peut pas se rattacher à elle-même.') };
   const moves = parent.locked || branch.some(id => fixed(byId.get(id) as MindMapNode)) ? undefined : attachedMindMapMoves(objects, nodeId, parentId, fixed);
-  return moves ? { node, moves } : { refusal: 'Cette branche ne peut pas être rattachée ici.' };
+  return moves ? { node, moves } : { refusal: t('Cette branche ne peut pas être rattachée ici.') };
 }

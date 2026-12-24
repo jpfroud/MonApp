@@ -1,5 +1,6 @@
 import { isGifUrl, movingGif } from './gif';
 import './images.css';
+import { t } from '../i18n/text.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 /** Un GIF visible, en pixels du canevas. `box` entoure l’image tournée, `size` est sa taille propre, `above` ce qui est posé dessus. */
@@ -93,10 +94,11 @@ export function createMovingImages(frames: HTMLElement, controls: HTMLElement, r
         if (entry.picture) Object.assign(entry.picture.style, { width: `${size.w}px`, height: `${size.h}px`, borderRadius: `${image.radius}px`, opacity: String(image.opacity),
           transform: `translate(${x + (w - size.w) / 2}px, ${y + (h - size.h) / 2}px)${angle ? ` rotate(${angle}deg)` : ''}` });
         if (corner) control.style.transform = `translate(${Math.round(corner[0])}px, ${Math.round(corner[1])}px)`;
-        const label = `${paused ? 'Relancer' : 'Arrêter'} l’animation${name ? ` : ${name}` : ''}`;
+        const title = paused ? t('Relancer l’animation') : t('Arrêter l’animation');
+        const label = !name ? title : paused ? t('Relancer l’animation : {name}', { name }) : t('Arrêter l’animation : {name}', { name });
         if (control.ariaLabel !== label) {
           control.ariaLabel = label;
-          control.title = paused ? 'Relancer l’animation' : 'Arrêter l’animation';
+          control.title = title;
           control.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[paused ? 'play' : 'pause']}</svg>`;
         }
       }

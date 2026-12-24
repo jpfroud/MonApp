@@ -4,10 +4,11 @@ import { Crop } from 'lucide-react';
 import { imageCropAfterDrag, isImageCropRect, type ImageCropHandle, type ImageCropRect } from '../image-crop-geometry';
 import type { BoardObject } from '../model';
 import './images.css';
+import { t, tc } from '../i18n/text.ts';
 
 const handles: Record<Exclude<ImageCropHandle, 'move'>, string> = {
-  nw: 'Angle haut gauche', n: 'Bord haut', ne: 'Angle haut droit', e: 'Bord droit',
-  se: 'Angle bas droit', s: 'Bord bas', sw: 'Angle bas gauche', w: 'Bord gauche',
+  nw: t('Angle haut gauche'), n: t('Bord haut'), ne: t('Angle haut droit'), e: t('Bord droit'),
+  se: t('Angle bas droit'), s: t('Bord bas'), sw: t('Angle bas gauche'), w: t('Bord gauche'),
 };
 const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 type Gesture = { id: number; handle: ImageCropHandle; crop: ImageCropRect; x: number; y: number; ratio: number };
@@ -28,12 +29,12 @@ export function CropBar({ status, error, whole, cancel, apply }: {
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
   }, []);
-  return <div className="board-attention image-crop-bar" role="group" aria-label="Recadrage">
+  return <div className="board-attention image-crop-bar" role="group" aria-label={t('Recadrage')}>
     <Crop size={16} aria-hidden="true"/>
     {error ? <span role="alert">{error}</span> : <span role="status">{status}</span>}
-    {whole && <button type="button" className="button button-secondary" onClick={whole}>Image entière</button>}
-    <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
-    {apply && <button type="button" className="button button-primary" onClick={apply}>Valider</button>}
+    {whole && <button type="button" className="button button-secondary" onClick={whole}>{t('Image entière')}</button>}
+    <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
+    {apply && <button type="button" className="button button-primary" onClick={apply}>{tc('recadrage', 'Valider')}</button>}
   </div>;
 }
 
@@ -91,7 +92,7 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
       if (live.current) onClose();
     } catch (failure) {
       if (!live.current) return;
-      setError(failure instanceof Error && failure.message || 'Le recadrage n’a pas pu être enregistré.');
+      setError(failure instanceof Error && failure.message || t('Le recadrage n’a pas pu être enregistré.'));
       setPending(false);
     }
   }
@@ -178,21 +179,21 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
     change(imageCropAfterDrag(crop, full, handle, arrow[0] * step, arrow[1] * step));
   }
 
-  const size = `${crop.width} × ${crop.height} pixels gardés sur ${pixelWidth} × ${pixelHeight}`;
+  const size = t('{width} × {height} pixels gardés sur {pixelWidth} × {pixelHeight}', { width: crop.width, height: crop.height, pixelWidth, pixelHeight });
   const whole = crop.width === pixelWidth && crop.height === pixelHeight;
   return <div ref={root} className="image-cropper" data-testid="image-cropper" data-block-canvas-shortcuts="" style={place} aria-busy={pending || undefined}
     onPointerDown={begin} onPointerMove={move} onPointerUp={finish} onPointerCancel={interrupt} onLostPointerCapture={interrupt} onKeyDown={nudge}>
     <img className="image-cropper__removed" src={sourceUrl} alt="" draggable={false} referrerPolicy="no-referrer"
       onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setLoaded(naturalWidth === pixelWidth && naturalHeight === pixelHeight ? 'ready' : 'failed')}
       onError={() => setLoaded('failed')}/>
-    <div ref={kept} className="image-cropper__kept" data-crop-handle="move" tabIndex={0} role="group" aria-label="Partie gardée de l’image" aria-description={size}
+    <div ref={kept} className="image-cropper__kept" data-crop-handle="move" tabIndex={0} role="group" aria-label={t('Partie gardée de l’image')} aria-description={size}
       style={{ left: `${crop.left / pixelWidth * 100}%`, top: `${crop.top / pixelHeight * 100}%`, width: `${crop.width / pixelWidth * 100}%`, height: `${crop.height / pixelHeight * 100}%` }}>
       <div className="image-cropper__window"><img src={sourceUrl} alt="" draggable={false} referrerPolicy="no-referrer"
         style={{ left: `${-crop.left / crop.width * 100}%`, top: `${-crop.top / crop.height * 100}%`, width: `${pixelWidth / crop.width * 100}%`, height: `${pixelHeight / crop.height * 100}%` }}/></div>
       {ready && Object.entries(handles).map(([handle, label]) => <button key={handle} type="button" className="image-cropper__handle" data-crop-handle={handle} aria-label={label}/>)}
     </div>
-    {bar && createPortal(<CropBar status={pending ? 'Enregistrement…' : `${crop.width} × ${crop.height} px`} cancel={cancel}
-      error={loaded === 'failed' ? 'L’image originale n’a pas pu être affichée.' : error}
+    {bar && createPortal(<CropBar status={pending ? t('Enregistrement…') : `${crop.width} × ${crop.height} px`} cancel={cancel}
+      error={loaded === 'failed' ? t('L’image originale n’a pas pu être affichée.') : error}
       whole={ready && !whole ? () => change(full) : undefined} apply={ready ? () => void apply() : undefined}/>, bar)}
   </div>;
 }

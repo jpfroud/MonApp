@@ -8,6 +8,7 @@ import { colorGrid } from '../color-grid';
 import { usePressAction } from '../use-press-action';
 import ColorEditor from './ColorEditor';
 import './color-panel.css';
+import { t } from '../i18n/text.ts';
 
 export const transparentColor = '#00000000';
 
@@ -45,7 +46,7 @@ function OpacitySlider({ value, disabled, change }: { value: number; disabled?: 
     change(draft);
   };
   return <label className="color-panel__opacity">
-    <span>Opacité</span>
+    <span>{t('Opacité')}</span>
     <input type="range" min={5} max={100} step={5} value={shown} disabled={disabled} aria-valuetext={`${shown} %`}
       onChange={event => setDraft(event.currentTarget.valueAsNumber)} onPointerUp={commit} onKeyUp={commit} onBlur={commit}/>
     <output>{shown} %</output>
@@ -114,9 +115,9 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
   if (editing) {
     const { color } = editing;
     const remembers = Boolean(palette) && (Boolean(color) || !full);
-    return <ColorEditor initial={color ?? value?.slice(0, 7) ?? ''} title={color ? 'Modifier la couleur' : 'Couleur personnalisée'}
-      action={color ? 'Enregistrer' : remembers ? 'Ajouter' : 'Appliquer'} busy={busy}
-      refused={next => color && next !== color && colors.includes(next) ? 'Cette couleur figure déjà dans vos couleurs.' : undefined}
+    return <ColorEditor initial={color ?? value?.slice(0, 7) ?? ''} title={color ? t('Modifier la couleur') : t('Couleur personnalisée')}
+      action={color ? t('Enregistrer') : remembers ? t('Ajouter') : t('Appliquer')} busy={busy}
+      refused={next => color && next !== color && colors.includes(next) ? t('Cette couleur figure déjà dans vos couleurs.') : undefined}
       cancel={closeEditor} submit={(next, current) => {
         if (color) {
           if (next === color) { closeEditor(); return; }
@@ -138,9 +139,9 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
   // « Transparent » ouvre la première ligne, à la place d’un neutre clair, pour garder une grille pleine.
   const neutral = value === colorGrid[1].value ? 2 : 1;
   return <div className="color-panel">
-    <div className="color-panel__grid" role="group" aria-label="Palette" onKeyDown={navigateChoiceGrid}>
-      {transparent && <Swatch value={transparentColor} label="Transparent" active={value === transparentColor} disabled={disabled} choose={() => choose(transparentColor)}/>}
-      {colorGrid.filter((_, index) => !transparent || index !== neutral).map(swatch => <Swatch key={swatch.value} value={swatch.value} label={`Appliquer la couleur ${swatch.label}`}
+    <div className="color-panel__grid" role="group" aria-label={t('Palette')} onKeyDown={navigateChoiceGrid}>
+      {transparent && <Swatch value={transparentColor} label={t('Transparent')} active={value === transparentColor} disabled={disabled} choose={() => choose(transparentColor)}/>}
+      {colorGrid.filter((_, index) => !transparent || index !== neutral).map(swatch => <Swatch key={swatch.value} value={swatch.value} label={t('Appliquer la couleur {label}', { label: swatch.label })}
         active={value === swatch.value} disabled={disabled} choose={() => choose(swatch.value)}/>)}
     </div>
     {current && !clear && fade && /^#[\da-f]{6}$/iu.test(current.base) && <OpacitySlider value={current.opacity} disabled={disabled}
@@ -149,38 +150,38 @@ export default function ColorPanel({ value: shown, transparent, opacity, automat
       <button type="button" aria-pressed={automatic.active} disabled={disabled} onClick={automatic.choose}>
         <span className={`color-swatch color-swatch--${automatic.none ? 'clear' : 'auto'}`} aria-hidden="true">{!automatic.none && 'A'}</span>{automatic.label}</button>
     </div>}
-    {spaceColors.length > 0 && <div className="color-panel__own" role="group" aria-label="Couleurs de l’espace">
-      <div className="color-panel__heading"><strong>Couleurs de l’espace</strong></div>
+    {spaceColors.length > 0 && <div className="color-panel__own" role="group" aria-label={t('Couleurs de l’espace')}>
+      <div className="color-panel__heading"><strong>{t('Couleurs de l’espace')}</strong></div>
       <div className="color-panel__grid" onKeyDown={navigateChoiceGrid}>
-        {spaceColors.map(color => <Swatch key={color} value={color} label={`Appliquer la couleur de l’espace ${color}`} active={value === color}
+        {spaceColors.map(color => <Swatch key={color} value={color} label={t('Appliquer la couleur de l’espace {color}', { color })} active={value === color}
           disabled={disabled} choose={() => choose(color)}/>)}
       </div>
     </div>}
-    <div className="color-panel__own" role="group" aria-label={available ? 'Mes couleurs' : 'Autre couleur'}>
+    <div className="color-panel__own" role="group" aria-label={available ? t('Mes couleurs') : t('Autre couleur')}>
       <div className="color-panel__heading">
-        <strong>{available ? 'Mes couleurs' : 'Autre couleur'}</strong>
-        {colors.length > 0 && <button type="button" aria-label="Gérer mes couleurs" title="Modifier ou retirer une couleur" aria-pressed={managing}
+        <strong>{available ? t('Mes couleurs') : t('Autre couleur')}</strong>
+        {colors.length > 0 && <button type="button" aria-label={t('Gérer mes couleurs')} title={t('Modifier ou retirer une couleur')} aria-pressed={managing}
           disabled={disabled || busy} onClick={() => { setManaging(current => !current); setManaged(undefined); }}><Pencil size={14} aria-hidden="true"/></button>}
-        <button ref={add} type="button" aria-label="Couleur personnalisée" title={full || !available ? 'Choisir une autre couleur' : 'Ajouter à mes couleurs'}
+        <button ref={add} type="button" aria-label={t('Couleur personnalisée')} title={full || !available ? t('Choisir une autre couleur') : t('Ajouter à mes couleurs')}
           disabled={disabled} onClick={() => setEditing({})}><Plus size={16} aria-hidden="true"/></button>
       </div>
       {colors.length > 0 && <div className="color-panel__grid" onKeyDown={navigateChoiceGrid}>
-        {colors.map(color => <Swatch key={color} value={color} label={`${managing ? 'Sélectionner la couleur' : 'Appliquer ma couleur'} ${color}`}
+        {colors.map(color => <Swatch key={color} value={color} label={managing ? t('Sélectionner la couleur {color}', { color }) : t('Appliquer ma couleur {color}', { color })}
           active={(managing ? kept : value) === color} disabled={disabled || managing && busy}
           choose={() => managing ? setManaged(color) : choose(color)} manage={() => { setManaging(true); setManaged(color); }}/>)}
       </div>}
       {managing && kept && <div className="color-panel__manage">
         <span>{kept}</span>
-        <button ref={modify} type="button" aria-label={`Modifier la couleur ${kept}`} disabled={disabled || busy} onClick={() => setEditing({ color: kept })}>
-          <Pencil size={14} aria-hidden="true"/>Modifier</button>
-        <button type="button" aria-label={`Retirer la couleur ${kept}`} disabled={disabled || busy} onClick={() => {
+        <button ref={modify} type="button" aria-label={t('Modifier la couleur {color}', { color: kept })} disabled={disabled || busy} onClick={() => setEditing({ color: kept })}>
+          <Pencil size={14} aria-hidden="true"/>{t('Modifier')}</button>
+        <button type="button" aria-label={t('Retirer la couleur {color}', { color: kept })} disabled={disabled || busy} onClick={() => {
           void save(colors.filter(color => color !== kept)).then(saved => {
             if (!saved) return;
             setManaged(undefined);
             if (colors.length === 1) setManaging(false);
             if (document.activeElement === document.body) add.current?.focus({ preventScroll: true });
           });
-        }}><Trash2 size={14} aria-hidden="true"/>Retirer</button>
+        }}><Trash2 size={14} aria-hidden="true"/>{t('Retirer')}</button>
       </div>}
       {message && <p role="status">{message}</p>}
     </div>

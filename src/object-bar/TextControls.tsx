@@ -12,16 +12,17 @@ import HighlightRow from './HighlightRow';
 import { BarAction, BarGroup, BarMenu, BarPanel, useObjectBar, useWhenReady } from './ObjectBar';
 import { TextEditingContext, type TextLink, type TextTarget } from './text-target';
 import '../board-rich-text-fonts.css';
+import { t } from '../i18n/text.ts';
 
 const decorations = [
-  { key: 'underline', label: 'Souligner', Icon: Underline },
-  { key: 'italic', label: 'Italique', Icon: Italic },
-  { key: 'strikethrough', label: 'Barrer', Icon: Strikethrough },
+  { key: 'underline', label: t('Souligner'), Icon: Underline },
+  { key: 'italic', label: t('Italique'), Icon: Italic },
+  { key: 'strikethrough', label: t('Barrer'), Icon: Strikethrough },
 ] as const;
 
 const listKinds = [
-  { kind: 'bullet', label: 'Liste à puces', Icon: List },
-  { kind: 'ordered', label: 'Liste numérotée', Icon: ListOrdered },
+  { kind: 'bullet', label: t('Liste à puces'), Icon: List },
+  { kind: 'ordered', label: t('Liste numérotée'), Icon: ListOrdered },
 ] as const;
 
 /** Couleurs de texte lisibles sur le fond de l’objet. */
@@ -32,9 +33,9 @@ function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; valu
   if (!choices.length) return null;
   // Une encre automatique n’est aucune de ces couleurs : elle suit le papier.
   const current = typeof value !== 'string' || value === 'mixed' || isAutomaticInk(value) ? undefined : canonicalFillColor(value);
-  return <div className="text-format__inks" role="group" aria-label="Couleur du texte">
+  return <div className="text-format__inks" role="group" aria-label={t('Couleur du texte')}>
     {choices.map(({ label, value: color }) => <button key={label} type="button" className="color-swatch" style={{ '--swatch': color } as CSSProperties}
-      aria-label={`Appliquer la couleur ${label}`} title={label} aria-pressed={current === color} aria-disabled={disabled || undefined}
+      aria-label={t('Appliquer la couleur {label}', { label })} title={label} aria-pressed={current === color} aria-disabled={disabled || undefined}
       {...press(() => choose(color), disabled)}/>)}
   </div>;
 }
@@ -52,8 +53,8 @@ function MoreInks({ value, disabled, choose }: { value: string | boolean; disabl
   };
   return <div className="text-format__more">
     <button ref={trigger} type="button" className="text-format__font" aria-expanded={open} aria-disabled={disabled || undefined}
-      onClick={() => { if (!disabled) setOpen(!open); }}>Plus de couleurs</button>
-    {open && <div ref={surface} role="group" aria-label="Toutes les couleurs du texte" data-panel-step onKeyDown={event => {
+      onClick={() => { if (!disabled) setOpen(!open); }}>{t('Plus de couleurs')}</button>
+    {open && <div ref={surface} role="group" aria-label={t('Toutes les couleurs du texte')} data-panel-step onKeyDown={event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
@@ -61,7 +62,7 @@ function MoreInks({ value, disabled, choose }: { value: string | boolean; disabl
       trigger.current?.focus({ preventScroll: true });
     }}>
       <ColorPanel value={value === 'mixed' ? null : typeof value === 'string' ? value : ''} disabled={disabled}
-        automatic={{ label: 'Automatique', active: typeof value === 'string' && isAutomaticInk(value), choose: () => pick(null) }} choose={pick}/>
+        automatic={{ label: t('Automatique'), active: typeof value === 'string' && isAutomaticInk(value), choose: () => pick(null) }} choose={pick}/>
     </div>}
   </div>;
 }
@@ -81,16 +82,16 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
   const marks = decorations.filter(({ key }) => target.supports(key));
   const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans'
     || target.supports('highlight') && Boolean(target.value('highlight'));
-  return <BarPanel id="text-format" label="Format du texte" icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
+  return <BarPanel id="text-format" label={t('Format du texte')} icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
     className={changed ? 'object-bar__button--set' : ''} panelClass="text-format" keepsObject>
-    {target.supports('family') && <div className="text-format__fonts" role="group" aria-label="Police">
+    {target.supports('family') && <div className="text-format__fonts" role="group" aria-label={t('Police')}>
       {textFamilies.map(({ value, label }) => {
         const active = family === value || !family && value === 'sans';
         return <button key={value} type="button" className={`text-format__font text-format__font--${value}`} aria-pressed={active}
           aria-disabled={disabled || undefined} {...press(() => apply({ family: value as BoardRichTextFamily }), disabled)}>{label}</button>;
       })}
     </div>}
-    {marks.length > 0 && <div className="text-format__marks" role="group" aria-label="Style">
+    {marks.length > 0 && <div className="text-format__marks" role="group" aria-label={t('Style')}>
       {marks.map(({ key, label, Icon }) => {
         const state = target.value(key);
         return <button key={key} type="button" className="object-bar__button" aria-label={label} title={label}
@@ -98,7 +99,7 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
           {...pressToggle(() => toggle(key))}><Icon size={17} aria-hidden="true"/></button>;
       })}
     </div>}
-    {target.lists && <div className="text-format__marks" role="group" aria-label="Listes">
+    {target.lists && <div className="text-format__marks" role="group" aria-label={t('Listes')}>
       {listKinds.map(({ kind, label, Icon }) => <button key={kind} type="button" className="object-bar__button" aria-label={label} title={label}
         aria-pressed={target.lists?.state(kind)} aria-disabled={disabled || undefined}
         {...pressToggle(() => toggleList(kind))}><Icon size={17} aria-hidden="true"/></button>)}
@@ -126,7 +127,7 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
   async function save(remove: boolean) {
     if (saving) return;
     const href = remove ? null : completeAddress(address);
-    if (href === undefined) { setError('Saisissez une adresse HTTP ou HTTPS complète.'); return; }
+    if (href === undefined) { setError(t('Saisissez une adresse HTTP ou HTTPS complète.')); return; }
     // Les boutons se désactivent pendant l’écriture : le champ, en lecture seule, garde le clavier.
     field.current?.focus({ preventScroll: true });
     setSaving(true);
@@ -140,13 +141,13 @@ function LinkForm({ link, close }: { link: TextLink; close: () => void }) {
     leave();
   }
 
-  return <form className="text-link" aria-label="Modifier le lien du texte" onSubmit={event => { event.preventDefault(); void save(false); }}>
-    <label>Adresse du lien<input ref={field} data-autofocus type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://"
+  return <form className="text-link" aria-label={t('Modifier le lien du texte')} onSubmit={event => { event.preventDefault(); void save(false); }}>
+    <label>{t('Adresse du lien')}<input ref={field} data-autofocus type="text" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://"
       maxLength={maxObjectLinkLength} readOnly={saving} value={address} onChange={event => { setAddress(event.currentTarget.value); setError(''); }}/></label>
     {error && <p role="alert">{error}</p>}
     <div className="text-link__actions">
-      {source.removable && <button type="button" className="button button-secondary" disabled={saving} onClick={() => void save(true)}>Retirer le lien</button>}
-      <button type="submit" className="button button-primary" disabled={saving || !address.trim()}>Appliquer</button>
+      {source.removable && <button type="button" className="button button-secondary" disabled={saving} onClick={() => void save(true)}>{t('Retirer le lien')}</button>}
+      <button type="submit" className="button button-primary" disabled={saving || !address.trim()}>{t('Appliquer')}</button>
     </div>
   </form>;
 }
@@ -158,10 +159,10 @@ export function AlignControl({ value, busy, disabled, change }: {
   change: (value: 'left' | 'center' | 'right') => void;
 }) {
   const options = [
-    ['left', 'Aligner le texte à gauche', AlignLeft], ['center', 'Centrer le texte', AlignCenter], ['right', 'Aligner le texte à droite', AlignRight],
+    ['left', t('Aligner le texte à gauche'), AlignLeft], ['center', t('Centrer le texte'), AlignCenter], ['right', t('Aligner le texte à droite'), AlignRight],
   ] as const;
   const Current = value === 'left' ? AlignLeft : value === 'right' ? AlignRight : AlignCenter;
-  return <BarMenu id="text-align" label="Alignement du texte" inline icon={<Current size={17} aria-hidden="true"/>} busy={busy} disabled={disabled}
+  return <BarMenu id="text-align" label={t('Alignement du texte')} inline icon={<Current size={17} aria-hidden="true"/>} busy={busy} disabled={disabled}
     choices={options.map(([align, label, Icon]) => ({ label, icon: <Icon size={17} aria-hidden="true"/>, checked: value === align,
       run: () => { if (value !== align) change(align); } }))}/>;
 }
@@ -187,17 +188,17 @@ export function TextControls({ objectId, whole, size, ink, align, description }:
     <BarGroup>
       {target && (['family', 'underline', 'italic', 'strikethrough'] as const).some(target.supports)
         && <FormatPanel target={target} whole={target === whole} inks={ink === undefined} description={description}/>}
-      {target && bold !== undefined && <BarAction label="Gras" shortcut="Control+B Meta+B" icon={<Bold size={17} strokeWidth={2.6} aria-hidden="true"/>}
+      {target && bold !== undefined && <BarAction label={t('Gras')} shortcut="Control+B Meta+B" icon={<Bold size={17} strokeWidth={2.6} aria-hidden="true"/>}
         pressed={bold === 'mixed' ? 'mixed' : bold === true} toggles={target === whole} busy={target.busy} disabled={target.disabled} description={description}
         run={() => target.apply({ bold: bold !== true })}/>}
-      {target?.link && <BarPanel id="text-link" label="Lien du texte" hint={target.link.address ? 'Modifier le lien' : 'Créer un lien'}
+      {target?.link && <BarPanel id="text-link" label={t('Lien du texte')} hint={target.link.address ? t('Modifier le lien') : t('Créer un lien')}
         icon={<Link2 size={17} aria-hidden="true"/>} className={target.link.address ? 'object-bar__button--set' : ''} disabled={target.link.disabled}
-        description={target.link.disabled && !target.disabled ? 'Sélectionnez le texte à lier.' : undefined}>
+        description={target.link.disabled && !target.disabled ? t('Sélectionnez le texte à lier.') : undefined}>
         {close => <LinkForm link={target.link!} close={close}/>}
       </BarPanel>}
-      {target && ink !== undefined && target.supports('color') && <ColorControl id="text-ink" label="Couleur du texte" kind="ink"
+      {target && ink !== undefined && target.supports('color') && <ColorControl id="text-ink" label={t('Couleur du texte')} kind="ink"
         busy={target.busy} disabled={target.disabled} value={color === 'mixed' ? null : typeof color === 'string' && !automatic ? color : ink}
-        automatic={{ label: 'Automatique', active: automatic, choose: () => adapt() }}
+        automatic={{ label: t('Automatique'), active: automatic, choose: () => adapt() }}
         choose={value => target.apply({ color: value })}/>}
       {align}
     </BarGroup>

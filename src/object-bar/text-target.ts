@@ -4,6 +4,7 @@ import { canvasInk } from '../canvas-object-style';
 import { boardRichTextLinks } from '../board-rich-text-links';
 import { caretValue, selectedListState, selectedValue, type BaseMarks, type FormatControl, type ListKind, type TextInkAppearance, type TextSelection } from '../board-rich-text-marks';
 import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from '../board-rich-text-selection';
+import { t } from '../i18n/text.ts';
 
 /** Lien du passage visé, observé à l’ouverture du formulaire. */
 export type TextLink = {
@@ -36,8 +37,8 @@ export type TextEditing = {
 
 export const TextEditingContext = createContext<TextEditing | undefined>(undefined);
 
-const styleRefusal = (reason: string) => reason === 'invalid-selection' ? 'Sélectionnez des caractères entiers.'
-  : 'Cette mise en forme dépasse les limites du texte.';
+const styleRefusal = (reason: string) => reason === 'invalid-selection' ? t('Sélectionnez des caractères entiers.')
+  : t('Cette mise en forme dépasse les limites du texte.');
 
 export type RichPassage = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 
@@ -80,13 +81,13 @@ export function richTextTarget({ text, format, selection, base = {}, typing, dis
       removable: Boolean(span && links.some(link => link.start < span.end && link.end > span.start)),
       disabled: disabled || !span,
       async save(href) {
-        if (!span) return 'Sélectionnez le texte à lier.';
+        if (!span) return t('Sélectionnez le texte à lier.');
         const result = applyBoardRichTextSelectionLink(text, format, span, href);
-        if (!result.ok) return result.reason === 'invalid-selection' ? 'Sélectionnez des caractères entiers.' : 'Ce lien dépasse les limites du texte.';
+        if (!result.ok) return result.reason === 'invalid-selection' ? t('Sélectionnez des caractères entiers.') : t('Ce lien dépasse les limites du texte.');
         const answer = changeLink({ text, format, selection }, result.format);
-        if (typeof answer === 'boolean') return answer ? undefined : 'Le texte a changé. Sélectionnez de nouveau le passage.';
+        if (typeof answer === 'boolean') return answer ? undefined : t('Le texte a changé. Sélectionnez de nouveau le passage.');
         return await answer.catch(() => false) ? undefined
-          : 'L’enregistrement du lien n’a pas été confirmé. Relisez le texte avant de réessayer.';
+          : t('L’enregistrement du lien n’a pas été confirmé. Relisez le texte avant de réessayer.');
       },
     },
   };

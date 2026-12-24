@@ -8,6 +8,7 @@ import { isBackToBoard } from '../keyboard/back-to-board';
 import { outdatedPress, usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
+import { t } from '../i18n/text.ts';
 
 /** Liste des types : toutes les natures d’objet l’ont, elle reste donc ouverte quand l’objet en change. */
 export const typePanel = 'type';
@@ -39,7 +40,7 @@ const BarContext = createContext<Bar | null>(null);
 
 export function useObjectBar() {
   const bar = useContext(BarContext);
-  if (!bar) throw new Error('Cette commande appartient à la barre d’objet.');
+  if (!bar) throw new Error(t('Cette commande appartient à la barre d’objet.'));
   return bar;
 }
 

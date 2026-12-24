@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { t } from '../i18n/text.ts';
 
 type Hsv = { h: number; s: number; v: number };
 
@@ -86,8 +87,8 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
       cancel();
     }}>
     <strong>{title}</strong>
-    <div className="color-editor__shade" role="slider" tabIndex={0} aria-label="Saturation et luminosité" aria-valuemin={0} aria-valuemax={100}
-      aria-valuenow={Math.round(color.s * 100)} aria-valuetext={`Saturation ${percent(color.s)}, luminosité ${percent(color.v)}`}
+    <div className="color-editor__shade" role="slider" tabIndex={0} aria-label={t('Saturation et luminosité')} aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={Math.round(color.s * 100)} aria-valuetext={t('Saturation {saturation}, luminosité {brightness}', { saturation: percent(color.s), brightness: percent(color.v) })}
       onKeyDown={nudge} onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -95,11 +96,11 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
       }} onPointerMove={event => {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) pickAt(event);
       }}><i style={{ left: `${color.s * 100}%`, top: `${(1 - color.v) * 100}%` }}/></div>
-    <input className="color-editor__hue" type="range" min={0} max={359} step={1} value={Math.round(color.h) % 360} aria-label="Teinte"
+    <input className="color-editor__hue" type="range" min={0} max={359} step={1} value={Math.round(color.h) % 360} aria-label={t('Teinte')}
       onChange={event => pick({ ...color, h: event.currentTarget.valueAsNumber })}/>
     <div className="color-editor__code">
       <span aria-hidden="true"/>
-      <label htmlFor={id}>Hexadécimal</label>
+      <label htmlFor={id}>{t('Hexadécimal')}</label>
       <input ref={field} id={id} value={draft} maxLength={16} placeholder="#112233" spellCheck={false} autoComplete="off"
         aria-invalid={Boolean(draft && !value)} onChange={event => {
           setDraft(event.currentTarget.value);
@@ -112,7 +113,7 @@ export default function ColorEditor({ initial, title, action, busy = false, refu
     </div>
     {(refusal || notice) && <p role="status">{refusal || notice}</p>}
     <div className="color-editor__actions">
-      <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
+      <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
       <button type="submit" className="button button-primary" disabled={!value || busy || Boolean(refusal)}>{action}</button>
     </div>
   </form>;

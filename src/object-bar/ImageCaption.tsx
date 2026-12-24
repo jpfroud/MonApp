@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BoardObject } from '../model';
 import { imageCaptionLimit } from '../image-caption';
 import './image-caption.css';
+import { t } from '../i18n/text.ts';
 
 export type ImageCaptionText = { caption: string; description: string };
 
@@ -28,10 +29,10 @@ export default function ImageCaption({ image, save, close }: {
     if (!abandoned.current) write(opened, next);
   }, [opened]);
   return <form className="image-caption-form" onSubmit={event => { event.preventDefault(); close(); }}>
-    <label>Légende<input data-autofocus type="text" autoComplete="off" maxLength={imageCaptionLimit} placeholder="Ajouter une légende"
+    <label>{t('Légende')}<input data-autofocus type="text" autoComplete="off" maxLength={imageCaptionLimit} placeholder={t('Ajouter une légende')}
       value={draft.caption} onChange={event => { const caption = event.currentTarget.value; setDraft(current => ({ ...current, caption })); }}/></label>
-    <label>Description<input type="text" autoComplete="off" maxLength={240} placeholder="Facultatif, lue par les lecteurs d’écran"
+    <label>{t('Description')}<input type="text" autoComplete="off" maxLength={240} placeholder={t('Facultatif, lue par les lecteurs d’écran')}
       value={draft.description} onChange={event => { const description = event.currentTarget.value; setDraft(current => ({ ...current, description })); }}/></label>
-    <button type="submit" className="sr-only">Enregistrer la légende</button>
+    <button type="submit" className="sr-only">{t('Enregistrer la légende')}</button>
   </form>;
 }

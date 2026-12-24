@@ -2,6 +2,7 @@ import type { LineRoute, Point } from '../model';
 import { bendChoices } from '../line-bend';
 import { dashLabels, endLabels, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './line-choices';
 import { BarMenu } from './ObjectBar';
+import { t, tc } from '../i18n/text.ts';
 
 export const strokeWidths = [1, 2, 4, 8, 16];
 const dashes: Record<DashChoice, string | undefined> = { solid: undefined, dashed: '6 4', spaced: '6 9', dotted: '0.1 5' };
@@ -30,7 +31,7 @@ export function WidthControl({ id = 'stroke-width', label, value, none = false, 
   const nearest = value === null ? undefined : value === 0 && none ? 0
     : widths.reduce((best, width) => Math.abs(width - value) < Math.abs(best - value) ? width : best, widths[0]);
   return <BarMenu id={id} label={label} icon={<WidthIcon/>} busy={busy} disabled={disabled} className="object-bar__button--stroke"
-    choices={[...(none ? [0] : []), ...widths].map(width => ({ label: width ? `${width} px` : 'Aucun contour', checked: width === nearest,
+    choices={[...(none ? [0] : []), ...widths].map(width => ({ label: width ? t('{width} px', { width }) : t('Aucun contour'), checked: width === nearest,
       icon: width ? <StrokeIcon width={Math.min(width, 12)} size={64}/> : undefined, run: () => { if (width !== value) change(width); } }))}/>;
 }
 
@@ -43,21 +44,21 @@ export function PatternControl<Choice extends DashChoice>({ id = 'line-pattern',
 }
 
 const routes: Record<LineRoute, { label: string; path: string }> = {
-  straight: { label: 'Direct', path: 'M3 15 15 3' },
-  elbow: { label: 'À angle droit', path: 'M3 15V9h12V3' },
-  curve: { label: 'Courbe', path: 'M3 15c0-9 12-3 12-12' },
+  straight: { label: tc('trajet', 'Direct'), path: 'M3 15 15 3' },
+  elbow: { label: t('À angle droit'), path: 'M3 15V9h12V3' },
+  curve: { label: t('Courbe'), path: 'M3 15c0-9 12-3 12-12' },
 };
 
 const RouteIcon = ({ route }: { route: LineRoute }) => <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor"
   strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={routes[route].path}/></svg>;
 
 export function RouteControl({ value, busy, disabled, change }: { value: LineRoute; busy?: boolean; disabled?: boolean; change: (route: LineRoute) => void }) {
-  return <BarMenu id="line-route" label="Trajet" inline icon={<RouteIcon route={value}/>} busy={busy} disabled={disabled}
+  return <BarMenu id="line-route" label={t('Trajet')} inline icon={<RouteIcon route={value}/>} busy={busy} disabled={disabled}
     choices={(['straight', 'elbow', 'curve'] as const).map(route => ({ label: routes[route].label, checked: route === value, icon: <RouteIcon route={route}/>,
       run: () => { if (route !== value) change(route); } }))}/>;
 }
 
-const labelPlaces = [{ label: 'Près du départ', position: 0.2 }, { label: 'Au milieu', position: null }, { label: 'Près de l’arrivée', position: 0.8 }] as const;
+const labelPlaces = [{ label: t('Près du départ'), position: 0.2 }, { label: t('Au milieu'), position: null }, { label: t('Près de l’arrivée'), position: 0.8 }] as const;
 
 const LabelPlaceIcon = ({ position }: { position: number | null }) => <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor" aria-hidden="true">
   <path d="M1 9h16" strokeWidth={1.6} strokeLinecap="round"/><rect x={1 + (position ?? 0.5) * 9} y={5.5} width={7} height={7} rx={1.5} fill="currentColor" stroke="none"/>
@@ -66,7 +67,7 @@ const LabelPlaceIcon = ({ position }: { position: number | null }) => <svg width
 /** Même réglage que le libellé glissé le long du trait, sans glisser. */
 export function LabelPlaceControl({ value, busy, change }: { value: number | undefined; busy?: boolean; change: (position: number | null) => void }) {
   const current = value ?? null;
-  return <BarMenu id="label-place" label="Place du libellé" inline icon={<LabelPlaceIcon position={current}/>} busy={busy}
+  return <BarMenu id="label-place" label={t('Place du libellé')} inline icon={<LabelPlaceIcon position={current}/>} busy={busy}
     choices={labelPlaces.map(({ label, position }) => ({ label, checked: position === current, icon: <LabelPlaceIcon position={position}/>,
       run: () => { if (position !== current) change(position); } }))}/>;
 }
@@ -87,7 +88,7 @@ function EndIcon({ end, choice }: { end: 'start' | 'finish'; choice: LineEndChoi
 export function EndControl({ end, value, choices = plainEnds, busy, disabled, change }: {
   end: 'start' | 'finish'; value: LineEndChoice; choices?: readonly LineEndChoice[]; busy?: boolean; disabled?: boolean; change: (choice: LineEndChoice) => void;
 }) {
-  return <BarMenu id={`line-${end}`} label={end === 'start' ? 'Départ du trait' : 'Arrivée du trait'} inline={choices.length < 4} icon={<EndIcon end={end} choice={value}/>}
+  return <BarMenu id={`line-${end}`} label={end === 'start' ? t('Départ du trait') : t('Arrivée du trait')} inline={choices.length < 4} icon={<EndIcon end={end} choice={value}/>}
     busy={busy} disabled={disabled} choices={choices.map(choice => ({ label: endLabels[choice], checked: choice === value, icon: <EndIcon end={end} choice={choice}/>,
       run: () => { if (choice !== value) change(choice); } }))}/>;
 }
@@ -98,7 +99,7 @@ const BendIcon = ({ side }: { side: number }) => <svg width={18} height={18} vie
 /** Courbure d’une liaison courbe, sans glisser sa poignée ; aucune case n’est cochée après un glissement. */
 export function BendControl({ value, busy, change }: { value: Point | null; busy?: boolean; change: (bend: Point | null) => void }) {
   const chosen = (bend: Point | null) => bend === value || bend?.x === value?.x && bend?.y === value?.y;
-  return <BarMenu id="line-bend" label="Courbure" inline icon={<BendIcon side={Math.sign(value?.y ?? 0)}/>} busy={busy}
+  return <BarMenu id="line-bend" label={t('Courbure')} inline icon={<BendIcon side={Math.sign(value?.y ?? 0)}/>} busy={busy}
     choices={bendChoices.map(({ label, bend }) => ({ label, checked: chosen(bend), icon: <BendIcon side={Math.sign(bend?.y ?? 0)}/>,
       run: () => { if (!chosen(bend)) change(bend); } }))}/>;
 }

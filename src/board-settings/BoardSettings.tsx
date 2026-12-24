@@ -10,14 +10,16 @@ import { playTimerSound, timerSounds, type TimerSound } from '../facilitation/ti
 import type { BoardObject } from '../model';
 import { Dialog } from '../ui';
 import './board-settings.css';
+import { locale, plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
-export const generalSection = 'Général';
+export const generalSection = t('Général');
 const mainBackgrounds: readonly BoardBackground[] = ['mist', 'white', 'sand', 'night'];
 const otherBackgrounds = (Object.keys(boardBackgrounds) as BoardBackground[]).filter(choice => !mainBackgrounds.includes(choice));
 const themes: Record<VisitorTheme, { label: string; icon: ReactNode }> = {
-  animals: { label: 'Animaux', icon: <Cat size={20} aria-hidden="true"/> },
-  music: { label: 'Musique', icon: <Music size={20} aria-hidden="true"/> },
-  travel: { label: 'Voyage', icon: <Car size={20} aria-hidden="true"/> },
+  animals: { label: t('Animaux'), icon: <Cat size={20} aria-hidden="true"/> },
+  music: { label: t('Musique'), icon: <Music size={20} aria-hidden="true"/> },
+  travel: { label: t('Voyage'), icon: <Car size={20} aria-hidden="true"/> },
 };
 
 /** Ce que cette personne peut changer ; un réglage absent ne lui est pas ouvert. */
@@ -100,7 +102,7 @@ export default function BoardSettings({ general, groups, section, showSection, r
     } catch (failure) {
       // La personne vient de lire ce qui a changé : son prochain essai part de là.
       seen.current = {};
-      setError(`${done ? 'Une partie des réglages est enregistrée. ' : ''}${failure instanceof Error ? failure.message : 'Les réglages n’ont pas pu être enregistrés.'}`);
+      setError(`${done ? t('Une partie des réglages est enregistrée. ') : ''}${failure instanceof Error ? failure.message : t('Les réglages n’ont pas pu être enregistrés.')}`);
       setBusy(false);
     }
   }
@@ -116,47 +118,47 @@ export default function BoardSettings({ general, groups, section, showSection, r
       run();
     }}><span>{label}</span>{checked === undefined ? <i className="board-settings__go" aria-hidden="true"/> : <i className="board-settings__switch" aria-hidden="true"/>}</button>;
 
-  return <Dialog title="Réglages du tableau" icon="settings" wide guarded={changes.length > 0} restoreFocus={restoreFocus} onClose={() => close()}>
+  return <Dialog title={t('Réglages du tableau')} icon="settings" wide guarded={changes.length > 0} restoreFocus={restoreFocus} onClose={() => close()}>
     <div className="board-settings">
-      <nav aria-label="Rubriques des réglages">{sections.map(label => <button key={label} type="button" aria-current={label === shown ? 'page' : undefined}
+      <nav aria-label={t('Rubriques des réglages')}>{sections.map(label => <button key={label} type="button" aria-current={label === shown ? 'page' : undefined}
         onClick={() => { showSection(label); panel.current?.scrollTo({ top: 0 }); }}>{label}</button>)}</nav>
       <div className="board-settings__panel" role="region" aria-label={shown} ref={panel}>
         {group ? <div className="board-settings__commands">{group.items.map(items => items.filter(item => item !== false && item != null))
           .filter(items => items.length).map((items, index) => <div key={index}>{items.map(item => 'items' in item ? null : command(item))}</div>)}</div>
           : <form id="board-settings-form" onSubmit={event => void submit(event)}>
-            {name && <label className="board-settings__field"><span>Nom du tableau</span>
+            {name && <label className="board-settings__field"><span>{t('Nom du tableau')}</span>
               <input value={nameValue} maxLength={120} required disabled={busy} onChange={event => edit({ name: event.target.value })}/></label>}
-            {background && <fieldset disabled={busy}><legend>Couleur du canevas</legend>
+            {background && <fieldset disabled={busy}><legend>{t('Couleur du canevas')}</legend>
               <div className="board-settings__colors">{mainBackgrounds.map(colorChoice)}
                 {(moreColors || color && otherBackgrounds.includes(color)) && otherBackgrounds.map(colorChoice)}</div>
-              {!moreColors && !(color && otherBackgrounds.includes(color)) && <button type="button" className="text-button" onClick={() => setMoreColors(true)}>Plus de couleurs</button>}
+              {!moreColors && !(color && otherBackgrounds.includes(color)) && <button type="button" className="text-button" onClick={() => setMoreColors(true)}>{t('Plus de couleurs')}</button>}
             </fieldset>}
-            {bounds && <fieldset disabled={busy}><legend>Taille du canevas</legend>
+            {bounds && <fieldset disabled={busy}><legend>{t('Taille du canevas')}</legend>
               <div className="board-settings__choices">
-                <label><input type="radio" name="board-size" checked={!bounded} onChange={() => edit({ bounded: false })}/>Infinie</label>
-                <label><input type="radio" name="board-size" checked={bounded} onChange={() => edit({ bounded: true })}/>Personnalisée</label>
+                <label><input type="radio" name="board-size" checked={!bounded} onChange={() => edit({ bounded: false })}/>{t('Infinie')}</label>
+                <label><input type="radio" name="board-size" checked={bounded} onChange={() => edit({ bounded: true })}/>{t('Personnalisée')}</label>
               </div>
               {bounded && <div className="board-settings__size">
-                <label>Largeur<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={width} onChange={event => edit({ bounded: true, width: event.target.value })}/></label>
-                <label>Hauteur<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={height} onChange={event => edit({ bounded: true, height: event.target.value })}/></label>
+                <label>{t('Largeur')}<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={width} onChange={event => edit({ bounded: true, width: event.target.value })}/></label>
+                <label>{t('Hauteur')}<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={height} onChange={event => edit({ bounded: true, height: event.target.value })}/></label>
               </div>}
-              {bounded && !sized && <p className="field-hint" role="status">De 320 à 60 000 par côté.</p>}
-              {outside > 0 && <p className="field-hint" role="status">{outside === 1 ? 'Un objet restera' : `${outside.toLocaleString('fr-FR')} objets resteront`} en dehors.</p>}
+              {bounded && !sized && <p className="field-hint" role="status">{t('De 320 à 60 000 par côté.')}</p>}
+              {outside > 0 && <p className="field-hint" role="status">{plural(outside, 'Un objet restera en dehors.', '{count} objets resteront en dehors.', { count: outside.toLocaleString(locale) })}</p>}
             </fieldset>}
-            {sound && soundValue && <div className="board-settings__field"><label htmlFor="board-settings-sound">Son du minuteur</label>
+            {sound && soundValue && <div className="board-settings__field"><label htmlFor="board-settings-sound">{t('Son du minuteur')}</label>
               <div className="board-settings__sound"><select id="board-settings-sound" value={soundValue} disabled={busy} onChange={event => edit({ sound: event.target.value as TimerSound })}>
-                {Object.entries(timerSounds).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}<option value="none">Aucun</option></select>
-              <button type="button" className="button button-secondary" disabled={soundValue === 'none'} onClick={() => void playTimerSound(soundValue)}><Volume2 size={16} aria-hidden="true"/>Écouter</button></div></div>}
-            {shared && <fieldset disabled={busy}><legend>Avatars des visiteurs</legend>
+                {Object.entries(timerSounds).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}<option value="none">{t('Aucun')}</option></select>
+              <button type="button" className="button button-secondary" disabled={soundValue === 'none'} onClick={() => void playTimerSound(soundValue)}><Volume2 size={16} aria-hidden="true"/>{t('Écouter')}</button></div></div>}
+            {shared && <fieldset disabled={busy}><legend>{t('Avatars des visiteurs')}</legend>
               <div className="board-settings__themes">{(Object.keys(themes) as VisitorTheme[]).map(theme => <label key={theme}>
                 <input type="radio" name="visitor-theme" checked={avatars === theme} onChange={() => edit({ avatars: theme })}/>{themes[theme].icon}<span>{themes[theme].label}</span></label>)}</div>
             </fieldset>}
             {shared && <label className="board-settings__check"><input type="checkbox" checked={linkContent} disabled={busy} onChange={event => edit({ linkContent: event.target.checked })}/>
-              <span>Transformer les liens collés en contenu<small>Une adresse collée devient une carte. Sinon, elle reste un texte.</small></span></label>}
+              <span>{rich('Transformer les liens collés en contenu<small>Une adresse collée devient une carte. Sinon, elle reste un texte.</small>', { small: text => <small>{text}</small> })}</span></label>}
           </form>}
       </div>
       {!group && <div className="board-settings__footer">{error && <p className="form-error" role="alert">{error}</p>}
-        <button type="submit" form="board-settings-form" className="button button-primary" disabled={!ready || busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>}
+        <button type="submit" form="board-settings-form" className="button button-primary" disabled={!ready || busy}>{busy ? t('Enregistrement…') : t('Enregistrer')}</button></div>}
     </div>
   </Dialog>;
 }
