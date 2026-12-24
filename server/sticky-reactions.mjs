@@ -3,9 +3,11 @@ import { identifier, invalid, RequestError } from './validation.mjs';
 
 const kinds = ['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate'];
 const maxReactionsPerNote = 8192;
-const maxVisibleNotes = 120;
+/** Post-it dont une page suit les réactions à la fois : une vue dézoomée à 30 %. */
+export const stickyReactionCountsLimit = 480;
 const maxNamesPerKind = 20;
-export const stickyReactionCountsMessageLimit = 20 * 1024;
+/** Assez pour une vue pleine dont chaque identifiant a sa longueur maximale. */
+export const stickyReactionCountsMessageLimit = 64 * 1024;
 
 export const stickyReactionsSchema = `
   CREATE TABLE IF NOT EXISTS board_sticky_reactions (
@@ -52,7 +54,7 @@ export function stickyReactionNamesInput(value) {
 
 export function stickyReactionCountsInput(input) {
   const { watchId, objectIds, observedRevision } = input;
-  if (Object.keys(input).length !== 4 || !Array.isArray(objectIds) || objectIds.length > maxVisibleNotes
+  if (Object.keys(input).length !== 4 || !Array.isArray(objectIds) || objectIds.length > stickyReactionCountsLimit
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0) throw invalid('Vue des réactions invalide.');
   const ids = new Set(objectIds.map(id => identifier(id)));
   if (ids.size !== objectIds.length) throw invalid('Un post-it ne peut apparaître qu’une fois dans cette vue.');
@@ -78,11 +80,12 @@ export function createStickyReactions(db, { namesAvailable = true } = {}) {
     VALUES (?, ?, ?, ?, ?)`);
   const remove = db.prepare(`DELETE FROM board_sticky_reactions
     WHERE board_id = ? AND object_id = ? AND created_revision = ? AND user_id = ? AND kind = ?`);
-  const countsForView = db.prepare(`SELECT n.id, r.kind, COUNT(*) AS count
+  // Ordre imposé : sinon SQLite lit tout le tableau, puis cherche chaque post-it dans la liste demandée.
+  const countsForView = db.prepare(`SELECT n.id, r.kind, COUNT(*) AS count, MAX(r.user_id = :userId) AS mine
     FROM json_each(:ids) requested
-    JOIN board_objects n ON n.board_id = :boardId AND n.id = requested.value
+    CROSS JOIN board_objects n ON n.board_id = :boardId AND n.id = requested.value
       AND n.deleted = 0 AND n.created_revision <= :revision
-    JOIN board_sticky_reactions r ON r.board_id = n.board_id AND r.object_id = n.id AND r.created_revision = n.created_revision
+    CROSS JOIN board_sticky_reactions r ON r.board_id = n.board_id AND r.object_id = n.id AND r.created_revision = n.created_revision
     WHERE json_extract(n.payload, '$.type') = 'sticky'
       AND NOT EXISTS (SELECT 1 FROM board_synced_copies c
         WHERE c.board_id = n.board_id AND c.id = n.id AND c.revision = n.created_revision)
@@ -118,11 +121,11 @@ export function createStickyReactions(db, { namesAvailable = true } = {}) {
     return present;
   }
 
-  function readView(boardId, objectIds, observedRevision) {
+  function readView(boardId, objectIds, observedRevision, userId) {
     const groups = new Map();
-    for (const { id, kind, count } of countsForView.iterate({ ids: JSON.stringify([...objectIds]), boardId, revision: observedRevision })) {
+    for (const { id, kind, count, mine } of countsForView.iterate({ ids: JSON.stringify([...objectIds]), boardId, revision: observedRevision, userId })) {
       if (!groups.has(id)) groups.set(id, { objectId: id, reactions: [] });
-      groups.get(id).reactions.push({ kind, count });
+      groups.get(id).reactions.push({ kind, count, ...(mine && { mine: true }) });
     }
     return [...groups.values()];
   }

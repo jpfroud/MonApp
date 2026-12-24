@@ -3,6 +3,8 @@ import type { StickyReactionCountMessage, StickyReactionCounts } from './model';
 
 const emptyCounts: StickyReactionCounts = new Map();
 const requestInterval = 180;
+/** Une grande vue coûte plus au serveur : pendant une rafale de réactions, chaque page la relit moins souvent. */
+const wideView = 120, wideInterval = 1000;
 type View = { select: (objectIds: readonly string[]) => void; observe: (revision: number) => void; retire: (id: string, revision: number) => void };
 
 export function useStickyReactionCounts(connection: WebSocket | null, role: string, revision: number | undefined) {
@@ -29,12 +31,12 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
       lastSentAt = performance.now();
       connection.send(JSON.stringify({ type: 'sticky-reaction-counts-watch', watchId, objectIds, observedRevision }));
     };
-    const schedule = (minimumDelay = 0) => {
+    const schedule = (minimumDelay = 0, interval = requestInterval) => {
       if (timer !== undefined || !active) return;
       timer = setTimeout(() => {
         timer = undefined;
         if (active && observedRevision !== undefined && observedRevision >= replacedAt) send(target);
-      }, Math.max(minimumDelay, lastSentAt + requestInterval - performance.now()));
+      }, Math.max(minimumDelay, lastSentAt + interval - performance.now()));
     };
     function receive(event: MessageEvent) {
       if (!active || typeof event.data !== 'string' || !event.data.startsWith('{"type":"sticky-reaction-counts')) return;
@@ -42,7 +44,7 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
         const message = JSON.parse(event.data) as StickyReactionCountMessage;
         if (!requested || message.watchId !== requested.watchId) return;
         if (message.type === 'sticky-reaction-counts-changed') {
-          schedule();
+          schedule(0, target.length > wideView ? wideInterval : requestInterval);
         } else if (message.type === 'sticky-reaction-counts-retry') {
           schedule(requestInterval);
         } else if (message.type === 'sticky-reaction-counts' && Array.isArray(message.notes)) {
@@ -73,6 +75,9 @@ export function useStickyReactionCounts(connection: WebSocket | null, role: stri
           const retained = new Map([...current.counts].filter(([id]) => objectIds.includes(id)));
           return retained.size === current.counts.size ? current : { ...current, counts: retained };
         });
+        // Une vue qui change n’attend pas la fin de la rafale.
+        clearTimeout(timer);
+        timer = undefined;
         schedule();
       },
       retire(id, revision) {

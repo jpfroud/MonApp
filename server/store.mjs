@@ -7374,7 +7374,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireCurrentSession(userId, principal.sessionHash, Date.now());
           const board = requireBoardWithSso(boardId, userId, undefined, principal);
           if (!canReceiveStickyReactions(board) || observedRevision > board.revision) return null;
-          return stickyReactions.readView(boardId, objectIds, observedRevision);
+          return stickyReactions.readView(boardId, objectIds, observedRevision, userId);
         }, 'DEFERRED');
       },
       read(boardId, userId, principal, objectId, observedRevision, named) {

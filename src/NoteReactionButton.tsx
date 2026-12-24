@@ -5,13 +5,14 @@ import './sticky-note-reactions.css';
 import { t } from './i18n/text.ts';
 
 type Point = { x: number; y: number };
-/** Coin du post-it, en pixels du canevas. */
-export type NoteCorner = Point & { id: string };
+/** Place du bouton, en pixels du canevas : son milieu et son diamètre. */
+export type NoteCorner = Point & { id: string; size: number; note: Point };
 
-const size = 28;
-const same = (next: NoteCorner, shown: NoteCorner) => next.id === shown.id && next.x === shown.x && next.y === shown.y;
+/** Le post-it et la vue n’ont pas bougé ; une réaction de plus ne déplace que le bouton. */
+const stays = (next: NoteCorner, shown: NoteCorner) => next.id === shown.id && next.note.x === shown.note.x && next.note.y === shown.note.y;
+const same = (next: NoteCorner, shown: NoteCorner) => next.id === shown.id && next.x === shown.x && next.y === shown.y && next.size === shown.size && stays(next, shown);
 
-/** Réagir sans choisir le post-it : le bouton paraît à son coin sous la souris. Au doigt et au clavier, la barre d’objet porte la même commande. */
+/** Réagir sans choisir le post-it : le bouton paraît sous la souris, à droite de ses pastilles. Au doigt et au clavier, la barre d’objet porte la même commande. */
 export default function NoteReactionButton({ surface, read, corner, openId, open, close, handle }: {
   surface: RefObject<HTMLCanvasElement | null>;
   read: (screen: Point) => NoteCorner | undefined;
@@ -30,12 +31,13 @@ export default function NoteReactionButton({ surface, read, corner, openId, open
     if (!openId) opened.current = undefined;
     else if (!target) close();
     else if (!opened.current) opened.current = target;
-    else if (!same(target, opened.current)) close();
+    else if (!stays(target, opened.current)) close();
   }, [close, openId, target]);
   useEffect(() => { if (!openId) leave(); }, [leave, openId]);
   if (!target) return null;
-  return <button type="button" className="note-reaction-button" aria-label={t('Réagir au post-it')} title={t('Réagir au post-it')} tabIndex={-1} aria-expanded={expanded}
+  const { size } = target;
+  return <button type="button" className="note-reaction-button" aria-label={t('Ajouter une réaction')} title={t('Ajouter une réaction')} tabIndex={-1} aria-expanded={expanded}
     style={{ width: size, height: size, transform: `translate(${Math.round(target.x - size / 2)}px, ${Math.round(target.y - size / 2)}px)` }}
     onPointerLeave={event => { if (!openId && event.relatedTarget !== surface.current) leave(); }}
-    onClick={event => { if (expanded) close(); else open(target.id, event.currentTarget); }}><SmilePlus size={16} aria-hidden="true"/></button>;
+    onClick={event => { if (expanded) close(); else open(target.id, event.currentTarget); }}><SmilePlus size={Math.round(size * 0.6)} aria-hidden="true"/></button>;
 }

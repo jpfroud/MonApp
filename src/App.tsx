@@ -4773,7 +4773,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [allowVisitorNoteComments, setAllowVisitorNoteComments] = useState(initialSnapshot.visitorNoteComments === true);
   const [stickyReactionsAvailable, setStickyReactionsAvailable] = useState(false);
   const [stickyReactionNamesAvailable, setStickyReactionNamesAvailable] = useState(false);
-  const [stickyReactionCountsAvailable, setStickyReactionCountsAvailable] = useState(false);
+  /** Post-it dont le serveur suit les réactions à la fois ; zéro s’il ne sait pas les compter. */
+  const [stickyReactionLimit, setStickyReactionLimit] = useState(0);
+  const stickyReactionCountsAvailable = stickyReactionLimit > 0;
   const [stickyReactionToggleAvailable, setStickyReactionToggleAvailable] = useState(false);
   const [stickyReactionTarget, setStickyReactionTarget] = useState<{ id: string; observedRevision: number; origin?: HTMLButtonElement;
     /** Ouverte depuis le post-it survolé, sans le choisir. */
@@ -7543,7 +7545,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setAllowVisitorNoteComments(data.visitorNoteComments === true);
             setStickyReactionsAvailable(data.stickyReactions === true);
             setStickyReactionNamesAvailable(data.stickyReactionNames === true);
-            setStickyReactionCountsAvailable(data.stickyReactionCounts === true);
+            setStickyReactionLimit(data.stickyReactionCounts === true ? data.stickyReactionCountsLimit ?? 120 : 0);
             setStickyReactionToggleAvailable(data.stickyReactionToggle === true);
             setAllowLiveBoardEmbeds(Boolean(data.liveBoardEmbeds));
             setAllowBoardNoteGrants(Boolean(data.boardNoteGrants));
@@ -21522,7 +21524,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
-          stickyReactionCounts={stickyReactionCounts}
+          stickyReactionCounts={stickyReactionCounts} stickyReactionLimit={stickyReactionLimit}
           stickyReactionAction={stickyReactionAction} noteReaction={noteReaction}
           stickyReactionNames={stickyReactionNames}
           voting={voting.joined && voting.round ? { press: voting.press, refuse: voting.refuse, accepts: object => acceptsVote(voting.round!, object) } : undefined}
