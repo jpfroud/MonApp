@@ -1,7 +1,7 @@
 # ADR-0007 — PostgreSQL et plusieurs pods : un tableau ouvert appartient à un pod
 
-Statut : proposé. Le pilotage retient le bail comme base de travail ; le propriétaire tranche avant la tranche 8
-Date : 2026-12-24 ; auteur : agent de développement ; validateur :
+Statut : accepté. Le propriétaire a donné son accord le 24 décembre 2026, par écrit : « je donne bien sûr mon accord pour PostgreSQL dès maintenant ». Le bail est retenu. Les durées de perte et de reprise restent des hypothèses
+Date : 2026-12-24 ; auteur : agent de développement ; validateur : propriétaire du projet
 
 ## Contexte et contraintes
 

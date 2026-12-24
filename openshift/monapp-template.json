@@ -25,13 +25,13 @@
     },
     {
       "name": "MONAPP_VISITOR_LINKS",
-      "description": "Mettre 1 pour autoriser les liens de lecture sans compte sur les tableaux personnels. La valeur par défaut 0 les désactive.",
-      "value": "0"
+      "description": "La valeur par défaut 1 autorise les liens de lecture sans compte sur les tableaux personnels. Mettre 0, ainsi que MONAPP_VISITOR_CONTRIBUTION=0, pour les couper.",
+      "value": "1"
     },
     {
       "name": "MONAPP_VISITOR_CONTRIBUTION",
-      "description": "Sur un projet de recette, mettre 1 avec MONAPP_VISITOR_LINKS=1 pour autoriser la contribution par lien sur des post-it de tableaux personnels. La valeur par défaut 0 la désactive.",
-      "value": "0"
+      "description": "La valeur par défaut 1, avec MONAPP_VISITOR_LINKS=1, laisse le propriétaire d’un tableau donner un lien qui permet de modifier sans compte. Mettre 0 pour limiter les liens à la lecture.",
+      "value": "1"
     },
     {
       "name": "MONAPP_VISITOR_HISTORY_V13_STYLES",

@@ -176,7 +176,7 @@ Le client envoie l’image par la Route TLS, puis le Pod la lit par le Service i
 
 Renseigner `STORAGE_CLASS` avec une classe exploitable par ce projet. L’autodétection ci-dessous accepte une seule classe par défaut. Confirmer que le pilote fournit un montage de type système de fichiers POSIX sur stockage local ou bloc, compatible avec SQLite WAL, les verrous et le `fsGroup`. La classe par défaut seule ne démontre pas ces propriétés. Utiliser le modèle standard, avec `TRUSTED_PROXY_IPS` vide pour cette recette locale. [Paramètres du modèle](README.md#paramètres-du-projet) · [Stockage et sauvegarde](../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift)
 
-Avec une image et un modèle compatibles, activer explicitement les liens visiteurs avant de produire le manifeste. Pour une recette limitée à la lecture, utiliser `MONAPP_VISITOR_CONTRIBUTION=0`. Pour recetter le tag épinglé, laisser les deux options à `0` ou non définies. [Paramètres de partage](README.md#recette-du-partage-dun-tableau-sans-compte)
+Avec une image et un modèle compatibles, les liens visiteurs sont permis par défaut. Pour une recette limitée à la lecture, utiliser `MONAPP_VISITOR_CONTRIBUTION=0` ; pour les couper, mettre les deux à `0`. Pour recetter le tag épinglé, laisser les deux non définies. [Paramètres de partage](README.md#recette-du-partage-dun-tableau-sans-compte)
 
 ~~~bash
 export MONAPP_VISITOR_LINKS=1
@@ -207,9 +207,9 @@ else
 fi
 
 VISITOR_PARAMETERS=()
-if [[ "${MONAPP_VISITOR_LINKS:-0}" != 0 || "${MONAPP_VISITOR_CONTRIBUTION:-0}" != 0 ]]; then
-  VISITOR_PARAMETERS=(-p "MONAPP_VISITOR_LINKS=${MONAPP_VISITOR_LINKS:-0}"
-    -p "MONAPP_VISITOR_CONTRIBUTION=${MONAPP_VISITOR_CONTRIBUTION:-0}")
+if [[ -n "${MONAPP_VISITOR_LINKS:-}${MONAPP_VISITOR_CONTRIBUTION:-}" ]]; then
+  VISITOR_PARAMETERS=(-p "MONAPP_VISITOR_LINKS=${MONAPP_VISITOR_LINKS:-1}"
+    -p "MONAPP_VISITOR_CONTRIBUTION=${MONAPP_VISITOR_CONTRIBUTION:-1}")
 fi
 oc process --local -f openshift/monapp-template.json \
   -p IMAGE_REPOSITORY="$IMAGE_REPOSITORY" -p IMAGE_SHA256="$IMAGE_SHA256" \
