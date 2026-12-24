@@ -77,7 +77,7 @@ export default {
         b.text(32, 438 + index * 78, 456, hint, { size: 20, zone: card });
       });
       const quote = b.note(32, 662, ['« Une phrase qui lui ressemble »', '“A sentence that sounds like them”'], 'teal', { zone: card, w: 456, h: 239 });
-      const parts = [[['Ce qui compte pour cette personne', 'What matters to this person'], 'green', ['Obtenir une réponse sans se déplacer', 'Get an answer without travelling']], [['Ce qui la décourage', 'What puts them off'], 'pink', ['Un courrier difficile à comprendre', 'A letter that is hard to understand']], [['Ses habitudes', 'Habits'], 'blue', ['Demande de l’aide à un proche', 'Asks a relative for help']]];
+      const parts = [[['Ce qui compte pour cette personne', 'What matters to this person'], 'green', ['Obtenir une réponse sans se déplacer', 'Get an answer without traveling']], [['Ce qui la décourage', 'What puts them off'], 'pink', ['Un courrier difficile à comprendre', 'A letter that is hard to understand']], [['Ses habitudes', 'Habits'], 'blue', ['Demande de l’aide à un proche', 'Asks a relative for help']]];
       parts.forEach(([title, hue, hint], index) => {
         const x = 552 + (index % 2) * 616, y = Math.floor(index / 2) * 480;
         b.grid(x, y, 3, title, hue, [hint, '', '', '', '', '']);

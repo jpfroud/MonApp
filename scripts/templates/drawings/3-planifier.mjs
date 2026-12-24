@@ -86,7 +86,7 @@ export default {
       b.text(0, 344, 560, ['2. Notre temps disponible', '2. Our available time'], { size: 28, bold: true });
       b.table(0, 396, [280, 140, 140], [56, ...Array(6).fill(62)], [[['Prénom', 'First name'], ['Jours', 'Days'], ['Absences', 'Leave']], ...blank(6, 3)], { hue: 'gray', size: 20, center: [1, 2] });
       const waiting = b.grid(620, 0, 3, ['3. Les tâches possibles', '3. Possible tasks'], 'blue', [['La plus utile d’abord', 'Most useful first'], ['Assez petite pour finir en deux jours', 'Small enough to finish in two days'], '', '', '', '', '', '', '', '', '', '']);
-      const chosen = b.grid(1368, 0, 3, ['4. Ce que nous finirons', '4. What we will finish'], 'green', [['Glissez ici ce qui tient dans le temps', 'Drag here what fits the time'], '', '', '', '', '', '', '', '', '', '', '']);
+      const chosen = b.grid(1368, 0, 3, ['4. Ce que nous finirons', '4. What we will finish'], 'green', [['Glissez ici ce qui tient dans le temps', 'Drag what fits in the time available'], '', '', '', '', '', '', '', '', '', '', '']);
       const arrow = b.shape(1228, 380, 124, 84, '', { shape: 'block-arrow', fill: hues.green.line });
       b.table(0, Math.max(waiting.bottom, chosen.bottom) + 32, [980, 980], [56, 110], [[['À éclaircir avant de commencer', 'To clarify before starting'], ['Une tâche est finie quand…', 'A task is done when…']], ['', ['Elle est relue, essayée et connue de l’équipe', 'It is reviewed, tried out and known to the team']]], { hue: 'gray', size: 20 });
       return arrow;
@@ -131,7 +131,7 @@ export default {
       b.note(590, 362, '', 'gray', small);
       b.text(24, 740, 732, ['Relisez cette carte à chaque comité.', 'Review this map at every steering meeting.'], { size: 18, zone });
       const examples = [[['Retard d’un fournisseur', 'Late supplier'], ['Forte', 'High'], ['Fixer un point toutes les deux semaines', 'Set a check-in every two weeks'], '', ['Ouvert', 'Open']], [['Absence d’une personne clé', 'A key person is away'], ['Moyenne', 'Medium'], ['Former un second', 'Train a backup'], '', ['Ouvert', 'Open']]];
-      b.table(820, 0, [360, 150, 390, 160, 120], [60, ...Array(8).fill(92.5)], [[['Risque', 'Risk'], ['Gravité', 'Severity'], ['Notre parade', 'Our response'], ['Suivi par', 'Follow-up'], ['État', 'Status']], ...examples, ...blank(6, 5)], { hue: 'gray', size: 20 });
+      b.table(820, 0, [360, 150, 390, 160, 120], [60, ...Array(8).fill(92.5)], [[['Risque', 'Risk'], ['Gravité', 'Severity'], ['Notre parade', 'Our response'], ['Suivi par', 'Owner'], ['État', 'Status']], ...examples, ...blank(6, 5)], { hue: 'gray', size: 20 });
     },
   },
   'processus-couloirs': {

@@ -1,7 +1,7 @@
 import { EllipsisVertical, LayoutTemplate, PencilLine, Star, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import BoardContextMenu from '../BoardContextMenu';
-import { navigateChoiceGrid } from '../board-shell/grid-navigation';
+import { navigateByPlace } from '../board-shell/grid-navigation';
 import PanelSearch, { matchesSearch } from '../board-shell/PanelSearch';
 import { Dialog } from '../ui';
 import TemplateFields, { readTemplateFields } from './TemplateFields';
@@ -148,6 +148,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   const shown = sections.map(entry => ({ ...entry,
     templates: entry.templates.filter(template => (!chosen || inCategory(template, chosen.id)) && matchesSearch(words(template), query)
       && !seen.has(template.id) && Boolean(seen.add(template.id))) })).filter(({ templates }) => templates.length);
+  const found = shown.reduce((total, entry) => total + entry.templates.length, 0);
   const favorites = new Set(list?.favorites);
 
   const cards = () => [...results.current?.querySelectorAll<HTMLButtonElement>('[data-template]') ?? []];
@@ -159,11 +160,14 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
       favorites: [...(kept ? [template.id] : []), ...previous.favorites.filter(id => id !== template.id)] }));
     change(favorite);
     // La vignette change de rayon : le clavier la suit.
-    refocus.current = () => results.current?.querySelector<HTMLButtonElement>(`[data-star="${CSS.escape(template.id)}"]`)?.focus({ preventScroll: true });
+    // Sortie du rayon « Favoris », elle laisse la place à sa voisine.
+    const index = cards().findIndex(card => card.dataset.template === template.id);
+    const follow = () => (results.current?.querySelector<HTMLButtonElement>(`[data-star="${CSS.escape(template.id)}"]`) ?? cards()[Math.max(0, index - 1)] ?? search.current)?.focus({ preventScroll: true });
+    refocus.current = follow;
     try { await markTemplate(accountId, template.id, favorite, new AbortController().signal); }
     catch (reason) {
       if (isGone(reason)) forget(template);
-      else { change(!favorite); setFailure(templateMessage(reason)); }
+      else { refocus.current = follow; change(!favorite); setFailure(templateMessage(reason)); }
     } finally { marking.current.delete(template.id); }
   }
   function forget(template: BoardTemplate) {
@@ -176,7 +180,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
   const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
   return <Dialog title={t('Modèles')} wide initialFocus={search} restoreFocus={restoreFocus} onClose={close}>
     <div className="templates">
-      <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={setQuery} onKeyDown={event => {
+      <PanelSearch ref={search} label={t('Rechercher un modèle')} placeholder={t('Nom, sujet ou catégorie')} value={query} change={value => { setQuery(value); if (value.trim()) setShelf('all'); }} onKeyDown={event => {
         if (event.key !== 'ArrowDown' || !cards().length) return;
         event.preventDefault();
         cards()[0].focus();
@@ -186,7 +190,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         {groups.map(group => <Fragment key={group.id}><h3 id={`template-${group.id}`}>{group.name}</h3>
           <ul aria-labelledby={`template-${group.id}`}>{group.categories.map(({ id, name }) => pick(id, name))}</ul></Fragment>)}
       </nav>
-      <div className="templates__results" ref={results} onKeyDown={event => navigateChoiceGrid(event, '[data-template]')}>
+      <div className="templates__results" ref={results} onKeyDown={event => navigateByPlace(event, '[data-template]')}>
         <p className="field-hint">{hint}</p>
         {error && <div className="templates__message" role="alert"><p>{error}</p>
           <button type="button" className="button button-secondary" onClick={() => { setAttempt(value => value + 1); search.current?.focus(); }}>{t('Réessayer')}</button></div>}
@@ -210,7 +214,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
         </section>)}
         {Boolean(list?.restricted) && <p className="field-hint" role="note">{plural(list!.restricted!, 'Un modèle demande de prouver votre identité auprès de l’organisation.',
           '{count} modèles demandent de prouver votre identité auprès de l’organisation.', { count: list!.restricted! })}</p>}
-        <p className="sr-only" role="status">{announcement}</p>
+        <p className="sr-only" role="status">{query.trim() && list ? plural(found, '1 résultat', '{count} résultats', { count: found }) : announcement}</p>
       </div>
     </div>
     {menu && <BoardContextMenu anchor={menu.anchor} align="end" downward label={t('Actions de « {name} »', { name: menu.template.name })} close={restore => { setMenu(undefined); if (restore) menu.anchor.focus({ preventScroll: true }); }} actions={[
@@ -222,7 +226,7 @@ export default function TemplatesWindow({ accountId, hint, restoreFocus, choose,
       setList(previous => previous && ({ ...previous, templates: previous.templates.map(entry => entry.id === next.id ? next : entry) }));
       setAnnouncement(t('Modèle « {name} » modifié.', { name: next.name }));
       setDialog(undefined);
-      refocus.current = () => cards().find(card => card.dataset.template === next.id)?.focus();
+      refocus.current = () => (cards().find(card => card.dataset.template === next.id) ?? cards()[0] ?? search.current)?.focus();
     }}/>}
     {dialog?.kind === 'remove' && <RemoveTemplate accountId={accountId} template={dialog.template} close={() => { setDialog(undefined); dialog.anchor.focus(); }}
       removed={() => { setAnnouncement(t('Modèle « {name} » retiré.', { name: dialog.template.name })); forget(dialog.template); }}/>}

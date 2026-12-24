@@ -59,7 +59,7 @@ export default {
   },
   'cinq-pourquoi': {
     name: ['Cinq pourquoi', 'Five whys'],
-    description: ['Partir d’un problème constaté et remonter, question après question, jusqu’à ce que l’on peut corriger.', 'Start from an observed problem and work back, question by question, to something you can fix.'],
+    description: ['Partir d’un problème constaté et remonter, question après question, jusqu’à une cause que l’on peut corriger.', 'Start from an observed problem and work back, question by question, to something you can fix.'],
     category: 'solving', also: ['reviewing'],
     keywords: ['5 pourquoi cause racine problème incident analyse qualité', '5 whys root cause problem incident analysis quality'],
     draw(b) {
@@ -69,7 +69,7 @@ export default {
       const problem = b.note(32, 84, ['Ce que l’on a constaté, où et quand', 'What was observed, where and when'], 'pink', { zone: start, w: 356, h: 214 });
       let last = problem;
       const widths = 252;
-      const whys = [['Pourquoi est-ce arrivé ?', 'Why did it happen?'], ['Et pourquoi cela ?', 'And why was that?'], ['Pourquoi encore ?', 'Why again?'], ['Qu’y a-t-il derrière ?', 'What lies behind it?'], ['Quelle est l’origine ?', 'Where does it start?']];
+      const whys = [['Pourquoi est-ce arrivé ?', 'Why did it happen?'], ['Et pourquoi cela ?', 'And why was that?'], ['Pourquoi encore ?', 'And why is that?'], ['Qu’y a-t-il derrière ?', 'What lies behind it?'], ['Quelle est l’origine ?', 'Where does it start?']];
       whys.forEach((why, index) => {
         const x = 480 + index * 288, y = 40 + index * 150;
         b.badge(x, y, index + 1, 'blue');

@@ -16,7 +16,7 @@ export default {
       ['purple', 'teal', 'orange'].forEach((hue, index) => b.grid(1016 + index * 248, top, 1, [`Thème ${index + 1}`, `Theme ${index + 1}`], hue, ['', '', '']));
       const kept = b.zone(0, ideas.bottom + 36, W, 296, ['Nos trois pistes', 'Our three picks'], 'green');
       const w = (W - 64 - 48) / 3;
-      [['L’idée, et pourquoi elle nous plaît', 'The idea, and why we like it'], ['Qui l’essaie, et avec qui', 'Who tries it, and with whom'], ['Le plus petit essai possible', 'The smallest possible test']].forEach((text, index) => b.note(32 + index * (w + 24), ideas.bottom + 36 + 80, text, 'green', { zone: kept, w, h: 184 }));
+      [1, 2, 3].map(number => [`Piste ${number} : l’idée, qui l’essaie, le premier pas`, `Pick ${number}: the idea, who tries it, the first step`]).forEach((text, index) => b.note(32 + index * (w + 24), ideas.bottom + 36 + 80, text, 'green', { zone: kept, w, h: 184 }));
     },
   },
   'carte-mentale': {

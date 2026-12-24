@@ -11,6 +11,7 @@ import { installTextMeasure, textWidth } from './letter-widths.mjs';
 installTextMeasure();
 const { fittedTextHeight, stickyLabelFontSize, stickyLabelOverflows } = await import('../../src/board-rich-text-canvas.ts');
 const { colorContrast, frameTitleColor, objectBodyFill, textStyle } = await import('../../src/canvas-object-style.ts');
+const { shapeLabelArea } = await import('../../src/shape-geometry.ts');
 const { readTableStyle } = await import('../../src/table-style.ts');
 
 const paper = '#ffffff';
@@ -31,6 +32,12 @@ function lines(text, width, size) {
   }, 0);
 }
 
+/** Un texte de forme garde sa taille et tient dans la place que laisse son contour : la moitié d’un losange, presque tout un rectangle. */
+function shapeFits(object) {
+  const { box } = shapeLabelArea(object), { fontSize, padding } = textStyle(object);
+  return fontSize === object.fontSize && lines(object.text, box.w - Math.min(2 * padding, box.w * .2), fontSize) * fontSize * 1.2 <= box.h;
+}
+
 test('aucun texte d’un modèle livré ne déborde, dans aucune langue', () => {
   const long = [];
   for (const { name, scene } of pages) for (const object of scene.objects) {
@@ -44,7 +51,7 @@ test('aucun texte d’un modèle livré ne déborde, dans aucune langue', () => 
             const size = fontSize ?? 18, width = sizes?.columns?.[c] ?? w / row.length, height = sizes?.rows?.[r] ?? h / parseTableText(text).length;
             return !cell || lines(cell, width - 16, size) * size * 1.35 <= height - 12;
           }))
-            : lines(text, w - 2 * textStyle(object).padding, textStyle(object).fontSize) * textStyle(object).fontSize * 1.2 <= h;
+            : shapeFits(object);
     if (!fits) long.push(`${name} : ${text.slice(0, 80)}`);
   }
   assert.deepEqual(long, []);
@@ -55,7 +62,15 @@ test('chaque texte se lit sur son fond : contraste de 4,5 au moins', () => {
   for (const { name, scene } of pages) {
     const known = new Map(scene.objects.map(object => [object.id, object]));
     for (const object of scene.objects) {
-      if (!object.text || object.type === 'connector' || object.type === 'table') continue;
+      if (!object.text || object.type === 'connector') continue;
+      if (object.type === 'table') {
+        const { fills, formats } = readTableStyle(object.points);
+        parseTableText(object.text).forEach((row, r) => row.forEach((cell, c) => {
+          const [under, ink] = [fills.get(`${r}:${c}`) ?? object.fill ?? paper, formats?.get(`${r}:${c}`)?.color ?? object.textColor ?? '#1f3547'];
+          if (cell && !((colorContrast(ink, under) ?? 0) >= 4.5)) pale.push(`${name} : ${cell} (${ink} sur ${under})`);
+        }));
+        continue;
+      }
       const under = object.type === 'text' ? object.frameParentId ? objectBodyFill(known.get(object.frameParentId)) : paper : objectBodyFill(object);
       const ink = object.type === 'frame' ? frameTitleColor(object) : textStyle(object).textColor;
       if (!((colorContrast(ink, under) ?? 0) >= 4.5)) pale.push(`${name} : ${object.text} (${ink} sur ${under})`);

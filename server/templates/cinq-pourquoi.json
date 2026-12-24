@@ -2,7 +2,7 @@
  "format": "canevif-board",
  "version": 3,
  "name": "Cinq pourquoi",
- "description": "Partir d’un problème constaté et remonter, question après question, jusqu’à ce que l’on peut corriger.",
+ "description": "Partir d’un problème constaté et remonter, question après question, jusqu’à une cause que l’on peut corriger.",
  "category": "solving",
  "also": [
   "reviewing"

@@ -99,6 +99,46 @@ test('« Impact et effort » : une idée quitte sa grille et reste où on la pos
   expect(Math.hypot(placed.x - quadrant.x - 400, placed.y - quadrant.y - 250)).toBeLessThan(30);
 });
 
+test('les flèches suivent les rangées et passent d’un but au suivant', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  await page.goto('/');
+  await button(page, 'Modèles').click();
+  await expect(choice(page, delivered[0].id)).toBeAttached();
+  const focused = () => page.evaluate(() => document.activeElement?.dataset.template);
+  // Sans passer par le rôle de la fenêtre : relu depuis la page, il fait tomber le Firefox des essais (lot 63).
+  const rows = await page.evaluate(() => {
+    const list = [...document.querySelectorAll('[data-template]')];
+    const tops = [...new Set(list.map(element => Math.round(element.getBoundingClientRect().top)))];
+    return tops.map(top => list.filter(element => Math.round(element.getBoundingClientRect().top) === top).map(element => element.dataset.template));
+  });
+  expect(rows[0]).toHaveLength(3);
+  await page.keyboard.press('ArrowDown');
+  // Jusqu’à la troisième rangée, qui commence une autre section, puis retour.
+  for (const row of rows.slice(0, 3)) { expect(await focused()).toBe(row[0]); await page.keyboard.press('ArrowDown'); }
+  expect(await focused()).toBe(rows[3][0]);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowRight');
+  expect(await focused()).toBe(rows[2][1]);
+});
+
+test('une recherche regarde dans tous les modèles, et un favori retiré laisse le clavier sur son voisin', async ({ page }) => {
+  await registerByApi(page, 'Anne Coquille');
+  await page.goto('/');
+  await button(page, 'Modèles').click();
+  await button(templates(page), 'Réunions').click();
+  await search(page).fill('swot');
+  await expect(choice(page, 'canevif.swot')).toBeVisible();
+  await expect(templates(page).getByRole('status')).toHaveText('1 résultat');
+  await search(page).fill('');
+  for (const name of ['Analyse SWOT', 'Feuille de route']) await button(templates(page), `Garder « ${name} » en favori`).click();
+  await button(templates(page), 'Favoris').click();
+  await expect(templates(page).locator('[data-template]')).toHaveCount(2);
+  await button(templates(page), 'Garder « Analyse SWOT » en favori').focus();
+  await page.keyboard.press('Enter');
+  await expect(templates(page).locator('[data-template]')).toHaveCount(1);
+  await expect(choice(page, 'canevif.feuille-de-route')).toBeFocused();
+});
+
 test('un modèle se trouve par un mot voisin, en français ou en anglais, et se choisit au clavier', async ({ page }) => {
   await registerByApi(page, 'Anne Coquille');
   await page.goto('/');
@@ -123,10 +163,11 @@ test('les vignettes sont de vrais dessins, sur la couleur de leur catégorie', a
   await registerByApi(page, 'Anne Coquille');
   await page.goto('/');
   await button(page, 'Modèles').click();
-  const art = templates(page).locator('.template-card__art');
+  const art = templates(page).locator('.template-card .template-card__art');
+  await expect(art).toHaveCount(delivered.length);
   for (let index = 0; index < delivered.length; index += 1) {
     await art.nth(index).scrollIntoViewIfNeeded();
     await expect.poll(() => art.nth(index).locator('img').evaluate(image => image.naturalWidth / image.clientWidth).catch(() => 0), delivered[index].id).toBeGreaterThanOrEqual(1.5);
   }
-  expect(new Set(await art.evaluateAll(list => list.map(element => getComputedStyle(element).backgroundColor))).size).toBe(9);
+  expect(new Set(await page.evaluate(() => [...document.querySelectorAll('.template-card .template-card__art')].map(element => getComputedStyle(element).backgroundColor))).size).toBe(9);
 });

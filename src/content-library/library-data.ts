@@ -11,7 +11,8 @@ import { t } from '../i18n/text.ts';
 /** `w` et `h` : la place que prendra le contenu sur le tableau. */
 export type LibraryItem = { id: string; name: string; createdAt: string; updatedAt: string; objects: number; bytes: number; w: number; h: number };
 /** Dessin d’un contenu, avec une marge autour de lui. */
-export type LibraryDrawing = { image?: string; margin: number };
+/** `band` : titre d’une grille, dessiné au-dessus de la place que compte le contenu. */
+export type LibraryDrawing = { image?: string; margin: number; band: number };
 
 const path = '/api/content-library';
 const itemPath = (id: string) => `${path}/${encodeURIComponent(id)}`;
@@ -129,6 +130,7 @@ export async function drawScene(scene: LibraryScene) {
   // Une zone en grille garde une bande de titre au-dessus de sa place.
   const objects = attachNativeGridAreas(scene.objects, scene.gridAreas ?? []);
   const { x, y, w, h } = sceneBounds(objects.map(shownFrame));
+  const band = sceneBounds(objects).y - y;
   // Place des ombres et des traits de bord ; le titre d’une zone s’écrit au-dessus d’elle.
   const margin = objects.some(object => object.type === 'frame' && object.text && object.y < y + 12) ? 28 : 14;
   const area = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
@@ -140,7 +142,7 @@ export async function drawScene(scene: LibraryScene) {
       textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
-  return { picture, margin };
+  return { picture, margin, band };
 }
 
 export async function drawLibraryItem(accountId: string, item: LibraryItem): Promise<LibraryDrawing> {
@@ -148,12 +150,12 @@ export async function drawLibraryItem(accountId: string, item: LibraryItem): Pro
   if (known) return known;
   const scene = await readLibraryScene(accountId, item);
   const current = drawings;
-  const { picture, margin } = await drawScene(scene);
-  const drawing: LibraryDrawing = { margin, ...(picture && { image: URL.createObjectURL(picture) }) };
+  const { picture, margin, band } = await drawScene(scene);
+  const drawing: LibraryDrawing = { margin, band, ...(picture && { image: URL.createObjectURL(picture) }) };
   const twin = current.get(item.id);
   if (twin || drawings !== current || owner !== accountId) {
     if (drawing.image) URL.revokeObjectURL(drawing.image);
-    return twin ?? { margin };
+    return twin ?? { margin, band };
   }
   drawings.set(item.id, drawing);
   return drawing;
