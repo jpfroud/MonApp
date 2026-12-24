@@ -1,16 +1,12 @@
-import { emojiIdPattern } from './emoji-id.ts';
+import { emojiCropOf, emojiIdOf, emojiOriginalOf, type EmojiCrop } from '../../server/emojis/image.mjs';
 import { emojiDrawing, emojiSource, loadEmojiDrawings, withoutDrawing } from './emoji-drawings.ts';
+
+export { emojiIdOf };
 
 /** Un émoji posé, dessiné par son tracé. L’image du tableau reste celle qu’une version précédente affiche. */
 export type PlacedEmoji = { source: string; image: HTMLImageElement; rasters: Map<number, HTMLCanvasElement> };
-type Placed = { url: string; id: string; emoji?: PlacedEmoji; asked?: Promise<void>; refused?: boolean; failures: number; retryAt: number };
+type Placed = { url: string; id: string; crop?: EmojiCrop; emoji?: PlacedEmoji; asked?: Promise<void>; refused?: boolean; failures: number; retryAt: number };
 
-const prefix = 'data:image/png;base64,';
-/** Signature et premier bloc du PNG : l’identifiant vient juste après, sur une frontière Base64. */
-const header = prefix.length + 44;
-/** Base64 de la signature, puis d’un en-tête de 144 pixels sur 144. */
-const size = 'iVBORw0KGgoAAAANSUhEUgAAAJAAAACQ';
-const maxLength = 120_000;
 const keptUrls = 4_000;
 const patience = [15_000, 60_000, 300_000];
 /** Côtés des copies gardées pour dessiner vite ; au-delà, le tracé se dessine directement. */
@@ -32,46 +28,35 @@ const listeners = new Set<() => void>();
 let reachable = true, pixels = 0;
 export function keepEmojiImages() { reachable = false; }
 
-/** Identifiant que porte l’image d’un émoji posé depuis le panneau ; `undefined` pour toute autre image. */
-export function emojiIdOf(url: string) {
-  if (url.length > maxLength || url.length < header + 120 || !url.startsWith(prefix)) return;
-  const encoded = url.slice(header, header + 120);
-  // La taille se lit avant tout décodage : une image géante ne passe pas pour un émoji.
-  if (!/^[a-zA-Z\d+/]+$/u.test(encoded) || !url.startsWith(size, prefix.length)) return;
-  const text = atob(encoded);
-  if (!text.startsWith('tEXtEmoji\0', 4)) return;
-  const id = text.slice(14, 8 + text.charCodeAt(3));
-  return emojiIdPattern.test(id) ? id : undefined;
-}
-
 function find(url: string) {
   if (!reachable) return null;
   let entry = placed.get(url);
   if (entry !== undefined) return entry;
-  const id = emojiIdOf(url);
+  const whole = emojiIdOf(url), crop = whole ? undefined : emojiCropOf(url), id = whole ?? crop?.id;
   if (!id) return null;
   if (placed.size >= keptUrls) {
     if (performance.now() - emptied < emptyingPause) return null;
     emptied = performance.now();
     placed.clear();
   }
-  entry = { url, id, failures: 0, retryAt: 0 };
+  entry = { url, id, crop, failures: 0, retryAt: 0 };
   placed.set(url, entry);
   return entry;
 }
 
-function draw(id: string, drawing: string) {
-  let emoji = shown.get(id);
+function draw(id: string, drawing: string, crop?: EmojiCrop) {
+  const key = crop ? [id, crop.left, crop.top, crop.width, crop.height].join() : id;
+  let emoji = shown.get(key);
   if (!emoji) {
-    const image = new Image(), source = emojiSource(drawing);
+    const image = new Image(), source = emojiSource(drawing, crop);
     image.src = source;
     emoji = image.decode().then(() => {
       const ready: PlacedEmoji = { source, image, rasters: new Map() };
       drawn.add(ready);
       return ready;
     });
-    emoji.catch(() => shown.delete(id));
-    shown.set(id, emoji);
+    emoji.catch(() => shown.delete(key));
+    shown.set(key, emoji);
   }
   return emoji;
 }
@@ -86,16 +71,19 @@ function retryLater(at: number) {
   retry = setTimeout(() => { retryTime = Infinity; announce(); }, at - Date.now() + 50);
 }
 
-async function recognize(item: Placed, sameEmoji?: (url: string, drawing: HTMLImageElement) => Promise<boolean>) {
-  const { id, url } = item;
+async function recognize(item: Placed, compare?: typeof import('./recognize-emoji.ts')) {
+  const { id, url, crop } = item;
   try {
     const drawing = emojiDrawing(id);
     if (withoutDrawing(id)) item.refused = true;
-    else if (!drawing || !sameEmoji) throw new Error('Dessin d’émoji absent.'); // hors traduction : jamais affiché.
+    else if (!drawing || !compare) throw new Error('Dessin d’émoji absent.'); // hors traduction : jamais affiché.
     else {
       const emoji = await draw(id, drawing);
-      if (await sameEmoji(url, emoji.image)) item.emoji = emoji;
-      else item.refused = true;
+      const original = crop ? emojiOriginalOf(url) : url;
+      // Recadré, l’émoji porte son image entière : elle doit être l’émoji, et la partie montrée en venir.
+      if (original && await compare.sameEmoji(original, emoji.image) && (!crop || await compare.sameRegion(url, original, crop))) {
+        item.emoji = crop ? await draw(id, drawing, crop) : emoji;
+      } else item.refused = true;
     }
   } catch {
     item.retryAt = Date.now() + patience[Math.min(item.failures++, patience.length - 1)];
@@ -114,9 +102,9 @@ function ask(entry: Placed) {
     next = undefined;
     // Une panne du réseau laisse l’image, et se retente plus tard.
     await loadEmojiDrawings(asked.map(({ id }) => id)).catch(() => {});
-    const { sameEmoji } = await import('./recognize-emoji.ts').catch(() => ({ sameEmoji: undefined }));
+    const compare = await import('./recognize-emoji.ts').catch(() => undefined);
     for (let from = 0; from < asked.length; from += groupSize) {
-      await Promise.all(asked.slice(from, from + groupSize).map(item => recognize(item, sameEmoji)));
+      await Promise.all(asked.slice(from, from + groupSize).map(item => recognize(item, compare)));
     }
     announce();
   });
@@ -149,22 +137,24 @@ export function onPlacedEmojis(listener: () => void) {
 }
 
 /** Dessine l’émoji à la finesse du canevas. */
-export function drawPlacedEmoji(context: CanvasRenderingContext2D, { image, rasters }: PlacedEmoji, x: number, y: number, side: number) {
+export function drawPlacedEmoji(context: CanvasRenderingContext2D, { image, rasters }: PlacedEmoji, x: number, y: number, width: number, height = width) {
   const { a, b } = context.getTransform();
-  const wanted = side * Math.hypot(a, b);
+  const side = Math.max(width, height), wanted = side * Math.hypot(a, b);
   const size = sides.find(choice => choice >= wanted);
-  if (!size) { context.drawImage(image, x, y, side, side); return; }
+  if (!size) { context.drawImage(image, x, y, width, height); return; }
+  const across = Math.max(1, Math.round(size * width / side)), down = Math.max(1, Math.round(size * height / side));
   let raster = rasters.get(size);
   if (!raster) {
-    if (pixels + size * size > keptPixels) {
+    if (pixels + across * down > keptPixels) {
       for (const emoji of drawn) emoji.rasters.clear();
       pixels = 0;
     }
     raster = document.createElement('canvas');
-    raster.width = raster.height = size;
-    raster.getContext('2d')?.drawImage(image, 0, 0, size, size);
+    raster.width = across;
+    raster.height = down;
+    raster.getContext('2d')?.drawImage(image, 0, 0, across, down);
     rasters.set(size, raster);
-    pixels += size * size;
+    pixels += across * down;
   }
-  context.drawImage(raster, x, y, side, side);
+  context.drawImage(raster, x, y, width, height);
 }

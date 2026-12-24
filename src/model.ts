@@ -479,6 +479,7 @@ export interface Snapshot {
   imageCropActions?: true;
   pictogramColors?: true;
   iconLibrary?: true;
+  croppedIcons?: true;
   fileTiles?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;

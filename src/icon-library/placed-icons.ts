@@ -1,11 +1,15 @@
-import { drawingOffset, pictogramColor, pictogramPrefix } from '../../server/icons/color.mjs';
+import { drawingOffset, iconCropOf, looksLikeIcon, pictogramColor, type IconCrop } from '../../server/icons/color.mjs';
 import { awaitedEmojis, keepEmojiImages, onPlacedEmojis, placedEmoji } from '../emoji/placed-emojis.ts';
 
 /** Le tracé d’une icône, sur une grille de 24. Il vient toujours de la liste fermée du serveur, jamais du tableau. */
 type Tracing = { d: string; path?: Path2D };
-export type PlacedIcon = { color: string; tracing: Tracing };
-type Drawing = { data: string; tracing?: Tracing; asked?: Promise<void>; refused?: boolean; failures: number; retryAt: number };
+/** `crop` : la partie montrée d’une icône recadrée, sur ses 192 pixels de côté. */
+export type PlacedIcon = { id: string; color: string; tracing: Tracing; crop?: IconCrop };
+/** `data` : ce qui suit la palette, commun à toutes les couleurs. */
+type Drawing = { data: string; id?: string; crop?: IconCrop & { id: string }; tracing?: Tracing; asked?: Promise<void>; refused?: boolean; failures: number; retryAt: number };
 
+/** Côté d’une icône posée, en pixels : le cadrage se compte sur lui. */
+const iconSide = 192;
 /** Longueur au-delà de laquelle une image n’est pas une icône posée. */
 const maxLength = 6_000;
 const keptUrls = 5_000;
@@ -28,7 +32,7 @@ export function keepIconImages() { reachable = false; keepEmojiImages(); }
 let next: Promise<void> | undefined;
 
 function iconOf(url: string) {
-  if (!reachable || url.length > maxLength || !url.startsWith(pictogramPrefix)) return null;
+  if (!reachable || url.length > maxLength || !looksLikeIcon(url)) return null;
   let icon = icons.get(url);
   if (icon !== undefined) return icon;
   const color = pictogramColor(url);
@@ -40,9 +44,11 @@ function iconOf(url: string) {
   }
   if (!color) icon = null;
   else {
-    const data = url.slice(drawingOffset);
-    const drawing = drawings.get(data) ?? { data, failures: 0, retryAt: 0 };
-    drawings.set(data, drawing);
+    const data = url.slice(drawingOffset), crop = iconCropOf(url);
+    // Deux cadrages d’une même taille diffèrent par leur suite ; deux tailles, par leur en-tête.
+    const key = crop ? `${crop.width}x${crop.height}/${data}` : data;
+    const drawing = drawings.get(key) ?? { data, crop, failures: 0, retryAt: 0 };
+    drawings.set(key, drawing);
     icon = { color, drawing };
   }
   icons.set(url, icon);
@@ -65,10 +71,10 @@ async function trace(asked: readonly Drawing[]) {
   for (let from = 0; from < asked.length; from += batchSize) {
     const batch = asked.slice(from, from + batchSize);
     try {
-      const { recognizeIcon, sameDrawing } = await import('./recognize-icon.ts');
+      const { recognizeIcon, sameCroppedDrawing, sameDrawing } = await import('./recognize-icon.ts');
       const named = batch.map(drawing => {
         // Une image illisible ne prive pas les autres de leur tracé.
-        try { return { drawing, id: recognizeIcon(drawing.data) }; } catch { return { drawing, id: undefined }; }
+        try { return { drawing, id: drawing.crop?.id ?? recognizeIcon(drawing.data) }; } catch { return { drawing, id: undefined }; }
       });
       const missing = new Set(named.flatMap(({ id }) => id && !tracings.has(id) ? [id] : []));
       if (missing.size) {
@@ -83,8 +89,10 @@ async function trace(asked: readonly Drawing[]) {
       }
       for (const { drawing, id } of named) {
         const tracing = id === undefined ? undefined : tracings.get(id);
-        if (tracing && sameDrawing(drawing.data, id!, tracing.d)) drawing.tracing = tracing;
-        else drawing.refused = true;
+        if (tracing && (drawing.crop ? sameCroppedDrawing(drawing.data, drawing.crop, tracing.d) : sameDrawing(drawing.data, id!, tracing.d))) {
+          drawing.id = id;
+          drawing.tracing = tracing;
+        } else drawing.refused = true;
       }
     } catch {
       for (const drawing of batch) drawing.retryAt = Date.now() + patience[Math.min(drawing.failures++, patience.length - 1)];
@@ -99,7 +107,7 @@ export function placedIcon(url: string | undefined): PlacedIcon | undefined {
   const icon = url ? iconOf(url) : null;
   if (!icon) return;
   const { color, drawing } = icon;
-  if (drawing.tracing) return { color, tracing: drawing.tracing };
+  if (drawing.tracing) return { id: drawing.id!, color, tracing: drawing.tracing, crop: drawing.crop };
   if (!drawing.refused && !drawing.asked && Date.now() >= drawing.retryAt) ask(drawing);
 }
 
@@ -124,10 +132,23 @@ export function onPlacedIcons(listener: () => void) {
   return () => { listeners.delete(listener); forgetEmojis(); };
 }
 
-/** Dessine l’icône dans un carré, à la finesse du canevas. */
-export function strokePlacedIcon(context: CanvasRenderingContext2D, { color, tracing }: PlacedIcon, x: number, y: number, side: number) {
+/** Où se place l’icône entière quand ce qu’on en montre occupe `x`, `y` et `width`. */
+export function wholeIconPlace({ crop }: PlacedIcon, x: number, y: number, width: number) {
+  if (!crop) return { x, y, side: width };
+  const unit = width / crop.width;
+  return { x: x - crop.left * unit, y: y - crop.top * unit, side: iconSide * unit };
+}
+
+/** Dessine l’icône, ou la partie gardée, à la finesse du canevas. */
+export function strokePlacedIcon(context: CanvasRenderingContext2D, icon: PlacedIcon, left: number, top: number, width: number, height = width) {
+  const { color, tracing, crop } = icon, { x, y, side } = wholeIconPlace(icon, left, top, width);
   tracing.path ??= new Path2D(tracing.d);
   context.save();
+  if (crop) {
+    context.beginPath();
+    context.rect(left, top, width, height);
+    context.clip();
+  }
   context.translate(x, y);
   context.scale(side / 24, side / 24);
   context.lineWidth = 2;
@@ -145,6 +166,7 @@ export const placedIconMarkup = ({ color, tracing }: PlacedIcon) =>
 /** Source d’une balise `img` : l’icône ou l’émoji en SVG si son tracé est connu, sinon l’image du tableau. */
 export function sharpSource(url: string) {
   const icon = placedIcon(url);
+  const { left, top, width, height } = icon?.crop ?? { left: 0, top: 0, width: iconSide, height: iconSide }, unit = 24 / iconSide;
   return icon ? 'data:image/svg+xml,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 24 24">${placedIconMarkup(icon)}</svg>`) : placedEmoji(url)?.source ?? url;
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left * unit} ${top * unit} ${width * unit} ${height * unit}">${placedIconMarkup(icon)}</svg>`) : placedEmoji(url)?.source ?? url;
 }

@@ -1,7 +1,9 @@
 import type { jsPDF } from 'jspdf';
 
 /** Une icône à tracer sur une page plutôt que dans son image : coordonnées du tableau, rotation en degrés autour de son centre. */
-export type PageIcon = { id: string; d: string; color: string; x: number; y: number; side: number; angle: number };
+export type PageIcon = { id: string; d: string; color: string; x: number; y: number; side: number; angle: number;
+  /** Partie montrée d’une icône recadrée. La rotation se fait alors autour de son centre. */
+  clip?: { x: number; y: number; width: number; height: number } };
 type Step = ['M' | 'L' | 'C', ...number[]] | ['Z'];
 
 const operands: Readonly<Record<string, number>> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, z: 0 };
@@ -46,12 +48,25 @@ export function iconSteps(d: string): Step[] {
 
 /** Trace des icônes sur la page en cours. `scale` : points par unité du tableau. */
 export function drawPdfIcons(pdf: jsPDF, icons: Iterable<PageIcon>, origin: { x: number; y: number }, scale: number) {
-  for (const { d, color, x, y, side, angle } of icons) {
+  for (const { d, color, x, y, side, angle, clip } of icons) {
     const unit = side / 24, turn = angle * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
-    const place = (values: number[]) => values.map((value, index) => {
-      const across = (values[index - index % 2] - 12) * unit, down = (values[index - index % 2 + 1] - 12) * unit;
-      return index % 2 ? (y + side / 2 + across * sin + down * cos - origin.y) * scale : (x + side / 2 + across * cos - down * sin - origin.x) * scale;
+    const shown = clip ?? { x, y, width: side, height: side }, centerX = shown.x + shown.width / 2, centerY = shown.y + shown.height / 2;
+    const place = (values: number[]) => values.map((_, index) => {
+      const across = x + values[index - index % 2] * unit - centerX, down = y + values[index - index % 2 + 1] * unit - centerY;
+      return index % 2 ? (centerY + across * sin + down * cos - origin.y) * scale : (centerX + across * cos - down * sin - origin.x) * scale;
     });
+    if (clip) {
+      const left = (clip.x - x) / unit, top = (clip.y - y) / unit, right = left + clip.width / unit, bottom = top + clip.height / unit;
+      const [ax, ay, bx, by, cx, cy, dx, dy] = place([left, top, right, top, right, bottom, left, bottom]);
+      pdf.saveGraphicsState();
+      pdf.moveTo(ax, ay);
+      pdf.lineTo(bx, by);
+      pdf.lineTo(cx, cy);
+      pdf.lineTo(dx, dy);
+      pdf.close();
+      pdf.clip();
+      pdf.discardPath();
+    }
     pdf.setLineWidth(2 * unit * scale);
     pdf.setLineCap('round');
     pdf.setLineJoin('round');
@@ -64,5 +79,6 @@ export function drawPdfIcons(pdf: jsPDF, icons: Iterable<PageIcon>, origin: { x:
       else pdf.close();
     }
     pdf.stroke();
+    if (clip) pdf.restoreGraphicsState();
   }
 }
