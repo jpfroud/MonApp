@@ -1240,10 +1240,6 @@
   "trait privé": "private line",
   "vous suivez sa vue": "you’re following their view",
   "{color} à {opacity} %": "{color} at {opacity}%",
-  "{count} autre personne | {count} autres personnes": {
-    "one": "{count} other person",
-    "other": "{count} other people"
-  },
   "{count} caractères : la consigne en accepte {limit}.": "{count} characters: instructions can have up to {limit}.",
   "{count} note | {count} notes": {
     "one": "{count} note",
@@ -1280,10 +1276,6 @@
   "{count} objet à vous | {count} objets à vous": {
     "one": "{count} object of yours",
     "other": "{count} objects of yours"
-  },
-  "{count} personne | {count} personnes": {
-    "one": "{count} person",
-    "other": "{count} people"
   },
   "{count} réponse | {count} réponses": {
     "one": "{count} reply",
@@ -1339,7 +1331,6 @@
   "{name} (Échap)": "{name} (Esc)",
   "{name} : {words}": "{name}: {words}",
   "{name} a ouvert les groupes.": "{name} started the groups.",
-  "{name} garde votre vue. Recommencez pour la quitter.": "{name} is holding your view. Try again to leave it.",
   "{name}, enregistrement en attente": "{name}, waiting to be saved",
   "{name}, sur « {text} »": "{name}, on “{text}”",
   "{name}, vide": "{name}, empty",
