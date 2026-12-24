@@ -132,9 +132,10 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(board_id, frame_id) DO UPDATE SET frame_revision = excluded.frame_revision,
       version = excluded.version, notes = excluded.notes, note_count = excluded.note_count`);
   const boardUsage = db.prepare('SELECT COUNT(*) AS slots FROM board_frame_stages WHERE board_id = ?');
-  const storageUsage = db.prepare('SELECT COUNT(*) AS slots FROM board_frame_stages');
+  // Bornes de toute l’installation, lues sans attendre les autres tableaux : deux préparations au même instant les dépassent d’une fiche.
+  const storageUsage = db.prepare('SELECT /* board */ COUNT(*) AS slots FROM board_frame_stages');
   const boardActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
-  const storageActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE note_count > 0');
+  const storageActive = db.prepare('SELECT /* board */ COUNT(*) AS stages FROM board_frame_stages WHERE note_count > 0');
   const clearBoard = db.prepare("UPDATE board_frame_stages SET notes = '[]', note_count = 0, version = ? WHERE board_id = ? AND frame_id = ?");
   const preparedFrames = db.prepare('SELECT frame_id FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
   const framePrepared = db.prepare('SELECT 1 FROM board_frame_stages WHERE board_id = ? AND frame_id = ? AND note_count > 0');

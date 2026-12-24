@@ -126,8 +126,7 @@ function contentTag(object, generation) {
   return -(2 ** 48 + digest.readUIntBE(0, 6));
 }
 
-export function createNoteLastEditor(db, activeName) {
-  const keySalt = randomBytes(32);
+export function createNoteLastEditor(db, activeName, keySalt = randomBytes(32)) {
   const key = (boardId, kind, id) => createHmac('sha256', keySalt).update(signature([boardId, kind, id])).digest('base64url');
   const save = db.prepare(`INSERT INTO board_note_last_editor_proofs(board_id, object_id, generation, through_revision, editor_revision)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(board_id, object_id) DO UPDATE SET

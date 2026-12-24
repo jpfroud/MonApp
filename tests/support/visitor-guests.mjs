@@ -99,6 +99,8 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
         try { return await run(); } finally { app = first; }
       } };
     },
+    /** Nom de la base, quand l’essai se joue sur le service PostgreSQL. */
+    get base() { return new URL(database.path).pathname.slice(1); },
     call, socket, database: () => new DatabaseSync(database.path),
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST',
@@ -111,9 +113,9 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
       assert.equal(response.status, 201, JSON.stringify(response.data));
       return response.data.board.id;
     },
-    async link(owner, boardId, role = 'contribute') {
+    async link(owner, boardId, role = 'contribute', options = {}) {
       const response = await call(`/api/boards/${boardId}/visitor-link`, { ...owner, method: 'POST',
-        body: { durationHours: 1, ...(role && { role }) } });
+        body: { durationHours: 1, ...(role && { role }), ...options } });
       assert.equal(response.status, 201);
       return { token: response.data.token, id: response.data.link.id };
     },
