@@ -9,6 +9,7 @@ const hiddenState = 3;
 const untouched = Object.freeze({ enabled: true, blockedLabels: [], revision: 0 });
 const labelPattern = /^[a-z0-9_-]{1,64}$/u;
 const labelLimit = 30;
+export const aiPromptLimit = 2000;
 const invalidPolicy = () => invalid('Le réglage de l’IA est invalide.');
 
 export const aiOff = () => new RequestError(403, 'ai_unavailable_here', 'L’IA n’est pas disponible sur ce tableau.');
@@ -16,11 +17,14 @@ export const aiOff = () => new RequestError(403, 'ai_unavailable_here', 'L’IA 
 export function aiRequestInput(feature, value) {
   const definition = Object.hasOwn(features, feature) ? features[feature] : undefined;
   if (!definition) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
-  const { draftScope, objectIds, options = {}, ...rest } = requireRecord(value);
+  const { draftScope, objectIds = [], options = {}, prompt, ...rest } = requireRecord(value);
   if (Object.keys(rest).length || !Array.isArray(objectIds) || objectIds.length > aiObjectLimit || new Set(objectIds).size !== objectIds.length) {
     throw invalid(`Choisissez au plus ${aiObjectLimit} objets.`);
   }
-  return { feature, draftScope: identifier(draftScope), objectIds: objectIds.map(identifier), options: definition.options(requireRecord(options)) };
+  // Une demande écrite ne choisit pas d’objets : ce qui part se limite alors à ce que la page a annoncé.
+  if (definition.reads && objectIds.length || !definition.prompted && prompt !== undefined) throw invalid('Cette demande à l’IA est invalide.');
+  if (definition.prompted && (typeof prompt !== 'string' || !prompt.trim() || prompt.length > aiPromptLimit)) throw invalid(`Écrivez votre demande, en ${aiPromptLimit} caractères au plus.`);
+  return { feature, ...(definition.prompted && { prompt: prompt.toWellFormed().trim() }), draftScope: identifier(draftScope), objectIds: objectIds.map(identifier), options: definition.options(requireRecord(options)) };
 }
 
 export function aiPolicyInput(value) {
@@ -101,7 +105,8 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
       const { feature, objectIds } = input;
       return transaction(() => {
         const board = requireAllowed(boardId, userId, input, principal);
-        const { minimum, accepts = () => true } = features[feature];
+        const { minimum, first, reads, accepts = () => true } = features[feature];
+        if (reads === 'nothing') return { items: [], skipped: 0, space: board.organization_id };
         const hides = mayReveal(boardId, userId) ? null : curtain(boardId);
         let skipped = 0;
         const items = objectIds.flatMap(id => {
@@ -109,8 +114,9 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
           const object = row && JSON.parse(row.payload);
           const text = object && readableText(object);
           if (!text || !accepts(object.type) || hides?.(id) || linkedCopy(boardId, id, row.created_revision)) { skipped += 1; return []; }
-          return [{ id, type: object.type, text, raw: object.text }];
+          return [{ id, type: object.type, text, raw: object.text, ...(first && { parent: object.mindMapParentId }) }];
         });
+        if (first && items[0]?.id !== objectIds[0]) throw new RequestError(422, 'ai_nothing_to_read', 'Écrivez d’abord dans ce nœud : l’IA part de son texte.');
         if (items.length < minimum) {
           const what = minimum > 1 ? 'post-it qui contiennent du texte' : 'objet qui contienne du texte';
           throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? `Choisissez au moins ${minimum} ${what}.` : `Choisissez au moins un ${what}.`);

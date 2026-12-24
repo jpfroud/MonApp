@@ -41,7 +41,7 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 
 - `name` : nom court, en minuscules. `label` : nom montré aux personnes avant leur premier envoi vers ce modèle. Obligatoire dès deux modèles.
 - Autres champs, comme les variables : `baseUrl`, `model`, `keyFile`, `caFile`, `headersFile`, `plainHttpHosts`, `timeoutSeconds`, `contextTokens`, `outputTokens`, `unsupported`, `extraBody`, `thinking`.
-- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton), `title` (titre), `correct`, `rewrite`, `shorten` et `translate` (corriger, réécrire, raccourcir, traduire). Les autres prennent `default`.
+- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton), `title` (titre), `correct`, `rewrite`, `shorten` et `translate` (corriger, réécrire, raccourcir, traduire), puis `ideas`, `mindmap`, `diagram`, `grid` et `branch` (créer des post-it, une carte mentale, un schéma ou un organigramme, un tableau, prolonger une branche). Les autres prennent `default`.
 - **Aucune clé dans ce fichier**, seulement le chemin du fichier qui la contient. Ce fichier et celui des en-têtes se trouvent dans `/run/secrets/canevif-ai`, ou dans le dossier que donne `MONAPP_AI_SECRETS_DIR`.
 - Une seule erreur retire l’IA entière : la vérification la nomme.
 
@@ -117,6 +117,7 @@ Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge 
 ## Ce qui part, et qui peut demander
 
 - Part : le texte des objets que la personne a choisis, leur nature et un numéro. Ni l’auteur, ni les personnes d’une colonne « Personne », ni un commentaire, une image ou le nom du tableau. Un nom écrit à la main dans un texte part avec lui.
+- Pour une création depuis la barre de gauche, seule la demande écrite part. Pour prolonger une branche : ce nœud, ceux qui mènent à lui et ses sous-nœuds.
 - Ne part jamais : le contenu d’un mode privé, d’une étape masquée à cette personne, ou d’une carte liée venue d’un autre tableau.
 - Peuvent demander : les membres qui modifient le tableau. Ni les visiteurs, ni les invités d’un espace, ni les lecteurs.
 - Le propriétaire d’un espace coupe l’IA, entièrement ou pour certains niveaux, dans **Administration → Données et classification → IA**. Une copie faite hors de l’espace échappe à ce réglage : pour un niveau sensible, réserver aussi la copie, ou régler `MONAPP_AI_PERSONAL_BOARDS` à `0`.

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Archive, Bell, BellOff, BookOpen, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SlidersHorizontal, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen, Settings2 } from 'lucide-react';
+  LockOpen, Smile, SlidersHorizontal, SmilePlus, Sparkles, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundMinus, UserRoundPlus, UsersRound, VenetianMask, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListChecks, ListCollapse, ListPlus, ListTree, PartyPopper, SquareMousePointer, Trash2, Expand, Shrink, UserRoundPen, Settings2 } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -21,8 +21,11 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import AiMenu from './ai/AiMenu';
 import type { AiAsk } from './ai/AiPanel';
+import type { AiStart } from './ai/AiStudio';
 import type { AiRewrite } from './ai/ai-request';
 import { aiObjectId, isAiObject } from '../server/ai/object-mark.mjs';
+import { places } from './canvas-bounds';
+import { selectionBounds } from './selection-scale';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls, { AddCellNote } from './object-bar/TableControls';
@@ -473,6 +476,8 @@ const loadRoomChat = () => import('./RoomChatPanel');
 const loadFirstSteps = () => import('./first-steps/FirstSteps');
 const loadShortcuts = () => import('./help/ShortcutsPanel');
 const loadAiPanel = () => import('./ai/AiPanel');
+const loadAiStudio = () => import('./ai/AiStudio');
+const loadAiScene = () => import('./ai/ai-scene');
 const loadBoardSettings = () => import('./board-settings/BoardSettings');
 const loadBoardAppearance = () => import('./BoardAppearance');
 const loadBoardCover = () => import('./BoardCoverDialog');
@@ -4980,9 +4985,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const shortcutsHeading = useRef<HTMLHeadingElement>(null);
   const [shortcutsModule, shortcutsLoadError] = useBoardModule(panel === 'shortcuts', loadShortcuts);
   const ShortcutsPanel = shortcutsModule?.default;
-  const [aiAsk, setAiAsk] = useState<AiAsk>();
+  const [aiAsk, setAiAsk] = useState<AiAsk | AiStart & { token: number }>();
+  const aiStudioOpen = panel === 'ai' && aiAsk !== undefined && 'kind' in aiAsk;
   const [aiModule, aiLoadError] = useBoardModule(panel === 'ai', loadAiPanel);
   const AiPanel = aiModule?.default;
+  const [aiStudioModule, aiStudioLoadError] = useBoardModule(aiStudioOpen, loadAiStudio);
+  const AiStudio = aiStudioModule?.default;
   const aiHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
   useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
@@ -20280,8 +20288,57 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const chosen = frameContentSelection(Array.from(sync.objects.values()), selectedIds).filter(({ id }) => !coveredSteps.hidden.has(id) && !linkedCopyIds.has(id));
     const rewritableIds = new Set(replaceableObjects(chosen, linkedCopyIds, sync.richTextFormats).map(({ id }) => id));
     const frameId = selectedIds.length === 1 && getProjectedObject(sync, selectedIds[0])?.type === 'frame' && rewritableIds.has(selectedIds[0]) ? selectedIds[0] : undefined;
+    const node = selectedIds.length === 1 ? getProjectedObject(sync, selectedIds[0]) : undefined;
+    const grown = isMindMapNode(node) && node.text?.trim() && !node.locked && !linkedCopyIds.has(node.id) && !coveredSteps.hidden.has(node.id) && offered('mindMaps') ? node : undefined;
     return <AiMenu objects={chosen} features={aiOffer.features} sorts={offered('tables')} rewritable={({ id }) => rewritableIds.has(id)}
+      grow={grown && (() => {
+        const around = [...mindMapAncestors(grown, id => getProjectedObject(sync, id)), ...canvasObjects.filter(object => isMindMapNode(object) && object.mindMapParentId === grown.id).map(({ id }) => id)];
+        openAiStudio({ kind: 'branch', ids: [grown.id, ...around.slice(0, 100)] });
+      })}
       ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, frameId, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
+  }
+  function openAiStudio(start: AiStart) {
+    setToolPanel(null);
+    setAiAsk(current => ({ ...start, token: (current?.token ?? 0) + 1 }));
+    setPanel('ai');
+  }
+  /** Ce que la personne peut poser ici : l’animation n’a pas retiré l’outil correspondant. */
+  function aiCreates(feature: string) {
+    const allowed = feature === 'ideas' ? offered('sticky') : feature === 'mindmap' ? offered('mindMaps') : feature === 'diagram' ? offered('shapes') : feature === 'grid' && offered('tables');
+    return allowed && Boolean(aiOffer?.features.includes(feature));
+  }
+  function sendAiOperations(operations: ReturnType<typeof newOperation>[], atomic: boolean) {
+    const refused = 'Le tableau n’est pas prêt à recevoir la proposition. Réessayez dans un instant.';
+    return new Promise<void>((resolve, reject) => {
+      if (sync.terminal || !sync.writeAllowed || !checkOrganizationProof.current()) reject(new Error(refused));
+      else if (!atomic) { if (enqueueOperations(operations)) resolve(); else reject(new Error(refused)); }
+      else if (!enqueueOperations(operations, true, { accept: () => resolve(), reject: message => reject(new Error(message || 'La proposition n’a pas pu être posée.')) })) reject(new Error(refused));
+    });
+  }
+  /** Les objets proposés par l’IA, à une place libre : tous ou aucun, en une seule étape d’historique. */
+  async function placeAiObjects(objects: BoardObject[]) {
+    const box = selectionBounds(places(objects));
+    const { made, show } = landing.land(landing.imported(getViewCenter()), at => {
+      const [dx, dy] = [at.x - box.x - box.w / 2, at.y - box.y - box.h / 2];
+      return objects.map(object => ({ ...object, x: object.x + dx, y: object.y + dy }));
+    }, placed => placed);
+    await sendAiOperations(made.map(object => newOperation({ kind: 'create', object })), true);
+    show();
+    onSelection(made.map(({ id }) => id));
+    setTool('select');
+  }
+  async function growBranch(nodeId: string, texts: string[]) {
+    const { grownBranch } = await loadAiScene();
+    const node = getProjectedObject(sync, nodeId);
+    if (!isMindMapNode(node) || node.locked || linkedCopyIds.has(nodeId) || !offered('mindMaps')) throw new Error('Ce nœud a changé. Vérifiez la carte avant de réessayer.');
+    if (awaitsCreation(sync, nodeId) || awaitsRemoval(sync, nodeId)) throw new Error('Ce nœud s’enregistre encore. Réessayez dans un instant.');
+    const grown = grownBranch(projectObjects(sync), nodeId, texts, { fixed: mindMapNodeFixed, fit: made => canvasModule.fittedMindMapNode(made, undefined, mindMapNodeSize) });
+    if (!grown) throw new Error('Il n’y a pas de place autour de ce nœud. Déplacez la carte, puis réessayez.');
+    // Des voisines qui s’écartent ne partent pas dans un lot de créations : elles suivent, dans la même étape d’historique.
+    await sendAiOperations([...grown.nodes.map(object => newOperation({ kind: 'create', object })), ...moveMindMapNodes(grown.moves)], !grown.moves.size);
+    revealMindMapObject(grown.nodes[0]);
+    onSelection(grown.nodes.map(({ id }) => id));
+    setTool('select');
   }
   /** Les textes acceptés, en une seule étape d’historique. Un texte changé entre-temps refuse l’ensemble. */
   function rewriteTexts(rewrites: readonly AiRewrite[]) {
@@ -20295,16 +20352,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
   function aiPanel() {
     if (!aiAsk || !aiOffer) return <p className="panel-empty">Choisissez des objets, puis « IA » dans leur barre.</p>;
-    if (!AiPanel) return <p className="panel-empty" role={aiLoadError ? 'alert' : 'status'}>{aiLoadError ? 'L’IA n’a pas pu s’ouvrir. Rechargez le tableau pour réessayer.' : 'Ouverture…'}</p>;
+    if ('kind' in aiAsk ? !AiStudio : !AiPanel) return <p className="panel-empty" role={aiLoadError || aiStudioLoadError ? 'alert' : 'status'}>{aiLoadError || aiStudioLoadError ? 'L’IA n’a pas pu s’ouvrir. Rechargez le tableau pour réessayer.' : 'Ouverture…'}</p>;
     const blocked = privateRoundActive ? 'L’IA attend la fin du mode privé.' : status !== 'live' ? 'Attendez le retour de la connexion.'
       : !sync.writeAllowed || !sync.ready || presenting || navigationFrame ? 'Ce tableau n’est pas modifiable pour l’instant.' : undefined;
     const ready = () => blocked || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current ? undefined : sync.draftScope;
-    return <AiPanel key={aiAsk.token} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} boardId={board.id} accountId={user.id} heading={aiHeading} blocked={blocked}
-      scope={ready} close={closeBoardPanel} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
-      excerpt={id => {
-        const object = coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id);
-        return object && (outlineObjectLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
-      }}
+    const excerpt = (id: string) => {
+      const object = coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id);
+      return object && (outlineObjectLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
+    };
+    const shared = { boardId: board.id, accountId: user.id, heading: aiHeading, blocked, scope: ready, excerpt, close: closeBoardPanel };
+    const whenReady = <Values extends unknown[]>(run: (...values: Values) => Promise<void>) => async (...values: Values) => {
+      if (!ready()) throw new Error(blocked ?? 'Ce tableau n’est pas modifiable pour l’instant.');
+      await run(...values);
+    };
+    if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
+      pose={whenReady(placeAiObjects)} grow={whenReady(growBranch)}/>;
+    return AiPanel && <AiPanel key={aiAsk.token} {...shared} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
       current={id => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id)?.text}
       rewrite={rewriteTexts}
       place={(text, title) => {
@@ -21059,8 +21122,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
   const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
       run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
+  const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid'].some(aiCreates) ? [{ id: 'ai', label: 'Créer avec l’IA', icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
+    run: () => { if (aiStudioOpen) closeBoardPanel(); else openAiStudio({ kind: 'home' }); } }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
-    ...(compactBoard ? [] : templateTools),
+    ...(compactBoard ? [] : [...aiTools, ...templateTools]),
     ...stickyTools,
     ...(compactBoard ? [...drawTools, ...photoTools] : []),
     ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
@@ -21079,7 +21144,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),
     ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
-    ...(compactBoard ? templateTools : []),
+    ...(compactBoard ? [...aiTools, ...templateTools] : []),
     ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
   ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 

@@ -1,7 +1,9 @@
 import { createMutationRate } from '../mutation-rate.mjs';
 import { RequestError } from '../validation.mjs';
 import { readAiConfig } from './config.mjs';
-import { features, fittedContents, UnusableAnswer } from './features.mjs';
+import { fittedContents } from './contents.mjs';
+import { features } from './features.mjs';
+import { UnusableAnswer } from './prompts.mjs';
 import { AiFailure, createChatProvider } from './provider.mjs';
 
 const hour = 60 * 60 * 1000;
@@ -81,7 +83,7 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
      * `space` compte pour tout l’espace ; absent, le tableau est hors d’un espace. `onText` reçoit de quoi lire le texte déjà écrit et nettoyé,
      * à appeler seulement quand il va se montrer.
      */
-    async run({ feature, options, items, person, space, board, signal, onText }) {
+    async run({ feature, options, prompt, items, person, space, board, signal, onText }) {
       const definition = features[feature];
       const provider = providerFor(feature);
       const chosen = definition.options(options);
@@ -99,15 +101,15 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       overall('all');
       if (space) perSpace(space);
       else outside('all');
-      const messages = definition.messages(fitted.lines, chosen);
+      const messages = definition.messages(fitted.lines, chosen, { prompt, items });
       const started = now();
       const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length,
         sentChars: messages.reduce((total, { content }) => total + content.length, 0) };
       let outcome = 'ok';
       let received = 0;
       try {
-        const result = await ask(provider, { messages, schema: definition.schema?.(items), maxTokens: provider.outputTokens,
-          onText: onText && definition.preview && (shown => onText(() => definition.preview(shown()))) }, text => definition.read(text, items), signal);
+        const result = await ask(provider, { messages, schema: definition.schema?.(items, chosen), maxTokens: provider.outputTokens,
+          onText: onText && definition.preview && (shown => onText(() => definition.preview(shown()))) }, text => definition.read(text, items, chosen), signal);
         ({ received } = result);
         delete result.received;
         return { ...result, ...(fitted.shortened && { shortened: fitted.shortened }) };

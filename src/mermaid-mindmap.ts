@@ -98,10 +98,10 @@ export function parseMermaidMindmap(source: string): { nodes: MindmapNode[] } {
   return { nodes };
 }
 
-export function mermaidMindmapObjects({ nodes }: ReturnType<typeof parseMermaidMindmap>) {
+export function mermaidMindmapObjects({ nodes }: ReturnType<typeof parseMermaidMindmap>, id: () => string = () => crypto.randomUUID()) {
   const dimensions = nodes.map(mermaidNodeDimensions);
   const places = layoutTree(nodes.map(({ parent, depth }, index) => ({ ...dimensions[index], parent, depth })), { margin: 128 });
-  const ids = nodes.map(() => crypto.randomUUID());
+  const ids = nodes.map(id);
   return nodes.map((node, index) => {
     const parent = node.parent === null ? null : ids[node.parent];
     const shape = createMindMapNode(ids[index], places[index].x, places[index].y, parent);

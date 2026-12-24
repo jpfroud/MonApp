@@ -33,7 +33,7 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
     heart = setInterval(() => send({ type: 'wait' }), pulse).unref();
     watch = setInterval(() => { try { check(items); } catch (error) { lifetime.abort(error); } }, 1000).unref();
     let shown = 0;
-    const result = await assistant.run({ feature, options: input.options, items, person: userId, space, board: boardId, signal: lifetime.signal,
+    const result = await assistant.run({ feature, options: input.options, prompt: input.prompt, items, person: userId, space, board: boardId, signal: lifetime.signal,
       onText(written) {
         // Le texte entier à chaque fois, quatre fois par seconde au plus : la page remplace, sans rien recoller.
         const time = Date.now();

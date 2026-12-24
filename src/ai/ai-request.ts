@@ -1,11 +1,15 @@
 /** Ce que l’installation propose, lu avec le tableau. Absent : aucune trace d’IA dans la page. */
 export type AiOffer = { features: readonly string[]; /** Nom lisible de l’IA qui répond à chaque fonction. */ labels?: Readonly<Record<string, string>> };
 export type AiSelectionFeature = 'summary' | 'themes' | 'tone' | 'title' | 'correct' | 'rewrite' | 'shorten' | 'translate';
+export type AiCreation = 'ideas' | 'mindmap' | 'diagram' | 'grid';
+export type AiTreeNode = { label: string; parent: number | null; depth: number };
+export type AiDiagram = { nodes: { id: string; label: string; shape: 'rect' | 'rounded' | 'diamond' | 'ellipse' }[]; edges: { from: string; to: string; label?: string }[] };
 export type AiPassage = { kind: 'paragraph' | 'point'; text: string; sources: string[] };
 export type AiGroup = { title: string; ids: string[] };
 export type AiRewrite = { id: string; before: string; text: string };
 export type AiAnswer = {
   passages?: AiPassage[]; groups?: AiGroup[]; rest?: string[]; titles?: string[]; rewrites?: AiRewrite[]; unchanged?: number;
+  ideas?: string[]; tree?: AiTreeNode[]; diagram?: AiDiagram; grid?: string[][]; branches?: string[];
   /** Textes que l’IA n’a pas rendus : ils restent tels quels. */
   missing?: number;
   /** Objets choisis mais pas envoyés, textes raccourcis, réponse arrêtée avant la fin. */
@@ -19,8 +23,8 @@ const silence = 35_000;
 export class AiError extends Error {}
 
 /** Envoie une demande et rend la proposition. `onText` reçoit tout le texte déjà écrit, à chaque avancée. */
-export async function askAi({ boardId, accountId, draftScope, feature, objectIds, options, signal, onText }: {
-  boardId: string; accountId: string; draftScope: string; feature: string; objectIds: readonly string[]; options?: object;
+export async function askAi({ boardId, accountId, draftScope, feature, objectIds, prompt, options, signal, onText }: {
+  boardId: string; accountId: string; draftScope: string; feature: string; objectIds?: readonly string[]; prompt?: string; options?: object;
   signal: AbortSignal; onText: (text: string) => void;
 }): Promise<AiAnswer> {
   const quiet = new AbortController();
@@ -41,7 +45,7 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
     const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ai/${feature}`, {
       method: 'POST', credentials: 'same-origin', signal: AbortSignal.any([signal, quiet.signal]),
       headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
-      body: JSON.stringify({ draftScope, objectIds, ...(options && { options }) }),
+      body: JSON.stringify({ draftScope, ...(objectIds && { objectIds }), ...(prompt !== undefined && { prompt }), ...(options && { options }) }),
     });
     if (!response.ok || !response.body) {
       const refusal = await response.json().catch(() => undefined) as { message?: string; error?: string } | undefined;
@@ -78,6 +82,8 @@ export function rememberAiLanguage(language: AiLanguage) {
   try { localStorage.setItem(languageKey, language); } catch { /* Le choix repart de l’anglais. */ }
 }
 
+/** Ce qui part n’est pas le même selon la fonction : chaque avis se lit une fois. */
+export const aiNoticeOf = (label: string | undefined, sent: 'prompt' | 'board') => `${label ?? ''}\n${sent}`;
 const noticeKey = (accountId: string) => `monapp:ai-notice:${accountId}`;
 function noticesRead(accountId: string): string[] {
   try {
