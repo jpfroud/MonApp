@@ -2046,7 +2046,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     favorites: roomNotes ? t('Les salons et les tableaux marqués d’une étoile.') : t('Les tableaux marqués d’une étoile.'),
     spaces: t('Les espaces de travail dont vous êtes membre.'),
     room: selectedSpace && [selectedSpace.organizationName, countBoards(inSpace.length), selectedSpace.description].filter(Boolean).join(' · '),
-    application: applicationPage.hint, organization: administration.hint, account: accountPage.hint,
+    application: [t('Toute l’installation'), applicationPage.hint].join(' · '), organization: [organization && t('Espace {name}', { name: organization.name }), administration.hint].filter(Boolean).join(' · '), account: accountPage.hint,
   };
   // Un filtre gardé d’une autre visite n’a pas de sens si le serveur ne connaît pas les salons favoris.
   const shownFilter = roomFilter === 'favorites' && !roomNotes ? 'all' : roomFilter;

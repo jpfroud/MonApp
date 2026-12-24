@@ -94,8 +94,10 @@ export function useLastView({ storage, key }: LastViewPlace, boardId: string | u
     }
     window.addEventListener('pagehide', flush, { signal: controller.signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }, { signal: controller.signal });
+    // Une déconnexion dans un autre onglet efface les vues : celui-ci ne doit pas les réécrire.
+    window.addEventListener('storage', event => { if (event.key === key && event.newValue === null) forgotten.add(key); }, { signal: controller.signal });
     return () => { controller.abort(); flush(); };
-  }, [flush]);
+  }, [flush, key]);
 
   return useCallback((view: BoardView) => {
     if (!moved.current || isPaused.current) return;
