@@ -32,8 +32,10 @@ const pattern = new RegExp(phrases.join('|'), 'u');
 const waiting = Object.keys(JSON.parse(readFileSync(new URL('../../src/i18n/pending.json', import.meta.url), 'utf8'))).filter(name => name.startsWith('src/'))
   .map(name => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8')).join('\n');
 const late = text => [["'", "'"], ['"', '"'], ['`', '`'], ['>', '<']].some(([start, end]) => waiting.includes(start + text + end));
-// Phrases à trous des fichiers en attente : chacune quitte cette liste avec sa tranche.
-const later = [];
+// Ce que « late » ne reconnaît pas : phrases à trous et libellés coupés de TableEditor.tsx (tranche B), puis un refus de server/connector-step-layout.mjs. À retirer avec leur tranche.
+const later = [/^(Afficher|Monter|Descendre|Nom de|Type de|Calcul de) la (colonne|nouvelle vue)( [A-Z])?$/u, /^Sélectionner la ligne \d+$/u,
+  /^(Vue enregistrée|Sens du tri|Colonne du (tri|filtre)|Grouper les lignes|Filtrer les lignes|Combiner les filtres|Colonne à modifier dans le tableau)$/u,
+  /^Choisissez un connecteur attaché à deux formes distinctes\.$/u];
 const seen = new Set();
 async function reads(page, where) {
   const shown = await texts(page);
