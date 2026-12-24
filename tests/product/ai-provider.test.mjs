@@ -10,7 +10,7 @@ import { features, fittedContents, readPassages } from '../../server/ai/features
 import { createChatProvider } from '../../server/ai/provider.mjs';
 import { noteThemeStairs } from './fake-llm.mjs';
 import { placeClusterFrames } from '../../server/note-cluster-geometry.mjs';
-import { firstJson, plainText } from '../../server/ai/text.mjs';
+import { firstJson, plainText, rewrittenText } from '../../server/ai/text.mjs';
 import { contentsOf, startFakeLlm, thoughts } from './fake-llm.mjs';
 
 const key = 'cle-secrete-de-recette';
@@ -128,12 +128,13 @@ test('chaque panne a sa raison, et rien de la réponse n’en sort', async t => 
       return true;
     });
   }
-  // Une liaison fermée au milieu : chez un modèle dont on connaît les réponses, ce qui est arrivé est annoncé coupé.
-  llm.answer = () => 'Prêt.';
-  await provider.complete(ask);
+  // Une liaison fermée au milieu : chez un modèle déclaré sans réflexion, ce qui est arrivé est annoncé coupé.
   llm.answer = () => ({ raw: response => { response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Début' } }] })}\n\n`); } });
-  assert.deepEqual(await provider.complete(ask), { text: 'Début', cut: true });
+  await fails(provider.complete(ask), 'cut');
+  const { llm: other, provider: plain } = await server(t, {}, { MONAPP_AI_THINKING: 'none' });
+  other.answer = llm.answer;
+  assert.deepEqual(await plain.complete(ask), { text: 'Début', cut: true });
   llm.answer = () => ({ text: 'x'.repeat(250_000) });
   await fails(provider.complete(ask), 'oversized');
 });
@@ -163,7 +164,7 @@ test('sans TLS, un nom déclaré interne doit mener au réseau interne', async t
 test('le texte du modèle devient du texte simple', () => {
   assert.equal(plainText('**Gras** <img src=x onerror=alert(1)> [ici](https://piege.example/a) https://piege.example javascript:alert(1)\u202e'),
     'Gras ici piege.example alert(1)');
-  for (const trap of ['https**://piege.example', '<**img src=x>', 'https:/javascript:/piege.example', '<<b>img src=x>', 'jav\u00adascript:alert(1)']) assert.doesNotMatch(plainText(trap), /:\/\/|<\w|script:\S/u);
+  for (const trap of ['https**://piege.example', '_https://piege.example', '<**img src=x>', 'https:/javascript:/piege.example', '<<b>img src=x>', 'jav\u00adascript:alert(1)']) assert.doesNotMatch(plainText(trap), /:\/\/|<\w|script:\S/u);
   assert.equal(plainText('a < b et c > d'), 'a < b et c > d');
   assert.deepEqual(firstJson('Voici : ```json\n{"a":"}","b":{"c":1}}\n``` voilà'), { a: '}', b: { c: 1 } });
   assert.equal(firstJson('{"a":'), undefined);
@@ -236,7 +237,7 @@ test('la vérification dit ce qui marche et ce qui manque, sans la clé', async 
   const assistant = createAssistant(env);
   t.after(assistant.close);
   const good = await diagnoseAi(assistant);
-  assert.deepEqual(good.steps.map(({ state }) => state), ['ok', 'ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(good.steps.map(({ state }) => state), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
   llm.answer = () => ({ status: 401, body: { error: { message: key } } });
   const refused = await diagnoseAi(assistant);
   assert.equal(refused.state, 'error');
@@ -259,6 +260,15 @@ test('la réflexion d’un modèle ne sort jamais, quel que soit son chemin, et 
     assert.equal(provider.traits().thinks, true);
     assert.ok(seen.every(text => !/PENSEE|SECRETE|Faux|think/u.test(text)), `${thinking} ${seen.find(text => /PENSEE/u.test(text))}`);
   }
+  // Un modèle qui ne réfléchit qu’une fois sur deux, sans s’annoncer : ses réponses simples n’apprennent rien.
+  const moody = await server(t, { answer: () => 'Prêt.' });
+  await moody.provider.complete(ask);
+  const leaked = [];
+  moody.llm.answer = () => ({ text: thoughts, finish: 'length' });
+  await fails(moody.provider.complete({ ...ask, onText: shown => leaked.push(shown()) }), 'cut');
+  moody.llm.answer = () => `[THINK]${thoughts}[/THINK]Fini.`;
+  assert.equal((await moody.provider.complete({ ...ask, onText: shown => leaked.push(shown()) })).text, 'Fini.');
+  assert.ok(leaked.every(text => !/PENSEE|SECRETE|THINK/u.test(text)));
   // Les champs libres de l’exploitation la coupent.
   const quiet = body => body.chat_template_kwargs?.enable_thinking === false;
   const { provider } = await server(t, { traits: { thinking: 'unopened', quiet } }, { MONAPP_AI_EXTRA_BODY: '{"chat_template_kwargs":{"enable_thinking":false}}' });
@@ -288,11 +298,11 @@ test('plusieurs modèles : un par défaut, un autre pour une fonction, chacun so
   const [small, large] = await Promise.all([startFakeLlm({ models: ['petit'], traits: { context: 4096 } }), startFakeLlm({ models: ['grand', 'autre'], answer: () => '{"groupes":[{"titre":"Nombres","n":[1,2,3,4]}]}', traits: { refuses: ['images'] } })]);
   t.after(() => Promise.all([small.close(), large.close()]));
   const models = [{ name: 'rapide', label: 'Assistant rapide', baseUrl: small.url, model: 'petit', keyFile: await file('a', 'cle-a') },
-    { name: 'grand', baseUrl: large.url, model: 'grand', keyFile: await file('b', 'cle-b'), headersFile: await file('h', '{"X-Equipe":"b"}'), contextTokens: 32768, extraBody: { reasoning_effort: 'none' } }];
-  const from = async value => ({ MONAPP_AI_MODELS_FILE: await file('modeles.json', typeof value === 'string' ? value : JSON.stringify(value)) });
+    { name: 'grand', label: 'Synthèse', baseUrl: large.url, model: 'grand', keyFile: await file('b', 'cle-b'), headersFile: await file('h', '{"X-Equipe":"b"}'), contextTokens: 32768, extraBody: { reasoning_effort: 'none' } }];
+  const from = async value => ({ MONAPP_AI_SECRETS_DIR: tmpdir(), MONAPP_AI_MODELS_FILE: await file('modeles.json', typeof value === 'string' ? value : JSON.stringify(value)) });
   const assistant = createAssistant(await from({ default: 'rapide', functions: { themes: 'grand' }, models }), { log() {} });
   t.after(assistant.close);
-  assert.deepEqual(assistant.labels, { summary: 'Assistant rapide', tone: 'Assistant rapide' });
+  assert.deepEqual(assistant.labels, Object.fromEntries(Object.keys(features).map(name => [name, name === 'themes' ? 'Synthèse' : 'Assistant rapide'])));
   const run = async feature => { const leave = assistant.enter('p'); try { return await assistant.run({ feature, options: {}, items, person: 'p', space: 's', board: 'b' }); } finally { leave(); } };
   await run('summary');
   await run('themes');
@@ -303,10 +313,10 @@ test('plusieurs modèles : un par défaut, un autre pour une fonction, chacun so
   const text = steps.map(({ label, detail }) => `${label} : ${detail}`).join('\n');
   assert.equal(state, 'error');
   assert.match(text, /Assistant rapide \(par défaut\) · Contexte : Le serveur annonce 4096 jetons, Canevif est réglé sur 8192/u);
-  assert.match(text, /grand \(pour themes\) · Images : Le serveur les refuse/u);
+  assert.match(text, /Synthèse \(pour themes\) · Images : Le serveur les refuse/u);
   assert.doesNotMatch(text, /cle-[ab]/u);
   for (const [value, expected] of [['{', /JSON valide/u], [{ models: [] }, /1 à 20/u], [{ models: [models[0], models[0]] }, /unique/u], [{ default: 'x', models }, /"default"/u],
-    [{ functions: { inventee: 'grand' }, models }, /"functions"/u], [{ models: [{ ...models[0], apiKey: 'sk-secret' }] }, /champ inconnu/u], [{ models: [{ name: 'a', model: 'm', baseUrl: 'http://x.example/v1' }] }, /« a », "baseUrl" : HTTPS/u]]) {
+    [{ functions: { inventee: 'grand' }, models }, /"functions"/u], [{ models: [{ ...models[0], apiKey: 'sk-secret' }] }, /champ inconnu/u], [{ models: [{ ...models[0], keyFile: `${tmpdir()}/../run/secrets/oidc` }] }, /SECRETS_DIR/u], [{ models: [models[0], { ...models[1], label: undefined }] }, /"label" manque/u], [{ models: [{ name: 'a', model: 'm', baseUrl: 'http://x.example/v1' }] }, /« a », "baseUrl" : HTTPS/u]]) {
     const { settings, problems } = readAiConfig(await from(value), Object.keys(features));
     assert.equal(settings, undefined);
     assert.match(problems.join('\n'), expected);
@@ -333,17 +343,48 @@ test('une zone trouve sa place en un passage, même au bout d’un long escalier
   assert.ok(noteThemeStairs(5000).every(({ x, y, w, h }) => x >= frame.x + frame.w || x + w <= frame.x || y >= frame.y + frame.h || y + h <= frame.y));
 });
 
-test('les tableaux personnels ne prennent pas toutes les places, et le plafond vaut pour toute l’installation', async t => {
+test('les tableaux personnels ne prennent ni toutes les places ni tout le quota, et le plafond vaut pour toute l’installation', async t => {
   const llm = await startFakeLlm({ answer: () => new Promise(() => {}) });
   t.after(llm.close);
-  const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_TOTAL_PER_HOUR: '3' }, { log() {} });
-  t.after(assistant.close);
+  const build = total => {
+    const assistant = createAssistant({ MONAPP_AI_BASE_URL: llm.url, MONAPP_AI_MODEL: 'm', MONAPP_AI_TOTAL_PER_HOUR: total }, { log() {} });
+    t.after(assistant.close);
+    return async (person, space, signal) => {
+      const leave = assistant.enter(person);
+      try { return await assistant.run({ feature: 'summary', options: {}, items, person, space, board: 'b', signal }); } finally { leave(); }
+    };
+  };
+  const run = build('4');
   const stop = new AbortController();
-  const run = (person, space) => { assistant.enter(person); return assistant.run({ feature: 'summary', options: {}, items, person, space, board: 'b', signal: stop.signal }); };
-  const waiting = [run('a'), run('b')];
-  await assert.rejects(run('c'), { code: 'ai_busy' });
-  waiting.push(run('d', 'espace'));
-  assert.throws(() => assistant.enter('e'), { status: 429 });
+  const waiting = [run('a', null, stop.signal), run('b', null, stop.signal)];
+  await assert.rejects(run('c', null), { code: 'ai_busy' });
+  waiting.push(run('d', 'espace', stop.signal), run('e', 'espace', stop.signal));
   stop.abort(new Error('fin'));
   await Promise.all(waiting.map(one => assert.rejects(one, /fin/u)));
+  await assert.rejects(run('f', 'espace'), { code: 'rate_limited' });
+  llm.answer = () => 'Prêt.';
+  const small = build('2');
+  await small('a', null);
+  await assert.rejects(small('b', null), { code: 'rate_limited' });
+  assert.equal((await small('c', 'espace')).passages.length, 1);
+});
+
+test('un texte réécrit garde les adresses et les marques d’origine, et rien d’actif ne s’y ajoute', () => {
+  const source = 'Voir https://exemple.fr/a et `code` (mailto:a@exemple.fr).';
+  assert.equal(rewrittenText('Lire https://exemple.fr/a, puis `code` : mailto:a@exemple.fr.', source, 500), 'Lire https://exemple.fr/a, puis `code` : mailto:a@exemple.fr.');
+  assert.equal(rewrittenText('Lire https://exemple.fr/autre et https://exemple.fr/a.piege.example', source, 500), 'Lire exemple.fr/autre et exemple.fr/a.piege.example');
+  assert.equal(rewrittenText('<b>Gras</b> javascript:alert(1)', 'Gras', 500), 'Gras alert(1)');
+  for (const trap of ['https://exemple.fr/a<b>@piege.example', 'https://exemple.fr/a\ufeff@piege.example', '_https://piege.example', '_mailto:x@piege.example']) assert.doesNotMatch(rewrittenText(trap, source, 500), /:\/\/|mailto:/u);
+});
+
+test('une réécriture rend à chaque texte le sien ; l’absurde est écarté', () => {
+  const texts = ['Bonjour a tous', 'Déjà juste', 'Un texte assez long pour être corrigé', 'Autre'].map((text, index) => ({ id: `t${index}`, type: 'sticky', text, raw: `${text} ` }));
+  const answer = list => JSON.stringify({ textes: list.map(([n, texte]) => ({ n, texte })) });
+  assert.deepEqual(features.correct.read(answer([[1, 'Bonjour à tous'], [2, 'Déjà juste'], [3, 'x'.repeat(900)], [1, 'doublon'], [99, 'ailleurs'], [4, 5]]), texts),
+    { rewrites: [{ id: 't0', before: 'Bonjour a tous ', text: 'Bonjour à tous' }], unchanged: 1, missing: 2 });
+  for (const text of ['non', '{"textes":1}', answer([[1, 'un']]), answer([[1, ''], [2, ' '], [3, '']])]) assert.throws(() => features.shorten.read(text, texts), { message: 'Unusable AI answer' });
+  assert.deepEqual(features.title.read('{"titres":["# Prix","Prix","<b>Délais</b>",4]}'), { titles: ['Prix', 'Délais'] });
+  assert.throws(() => features.title.read('{"titres":[]}'), { message: 'Unusable AI answer' });
+  assert.throws(() => features.translate.options({ language: 'klingon' }), { status: 400 });
+  assert.match(features.translate.messages([], { language: 'de' })[0].content, /Écris en allemand/u);
 });

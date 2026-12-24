@@ -37,6 +37,8 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
   const perPerson = settings && rate(settings.limits.person, 'Vous avez atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.');
   const perSpace = settings && rate(settings.limits.space, 'Cet espace a atteint le nombre de demandes à l’IA prévu pour une heure. Réessayez plus tard.');
   const overall = settings && rate(settings.limits.total, 'L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.');
+  // Hors des espaces, la moitié du total au plus : des comptes ouverts en série ne privent pas les espaces.
+  const outside = settings && rate(Math.max(1, Math.floor(settings.limits.total / 2)), 'L’IA a atteint le nombre de demandes prévu pour une heure. Réessayez plus tard.');
   /** Demandes en cours : vrai pour un tableau hors d’un espace. */
   const running = new Map();
 
@@ -83,17 +85,20 @@ export function createAssistant(env, { log = entry => console.log(JSON.stringify
       const definition = features[feature];
       const provider = providerFor(feature);
       const chosen = definition.options(options);
-      const fitted = fittedContents(items, roomFor(provider));
-      if (!fitted) throw publicFailure('too_long');
+      // Un texte à réécrire part entier, et sa nouvelle version doit tenir dans une réponse.
+      const fitted = definition.whole ? fittedContents(items, Math.min(roomFor(provider), provider.outputTokens), [8192]) : fittedContents(items, roomFor(provider));
+      if (!fitted || definition.whole && fitted.shortened) throw publicFailure('too_long');
       if (!space) {
         // Les tableaux personnels ne prennent jamais toutes les places : la moitié reste aux espaces.
         const personal = Array.from(running.values()).filter(Boolean).length;
         if (personal >= Math.max(1, Math.floor(settings.limits.concurrent / 2))) throw publicFailure('provider_busy');
+        outside('all', false);
         if (running.has(person)) running.set(person, true);
       } else perSpace(space, false);
       perPerson(person);
       overall('all');
       if (space) perSpace(space);
+      else outside('all');
       const messages = definition.messages(fitted.lines, chosen);
       const started = now();
       const entry = { event: 'ai.request', at: new Date(started).toISOString(), person, board, feature, model: provider.name, objects: items.length,

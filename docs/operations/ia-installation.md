@@ -20,6 +20,7 @@ Seul le serveur de Canevif appelle le modèle. La clé n’atteint ni le navigat
 | `MONAPP_AI_OUTPUT_TOKENS` | Longueur d’une réponse. Un quart du contexte par défaut, 2048 au plus. |
 | `MONAPP_AI_UNSUPPORTED` | Ce que le serveur ne connaît pas : `stream`, `json_schema`, `json_object`, `temperature`, `system`, `max_tokens`. Canevif le découvre aussi seul, par un essai sans contenu de tableau. |
 | `MONAPP_AI_EXTRA_BODY` | Champs libres ajoutés à chaque demande, en objet JSON. Ils servent surtout à couper la réflexion d’un modèle. |
+| `MONAPP_AI_THINKING` | `none` pour un modèle qui ne réfléchit **jamais** avant de répondre : son texte s’affiche alors au fil de l’eau. Sans ce réglage, une réponse se montre une fois complète. |
 
 ## Plusieurs modèles
 
@@ -38,10 +39,10 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 }
 ```
 
-- `name` : nom court, en minuscules. `label` : nom montré aux personnes avant leur premier envoi vers ce modèle.
-- Autres champs, comme les variables : `baseUrl`, `model`, `keyFile`, `caFile`, `headersFile`, `plainHttpHosts`, `timeoutSeconds`, `contextTokens`, `outputTokens`, `unsupported`, `extraBody`.
-- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton). Les autres prennent `default`.
-- **Aucune clé dans ce fichier**, seulement le chemin du fichier qui la contient.
+- `name` : nom court, en minuscules. `label` : nom montré aux personnes avant leur premier envoi vers ce modèle. Obligatoire dès deux modèles.
+- Autres champs, comme les variables : `baseUrl`, `model`, `keyFile`, `caFile`, `headersFile`, `plainHttpHosts`, `timeoutSeconds`, `contextTokens`, `outputTokens`, `unsupported`, `extraBody`, `thinking`.
+- `functions` donne un autre modèle à une fonction : `summary` (résumer), `themes` (par thème), `tone` (par ton), `title` (titre), `correct`, `rewrite`, `shorten` et `translate` (corriger, réécrire, raccourcir, traduire). Les autres prennent `default`.
+- **Aucune clé dans ce fichier**, seulement le chemin du fichier qui la contient. Ce fichier et celui des en-têtes se trouvent dans `/run/secrets/canevif-ai`, ou dans le dossier que donne `MONAPP_AI_SECRETS_DIR`.
 - Une seule erreur retire l’IA entière : la vérification la nomme.
 
 ## Limites
@@ -50,9 +51,9 @@ Donner `MONAPP_AI_MODELS_FILE`, le chemin d’un fichier JSON, **à la place** d
 |---|---|---|
 | `MONAPP_AI_PERSON_PER_HOUR` | Demandes par personne et par heure | 60 |
 | `MONAPP_AI_SPACE_PER_HOUR` | Par espace | 600 |
-| `MONAPP_AI_TOTAL_PER_HOUR` | Pour toute l’installation, reprises comprises | 3000 |
+| `MONAPP_AI_TOTAL_PER_HOUR` | Pour toute l’installation, reprises comprises ; la moitié au plus hors des espaces | 3000 |
 | `MONAPP_AI_CONCURRENT` | En même temps ; les tableaux hors d’un espace en prennent la moitié au plus | 4 |
-| `MONAPP_AI_PERSONAL_BOARDS` | `0` refuse l’IA hors d’un espace | `1` |
+| `MONAPP_AI_PERSONAL_BOARDS` | `0` refuse l’IA hors d’un espace ; conseillé si chacun peut créer un compte | `1` |
 
 Un réglage incomplet n’empêche pas Canevif de démarrer : l’IA reste absente et la vérification dit pourquoi.
 
@@ -111,7 +112,7 @@ export CANEVIF_AI_KEY_PATH=/chemin/absolu/cle MONAPP_AI_BASE_URL=https://llm.exe
 docker compose -f compose.yaml -f compose.ai.yaml up -d --wait
 ```
 
-Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge à soi, monter `models.json` et le dossier des clés en lecture seule, puis donner `MONAPP_AI_MODELS_FILE`.
+Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge à soi, monter `models.json` et le dossier des clés en lecture seule, puis donner `MONAPP_AI_MODELS_FILE` et, au besoin, `MONAPP_AI_SECRETS_DIR`.
 
 ## Ce qui part, et qui peut demander
 

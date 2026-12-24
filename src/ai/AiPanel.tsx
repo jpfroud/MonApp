@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, Copy, LocateFixed, Minus, Plus, RefreshCw, Sparkles, X } from 'lucide-react';
-import { aiNoticeRead, aiUnreachable, askAi, rememberAiNotice, summaryText, type AiAnswer, type AiGroup, type AiSelectionFeature } from './ai-request';
+import AiRewrites from './AiRewrites';
+import { aiLanguages, aiNoticeRead, aiUnreachable, askAi, lastAiLanguage, rememberAiLanguage, rememberAiNotice, summaryText, type AiAnswer, type AiLanguage, type AiRewrite, type AiGroup, type AiSelectionFeature } from './ai-request';
 import './ai-panel.css';
 
-export type AiAsk = { feature: AiSelectionFeature; ids: readonly string[]; token: number };
-type Options = { length?: 'normal' | 'shorter' | 'longer'; groups?: number };
-type State = { kind: 'notice' } | { kind: 'asking'; text: string } | { kind: 'failed'; message: string } | { kind: 'ready'; answer: AiAnswer };
+export type AiAsk = { feature: AiSelectionFeature; ids: readonly string[]; token: number; /** Seule zone choisie : un titre peut devenir le sien. */ frameId?: string };
+type Options = { length?: 'normal' | 'shorter' | 'longer'; groups?: number; language?: AiLanguage };
+type State = { kind: 'notice' } | { kind: 'choose' } | { kind: 'asking'; text: string } | { kind: 'failed'; message: string } | { kind: 'ready'; answer: AiAnswer };
 
-const waiting: Record<AiSelectionFeature, string> = { summary: 'L’IA lit la sélection…', themes: 'L’IA cherche les thèmes…', tone: 'L’IA lit le ton des post-it…' };
-const names: Record<AiSelectionFeature, string> = { summary: 'Résumé', themes: 'Regroupement par thème', tone: 'Regroupement par ton' };
+const waiting: Record<AiSelectionFeature, string> = { summary: 'L’IA lit la sélection…', themes: 'L’IA cherche les thèmes…', tone: 'L’IA lit le ton des post-it…',
+  title: 'L’IA cherche un titre…', correct: 'L’IA relit les textes…', rewrite: 'L’IA réécrit les textes…', shorten: 'L’IA raccourcit les textes…', translate: 'L’IA traduit les textes…' };
+const names: Record<AiSelectionFeature, string> = { summary: 'Résumé', themes: 'Regroupement par thème', tone: 'Regroupement par ton',
+  title: 'Titre', correct: 'Correction', rewrite: 'Réécriture', shorten: 'Version courte', translate: 'Traduction' };
 const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
 const stay = -1;
 
 /** Une proposition de l’IA sur la sélection : on la lit, on la corrige, puis on la pose ou on la laisse. Rien n’entre seul sur le tableau. */
-export default function AiPanel({ ask, label, boardId, accountId, heading, blocked, scope, excerpt, show, place, group, copy, close }: {
+export default function AiPanel({ ask, label, boardId, accountId, heading, blocked, scope, excerpt, show, place, group, current, rewrite, copy, close }: {
   ask: AiAsk;
   label?: string;
   boardId: string;
@@ -26,13 +29,18 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
   excerpt: (id: string) => string | undefined;
   show: (id: string) => void;
   /** Faux si l’objet n’a pas pu être posé ; le tableau a déjà dit pourquoi. */
-  place: (text: string) => boolean;
+  place: (text: string, title?: boolean) => boolean;
+  /** Texte exact d’un objet, ou rien s’il a quitté le tableau. */
+  current: (id: string) => string | undefined;
+  /** Remplace les textes en une fois, ou dit pourquoi rien n’a changé. */
+  rewrite: (rewrites: readonly AiRewrite[]) => string | undefined;
   group: (feature: AiSelectionFeature, groups: { title: string; noteIds: string[] }[]) => Promise<void>;
   copy?: (text: string) => void;
   close: () => void;
 }) {
   const { feature, ids } = ask;
-  const [state, setState] = useState<State>(() => aiNoticeRead(accountId, label) ? { kind: 'asking', text: '' } : { kind: 'notice' });
+  const [state, setState] = useState<State>(() => !aiNoticeRead(accountId, label) ? { kind: 'notice' } : feature === 'translate' ? { kind: 'choose' } : { kind: 'asking', text: '' });
+  const [language, setLanguage] = useState(lastAiLanguage);
   const [options, setOptions] = useState<Options>({});
   const [text, setText] = useState('');
   const [groups, setGroups] = useState<AiGroup[]>([]);
@@ -55,6 +63,7 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
       if (signal.aborted) return;
       setText(summaryText(answer.passages ?? []));
       setGroups(answer.groups ?? []);
+      if (answer.titles) setText(answer.titles[0]);
       setState({ kind: 'ready', answer });
     } catch (error) {
       if (!signal.aborted) setState({ kind: 'failed', message: error instanceof Error && error.message || aiUnreachable });
@@ -77,7 +86,13 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
   function accept() {
     rememberAiNotice(accountId, label);
     heading.current?.focus({ preventScroll: true });
-    void send({});
+    if (feature === 'translate') setState({ kind: 'choose' });
+    else void send({});
+  }
+  function translate() {
+    rememberAiLanguage(language);
+    heading.current?.focus({ preventScroll: true });
+    void send({ language });
   }
   const move = (id: string, target: number) => setGroups(current => current.map((item, at) => {
     const kept = item.ids.filter(other => other !== id);
@@ -107,10 +122,22 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
     </ul>
     {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={accept}>Envoyer</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={accept}>{feature === 'translate' ? 'Continuer' : 'Envoyer'}</button>
       <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
     </div>
     <p className="field-hint">Ce message ne s’affiche qu’une fois.</p>
+  </div>;
+
+  const languageChoice = <label className="ai-panel__language">Traduire en
+    <select value={language} onChange={event => setLanguage(event.target.value as AiLanguage)}>{Object.entries(aiLanguages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>;
+  if (state.kind === 'choose') return <div className="ai-panel">
+    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{names[feature]} de {count(ids.length, 'texte', 'textes')}</p>
+    {languageChoice}
+    {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
+    <div className="ai-panel__actions">
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={translate}>Traduire</button>
+      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+    </div>
   </div>;
 
   if (state.kind === 'asking') return <div className="ai-panel" aria-busy="true">
@@ -131,13 +158,45 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
   const { answer } = state;
   const remarks = [answer.skipped && `${count(answer.skipped, 'objet n’a pas été envoyé', 'objets n’ont pas été envoyés')} : sans texte, masqué ou venu d’un autre tableau.`,
     answer.shortened && `${count(answer.shortened, 'texte trop long a été raccourci', 'textes trop longs ont été raccourcis')} avant l’envoi.`,
+    answer.missing && `${count(answer.missing, 'texte n’a pas été rendu et reste tel quel', 'textes n’ont pas été rendus et restent tels quels')}.`,
     answer.cut && 'La réponse s’est arrêtée avant la fin.'].filter(Boolean);
   const again = <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing} onClick={() => void send(options)}><RefreshCw size={14} aria-hidden="true"/>Refaire</button>;
   const cited = [...new Set(answer.passages?.flatMap(({ sources }) => sources))].filter(id => excerpt(id) !== undefined);
 
+  const notes = remarks.map(remark => <p key={String(remark)} className="field-hint">{remark}</p>);
+  const origin = <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>Proposé par l’IA, à vérifier</p>;
+  if (answer.rewrites) return <div className="ai-panel">
+    <p className="sr-only" role="status">{count(answer.rewrites.length, 'texte proposé', 'textes proposés')}.</p>
+    {origin}
+    <AiRewrites rewrites={answer.rewrites} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} apply={rewrite} close={close}>
+      <div className="ai-panel__refine" role="group" aria-label="Refaire la demande">
+        {feature === 'translate' ? <>{languageChoice}<button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={translate}><RefreshCw size={14} aria-hidden="true"/>Traduire de nouveau</button></> : again}
+      </div>
+      {notes}
+    </AiRewrites>
+  </div>;
+  if (answer.titles) {
+    const frame = ask.frameId === undefined ? undefined : current(ask.frameId);
+    return <div className="ai-panel">
+      <p className="sr-only" role="status">{count(answer.titles.length, 'titre proposé', 'titres proposés')}.</p>
+      {origin}
+      <div className="ai-panel__titles" role="group" aria-label="Titres proposés">{answer.titles.map(title => <button key={title} type="button" className="ai-panel__source" aria-pressed={text === title} onClick={() => setText(title)}><span>{title}</span></button>)}</div>
+      <input className="ai-panel__title" type="text" aria-label="Titre choisi, modifiable" value={text} maxLength={80} onChange={event => setText(event.target.value)}/>
+      <div className="ai-panel__refine">{again}</div>
+      {notes}
+      {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
+      <div className="ai-panel__actions">
+        {frame !== undefined && <button type="button" className="button button-primary" disabled={Boolean(blocked) || !text.trim() || text.trim() === frame}
+          onClick={() => { const refusal = rewrite([{ id: ask.frameId!, before: frame, text: text.trim() }]); if (refusal) setProblem(refusal); else close(); }}>Nommer la zone</button>}
+        <button type="button" className={`button ${frame === undefined ? 'button-primary' : 'button-secondary'}`} disabled={Boolean(blocked) || !text.trim()} onClick={() => { if (place(text.trim(), true)) close(); }}>Poser sur le tableau</button>
+        <button type="button" className="button button-secondary" onClick={close}>Ne rien poser</button>
+      </div>
+    </div>;
+  }
+
   return <div className="ai-panel">
     <p className="sr-only" role="status">{feature === 'summary' ? 'Résumé prêt.' : `${count(groups.length, 'groupe proposé', 'groupes proposés')}.`}</p>
-    <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>Proposé par l’IA, à vérifier</p>
+    {origin}
     {feature === 'summary' ? <>
       <textarea className="ai-panel__text" aria-label="Résumé proposé, modifiable" value={text} maxLength={8000} onChange={event => setText(event.target.value)}/>
       <div className="ai-panel__refine" role="group" aria-label="Affiner le résumé">
@@ -162,7 +221,7 @@ export default function AiPanel({ ask, label, boardId, accountId, heading, block
         {again}
       </div>
     </>}
-    {remarks.map(remark => <p key={String(remark)} className="field-hint">{remark}</p>)}
+    {notes}
     {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
     <div className="ai-panel__actions">
       {feature === 'summary'

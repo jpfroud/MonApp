@@ -83,8 +83,8 @@ test('sans réglage, aucune trace : ni drapeau, ni route', async t => {
 });
 
 test('le résumé lit les objets choisis, eux seuls, sans auteur ; le journal n’en garde que la taille', async t => {
-  const f = await fixture(t, { objects: ideas, answer: () => 'Deux soucis.\n- Le prix <b>gêne</b> [1, 2]\n- Voir https://piege.example [3]' });
-  assert.deepEqual((await f.ok(f.editor, f.at)).ai, { features: ['summary', 'themes', 'tone'] });
+  const f = await fixture(t, { objects: ideas, env: { MONAPP_AI_THINKING: 'none' }, answer: () => 'Deux soucis.\n- Le prix <b>gêne</b> [1, 2]\n- Voir https://piege.example [3]' });
+  assert.deepEqual((await f.ok(f.editor, f.at)).ai, { features: ['summary', 'themes', 'tone', 'title', 'correct', 'rewrite', 'shorten', 'translate'] });
   const { result } = await f.ask(f.editor, 'summary', ['b', 'a', 'forme', 'vide', 'inconnu']);
   assert.deepEqual(result, { skipped: 2, passages: [
     { kind: 'paragraph', text: 'Deux soucis.', sources: [] }, { kind: 'point', text: 'Le prix gêne', sources: ['b', 'a'] }, { kind: 'point', text: 'Voir piege.example', sources: ['forme'] }] });
@@ -94,7 +94,6 @@ test('le résumé lit les objets choisis, eux seuls, sans auteur ; le journal n�
   assert.equal(f.logs.length, 1);
   assert.equal(f.logs[0].person, f.editor.id);
   assert.doesNotMatch(JSON.stringify(f.logs), /Prix|prix|soucis/u);
-  // La première réponse a montré où ce modèle écrit : les suivantes arrivent au fil de l’eau.
   assert.ok((await f.ask(f.editor, 'summary', ['a'])).events.some(({ type }) => type === 'text'));
 });
 
@@ -318,4 +317,14 @@ test('l’exploitation réserve l’IA aux espaces', async t => {
   const f = await fixture(t, { env: { MONAPP_AI_PERSONAL_BOARDS: '0' }, objects: ideas });
   assert.equal((await f.ok(f.owner, f.at)).ai, undefined);
   assert.equal(code(await f.ask(f.owner, 'summary', ['a'])), '403 ai_unavailable_here');
+});
+
+test('une réécriture part entière ou ne part pas, et laisse de côté ce qui ne se réécrit pas', async t => {
+  const answer = body => JSON.stringify({ textes: contentsOf(body).map(({ n, texte }) => ({ n, texte: `${texte} !` })) });
+  const f = await fixture(t, { answer, objects: [...ideas, { id: 'grille', type: 'table', text: serializeTableText([['A', 'B'], ['c', 'd']]), x: 0, y: 700, w: 400, h: 200 }, note('long', 'mot '.repeat(1900), 1200)] });
+  const { result } = await f.ask(f.editor, 'rewrite', ['a', 'forme', 'grille']);
+  assert.deepEqual(result, { rewrites: [{ id: 'a', before: 'Prix trop haut', text: 'Prix trop haut !' }, { id: 'forme', before: 'Une forme', text: 'Une forme !' }], unchanged: 0, skipped: 1 });
+  const sent = f.llm.calls.length;
+  assert.equal(code(await f.ask(f.editor, 'translate', ['long'], { options: { language: 'en' } })), '413 ai_too_long');
+  assert.equal(f.llm.calls.length, sent);
 });

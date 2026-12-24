@@ -101,18 +101,18 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
       const { feature, objectIds } = input;
       return transaction(() => {
         const board = requireAllowed(boardId, userId, input, principal);
-        const { minimum, notesOnly } = features[feature];
+        const { minimum, accepts = () => true } = features[feature];
         const hides = mayReveal(boardId, userId) ? null : curtain(boardId);
         let skipped = 0;
         const items = objectIds.flatMap(id => {
           const row = statement.object.get(boardId, id);
           const object = row && JSON.parse(row.payload);
           const text = object && readableText(object);
-          if (!text || notesOnly && object.type !== 'sticky' || hides?.(id) || linkedCopy(boardId, id, row.created_revision)) { skipped += 1; return []; }
-          return [{ id, type: object.type, text }];
+          if (!text || !accepts(object.type) || hides?.(id) || linkedCopy(boardId, id, row.created_revision)) { skipped += 1; return []; }
+          return [{ id, type: object.type, text, raw: object.text }];
         });
         if (items.length < minimum) {
-          const what = notesOnly ? 'post-it qui contiennent du texte' : 'objet qui contienne du texte';
+          const what = minimum > 1 ? 'post-it qui contiennent du texte' : 'objet qui contienne du texte';
           throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? `Choisissez au moins ${minimum} ${what}.` : `Choisissez au moins un ${what}.`);
         }
         return { items, skipped, space: board.organization_id };

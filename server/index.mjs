@@ -2716,6 +2716,7 @@ export function createMonAppServer({
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'ai_account_changed', 'Le compte actif a changé. Rouvrez le tableau.');
         }
+        heavyReadRate(user.id);
         return answerBoardAi({ request, response, feature: itemId, boardId, assistant, boardAi: store.boardAi, principal, readJson, requirePrincipalSession });
       }
       case 'versions': {

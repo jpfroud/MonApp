@@ -44,7 +44,7 @@ export async function diagnoseAi({ config, providers }, signal) {
   return { state: steps.some(({ state }) => state === 'error') ? 'error' : 'ok', steps };
 }
 
-async function diagnoseModel({ model, contextTokens }, provider, signal) {
+async function diagnoseModel({ model, contextTokens, thinkless }, provider, signal) {
   const steps = [];
   const attempt = async (label, work) => {
     try { steps.push({ label, ...await work() }); return true; } catch (error) {
@@ -84,6 +84,7 @@ async function diagnoseModel({ model, contextTokens }, provider, signal) {
   });
   const { without, thinks } = provider.traits();
   if (thinks) steps.push({ state: 'ok', label: 'Réflexion', detail: 'Le modèle réfléchit avant de répondre. Canevif ne montre jamais cette réflexion, mais elle prend du temps et de la place dans la réponse : les champs libres peuvent la couper.' });
+  else if (!thinkless) steps.push({ state: 'ok', label: 'Affichage', detail: 'Une réponse se montre une fois complète, car Canevif ignore si ce modèle réfléchit parfois avant de répondre. S’il ne le fait jamais, réglez THINKING (ou thinking) sur none : le texte s’affichera au fil de l’eau.' });
   if (without.length) steps.push({ state: 'ok', label: 'Options', detail: `Canevif se passe de : ${without.map(name => named[name]).join(', ')}.` });
   const images = await provider.acceptsImages(signal).catch(error => { if (error instanceof AiFailure) return undefined; throw error; });
   steps.push({ state: 'ok', label: 'Images', detail: `${images === undefined ? 'Non vérifié' : images ? 'Le serveur en accepte' : 'Le serveur les refuse'}. Aucune fonction n’en envoie.` });

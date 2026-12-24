@@ -4,7 +4,7 @@ export const squeezed = text => text.replace(/\r\n?/gu, '\n').replace(/[^\S\n]+/
 const withoutMarkup = text => text.replace(/\*\*|__|`+/gu, '')
   .replace(/!?\[([^\]\n]{0,400})\]\([^)\n]{0,500}\)/gu, '$1')
   .replace(/<!--[\s\S]{0,500}?-->|<\/?[a-z][^<>]{0,2000}>/giu, '')
-  .replace(/\b[a-z][a-z0-9+.-]{1,20}:\/\/+/giu, '').replace(/\b(?:javascript|data|vbscript|mailto|file):(?=\S)/giu, '');
+  .replace(/(?<![a-z0-9])[a-z][a-z0-9+.-]{1,20}:\/\/+/giu, '').replace(/(?<![a-z0-9])(?:javascript|data|vbscript|mailto|file):(?=\S)/giu, '');
 
 /** Texte venu du modèle : une simple suite de caractères. Ni balise, ni adresse active, ni signe invisible qui tromperait la lecture. */
 export function plainText(value, limit = 4000) {
@@ -19,6 +19,27 @@ export function plainText(value, limit = 4000) {
     if (turn === 8) { text = text.replace(/[<>]|:(?=\S)/gu, ' '); break; }
   }
   return text.replace(/[^\S\n]+/gu, ' ').replace(/ ?\n ?/gu, '\n').replace(/\n{3,}/gu, '\n\n').trim().slice(0, limit).toWellFormed().trim();
+}
+
+const address = /(?<![a-z0-9])(?:https?:\/\/|mailto:)[^\s<>"]+/giu;
+const bare = found => found.replace(/[.,;:!?)\]»]+$/u, '');
+const slot = index => String.fromCodePoint(0xf0000 + index);
+
+/**
+ * Un texte réécrit à partir de `source` : les adresses et les marques que la personne avait écrites restent telles quelles, à l’identique.
+ * Toute autre adresse perd ce qui la rendrait active.
+ */
+export function rewrittenText(value, source, limit) {
+  const kept = [...new Set([...source.match(address) ?? []].map(bare))].sort((left, right) => right.length - left.length);
+  for (const mark of ['**', '__', '`']) if (source.includes(mark)) kept.push(mark);
+  let text = String(value ?? '').replace(/[\u{f0000}-\u{ffffd}]/gu, '');
+  kept.forEach((piece, index) => {
+    text = text.split(piece).reduce((before, after) => `${before}${/^(?:https?:|mailto:)/iu.test(piece) && /^[^\s.,;:!?)\]»<>"]|^[.,;:!?)\]»]+[^\s.,;:!?)\]»]/u.test(after) ? piece : slot(index)}${after}`);
+  });
+  text = plainText(text, limit);
+  kept.forEach((piece, index) => { text = text.replaceAll(slot(index), () => piece); });
+  // Ce qu’un nettoyage a pu recoller à une adresse connue en fait une autre : elle perd ce qui la rend active.
+  return text.replace(address, found => kept.includes(bare(found)) ? found : found.replace(/(?:https?:\/\/|mailto:)/giu, ''));
 }
 
 export const plainLine = (value, limit) => plainText(value, 4000).replace(/\s+/gu, ' ').replace(/^(?:#+|[-•]) /u, '').slice(0, limit).toWellFormed().trim();

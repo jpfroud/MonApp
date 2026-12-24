@@ -1,6 +1,6 @@
 import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
-import { startFakeLlm, sortedByFirstWord } from '../product/fake-llm.mjs';
+import { contentsOf, startFakeLlm, sortedByFirstWord } from '../product/fake-llm.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
 
@@ -140,5 +140,49 @@ test('le propriétaire coupe l’IA de son espace depuis l’administration', as
     const { policy } = await (await page.request.get(`/api/organizations/${organization.id}/ai-policy`, { headers: { 'X-MonApp-Account': user.id } })).json();
     expect(policy.enabled).toBe(false);
     if (process.env.SHOTS) { await block.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/ia-espace.png` }); }
+  });
+});
+
+test('traduire : langue choisie, textes corrigés ou écartés, remplacés puis rendus d’un geste', async ({ browser }) => {
+  const answer = body => JSON.stringify({ textes: contentsOf(body).map(({ n, texte }) => ({ n, texte: n === 5 ? texte : `EN ${texte}` })) });
+  await installation(browser, { answer }, async ({ page, llm, create }) => {
+    const board = await create();
+    await ask(page, 'Traduire…');
+    await button(panel(page), 'Continuer').click();
+    await panel(page).getByRole('combobox', { name: 'Traduire en' }).selectOption('Allemand');
+    await accessible(page);
+    await button(panel(page), 'Traduire').click();
+    const first = panel(page).getByRole('textbox', { name: 'Nouveau texte 1, modifiable' });
+    await expect(first).toHaveValue('EN Prix trop haut');
+    expect(llm.calls[0].body.messages[1].content).toContain('allemand');
+    await expect(panel(page)).toContainText('Un autre texte reste tel quel.');
+    await accessible(page);
+    if (process.env.SHOTS) for (const width of [1440, 390]) { await page.setViewportSize({ width, height: 844 }); await page.screenshot({ path: `${process.env.SHOTS}/ia-traduire-${width}.png` }); }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await first.fill('Preis zu hoch');
+    await panel(page).getByRole('checkbox', { name: 'Remplacer le texte 2' }).uncheck();
+    await button(panel(page), 'Remplacer 3 textes').click();
+    const written = async () => (await board.objects()).sort((left, right) => left.id < right.id ? -1 : 1).map(({ text }) => text);
+    await expect.poll(written).toEqual(['Preis zu hoch', texts[1], `EN ${texts[2]}`, `EN ${texts[3]}`, texts[4]]);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(written).toEqual(texts);
+  });
+});
+
+test('un titre proposé nomme la zone choisie', async ({ browser }) => {
+  await installation(browser, { answer: () => '{"titres":["Prix et livraison","Retours des clients"]}' }, async ({ page, create }) => {
+    const board = await create([{ id: 'zone', type: 'frame', text: 'Zone', x: -300, y: -200, w: 600, h: 400 }, { id: 'n', type: 'sticky', text: 'Prix flou', x: -80, y: -60, w: 160, h: 160, frameParentId: 'zone' }]);
+    await canvas(page).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Escape');
+    const box = await canvas(page).boundingBox();
+    await page.mouse.click(box.x + box.width / 2 - 250, box.y + box.height / 2 + 150);
+    await button(page, 'Demander à l’IA').click();
+    await page.getByRole('menuitem', { name: 'Proposer un titre', exact: true }).click();
+    await button(panel(page), 'Envoyer').click();
+    await button(panel(page), 'Retours des clients').click();
+    await accessible(page);
+    await button(panel(page), 'Nommer la zone').click();
+    await expect.poll(async () => (await board.objects()).find(({ id }) => id === 'zone').text).toBe('Retours des clients');
   });
 });

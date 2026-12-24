@@ -512,8 +512,8 @@ Aucune fiche : le propriétaire décide. Ces fonctions existent chez Mural d’a
 | Fonction de Mural | Ce qu’elle apporterait | Ce qu’il faut |
 |---|---|---|
 | Idées, cartes mentales et schémas à partir d’une demande | Démarrer sans page blanche | LLM interne branché le 24 décembre 2026 : à construire au [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
-| Corriger, réécrire, raccourcir, traduire | Mettre au propre après un atelier | Même lot |
-| Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Résumé, thème et ton faits au lot 68 ; titre au même lot |
+| Corriger, réécrire, raccourcir, traduire | Mettre au propre après un atelier | Fait au lot 68 |
+| Résumer, regrouper par thème ou par ton, proposer un titre | Gagner du temps de synthèse. Canevif a déjà un résumé par extraits et un regroupement par mots partagés, sans IA | Fait au lot 68 |
 | Photo de post-it en papier vers des notes | Ne plus retaper après un atelier en salle | Fournisseur de reconnaissance d’images |
 | Compte rendu de réunion vers un tableau d’actions | Garder une suite après la réunion | IA et accès à la transcription |
 | Assistant extérieur qui lit et modifie un tableau (connecteur MCP, Copilot) | Travailler sur un tableau depuis un autre outil | Règles d’accès à décider ; Copilot demande un accord d’administrateur |

@@ -21,6 +21,7 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import AiMenu from './ai/AiMenu';
 import type { AiAsk } from './ai/AiPanel';
+import type { AiRewrite } from './ai/ai-request';
 import { aiObjectId, isAiObject } from '../server/ai/object-mark.mjs';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
@@ -20277,8 +20278,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function aiMenu() {
     if (!aiOffer || privateRoundActive || presenting || !selectedIds.length) return null;
     const chosen = frameContentSelection(Array.from(sync.objects.values()), selectedIds).filter(({ id }) => !coveredSteps.hidden.has(id) && !linkedCopyIds.has(id));
-    return <AiMenu objects={chosen} features={aiOffer.features} sorts={offered('tables')}
-      ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
+    const rewritableIds = new Set(replaceableObjects(chosen, linkedCopyIds, sync.richTextFormats).map(({ id }) => id));
+    const frameId = selectedIds.length === 1 && getProjectedObject(sync, selectedIds[0])?.type === 'frame' && rewritableIds.has(selectedIds[0]) ? selectedIds[0] : undefined;
+    return <AiMenu objects={chosen} features={aiOffer.features} sorts={offered('tables')} rewritable={({ id }) => rewritableIds.has(id)}
+      ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, frameId, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
+  }
+  /** Les textes acceptés, en une seule étape d’historique. Un texte changé entre-temps refuse l’ensemble. */
+  function rewriteTexts(rewrites: readonly AiRewrite[]) {
+    const objects = rewrites.map(({ id }) => getProjectedObject(sync, id));
+    if (syncingBatch || rewrites.some(({ id }) => sync.pendingByObject.has(id))) return 'Ces objets s’enregistrent encore. Réessayez dans un instant.';
+    if (rewrites.some(({ before }, index) => objects[index]?.text !== before)) return 'Un texte a changé depuis la demande. Vérifiez la liste, puis recommencez.';
+    if (replaceableObjects(objects.filter(object => object !== undefined), linkedCopyIds, sync.richTextFormats).length < rewrites.length) return 'Un objet choisi est verrouillé ou a une mise en forme à garder. Écartez-le, puis recommencez.';
+    const operations = rewrites.map(({ id, before, text }) => newOperation({ kind: 'update', objectId: id, patch: { text }, expectedText: before }));
+    const sent = enqueueOperations(operations, true, { accept: () => setNotice(rewrites.length > 1 ? `Texte remplacé dans ${rewrites.length} objets.` : 'Texte remplacé.') });
+    return sent ? undefined : 'Les textes n’ont pas pu être remplacés. Réessayez dans un instant.';
   }
   function aiPanel() {
     if (!aiAsk || !aiOffer) return <p className="panel-empty">Choisissez des objets, puis « IA » dans leur barre.</p>;
@@ -20292,10 +20305,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const object = coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id);
         return object && (outlineObjectLabel(object).replace(/\s+/gu, ' ').slice(0, 160) || objectLabel(object));
       }}
-      place={text => {
+      current={id => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id)?.text}
+      rewrite={rewriteTexts}
+      place={(text, title) => {
         if (!ready() || !workshopToolAllowed('text')) { setNotice(blocked ?? workshopToolUnavailable); return false; }
         const { made, show } = landing.land(getViewCenter(), at => {
-          const note = { ...canvasModule.createCanvasObjectAt(at, 'paragraph'), id: aiObjectId(), text, w: 480, fontSize: 18 };
+          const note = { ...canvasModule.createCanvasObjectAt(at, 'paragraph'), id: aiObjectId(), text, w: 480, fontSize: title ? 36 : 18 };
           const h = canvasModule.fittedTextHeight(note);
           return { ...note, h, x: at.x - note.w / 2, y: at.y - h / 2 };
         }, object => [object]);

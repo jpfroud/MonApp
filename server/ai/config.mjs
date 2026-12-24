@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 
 // Réglage de l’IA par l’exploitation, et par elle seule. Un réglage incomplet n’arrête pas Canevif : l’IA reste
 // absente, et la vérification dit ce qui manque. Aucune valeur secrète ne sort de ce module dans un message.
@@ -8,8 +8,8 @@ import { isAbsolute } from 'node:path';
 export const optionalAbilities = ['stream', 'json_schema', 'json_object', 'temperature', 'system', 'max_tokens'];
 /** Réglages d’un modèle : le nom de la variable quand il n’y en a qu’un, et celui du champ dans le fichier des modèles. */
 const fields = { BASE_URL: 'baseUrl', MODEL: 'model', LABEL: 'label', KEY_FILE: 'keyFile', CA_FILE: 'caFile', HEADERS_FILE: 'headersFile', PLAIN_HTTP_HOSTS: 'plainHttpHosts',
-  TIMEOUT_SECONDS: 'timeoutSeconds', CONTEXT_TOKENS: 'contextTokens', OUTPUT_TOKENS: 'outputTokens', UNSUPPORTED: 'unsupported', EXTRA_BODY: 'extraBody' };
-const shared = ['MODELS_FILE', 'PERSON_PER_HOUR', 'SPACE_PER_HOUR', 'TOTAL_PER_HOUR', 'CONCURRENT', 'PERSONAL_BOARDS'];
+  TIMEOUT_SECONDS: 'timeoutSeconds', CONTEXT_TOKENS: 'contextTokens', OUTPUT_TOKENS: 'outputTokens', UNSUPPORTED: 'unsupported', EXTRA_BODY: 'extraBody', THINKING: 'thinking' };
+const shared = ['MODELS_FILE', 'SECRETS_DIR', 'PERSON_PER_HOUR', 'SPACE_PER_HOUR', 'TOTAL_PER_HOUR', 'CONCURRENT', 'PERSONAL_BOARDS'];
 const modelLimit = 20;
 const modelName = /^[a-z0-9][a-z0-9_-]{0,39}$/u;
 const headerName = /^[!#$%&'*+.^_`|~0-9a-z-]+$/iu;
@@ -110,6 +110,7 @@ function readModel(name, read, names, problems) {
   const contextTokens = integer('CONTEXT_TOKENS', 8192, 2048, 2_000_000);
   const outputTokens = integer('OUTPUT_TOKENS', Math.min(2048, Math.floor(contextTokens / 4)), 256, 32_768);
   if (outputTokens > contextTokens / 2) problems.push(`${names('OUTPUT_TOKENS')} : la réponse prend au plus la moitié de ${names('CONTEXT_TOKENS')}.`);
+  if (![undefined, 'none'].includes(read('THINKING'))) problems.push(`${names('THINKING')} : la seule valeur est none, pour un modèle qui ne réfléchit jamais avant de répondre.`);
   const model = {
     name, names, model: read('MODEL'), label: read('LABEL')?.slice(0, 60),
     url: read('BASE_URL') && attempt(() => address(read('BASE_URL'), plainHosts, names)),
@@ -121,7 +122,7 @@ function readModel(name, read, names, problems) {
     }),
     extraBody: read('EXTRA_BODY') ? attempt(() => readExtraBody(read('EXTRA_BODY'), names('EXTRA_BODY')), {}) : {},
     timeoutMs: integer('TIMEOUT_SECONDS', 120, 5, 900) * 1000,
-    contextTokens, outputTokens, unsupported: new Set(unsupported),
+    contextTokens, outputTokens, unsupported: new Set(unsupported), thinkless: read('THINKING') === 'none',
   };
   attempt(() => { readKey(model); });
   attempt(() => { readHeaders(model); });
@@ -131,7 +132,7 @@ function readModel(name, read, names, problems) {
 const plainRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Plusieurs modèles : `{ "default": …, "functions": { "themes": … }, "models": [ { "name": …, "baseUrl": …, "model": … } ] }`. */
-function readModelsFile(path, functions, problems) {
+function readModelsFile(path, secrets, functions, problems) {
   const source = 'MONAPP_AI_MODELS_FILE';
   let value;
   const text = smallFile(path, source, 256 * 1024);
@@ -156,6 +157,10 @@ function readModelsFile(path, functions, problems) {
       if (field === 'EXTRA_BODY') return JSON.stringify(given);
       return (Array.isArray(given) ? given.join(',') : String(given)).trim() || undefined;
     };
+    // Qui écrit cette liste n’a pas forcément le droit de lire les secrets : il ne peut pas en désigner un autre, comme celui du SSO.
+    const outside = ['keyFile', 'headersFile'].filter(key => entry[key] !== undefined && !(typeof entry[key] === 'string' && normalize(entry[key]).startsWith(`${secrets}/`)));
+    if (outside.length) { problems.push(`Modèle « ${name} », "${outside[0]}" : le fichier se trouve dans le dossier ${secrets}, que règle MONAPP_AI_SECRETS_DIR.`); continue; }
+    if (value.models.length > 1 && !entry.label) problems.push(`Modèle « ${name} », "label" manque : le nom montré aux personnes avant leur premier envoi vers ce modèle.`);
     models.set(name, readModel(name, read, field => `Modèle « ${name} », "${fields[field]}"`, problems));
   }
   const first = value.default ?? value.models[0].name;
@@ -181,7 +186,7 @@ export function readAiConfig(env, functions) {
   let found;
   if (read('MODELS_FILE')) {
     if (single.length) problems.push(`MONAPP_AI_MODELS_FILE décrit déjà les modèles : retirez ${single.map(name => `MONAPP_AI_${name}`).join(', ')}.`);
-    found = attempt(() => readModelsFile(read('MODELS_FILE'), functions, problems));
+    found = attempt(() => readModelsFile(read('MODELS_FILE'), normalize(read('SECRETS_DIR') ?? '/run/secrets/canevif-ai').replace(/\/+$/u, ''), functions, problems));
   } else {
     const model = readModel('principal', read, name => `MONAPP_AI_${name}`, problems);
     found = { models: new Map([[model.name, model]]), first: model.name, chosen: {} };

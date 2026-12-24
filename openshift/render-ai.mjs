@@ -33,7 +33,7 @@ function destination(value) {
 }
 
 export function renderAi(resources, { baseUrl, model, label: shownName, secretName, headers = false, authorityConfigMap, plainHttpHosts, timeoutSeconds, contextTokens,
-  outputTokens, unsupported, extraBody, modelsConfigMap, personPerHour, spacePerHour, totalPerHour, concurrent, personalBoards, egressTo = [] } = {}) {
+  outputTokens, unsupported, extraBody, thinking, modelsConfigMap, personPerHour, spacePerHour, totalPerHour, concurrent, personalBoards, egressTo = [] } = {}) {
   requireShape(resources?.kind === 'List' && Array.isArray(resources.items), 'Liste issue du modèle OpenShift Canevif requise.');
   const rendered = structuredClone(resources);
   const deployments = rendered.items.filter(({ kind }) => kind === 'Deployment');
@@ -48,7 +48,7 @@ export function renderAi(resources, { baseUrl, model, label: shownName, secretNa
   requireShape(!headers || secretName, 'Les en-têtes se lisent dans le Secret : indiquez --secret-name.');
 
   const values = { BASE_URL: baseUrl, MODEL: model, LABEL: shownName, PLAIN_HTTP_HOSTS: plainHttpHosts, TIMEOUT_SECONDS: timeoutSeconds, CONTEXT_TOKENS: contextTokens,
-    OUTPUT_TOKENS: outputTokens, UNSUPPORTED: unsupported, EXTRA_BODY: extraBody };
+    OUTPUT_TOKENS: outputTokens, UNSUPPORTED: unsupported, EXTRA_BODY: extraBody, THINKING: thinking };
   const limits = { PERSON_PER_HOUR: personPerHour, SPACE_PER_HOUR: spacePerHour, TOTAL_PER_HOUR: totalPerHour, CONCURRENT: concurrent, PERSONAL_BOARDS: personalBoards };
   const several = modelsConfigMap !== undefined;
   requireShape(!several || typeof modelsConfigMap === 'string' && dnsName.test(modelsConfigMap), 'Nom de ConfigMap invalide.');
@@ -95,7 +95,7 @@ export function renderAi(resources, { baseUrl, model, label: shownName, secretNa
   return rendered;
 }
 
-const single = ['base-url', 'model', 'label', 'secret-name', 'ca-config-map', 'plain-http-hosts', 'timeout-seconds', 'context-tokens', 'output-tokens', 'unsupported', 'extra-body', 'models-config-map',
+const single = ['base-url', 'model', 'label', 'secret-name', 'ca-config-map', 'plain-http-hosts', 'timeout-seconds', 'context-tokens', 'output-tokens', 'unsupported', 'extra-body', 'thinking', 'models-config-map',
   'person-per-hour', 'space-per-hour', 'total-per-hour', 'concurrent', 'personal-boards'];
 
 async function main() {
@@ -113,7 +113,7 @@ async function main() {
   const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
   const rendered = renderAi(input, { baseUrl: values['base-url'], model: values.model, label: values.label, secretName: values['secret-name'], headers: values.headers,
     authorityConfigMap: values['ca-config-map'], plainHttpHosts: values['plain-http-hosts'], timeoutSeconds: values['timeout-seconds'], contextTokens: values['context-tokens'],
-    outputTokens: values['output-tokens'], unsupported: values.unsupported, extraBody: values['extra-body'],
+    outputTokens: values['output-tokens'], unsupported: values.unsupported, extraBody: values['extra-body'], thinking: values.thinking,
     modelsConfigMap: values['models-config-map'], personPerHour: values['person-per-hour'], spacePerHour: values['space-per-hour'], totalPerHour: values['total-per-hour'],
     concurrent: values.concurrent, personalBoards: values['personal-boards'], egressTo: values['egress-to'] });
   process.stdout.write(JSON.stringify(rendered, null, 2) + '\n');

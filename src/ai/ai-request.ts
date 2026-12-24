@@ -1,10 +1,13 @@
 /** Ce que l’installation propose, lu avec le tableau. Absent : aucune trace d’IA dans la page. */
 export type AiOffer = { features: readonly string[]; /** Nom lisible de l’IA qui répond à chaque fonction. */ labels?: Readonly<Record<string, string>> };
-export type AiSelectionFeature = 'summary' | 'themes' | 'tone';
+export type AiSelectionFeature = 'summary' | 'themes' | 'tone' | 'title' | 'correct' | 'rewrite' | 'shorten' | 'translate';
 export type AiPassage = { kind: 'paragraph' | 'point'; text: string; sources: string[] };
 export type AiGroup = { title: string; ids: string[] };
+export type AiRewrite = { id: string; before: string; text: string };
 export type AiAnswer = {
-  passages?: AiPassage[]; groups?: AiGroup[]; rest?: string[];
+  passages?: AiPassage[]; groups?: AiGroup[]; rest?: string[]; titles?: string[]; rewrites?: AiRewrite[]; unchanged?: number;
+  /** Textes que l’IA n’a pas rendus : ils restent tels quels. */
+  missing?: number;
   /** Objets choisis mais pas envoyés, textes raccourcis, réponse arrêtée avant la fin. */
   skipped?: number; shortened?: number; cut?: boolean;
 };
@@ -63,6 +66,16 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
     // Une erreur au milieu de la réponse libère aussi la liaison.
     quiet.abort();
   }
+}
+
+export const aiLanguages = { fr: 'Français', en: 'Anglais', es: 'Espagnol', de: 'Allemand', it: 'Italien', pt: 'Portugais', nl: 'Néerlandais', pl: 'Polonais', ar: 'Arabe', zh: 'Chinois', ja: 'Japonais' };
+export type AiLanguage = keyof typeof aiLanguages;
+const languageKey = 'monapp:ai-language';
+export function lastAiLanguage(): AiLanguage {
+  try { const kept = localStorage.getItem(languageKey); return kept && Object.hasOwn(aiLanguages, kept) ? kept as AiLanguage : 'en'; } catch { return 'en'; }
+}
+export function rememberAiLanguage(language: AiLanguage) {
+  try { localStorage.setItem(languageKey, language); } catch { /* Le choix repart de l’anglais. */ }
 }
 
 const noticeKey = (accountId: string) => `monapp:ai-notice:${accountId}`;

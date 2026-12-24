@@ -164,7 +164,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
 - [x] T80 Lot 65 : une invitation survit à la connexion d’entreprise
 - [x] T81 Lot 66 : dernières lignes du relevé Mural
-- [ ] T83 Lot 68 : IA compatible OpenAI ; branchement, résumé, thèmes et ton faits, autres tranches à suivre
+- [ ] T83 Lot 68 : IA compatible OpenAI ; branchement et fonctions sur la sélection faits ; reste à générer, compte rendu et questions
 
 ## Clôture
 

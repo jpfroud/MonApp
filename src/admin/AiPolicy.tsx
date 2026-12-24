@@ -26,7 +26,7 @@ export default function AiPolicy({ path, accountId, open }: { path: string; acco
   }
 
   return <SettingsBlock title="IA" titleRef={title}>
-    <p className="workspace-help">Les membres qui peuvent modifier un tableau peuvent demander à l’IA de l’organisation de résumer ou de regrouper ce qu’ils ont choisi. Le texte choisi lui est alors envoyé. Les invités et les visiteurs n’y ont pas accès.</p>
+    <p className="workspace-help">Les membres qui peuvent modifier un tableau peuvent demander à l’IA de l’organisation de résumer, de regrouper ou de réécrire ce qu’ils ont choisi. Le texte choisi lui est alors envoyé. Les invités et les visiteurs n’y ont pas accès.</p>
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
     {!policy && !failure && <p className="workspace-help" role="status">Chargement…</p>}
     {policy && shown && <form className="admin-guest-files" onSubmit={event => {

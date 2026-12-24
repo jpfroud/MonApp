@@ -46,8 +46,8 @@ function networkReason(error) {
   return new AiFailure('unreachable');
 }
 
-const thoughtOpening = /^\s*<(?:think|thinking|reasoning)>/iu;
-const thoughtClosing = /<\/(?:think|thinking|reasoning)>/giu;
+const thoughtOpening = /^\s*(?:<(?:think|thinking|reasoning)>|\[think\])/iu;
+const thoughtClosing = /<\/(?:think|thinking|reasoning)>|\[\/think\]/giu;
 
 /**
  * Ce qu’un modèle écrit avant de répondre n’est pas sa réponse. Selon le serveur, sa réflexion arrive dans un champ à part, jamais lu ici, ou
@@ -58,7 +58,7 @@ export function splitThinking(text) {
   for (const { 0: tag, index } of text.matchAll(thoughtClosing)) end = index + tag.length;
   if (end >= 0) return { text: text.slice(end).trimStart(), unopened: !thoughtOpening.test(text) };
   const start = text.trimStart().slice(0, 12).toLowerCase();
-  const hidden = thoughtOpening.test(text) || ['<think>', '<thinking>', '<reasoning>'].some(tag => start && tag.startsWith(start));
+  const hidden = thoughtOpening.test(text) || ['<think>', '<thinking>', '<reasoning>', '[think]'].some(tag => start && tag.startsWith(start));
   return { text: hidden ? '' : text, hidden };
 }
 
@@ -75,8 +75,6 @@ const probeImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAA
  */
 export function createChatProvider(settings, { lookup = systemLookup } = {}) {
   let learned = new Set(settings.unsupported);
-  /** Où ce modèle met sa réflexion : `unopened` si elle précède la réponse sans s’annoncer, `plain` sinon ; inconnu avant la première réponse. */
-  let style;
   let thinks = false;
   let streamed = false;
   const secure = settings.url.protocol === 'https:';
@@ -165,8 +163,11 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
     let text = '';
     let finish;
     let blank = 0;
-    // Tant qu’on ne sait pas où ce modèle met sa réflexion, rien ne se montre avant la fin.
-    const shown = () => { const part = splitThinking(text); return style === 'plain' || part.unopened !== undefined ? part.text : ''; };
+    // Une réflexion peut venir sans s’annoncer, et pas à chaque réponse. Ce texte n’est sûr que si l’exploitation déclare un modèle sans réflexion,
+    // si la réflexion vient d’arriver dans son propre champ, ou si sa balise de fin est passée.
+    let apart = false;
+    const safe = part => settings.thinkless || apart || part.unopened !== undefined;
+    const shown = () => { const part = splitThinking(text); return safe(part) ? part.text : ''; };
     const add = piece => {
       if (typeof piece !== 'string' || !piece) return;
       text += piece;
@@ -175,7 +176,7 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
       if (blank > blankLimit) { response.destroy(); throw new AiFailure('unreadable'); }
       onText?.(shown);
     };
-    const thought = part => { if (part?.reasoning || part?.reasoning_content || part?.thinking) thinks = true; };
+    const thought = part => { if (part?.reasoning || part?.reasoning_content || part?.thinking) { thinks = true; apart = true; } };
     if (/text\/event-stream/u.test(response.headers['content-type'] ?? '')) {
       streamed = true;
       let ended = false;
@@ -202,9 +203,8 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
     }
     const part = splitThinking(text);
     if (part.unopened !== undefined || part.hidden) thinks = true;
-    // Coupée avant la fin de sa réflexion, ou chez un modèle encore inconnu : rien ne dit que ce texte est une réponse.
-    if (finish === 'length' && part.unopened === undefined && style !== 'plain') throw new AiFailure('cut');
-    if (finish !== 'length' && text.trim()) style = part.unopened ? 'unopened' : 'plain';
+    // Coupé avant la fin d’une réflexion possible : rien ne dit que ce texte est une réponse.
+    if (finish === 'length' && !safe(part)) throw new AiFailure('cut');
     const useful = part.text.trim();
     if (!useful) throw new AiFailure(finish === 'length' ? 'cut' : 'empty');
     return { text: useful, cut: finish === 'length' };
@@ -253,7 +253,7 @@ export function createChatProvider(settings, { lookup = systemLookup } = {}) {
     /** Ce que la dernière réponse et les refus ont appris de ce serveur. */
     traits: () => ({ without: [...learned], thinks, streamed }),
     /** La vérification repart du seul réglage. */
-    forget() { learned = new Set(settings.unsupported); style = undefined; thinks = false; },
+    forget() { learned = new Set(settings.unsupported); thinks = false; },
     complete(request, outer) {
       return guarded(async signal => {
         try { return await once(request, signal); }
