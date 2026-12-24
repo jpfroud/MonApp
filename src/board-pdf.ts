@@ -4,6 +4,7 @@ import { frameContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
 import { frameBox } from '../server/frame-appearance.mjs';
 import { frameRootFrames } from '../server/frame-hierarchy.mjs';
+import { t } from './i18n/text.ts';
 
 type PageRenderer = (
   objects: BoardObject[],
@@ -35,9 +36,9 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
   progress?: PdfProgress): Promise<Blob> {
   const frames = framePages(objects, orderedFrames);
   if (!frames.length) {
-    throw new Error(frameRootFrames(objects).length ? 'Aucune zone incluse dans la présentation à exporter.' : 'Ce tableau n’a pas de zone à exporter.');
+    throw new Error(frameRootFrames(objects).length ? t('Aucune zone incluse dans la présentation à exporter.') : t('Ce tableau n’a pas de zone à exporter.'));
   }
-  if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
+  if (frames.length > pageLimit) throw new Error(t('Réduisez le tableau à {pageLimit} zones pour l’export PDF.', { pageLimit }));
   return encodeBoardPdf(frames.map(frame => ({
     area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(objects, tile, objects, side),
   })), progress);
@@ -46,8 +47,8 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
 export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer,
   progress?: PdfProgress, referenceScene: readonly BoardObject[] = objects): Promise<Blob> {
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
-  if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
-  if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
+  if (!frames.length) throw new Error(t('Sélectionnez au moins une zone pour l’export PDF.'));
+  if (frames.length > pageLimit) throw new Error(t('Sélectionnez au plus {pageLimit} zones pour l’export PDF.', { pageLimit }));
   return encodeBoardPdf(frames.map(frame => {
     const content = frameContentSelection(objects, [frame.id]);
     return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, referenceScene, side) };
@@ -95,11 +96,11 @@ async function encodePages(pages: readonly Page[], pixels: number, progress?: Pd
       for (const icon of apart) icons.set(icon.id, icon);
       if (image.type !== 'image/jpeg' || image.size === 0 ||
         !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-        throw new Error('Le rendu d’une page PDF est indisponible.');
+        throw new Error(t('Le rendu d’une page PDF est indisponible.'));
       }
       bytes += image.size;
       if (bytes > imageBudgetMiB * 1024 ** 2) {
-        throw new ImageBudgetError(`Les images de l’export PDF dépassent ${imageBudgetMiB} Mio. Réduisez le nombre de zones ou leur contenu.`);
+        throw new ImageBudgetError(t('Les images de l’export PDF dépassent {imageBudgetMiB} Mio. Réduisez le nombre de zones ou leur contenu.', { imageBudgetMiB }));
       }
 
       const whole = page.tiles.length === 1 ? { width, height } : page;

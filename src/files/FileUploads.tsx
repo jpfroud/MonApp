@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { Point } from '../model';
 import type { FileUpload } from './use-board-files';
 import './files.css';
+import { t } from '../i18n/text.ts';
 
 /** Place des barres du tableau, en haut et en bas. */
 const aboveBars = 72;
@@ -45,19 +46,19 @@ export default function FileUploads({ uploads, place, retry, dismiss, handle }: 
   useImperativeHandle(handle, () => ({ refresh: position }), [position]);
   useLayoutEffect(position);
 
-  return <ul className="file-uploads" ref={list} aria-label="Fichiers en cours d’ajout">
+  return <ul className="file-uploads" ref={list} aria-label={t('Fichiers en cours d’ajout')}>
     {uploads.map(({ id, name, state, progress, message }) => {
       const stopped = state === 'failed' || state === 'refused';
       const percent = Math.round(progress * 100);
       return <li key={id} className={stopped ? 'file-upload file-upload--stopped' : 'file-upload'}>
         <strong title={name}><bdi>{name}</bdi></strong>
-        <button type="button" className="file-upload__close" aria-label={`${stopped ? 'Fermer' : 'Annuler l’envoi de'} ${name}`} title={stopped ? 'Fermer' : 'Annuler l’envoi'} onClick={() => dismiss(id)}>
+        <button type="button" className="file-upload__close" aria-label={stopped ? t('Fermer {name}', { name }) : t('Annuler l’envoi de {name}', { name })} title={stopped ? t('Fermer') : t('Annuler l’envoi')} onClick={() => dismiss(id)}>
           <X size={16} aria-hidden="true"/></button>
         {stopped ? <p role="alert">{message}</p> : <>
-          <progress max={100} value={state === 'waiting' ? 0 : percent} aria-label={`Envoi de ${name}`}/>
-          <p>{state === 'waiting' ? 'En attente' : percent < 100 ? `Envoi · ${percent} %` : 'Enregistrement…'}</p>
+          <progress max={100} value={state === 'waiting' ? 0 : percent} aria-label={t('Envoi de {name}', { name })}/>
+          <p>{state === 'waiting' ? t('En attente') : percent < 100 ? t('Envoi · {percent} %', { percent }) : t('Enregistrement…')}</p>
         </>}
-        {state === 'failed' && <button type="button" className="button button-secondary" onClick={() => retry(id)}>Réessayer</button>}
+        {state === 'failed' && <button type="button" className="button button-secondary" onClick={() => retry(id)}>{t('Réessayer')}</button>}
       </li>;
     })}
   </ul>;

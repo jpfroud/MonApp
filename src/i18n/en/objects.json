@@ -1,9 +1,5 @@
 {
   " Le cadre se centre sur le contenu.": " The frame is centered on the content.",
-  " Une formule sans valeur enregistrée restera vide. |  {count} formules sans valeur enregistrée resteront vides.": {
-    "one": " One formula without a saved value will stay empty.",
-    "other": " {count} formulas without a saved value will stay empty."
-  },
   " · Hors période": " · Outside the period",
   " · copie {position}": " · copy {position}",
   "1 carte | {count} cartes": {
@@ -694,7 +690,6 @@
   "Lavande": "Lavender",
   "Le CSV dépasse 8 Mio. Affinez les filtres avant de l’exporter.": "The CSV exceeds 8 MB. Narrow the filters before exporting it.",
   "Le Kanban n’a plus de colonne de regroupement. La saisie est conservée.": "The Kanban no longer has a grouping column. Your entry is kept.",
-  "Le PDF ne prend pas en charge le caractère U+{code}. Utilisez l’export Markdown pour conserver tout le texte.": "The PDF doesn’t support the character U+{code}. Use the Markdown export to keep all the text.",
   "Le bloc dépasse les cellules visibles. Affichez plus de lignes ou de colonnes.": "The block goes beyond the visible cells. Show more rows or columns.",
   "Le bloc n’a pas pu être collé.": "The block couldn’t be pasted.",
   "Le bloc recouvre une cellule enrichie. Modifiez-la dans son éditeur dédié.": "The block overlaps a formatted cell. Edit it in its own editor.",

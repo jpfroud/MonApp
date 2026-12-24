@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { connectionEndpoints, connectionGeometry, connectionLabelFontSize, connectionPairKey, connectionPointAt, connectionStyle } from './connection-line.ts';
 import { canvasInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 const visio = 'http://schemas.microsoft.com/office/visio/2011/1/core';
 const opc = 'http://schemas.openxmlformats.org/package/2006';
@@ -21,6 +22,8 @@ type Port = { shape: Shape; row: number; point: Point };
 /** `route` : le tracé coudé, de bout en bout, et la place de son libellé. */
 type Edge = { from: Port; to: Port; route?: { points: readonly Point[]; label: Point } };
 
+const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\r', '&#13;');
+
 function number(value: number) {
   return Number(value.toFixed(9)).toString();
 }
@@ -33,7 +36,7 @@ function color(value: string) {
   if (value === 'transparent') return { rgb: '#000000', alpha: 0 };
   if (/^#[0-9a-f]{3}$/iu.test(value)) value = '#' + [...value.slice(1)].map(char => char + char).join('');
   if (!/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value)) {
-    throw new Error('Une couleur de la sélection ne peut pas être écrite dans ce dessin Visio.');
+    throw new Error(t('Une couleur de la sélection ne peut pas être écrite dans ce dessin Visio.'));
   }
   return { rgb: value.slice(0, 7), alpha: value.length === 9 ? Number.parseInt(value.slice(7), 16) / 255 : 1 };
 }
@@ -41,7 +44,7 @@ function color(value: string) {
 function lineFormat(object: BoardObject, connector: boolean) {
   const stroke = color(object.stroke ?? object.color ?? '#8065e9');
   const width = object.strokeWidth ?? (connector ? 2.5 : 1.8);
-  if (!Number.isFinite(width) || width < 0) throw new Error('L’épaisseur du trait est invalide.');
+  if (!Number.isFinite(width) || width < 0) throw new Error(t('L’épaisseur du trait est invalide.'));
   return cell('LinePattern', Number(width > 0 && stroke.alpha > 0)) + cell('LineColor', stroke.rgb)
     + cell('LineColorTrans', 1 - stroke.alpha * (object.opacity ?? 1)) + cell('LineWeight', width / unitsPerInch);
 }
@@ -50,10 +53,9 @@ function label(object: BoardObject, connector: boolean) {
   const text = object.text ?? '';
   if (!text) return { format: '', content: '' };
   if (text.length > 8192 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) {
-    throw new Error('Un libellé dépasse la taille permise ou contient un caractère interdit en XML.');
+    throw new Error(t('Un libellé dépasse la taille permise ou contient un caractère interdit en XML.'));
   }
   // The text is never interpolated into a formula, a relationship or an attribute.
-  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\r', '&#13;');
   const style = textStyle(object);
   const ink = color(connector ? canvasInk : style.textColor);
   const size = connector ? connectionLabelFontSize : style.fontSize;
@@ -61,7 +63,7 @@ function label(object: BoardObject, connector: boolean) {
   return {
     format: `<Section N="Character"><Row IX="0">${cell('Size', size / unitsPerInch)}${cell('Color', ink.rgb)}${cell('ColorTrans', 1 - ink.alpha * (object.opacity ?? 1))}${cell('Style', connector ? 1 : Number(style.fontWeight >= 700) + 2 * Number(style.fontStyle === 'italic'))}</Row></Section>`
       + `<Section N="Paragraph"><Row IX="0">${cell('HorzAlign', align)}</Row></Section>`,
-    content: `<Text><cp IX="0"/><pp IX="0"/>${escaped}</Text>`,
+    content: `<Text><cp IX="0"/><pp IX="0"/>${escaped(text)}</Text>`,
   };
 }
 
@@ -69,7 +71,7 @@ function shapeKind(object: BoardObject): NodeKind {
   const kind = shownFigure(object) ?? object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
   if ((object.type === 'rect' || object.type === 'ellipse')
     && (kind === 'rectangle' || kind === 'rounded-rectangle' || kind === 'diamond' || kind === 'ellipse')) return kind;
-  throw new Error('Sélectionnez des rectangles, rectangles arrondis, losanges, ellipses et connecteurs compatibles.');
+  throw new Error(t('Sélectionnez des rectangles, rectangles arrondis, losanges, ellipses et connecteurs compatibles.'));
 }
 
 function axis(name: string, dimension: 'Width' | 'Height', length: number, ratio: number) {
@@ -92,6 +94,7 @@ function roundedGeometry(w: number, h: number, r: number) {
   const corner = 1 - Math.SQRT1_2;
   const coordinate = (name: string, dimension: 'Width' | 'Height', length: number, far: number, inset: number) => {
     if (inset === 0) return axis(name, dimension, length, far);
+    // hors traduction : formules du dessin Visio.
     const by = inset === 1 ? 'User.CornerRadius' : `User.CornerRadius*${number(inset)}`;
     return cell(name, far ? length - r * inset : r * inset, far ? `${dimension}-${by}` : by);
   };
@@ -131,6 +134,7 @@ function emitNode(shape: Shape, movePoint: (point: Point) => Point) {
 }
 
 function endpointCell(name: 'Begin' | 'End', point: Point, port: Port) {
+  // hors traduction : formule du dessin Visio.
   const sheet = `Sheet.${port.shape.id}!Connections.`;
   const formula = `PAR(PNT(${sheet}X${port.row + 1},${sheet}Y${port.row + 1}))`;
   return cell(name + 'X', point.x, formula) + cell(name + 'Y', point.y, formula);
@@ -207,21 +211,21 @@ function attach(shape: Shape, point: Point): Port {
 
 function pageXml(selection: readonly BoardObject[]) {
   if (!selection.length || selection.length > selectionLimit) {
-    throw new Error(`Sélectionnez entre 1 et ${selectionLimit} éléments pour l’export Visio.`);
+    throw new Error(t('Sélectionnez entre 1 et {selectionLimit} éléments pour l’export Visio.', { selectionLimit }));
   }
   const ordered = orderObjects(selection);
   const ids = new Map(ordered.map((object, index) => [object.id, index + 1]));
-  if (ids.size !== ordered.length) throw new Error('La sélection contient un objet en double.');
+  if (ids.size !== ordered.length) throw new Error(t('La sélection contient un objet en double.'));
   const nodes = new Map<string, Shape>();
   for (const object of ordered) {
     if (object.groupId || object.rotation || object.cardDependency || object.attachmentId
       || !Number.isFinite(object.opacity ?? 1) || (object.opacity ?? 1) <= 0 || (object.opacity ?? 1) > 1) {
-      throw new Error('Les groupes, rotations, objets invisibles et liaisons spécialisées ne sont pas pris en charge par cet export Visio.');
+      throw new Error(t('Les groupes, rotations, objets invisibles et liaisons spécialisées ne sont pas pris en charge par cet export Visio.'));
     }
     if (object.type === 'connector') continue;
     const kind = shapeKind(object);
     if (![object.x, object.y, object.w, object.h].every(Number.isFinite) || object.w < 1 || object.h < 1) {
-      throw new Error('Les dimensions d’une forme sont invalides pour cet export Visio.');
+      throw new Error(t('Les dimensions d’une forme sont invalides pour cet export Visio.'));
     }
     nodes.set(object.id, { id: ids.get(object.id)!, object, kind, ports: [] });
   }
@@ -239,21 +243,21 @@ function pageXml(selection: readonly BoardObject[]) {
     if (object.type !== 'connector') continue;
     const from = nodes.get(object.fromId ?? '');
     const to = nodes.get(object.toId ?? '');
-    if (!from || !to) throw new Error('Sélectionnez aussi les deux formes reliées par chaque connecteur.');
+    if (!from || !to) throw new Error(t('Sélectionnez aussi les deux formes reliées par chaque connecteur.'));
     const { lineRoute, linePattern, lineStartArrow, lineEndArrow } = connectionStyle(object);
     const pair = connectionPairKey(from.object.id, to.object.id);
     if (from === to || pairs.has(pair) || lineRoute === 'curve' || linePattern !== 'solid'
       || shownTip(object, 'start') || shownTip(object, 'end') || !['none', 'arrow'].includes(lineStartArrow) || !['none', 'arrow'].includes(lineEndArrow)) {
-      throw new Error('Cet export Visio accepte un seul connecteur plein, droit ou coudé, par paire de formes, sans boucle.');
+      throw new Error(t('Cet export Visio accepte un seul connecteur plein, droit ou coudé, par paire de formes, sans boucle.'));
     }
     if (object.lineAnchors === 'outline' && [from, to].some(shape => shape.object.type === 'ellipse' && shape.kind !== 'ellipse')) {
-      throw new Error('Un connecteur vise le contour d’une ellipse dont la forme a été convertie.');
+      throw new Error(t('Un connecteur vise le contour d’une ellipse dont la forme a été convertie.'));
     }
     const geometry = lineRoute === 'elbow' ? connectionGeometry(object, nodeObjects) : undefined;
     const [start, end] = geometry ? [geometry.start, geometry.end] : connectionEndpoints(object, nodeObjects);
     const length = Math.hypot(end.x - start.x, end.y - start.y);
     if (!Number.isFinite(length) || length < 0.1 || length <= 9 && (lineStartArrow === 'arrow' || lineEndArrow === 'arrow')) {
-      throw new Error('Écartez les formes pour que chaque connecteur soit suffisamment long.');
+      throw new Error(t('Écartez les formes pour que chaque connecteur soit suffisamment long.'));
     }
     pairs.add(pair);
     const points = geometry?.path.points.filter((point, index, all) => !index || Math.hypot(point.x - all[index - 1].x, point.y - all[index - 1].y) > 0.01);
@@ -261,7 +265,7 @@ function pageXml(selection: readonly BoardObject[]) {
       ...(geometry && points && points.length > 2 && { route: { points, label: geometry.labelCenter ?? connectionPointAt(geometry, 0.5) } }) });
   }
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 128 || h > 128) {
-    throw new Error('La sélection est trop étendue pour tenir sur une page Visio.');
+    throw new Error(t('La sélection est trop étendue pour tenir sur une page Visio.'));
   }
   const shapes = ordered.map(object => {
     const edge = edges.get(object.id);
@@ -282,13 +286,13 @@ export function boardSelectionVisio(selection: readonly BoardObject[]) {
   const contentType = (path: string, suffix: string) => `<Override PartName="/${path}" ContentType="${mime}.${suffix}+xml"/>`;
   const relation = (kind: string, target: string) => `<Relationships xmlns="${opc}/relationships"><Relationship Id="rId1" Type="${rel}/${kind}" Target="${target}"/></Relationships>`;
   const contents = xml(drawing.content);
-  if (contents.byteLength > partByteLimit) throw new Error('Le contenu de la page dépasse la taille permise pour cet export Visio.');
+  if (contents.byteLength > partByteLimit) throw new Error(t('Le contenu de la page dépasse la taille permise pour cet export Visio.'));
   return zipSync({
     '[Content_Types].xml': xml(`<Types xmlns="${opc}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>${contentType(document, 'drawing.main')}${contentType(pages, 'pages')}${contentType(page, 'page')}</Types>`),
     '_rels/.rels': xml(relation('document', document)),
     [document]: xml(`<VisioDocument ${namespace}/>`),
     'visio/_rels/document.xml.rels': xml(relation('pages', 'pages/pages.xml')),
-    [pages]: xml(`<Pages ${namespace}><Page ID="0" Name="Sélection" NameU="Selection"><PageSheet>${cell('PageWidth', drawing.w)}${cell('PageHeight', drawing.h)}</PageSheet><Rel r:id="rId1"/></Page></Pages>`),
+    [pages]: xml(`<Pages ${namespace}><Page ID="0" Name="${escaped(t('Sélection'))}" NameU="Selection"><PageSheet>${cell('PageWidth', drawing.w)}${cell('PageHeight', drawing.h)}</PageSheet><Rel r:id="rId1"/></Page></Pages>`),
     'visio/pages/_rels/pages.xml.rels': xml(relation('page', 'page1.xml')),
     [page]: contents,
   }, { level: 0, mtime: new Date(2020, 0, 1) });

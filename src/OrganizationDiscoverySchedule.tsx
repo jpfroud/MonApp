@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { t } from './i18n/text.ts';
 
 type Schedule = { version: number; enabled: boolean; intervalMinutes: number };
 type Props = {
@@ -32,7 +33,7 @@ function ScheduleSettings({ path, request }: Props) {
       signal.throwIfAborted();
       if (!next || !Number.isSafeInteger(next.version) || next.version < 0 || typeof next.enabled !== 'boolean'
         || !Number.isSafeInteger(next.intervalMinutes) || next.intervalMinutes < 1) {
-        throw new Error('La planification reçue est illisible.');
+        throw new Error(t('La planification reçue est illisible.'));
       }
       setSchedule(next);
       setConflict(false);
@@ -47,9 +48,9 @@ function ScheduleSettings({ path, request }: Props) {
       } else if (status === 409) {
         setConflict(true);
       }
-      setError(status === 409 ? 'La planification a changé. Actualisez-la avant de confirmer.'
+      setError(status === 409 ? t('La planification a changé. Actualisez-la avant de confirmer.')
         : failure instanceof Error && !(failure instanceof TypeError) && !signal.aborted ? failure.message
-          : 'La planification est momentanément indisponible.');
+          : t('La planification est momentanément indisponible.'));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -75,33 +76,33 @@ function ScheduleSettings({ path, request }: Props) {
     }
   }, [activity, proposal]);
 
-  const confirmation = proposal ? 'Confirmer l’activation' : 'Confirmer la désactivation';
+  const confirmation = proposal ? t('Confirmer l’activation') : t('Confirmer la désactivation');
   return <div className="workspace-details-content" aria-busy={activity !== null}>
-    <p className="workspace-help">Les analyses concernent les tableaux actifs de cette organisation. Leur application au classement dépend de la politique de classification automatique.</p>
-    <p className="workspace-help">Le propriétaire de l’organisation peut consulter le résultat s’il a le droit de modifier le tableau.</p>
+    <p className="workspace-help">{t('Les analyses concernent les tableaux actifs de cette organisation. Leur application au classement dépend de la politique de classification automatique.')}</p>
+    <p className="workspace-help">{t('Le propriétaire de l’organisation peut consulter le résultat s’il a le droit de modifier le tableau.')}</p>
     {schedule && <p className="workspace-help" role="status">
-      <strong>{schedule.enabled ? 'Planification activée.' : 'Planification désactivée.'}</strong>
-      {schedule.enabled && <span> Une analyse est prévue toutes les {schedule.intervalMinutes} minutes.</span>}
+      <strong>{schedule.enabled ? t('Planification activée.') : t('Planification désactivée.')}</strong>
+      {schedule.enabled && <span>{' '}{t('Une analyse est prévue toutes les {count} minutes.', { count: schedule.intervalMinutes })}</span>}
     </p>}
-    {activity && <p className="workspace-help" role="status">{activity === 'save' ? 'Enregistrement de la planification…' : 'Chargement de la planification…'}</p>}
+    {activity && <p className="workspace-help" role="status">{activity === 'save' ? t('Enregistrement de la planification…') : t('Chargement de la planification…')}</p>}
     {error && <p className="workspace-error" role="alert">{error}</p>}
     <div className="workspace-actions">
       {schedule && <button ref={changeButton} className="button button-secondary" type="button"
         disabled={activity !== null || proposal !== undefined || conflict} onClick={() => {
           restoreFocus.current = true;
           setProposal(!schedule.enabled);
-        }}>{schedule.enabled ? 'Désactiver les analyses planifiées' : 'Activer les analyses planifiées'}</button>}
-      <button type="button" className="text-button" disabled={activity !== null} onClick={() => void perform()}>Actualiser la planification</button>
+        }}>{schedule.enabled ? t('Désactiver les analyses planifiées') : t('Activer les analyses planifiées')}</button>}
+      <button type="button" className="text-button" disabled={activity !== null} onClick={() => void perform()}>{t('Actualiser la planification')}</button>
     </div>
     {schedule && proposal !== undefined && <div className="workspace-confirmation" role="group" aria-label={confirmation} aria-describedby={confirmationHint}
       onKeyDown={event => {
         if (event.key === 'Escape' && !activity) { event.stopPropagation(); setProposal(undefined); }
       }}>
-      <p id={confirmationHint}>{proposal ? `Prévoir une analyse toutes les ${schedule.intervalMinutes} minutes pour les tableaux actifs ?`
-        : 'Arrêter les prochaines analyses planifiées ?'}</p>
+      <p id={confirmationHint}>{proposal ? t('Prévoir une analyse toutes les {count} minutes pour les tableaux actifs ?', { count: schedule.intervalMinutes })
+        : t('Arrêter les prochaines analyses planifiées ?')}</p>
       <div className="workspace-actions">
         <button ref={cancelButton} className="button button-secondary" type="button" disabled={activity !== null}
-          onClick={() => setProposal(undefined)}>Annuler</button>
+          onClick={() => setProposal(undefined)}>{t('Annuler')}</button>
         <button className="button button-primary" type="button" disabled={activity !== null || conflict}
           onClick={() => void perform({ expectedVersion: schedule.version, enabled: proposal })}>{confirmation}</button>
       </div>
@@ -114,7 +115,7 @@ export default function OrganizationDiscoverySchedule(props: Props) {
   return <details className="workspace-details organization-discovery-schedule" onToggle={event => {
     if (event.currentTarget.open) setVisited(true);
   }}>
-    <summary>Analyses planifiées</summary>
+    <summary>{t('Analyses planifiées')}</summary>
     {visited && <ScheduleSettings key={props.path} {...props}/>}
   </details>;
 }

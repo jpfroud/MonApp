@@ -2,6 +2,7 @@ import { convertMural, type ConvertedMural } from '../../server/mural/convert.mj
 import { imageFromFile, localImageFileLimit } from '../board-files';
 import { encodeCanvas } from '../encode-canvas';
 import { muralImage, ownerEmails, readMural, type MuralEntry, type MuralFolder } from './mural-folder';
+import { t } from '../i18n/text.ts';
 
 /** Au-delà de 8 Mio, un tableau ne s’ouvre plus : garder de la place pour la suite du travail. */
 export const sceneByteLimit = 6 * 1024 * 1024;
@@ -75,6 +76,6 @@ export async function prepareBoard(folder: MuralFolder, entry: MuralEntry, signa
   const converted = convertMural(content, { images });
   const bytes = new Blob([JSON.stringify(converted.scene)]).size;
   return { ...converted, emails: ownerEmails(content),
-    problem: !converted.scene.objects.length ? 'Rien à reprendre dans ce tableau.' : !converted.importable ? 'Trop d’objets pour un tableau.'
-      : bytes > sceneByteLimit ? 'Tableau trop lourd.' : '' };
+    problem: !converted.scene.objects.length ? t('Rien à reprendre dans ce tableau.') : !converted.importable ? t('Trop d’objets pour un tableau.')
+      : bytes > sceneByteLimit ? t('Tableau trop lourd.') : '' };
 }

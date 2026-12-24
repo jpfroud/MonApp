@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { locale, plural, t } from '../i18n/text.ts';
 
 export type VisitorMode = 'closed' | 'read' | 'contribute';
 export type Settings = { revision: number; visitorMode: VisitorMode; visitorMaxHours: number; visitorsUnderSso: boolean; spaceCreation: 'everyone' | 'administrators' };
@@ -9,9 +10,11 @@ export type Installation = {
   identity: { enforcedSpaces: number; directoryAccounts: number; directorySuspended: number };
 };
 export const root = '/api/application';
-export const visitorModes: Record<VisitorMode, string> = { closed: 'Fermés', read: 'Lecture seule', contribute: 'Lecture et modification' };
-export const dateTime = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
-export const count = (total: number, one: string, many = `${one}s`) => `${total} ${total > 1 ? many : one}`;
+export const visitorModes: Record<VisitorMode, string> = { closed: t('Fermés'), read: t('Lecture seule'), contribute: t('Lecture et modification') };
+export const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+export const enforcedText = (count: number) => plural(count, '{count} espace impose la connexion de l’organisation.', '{count} espaces imposent la connexion de l’organisation.', { count });
+/** Ce que seul un lecteur d’écran entend. */
+export const more = (text: ReactNode) => <span className="sr-only">{text}</span>;
 
 /** Recherche et page d’une liste : une nouvelle recherche revient au début. */
 export function useListPath(section: string) {
@@ -34,8 +37,8 @@ export function ListSearch({ label, value, change, children }: { label: string; 
 }
 
 export function Pages({ page, more, go }: { page: number; more: boolean; go: (page: number) => void }) {
-  return page === 0 && !more ? null : <nav className="button-row" aria-label="Pages de la liste">
-    <button type="button" className="button button-secondary" disabled={page === 0} onClick={() => go(page - 1)}>Précédents</button>
-    <button type="button" className="button button-secondary" disabled={!more} onClick={() => go(page + 1)}>Suivants</button>
+  return page === 0 && !more ? null : <nav className="button-row" aria-label={t('Pages de la liste')}>
+    <button type="button" className="button button-secondary" disabled={page === 0} onClick={() => go(page - 1)}>{t('Précédents')}</button>
+    <button type="button" className="button button-secondary" disabled={!more} onClick={() => go(page + 1)}>{t('Suivants')}</button>
   </nav>;
 }

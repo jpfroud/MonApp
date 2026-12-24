@@ -3,6 +3,7 @@ import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
 import ColorEditor from '../object-bar/ColorEditor';
 import '../object-bar/color-panel.css';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from './shared';
+import { t } from '../i18n/text.ts';
 
 const limit = 24;
 type Palette = { colors: string[]; revision: number };
@@ -54,7 +55,7 @@ export default function SpaceColorSettings({ path, accountId, open }: { path: st
   function move(from: number, to: number, control: string) {
     if (from === to || to < 0 || to >= colors.length) return;
     focus.current = `${control}:${colors[from]}`;
-    change(moved(colors, from, to), `${colors[from]} : position ${to + 1} sur ${colors.length}.`);
+    change(moved(colors, from, to), t('{color} : position {number} sur {count}.', { color: colors[from], number: to + 1, count: colors.length }));
   }
   function closeEditor(at?: string) {
     focus.current = at ? `edit:${at}` : 'add';
@@ -67,16 +68,16 @@ export default function SpaceColorSettings({ path, accountId, open }: { path: st
     return Math.min(above, colors.length - 1);
   }
 
-  return <SettingsBlock title="Couleurs de l’espace" titleRef={title}>
-    <p className="workspace-help">Elles apparaissent avant « Mes couleurs » dans les sélecteurs des tableaux de l’espace. Retirer une couleur ne change pas les objets qui la portent.</p>
+  return <SettingsBlock title={t('Couleurs de l’espace')} titleRef={title}>
+    <p className="workspace-help">{t('Elles apparaissent avant « Mes couleurs » dans les sélecteurs des tableaux de l’espace. Retirer une couleur ne change pas les objets qui la portent.')}</p>
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
-    {!palette && !failure && <p className="workspace-help" role="status">Chargement…</p>}
+    {!palette && !failure && <p className="workspace-help" role="status">{t('Chargement…')}</p>}
     {palette && <div className="admin-colors">
-      {outdated && <p className="workspace-help" role="status">Les couleurs ont changé. Vérifiez-les avant de les modifier de nouveau.</p>}
-      {colors.length > 0 ? <ol ref={list} className="admin-color-list" aria-label="Couleurs, dans l’ordre des sélecteurs">
+      {outdated && <p className="workspace-help" role="status">{t('Les couleurs ont changé. Vérifiez-les avant de les modifier de nouveau.')}</p>}
+      {colors.length > 0 ? <ol ref={list} className="admin-color-list" aria-label={t('Couleurs, dans l’ordre des sélecteurs')}>
         {colors.map((color, index) => <li key={color} data-dragged={drag?.from === index || undefined}
           data-drop={drag && drag.to !== drag.from && drag.to === index ? drag.to < drag.from ? 'before' : 'after' : undefined}>
-          <span className="admin-color-grip" title="Glisser pour ranger" aria-hidden="true"
+          <span className="admin-color-grip" title={t('Glisser pour ranger')} aria-hidden="true"
             onPointerDown={event => {
               if (!event.isPrimary || event.button !== 0 || action.busy || editing) return;
               event.preventDefault();
@@ -96,35 +97,35 @@ export default function SpaceColorSettings({ path, accountId, open }: { path: st
             onLostPointerCapture={() => setDrag(undefined)}><GripVertical size={18}/></span>
           <span className="admin-color-sample" style={{ '--swatch': color } as CSSProperties} aria-hidden="true"/>
           <code>{color}</code>
-          <button type="button" className="button button-secondary" data-focus={`up:${color}`} aria-label={`Monter ${color}`} disabled={action.busy || Boolean(editing)}
+          <button type="button" className="button button-secondary" data-focus={`up:${color}`} aria-label={t('Monter {color}', { color })} disabled={action.busy || Boolean(editing)}
             aria-disabled={index === 0} onClick={() => move(index, index - 1, 'up')}>↑</button>
-          <button type="button" className="button button-secondary" data-focus={`down:${color}`} aria-label={`Descendre ${color}`} disabled={action.busy || Boolean(editing)}
+          <button type="button" className="button button-secondary" data-focus={`down:${color}`} aria-label={t('Descendre {color}', { color })} disabled={action.busy || Boolean(editing)}
             aria-disabled={index === colors.length - 1} onClick={() => move(index, index + 1, 'down')}>↓</button>
-          <button type="button" className="button button-secondary" data-focus={`edit:${color}`} aria-label={`Modifier ${color}`} title="Modifier" disabled={action.busy || Boolean(editing)}
+          <button type="button" className="button button-secondary" data-focus={`edit:${color}`} aria-label={t('Modifier {color}', { color })} title={t('Modifier')} disabled={action.busy || Boolean(editing)}
             onClick={() => setEditing({ color, revision: palette.revision })}><Pencil size={16} aria-hidden="true"/></button>
-          <button type="button" className="button button-secondary" aria-label={`Retirer ${color}`} title="Retirer" disabled={action.busy || Boolean(editing)}
+          <button type="button" className="button button-secondary" aria-label={t('Retirer {color}', { color })} title={t('Retirer')} disabled={action.busy || Boolean(editing)}
             onClick={() => {
               const next = colors.filter(entry => entry !== color);
               focus.current = next.length ? `edit:${next[Math.min(index, next.length - 1)]}` : 'add';
-              change(next, `${color} retirée.`);
+              change(next, t('{color} retirée.', { color }));
             }}><Trash2 size={16} aria-hidden="true"/></button>
         </li>)}
-      </ol> : <p className="workspace-help">Aucune couleur pour le moment.</p>}
-      {editing ? <div className="admin-color-editor"><ColorEditor key={editing.color ?? ''} initial={editing.color ?? ''} title={editing.color ? 'Modifier la couleur' : 'Nouvelle couleur'}
-        action={editing.color ? 'Modifier' : 'Ajouter'} cancel={() => closeEditor(editing.color)}
-        refused={next => next !== editing.color && colors.includes(next) ? 'Cette couleur figure déjà dans la liste.' : undefined}
+      </ol> : <p className="workspace-help">{t('Aucune couleur pour le moment.')}</p>}
+      {editing ? <div className="admin-color-editor"><ColorEditor key={editing.color ?? ''} initial={editing.color ?? ''} title={editing.color ? t('Modifier la couleur') : t('Nouvelle couleur')}
+        action={editing.color ? t('Modifier') : t('Ajouter')} cancel={() => closeEditor(editing.color)}
+        refused={next => next !== editing.color && colors.includes(next) ? t('Cette couleur figure déjà dans la liste.') : undefined}
         submit={next => {
-          if (editing.color) change(colors.map(color => color === editing.color ? next : color), `${next} remplace ${editing.color}.`);
-          else change([...colors, next], `${next} ajoutée.`);
+          if (editing.color) change(colors.map(color => color === editing.color ? next : color), t('{next} remplace {color}.', { next, color: editing.color }));
+          else change([...colors, next], t('{next} ajoutée.', { next }));
           closeEditor(next);
         }}/></div>
         : <button ref={add} type="button" className="button button-secondary workspace-fit" aria-describedby={full ? hint : undefined} disabled={full || action.busy}
-          onClick={() => setEditing({ revision: palette.revision })}><Plus size={16} aria-hidden="true"/>Ajouter une couleur</button>}
-      {full && <p id={hint} className="workspace-help">L’espace a atteint {limit} couleurs.</p>}
-      <p className={dirty || message === 'Couleurs enregistrées.' ? 'workspace-help' : 'sr-only'} role="status">{message}</p>
+          onClick={() => setEditing({ revision: palette.revision })}><Plus size={16} aria-hidden="true"/>{t('Ajouter une couleur')}</button>}
+      {full && <p id={hint} className="workspace-help">{t('L’espace a atteint {limit} couleurs.', { limit })}</p>}
+      <p className={dirty || message === t('Couleurs enregistrées.') ? 'workspace-help' : 'sr-only'} role="status">{message}</p>
       <button type="button" className="button button-primary workspace-fit" disabled={!dirty || action.busy || Boolean(editing)}
         onClick={() => void action.run(signal => accountRequest(accountId)<{ palette: Palette }>(path, signal, 'PUT', { colors, revision: palette.revision }),
-          result => { setWritten(result.palette); setDraft(undefined); setMessage('Couleurs enregistrées.'); title.current?.focus({ preventScroll: true }); }).then(refresh)}>Enregistrer</button>
+          result => { setWritten(result.palette); setDraft(undefined); setMessage(t('Couleurs enregistrées.')); title.current?.focus({ preventScroll: true }); }).then(refresh)}>{t('Enregistrer')}</button>
     </div>}
   </SettingsBlock>;
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SettingsBlock from './admin/shared';
+import { t } from './i18n/text.ts';
 
 type Policy = { enabled: boolean; available: boolean; version: number };
 type Props = {
@@ -12,7 +13,7 @@ function policyInput(value: unknown): Policy {
   if (!value || typeof value !== 'object' || !('enabled' in value) || typeof value.enabled !== 'boolean'
     || !('available' in value) || typeof value.available !== 'boolean' || !('version' in value)
     || typeof value.version !== 'number' || !Number.isSafeInteger(value.version) || value.version < 0) {
-    throw new Error('La politique de participation est indisponible.');
+    throw new Error(t('La politique de participation est indisponible.'));
   }
   return { enabled: value.enabled, available: value.available, version: value.version };
 }
@@ -43,14 +44,14 @@ export default function OrganizationActivityAudience({ path, open, request }: Pr
       // Une relecture garde la saisie en cours, sauf si le réglage a changé entre-temps.
       if (draft !== next.version) {
         setEnabled(next.enabled);
-        if (draft !== undefined) setNotice('La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.');
+        if (draft !== undefined) setNotice(t('La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.'));
       }
-      if (update) setNotice(next.enabled ? 'Les invitations à une activité sont autorisées.' : 'Les invitations de l’organisation ont été retirées.');
+      if (update) setNotice(next.enabled ? t('Les invitations à une activité sont autorisées.') : t('Les invitations de l’organisation ont été retirées.'));
     } catch (error) {
       if (!controller.signal.aborted) {
         // Une panne de relecture garde le réglage affiché ; un accès retiré le vide.
         if (update || (error instanceof Error && 'status' in error && [401, 403, 404].includes(Number(error.status)))) setPolicy(undefined);
-        setFailure(error instanceof Error ? error.message : 'La politique de participation est indisponible.');
+        setFailure(error instanceof Error ? error.message : t('La politique de participation est indisponible.'));
       }
     } finally {
       if (pending.current === controller) pending.current = null;
@@ -61,22 +62,22 @@ export default function OrganizationActivityAudience({ path, open, request }: Pr
   useEffect(() => () => { pending.current?.abort(); pending.current = null; }, []);
   useEffect(() => { if (open) void submit(); }, [open, submit]);
 
-  return <SettingsBlock title="Invitations aux activités">
+  return <SettingsBlock title={t('Invitations aux activités')}>
     <div className="workspace-details-content">
-      <p className="workspace-help">Le propriétaire d’un tableau éligible pourra partager une activité temporaire par QR ou code. Les invités accèdent à la question, à leur réponse et aux résultats agrégés.</p>
+      <p className="workspace-help">{t('Le propriétaire d’un tableau éligible pourra partager une activité temporaire par QR ou code. Les invités accèdent à la question, à leur réponse et aux résultats agrégés.')}</p>
       {failure && <p className="workspace-error" role="alert">{failure}</p>}
       {notice && <p className="workspace-help" role="status">{notice}</p>}
-      {(failure || !policy) && (busy ? <p className="workspace-help" role="status">Chargement de la politique…</p> :
-        <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Actualiser la politique</button>)}
+      {(failure || !policy) && (busy ? <p className="workspace-help" role="status">{t('Chargement de la politique…')}</p> :
+        <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>{t('Actualiser la politique')}</button>)}
       {policy && <form className="workspace-details-content" onSubmit={event => {
         event.preventDefault();
         if (enabled !== policy.enabled && (!enabled || policy.available)) void submit({ enabled, expectedVersion: policy.version });
       }}>
         <label><input type="checkbox" checked={enabled} disabled={busy || (!policy.available && !policy.enabled)}
-          onChange={event => setEnabled(event.currentTarget.checked)}/> Autoriser les invitations à une activité</label>
-        {!policy.available && <p className="workspace-help">Les réglages HTTPS ou SSO actuels ne permettent pas d’ouvrir les activités aux invités.</p>}
+          onChange={event => setEnabled(event.currentTarget.checked)}/>{' '}{t('Autoriser les invitations à une activité')}</label>
+        {!policy.available && <p className="workspace-help">{t('Les réglages HTTPS ou SSO actuels ne permettent pas d’ouvrir les activités aux invités.')}</p>}
         <button type="submit" className="button button-primary workspace-fit" disabled={busy || enabled === policy.enabled || (enabled && !policy.available)}>
-          Enregistrer la politique
+          {t('Enregistrer la politique')}
         </button>
       </form>}
     </div>

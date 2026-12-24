@@ -6,12 +6,13 @@ import { Dialog } from '../ui';
 import { exportCommand, filledFormat, formatHint, formatLabel, imageSize, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice,
   rasterSize, readExportChoice, sizedFormat, type ExportChoice, type ExportContent, type ExportOffer, type ImageFill, type ImageSize } from './export-choice';
 import './export-dialog.css';
+import { locale, plural, t } from '../i18n/text.ts';
 
 /** Ce qu’un fichier laisserait de côté. */
 export type ExportGaps = { zones: number; editable: number; laidOver: number; linked: number; covered: boolean };
 
-const sizeNames: Record<ImageSize, string> = { normal: 'Normale', high: 'Haute' };
-const count = new Intl.NumberFormat('fr');
+const sizeNames: Record<ImageSize, string> = { normal: t('Normale'), high: t('Haute') };
+const count = new Intl.NumberFormat(locale);
 
 /** Fenêtre unique d’export : un format, ce qu’il contient, puis le téléchargement. Rien ne part avant la dernière commande. */
 export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, area, boardColor, measure, opening, restoreFocus, pickArea, run, close }: {
@@ -47,20 +48,20 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
   const toFrame = content === 'part' && !area;
 
   const contentNames: Record<ExportContent, string> = {
-    board: 'Tout le tableau',
-    selection: `La sélection (${count.format(offer.selection)} ${offer.selection > 1 ? 'objets' : 'objet'})`,
-    part: area ? 'La partie cadrée' : 'Une partie à cadrer',
-    zones: `Une page par zone, dans l’ordre du plan (${count.format(offer.zones)})`,
+    board: t('Tout le tableau'),
+    selection: plural(offer.selection, 'La sélection ({count} objet)', 'La sélection ({count} objets)', { count: count.format(offer.selection) }),
+    part: area ? t('La partie cadrée') : t('Une partie à cadrer'),
+    zones: t('Une page par zone, dans l’ordre du plan ({zones})', { zones: count.format(offer.zones) }),
   };
   const left = format === 'pptx-editable' ? gaps.editable : content === 'zones' ? gaps.zones : 0;
   const notes = [
-    left > 0 && `Par zone : ${outsidePagesText(left)}`,
+    left > 0 && t('Par zone : {outsidePagesText}', { outsidePagesText: outsidePagesText(left) }),
     separateFrames && gaps.laidOver > 0 && laidOverText(gaps.laidOver),
-    format === 'svg' && content === 'part' && 'Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.',
-    lost && 'La sélection n’existe plus. Choisissez ce qu’il faut exporter.',
+    format === 'svg' && content === 'part' && t('Un objet coupé par le cadre garde tout son contenu dans le fichier SVG.'),
+    lost && t('La sélection n’existe plus. Choisissez ce qu’il faut exporter.'),
     gaps.linked > 0 && content !== 'selection' && linkedCopiesText(gaps.linked),
-    gaps.covered && (content === 'board' || content === 'zones') && 'Les étapes masquées du plan sont exportées avec leur contenu.',
-    long && busy && 'Un export est déjà en cours.',
+    gaps.covered && (content === 'board' || content === 'zones') && t('Les étapes masquées du plan sont exportées avec leur contenu.'),
+    long && busy && t('Un export est déjà en cours.'),
   ].filter(Boolean);
 
   function submit(event: FormEvent) {
@@ -71,40 +72,40 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
     else run(choice);
   }
 
-  if (refusal) return <Dialog title="Exporter" icon="download" onClose={close} restoreFocus={restoreFocus}><p role="status">{refusal}</p></Dialog>;
-  return <Dialog title="Exporter" icon="download" onClose={close} restoreFocus={restoreFocus} initialFocus={first}>
+  if (refusal) return <Dialog title={t('Exporter')} icon="download" onClose={close} restoreFocus={restoreFocus}><p role="status">{refusal}</p></Dialog>;
+  return <Dialog title={t('Exporter')} icon="download" onClose={close} restoreFocus={restoreFocus} initialFocus={first}>
     <form className="export-form" onSubmit={submit}>
       <fieldset className="export-formats">
-        <legend>Format</legend>
+        <legend>{t('Format')}</legend>
         {offeredFormats(offer).map(name => <label key={name}><input ref={name === format ? first : undefined} type="radio" name="export-format" value={name}
           checked={name === format} onChange={() => change({ format: name })}/><span>{formatLabel(name)}</span></label>)}
         <p className="field-hint" aria-live="polite">{formatHint(format)}</p>
       </fieldset>
       {contents.length > 1 && <fieldset className="export-choices">
-        <legend>Contenu</legend>
+        <legend>{t('Contenu')}</legend>
         {contents.map(name => <label key={name}><input type="radio" name="export-content" value={name} checked={!lost && name === content}
           onChange={() => change({ content: name })}/><span>{contentNames[name]}</span></label>)}
-        {content === 'part' && area && <button type="button" className="button button-secondary" onClick={() => pickArea(choice)}><Crop size={15} aria-hidden="true"/> Recadrer</button>}
+        {content === 'part' && area && <button type="button" className="button button-secondary" onClick={() => pickArea(choice)}><Crop size={15} aria-hidden="true"/>{' '}{t('Recadrer')}</button>}
       </fieldset>}
       {sizedFormat(format) && <fieldset className="export-choices">
-        <legend>Taille</legend>
+        <legend>{t('Taille')}</legend>
         {(Object.keys(sizeNames) as ImageSize[]).map(name => {
           const pixels = box && rasterSize(box, imageSize(name).side, imageSize(name).scale);
           return <label key={name}><input type="radio" name="export-size" value={name} checked={name === size} onChange={() => change({ size: name })}/>
-            <span>{sizeNames[name]}{pixels && <small>{count.format(pixels.width)} × {count.format(pixels.height)} pixels</small>}</span></label>;
+            <span>{sizeNames[name]}{pixels && <small>{t('{width} × {height} pixels', { width: count.format(pixels.width), height: count.format(pixels.height) })}</small>}</span></label>;
         })}
       </fieldset>}
       {filledFormat(format) && <fieldset className="export-choices export-fills">
-        <legend>Fond</legend>
+        <legend>{t('Fond')}</legend>
         {(['white', 'board', ...(format === 'png' ? ['transparent'] as const : [])] as ImageFill[]).map(name => <label key={name}>
           <input type="radio" name="export-fill" value={name} checked={name === fill} onChange={() => change({ fill: name })}/>
           <i aria-hidden="true" data-fill={name} style={name === 'board' ? { background: boardColor.surface } : undefined}/>
-          <span>{name === 'white' ? 'Blanc' : name === 'board' ? `Celui du tableau (${boardColor.label})` : 'Transparent'}</span></label>)}
+          <span>{name === 'white' ? t('Blanc') : name === 'board' ? t('Celui du tableau ({label})', { label: boardColor.label }) : t('Transparent')}</span></label>)}
       </fieldset>}
       {notes.length > 0 && <div className="export-notes" role="status">{notes.map(note => <p key={String(note)}>{note}</p>)}</div>}
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={held}>{toFrame ? 'Cadrer la partie' : exportCommand(format, content, framesOnly)}</button>
+        <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={held}>{toFrame ? t('Cadrer la partie') : exportCommand(format, content, framesOnly)}</button>
       </div>
     </form>
   </Dialog>;

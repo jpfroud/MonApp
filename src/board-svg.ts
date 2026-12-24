@@ -32,6 +32,7 @@ import { layoutTable } from './table-style.ts';
 import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import { badgePaths, fileTileColors, fileTileLayout, isFileTile } from './files/file-tiles.ts';
+import { t } from './i18n/text.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign']; centered?: boolean;
@@ -47,6 +48,7 @@ type Scene = {
   tagColors?: ReadonlyMap<string, string>;
 };
 
+// hors traduction : polices.
 const fontFamily = 'Inter, Segoe UI, sans-serif';
 const ink = '#29263d';
 const rasterUrl = /^data:image\/(png|jpeg|gif|webp|avif);base64,([a-z0-9+/]+={0,2})$/i;
@@ -60,7 +62,7 @@ function xml(text: string) {
 }
 
 function n(value: number) {
-  if (!Number.isFinite(value)) throw new Error('Une coordonnée du tableau empêche l’export SVG.');
+  if (!Number.isFinite(value)) throw new Error(t('Une coordonnée du tableau empêche l’export SVG.'));
   return Number(value.toFixed(4));
 }
 
@@ -191,6 +193,7 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
     : plainCanvasLines(text, { width: box.w, height: box.h }, style.leading, measure);
   if (!lines.length) return '';
   // SVG viewers can apply text-before-edge differently to tspans: position each line by its alphabetic baseline, as the canvas does.
+  // hors traduction : lettres mesurées, jamais montrées.
   const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
     + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
   const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
@@ -317,7 +320,7 @@ function codeBlock(scene: Scene, object: BoardObject) {
   const outerClip = scene.clip(object, radius);
   const chrome = `<rect ${rect(object, radius)} fill="${surface}"/>`
     + `<rect ${rect(header)} fill="${headerFill}"/>`
-    + `<text x="${n(label.x)}" y="${n(label.baseline)}" font-family="${xml(fontFamily)}" font-size="${headerFontSize}" font-weight="600" fill="${labelFill}">Bloc de code</text>`;
+    + `<text x="${n(label.x)}" y="${n(label.baseline)}" font-family="${xml(fontFamily)}" font-size="${headerFontSize}" font-weight="600" fill="${labelFill}">${xml(t('Bloc de code'))}</text>`;
   const outline = `<rect ${rect(object, radius)} fill="none" stroke="${border}"/>`;
   if (!lines.length) return `<g clip-path="${outerClip}">${chrome}</g>${outline}`;
   const numbers = lines.map(line => `<tspan x="${n(lineNumberX)}" y="${n(line.baseline)}">${line.number}</tspan>`).join('');
@@ -439,7 +442,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
         : `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${placedEmoji(object.url)?.source ?? source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)
-      : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? 'Image non intégrée' : object.text ?? '', bpmn?.label, rich, textBackground);
+      : source ? imageCaption(scene, object) : objectLabel(scene, object, type === 'image' ? t('Image non intégrée') : object.text ?? '', bpmn?.label, rich, textBackground);
     const chips = tag && stickyTagChips(object, scene.tagColors);
     if (chips) for (const chip of chips) {
       content += `<rect ${rect(chip, 5)} fill="${chip.fill}"/>`
@@ -479,10 +482,10 @@ async function inlineSvgFonts(formats: ReadonlyMap<string, BoardLabelTextFormat>
   }
   const faces = await Promise.all([...families].flatMap(family => Object.entries(svgFontFiles[family]).map(async ([style, name]) => {
     const response = await fetch(`/fonts/${name}`, { mode: 'same-origin', redirect: 'error' });
-    if (!response.ok) throw new Error('Une police du tableau est indisponible pour l’export SVG.');
+    if (!response.ok) throw new Error(t('Une police du tableau est indisponible pour l’export SVG.'));
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length < 4 || bytes.length > 256 * 1024 || String.fromCharCode(...bytes.subarray(0, 4)) !== 'wOF2') {
-      throw new Error('Une police du tableau est invalide pour l’export SVG.');
+      throw new Error(t('Une police du tableau est invalide pour l’export SVG.'));
     }
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 32_768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768));
@@ -516,7 +519,7 @@ export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions 
 function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors, visible, lanes }: BoardSvgOptions,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
-    throw new Error('La zone à exporter en SVG est invalide.');
+    throw new Error(t('La zone à exporter en SVG est invalide.'));
   }
   let left = objects.length ? Infinity : 0;
   let top = left;
@@ -524,7 +527,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   let bottom = objects.length ? -Infinity : 360;
   const definitions: string[] = [];
   let totalLength = 0;
-  const limitError = 'L’export SVG dépasse 32 Mio. Réduisez le contenu du tableau.';
+  const limitError = t('L’export SVG dépasse 32 Mio. Réduisez le contenu du tableau.');
   function bounded(markup: string) {
     totalLength += markup.length;
     if (totalLength > maxBytes) throw new Error(limitError);

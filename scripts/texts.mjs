@@ -29,6 +29,8 @@ const shownAttributes = /^(aria-(label|description|roledescription|valuetext|pla
 const technicalAttributes = /^(className|class|id|key|name|type|role|href|src|rel|target|method|style|d|viewBox|fill|stroke|transform|points|autoComplete|inputMode|enterKeyHint|pattern|accept|value|htmlFor|form|data-.*|aria-(live|current|haspopup|controls|labelledby|describedby|keyshortcuts|orientation|sort|autocomplete|activedescendant|owns))$/u;
 const technicalCalls = /^(querySelector|querySelectorAll|closest|matches|getAttribute|setAttribute|removeAttribute|hasAttribute|addEventListener|removeEventListener|getElementById|createElement|createElementNS|getItem|setItem|removeItem|import|fetch|startsWith|endsWith|includes|indexOf|split|exec|test|has|delete|prepare|run|contains|toggle|set|append|get|getPropertyValue|setProperty|requestPermission|registerProperty|supports|require|glob|actionGroup)$/u;
 // Noms propres, formats et touches de l’API du navigateur : les mêmes dans toutes les langues.
+/** Dans ces fichiers, un mot anglais seul nomme une balise ou une cellule du dessin Visio ou Draw.io, pas un texte affiché. */
+const drawingFiles = /^src\/(visio-scene|board-visio-export|drawio-xml)\.ts$/u;
 const sameEverywhere = /^(Aa|Canevif|MonApp|Mural|Miro|FigJam|Klaxoon|GitHub|OpenAI|OpenShift|Draw\.io|PostgreSQL|SQLite|LiveKit|Mermaid|Graphviz|Excel|Word|PowerPoint|Visio|Google|Microsoft|Unsplash|Mac|Windows|Escape|Enter|Tab|Space|Spacebar|Backspace|Delete|Insert|Home|End|Page(Up|Down)|Arrow(Up|Down|Left|Right)|Shift(Left|Right)?|Control(Left|Right)?|Alt(Left|Right)?|Meta(Left|Right)?|Key[A-Z]|Digit\d|Numpad\w*|Esc|Del|Bearer|Authorization|Inter|Arial|Georgia|Courier New|Noto Sans|Helvetica|Roboto|Segoe UI|Times New Roman|Verdana|Accept|Origin|Content-Type|AbortError|TimeoutError|[A-Z][A-Za-z]*Error|NotAllowed\w*|Ctrl|Alt|Option|Mod|[A-Z0-9 .,/+×-]+|px|ms|vs|auto|(https?:|mailto:|\/).*)$/u;
 
 const letters = /\p{L}{2}/u;
@@ -105,7 +107,7 @@ export function readTexts(path, source) {
   const faults = [];
   const literal = node => node?.type === 'Literal' && typeof node.value === 'string' ? node.value
     : node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined;
-  const report = (node, text, kind) => { const line = lineAt(node.start); if (!excused.has(line)) hard.push({ line, start: node.start, end: node.end, text, kind, node }); };
+  const report = (node, text, kind) => { const line = lineAt(node.start); if (!excused.has(line) && !(drawingFiles.test(path) && /^[A-Z][A-Za-z.]*$/u.test(text))) hard.push({ line, start: node.start, end: node.end, text, kind, node }); };
 
   function readCall(node, name) {
     const line = lineAt(node.start);
@@ -206,7 +208,7 @@ export function readTexts(path, source) {
       // « membre » ou « membres », « permis » ou « fermés » : deux mots entre lesquels une phrase choisit.
       if (node.type === 'ConditionalExpression' && !context?.shown && !context?.technical) {
         const [one, other] = [node.consequent, node.alternate].map(literal);
-        if (one && other && (reads(one) || reads(other) || `${one}s` === other || `${other}s` === one)) context = { shown: true };
+        if (one && other && (reads(one) || reads(other) || [one, other].some(word => [`${word}s`, `${word}x`].some(many => many === one || many === other)))) context = { shown: true };
       }
       if (node.type === 'TemplateLiteral') {
         const text = templateText(node);

@@ -4,11 +4,12 @@ import type { PageArea } from '../pdf-page-tiles';
 import { drawnArea, movedArea, smallestArea, worldArea, type SurfaceSize } from './export-area';
 import '../board-cover-picker.css';
 import './export-dialog.css';
+import { t } from '../i18n/text.ts';
 
 const steps: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
 
 /** Cadre la partie du tableau à exporter : un rectangle libre tiré sur le canevas, ou les flèches. */
-export default function ExportAreaPicker({ currentView, onSelect, onCancel, label = 'Partie du tableau à exporter' }: {
+export default function ExportAreaPicker({ currentView, onSelect, onCancel, label = t('Partie du tableau à exporter') }: {
   /** Ce que désigne le cadre. */
   label?: string;
   currentView: () => BoardView; onSelect: (area: PageArea) => void; onCancel: () => void;
@@ -71,15 +72,15 @@ export default function ExportAreaPicker({ currentView, onSelect, onCancel, labe
   }
 
   return <section className="board-cover-picker export-area-picker" aria-label={label} onKeyDown={onKeyDown}>
-    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} role="group" aria-label={label === 'Partie du tableau à exporter' ? 'Cadre de la partie à exporter' : `Cadre : ${label}`}
+    <div className="board-cover-picker-surface" ref={surface} tabIndex={0} role="group" aria-label={label === t('Partie du tableau à exporter') ? t('Cadre de la partie à exporter') : t('Cadre : {label}', { label })}
       aria-describedby="export-area-help" onPointerDown={begin} onPointerMove={update} onPointerUp={end}
       onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}>
       {region && <div className="board-cover-selection" aria-hidden="true" style={{ left: region.x, top: region.y, width: region.w, height: region.h }}/>}
     </div>
     <div className="board-cover-picker-actions">
-      <p id="export-area-help">Tracez un rectangle. Les flèches le déplacent ; avec Maj, elles changent sa taille.</p>
-      <button type="button" className="button button-secondary" onClick={onCancel}>Annuler</button>
-      <button type="button" className="button button-primary" disabled={!usable} onClick={apply}>Garder ce cadre</button>
+      <p id="export-area-help">{t('Tracez un rectangle. Les flèches le déplacent ; avec Maj, elles changent sa taille.')}</p>
+      <button type="button" className="button button-secondary" onClick={onCancel}>{t('Annuler')}</button>
+      <button type="button" className="button button-primary" disabled={!usable} onClick={apply}>{t('Garder ce cadre')}</button>
     </div>
   </section>;
 }

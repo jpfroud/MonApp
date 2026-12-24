@@ -9,12 +9,13 @@ import { activityAction, activityBatches, activityDays, batchAction, type Activi
 import { activityAuthors, describedObjects, filterActivity, joinPages, type ActivityPage } from './activity-filters';
 import ObjectThumb from './ObjectThumb';
 import './activity-log.css';
+import { locale, t } from '../i18n/text.ts';
 
-const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
+const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
 // Sous un filtre, la suite se charge d’elle-même jusqu’à montrer quelques lignes, sans relire tout un long journal.
 const enoughRows = 10;
 const automaticPages = 10;
-const unavailable = 'Le journal est momentanément indisponible.';
+const unavailable = t('Le journal est momentanément indisponible.');
 
 /** Objets récupérés d’un même clic : ils partagent leur rang dans l’historique d’annulation. */
 export type RecoveryBatch = { order?: number };
@@ -141,11 +142,11 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
         try { await recoverObject(entry, id, together); done++; }
         catch (failure) { if (!together || (failure as { status?: number }).status !== 404) throw failure; }
       }
-      if (together && done < recoverable.length) setRecoveryError(`${done} objets récupérés sur ${recoverable.length}. Les autres ne sont plus récupérables.`);
-      else if (together) report(`${done} objets récupérés sur le tableau.`);
+      if (together && done < recoverable.length) setRecoveryError(t('{done} objets récupérés sur {count}. Les autres ne sont plus récupérables.', { done, count: recoverable.length }));
+      else if (together) report(t('{done} objets récupérés sur le tableau.', { done }));
     } catch (failure) {
       const reason = errorText(failure, unavailable);
-      setRecoveryError(done ? `${done} objets récupérés sur ${recoverable.length}. ${reason}` : reason);
+      setRecoveryError(done ? t('{done} objets récupérés sur {count}. {reason}', { done, count: recoverable.length, reason }) : reason);
     } finally { pendingRecovery.current = false; setRecovering(false); setUpdateList(value => value + 1); }
   }
 
@@ -155,7 +156,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       const removed = known.get(row.objectId);
       return removed && { label: describe(removed), picture: removed };
     }
-    if (covered.has(object.id)) return { label: 'Contenu masqué' };
+    if (covered.has(object.id)) return { label: t('Contenu masqué') };
     return { label: describe(object), picture: object, title: readableText(object).slice(0, 80), open: () => openObject(object.id) };
   }
 
@@ -167,13 +168,13 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       {picture ? <ObjectThumb object={picture}/> : <Avatar name={row.authorName} decorative/>}
       <span className="activity-text"><span><strong>{row.authorName}</strong> <span>{activityAction(row)}</span></span>
         {object && <span className="activity-object">{object.label}{object.title && <> · <q>{object.title}</q></>}</span>}
-        <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${row.changes} modifications`} · <span>#{row.revision}</span></small></span>
+        <small><time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time>{row.changes > 1 && ` · ${t('{count} modifications', { count: row.changes })}`} · <span>#{row.revision}</span></small></span>
     </>;
     return <li key={row.since} data-revision={row.revision}>
-      {object?.open ? <button type="button" className="activity-row" title="Aller à l’objet" onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
-      {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/> Récupéré</span>
+      {object?.open ? <button type="button" className="activity-row" title={t('Aller à l’objet')} onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
+      {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/>{' '}{t('Récupéré')}</span>
         : row.restorable && canRecover && <button className="button button-secondary" type="button" disabled={recovering}
-          aria-label={`Récupérer l’objet de la révision ${row.revision}`} onClick={() => void recover([row], heading.current)}>Récupérer</button>}
+          aria-label={t('Récupérer l’objet de la révision {revision}', { revision: row.revision })} onClick={() => void recover([row], heading.current)}>{t('Récupérer')}</button>}
     </li>;
   }
 
@@ -197,44 +198,44 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
           <ChevronRight className="activity-chevron" size={16} aria-hidden="true"/>
         </button>
         {canRecover && lost.length > 1 && <button className="button button-secondary" type="button" disabled={recovering}
-          aria-label={lost.length < rows.length ? `Récupérer ${lost.length} objets sur ${rows.length}` : `Récupérer les ${lost.length} objets`}
+          aria-label={lost.length < rows.length ? t('Récupérer {number} objets sur {count}', { number: lost.length, count: rows.length }) : t('Récupérer les {count} objets', { count: lost.length })}
           onClick={event => void recover(lost, event.currentTarget.parentElement?.querySelector('button'))}>
-          {lost.length < rows.length ? `Récupérer ${lost.length} sur ${rows.length}` : 'Récupérer'}</button>}
+          {lost.length < rows.length ? t('Récupérer {number} sur {count}', { number: lost.length, count: rows.length }) : t('Récupérer')}</button>}
       </div>
       {open && <ul className="activity-list">{rows.map(line)}</ul>}
     </li>;
   }
 
   return <div className="panel-body activity-log">
-    <h3 ref={heading} tabIndex={-1} className="revision-label">Activité · Révision {revision}</h3>
-    {canRecover && <label className="activity-filter">Afficher l’activité<select value={filter} onChange={event => {
+    <h3 ref={heading} tabIndex={-1} className="revision-label">{t('Activité · Révision {revision}', { revision })}</h3>
+    {canRecover && <label className="activity-filter">{t('Afficher l’activité')}<select value={filter} onChange={event => {
       setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
       setLog(undefined);
       setAuthor('');
       setKind('');
       setRecoveryError('');
-    }}><option value="recent">Modifications récentes</option><option value="deleted">Suppressions récupérables</option></select></label>}
+    }}><option value="recent">{t('Modifications récentes')}</option><option value="deleted">{t('Suppressions récupérables')}</option></select></label>}
     {entries && (entries.length > 0 || filtered) && <div className="activity-filters">
-      <label className="activity-filter">Personne<select value={author} onChange={event => setAuthor(event.currentTarget.value)}>
-        <option value="">Tout le monde</option>
+      <label className="activity-filter">{t('Personne')}<select value={author} onChange={event => setAuthor(event.currentTarget.value)}>
+        <option value="">{t('Tout le monde')}</option>
         {authors.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
       </select></label>
-      <label className="activity-filter">Type d’objet<select value={kind} onChange={event => setKind(event.currentTarget.value as ObjectKind | '')}>
-        <option value="">Tous les types</option>
+      <label className="activity-filter">{t('Type d’objet')}<select value={kind} onChange={event => setKind(event.currentTarget.value as ObjectKind | '')}>
+        <option value="">{t('Tous les types')}</option>
         {Object.entries(objectKindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
     </div>}
-    {deletedOnly && <p className="field-hint">Un objet supprimé se récupère pendant 30 minutes. Il revient à sa place.</p>}
+    {deletedOnly && <p className="field-hint">{t('Un objet supprimé se récupère pendant 30 minutes. Il revient à sa place.')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
-    {!days && !error && <p className="panel-empty" role="status">Chargement de l’activité…</p>}
-    {days?.length === 0 && <p className="panel-empty">{filtered ? loadingMore ? 'Recherche dans l’activité plus ancienne…' : `Rien de tel dans les ${entries!.length} derniers changements.`
-      : deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
+    {!days && !error && <p className="panel-empty" role="status">{t('Chargement de l’activité…')}</p>}
+    {days?.length === 0 && <p className="panel-empty">{filtered ? loadingMore ? t('Recherche dans l’activité plus ancienne…') : t('Rien de tel dans les {count} derniers changements.', { count: entries!.length })
+      : deletedOnly ? t('Aucune suppression récupérable.') : t('Les modifications du tableau apparaîtront ici.')}</p>}
     {days?.map(day => <section key={day.key} aria-label={day.label}>
       <h4>{day.label}</h4>
       <ul className="activity-list">{activityBatches(day.rows).map(entry => 'batch' in entry ? batchLine(entry.batch) : line(entry))}</ul>
     </section>)}
     {log?.more && <button type="button" className="button button-secondary activity-more" disabled={loadingMore} onClick={() => void loadMore()}>
-      {loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}
+      {loadingMore ? t('Chargement…') : t('Afficher la suite')}</button>}
   </div>;
 }

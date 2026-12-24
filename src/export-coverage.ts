@@ -6,6 +6,7 @@ import type { PageArea } from './pdf-page-tiles.ts';
 import { withOutsideLabel } from './shape-geometry.ts';
 import { frameBox, frameTitleBox, shownFrame } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
+import { plural } from './i18n/text.ts';
 
 // Un contour ou un arrondi peut dépasser d’une unité sans que rien ne manque au lecteur.
 const tolerance = 1;
@@ -66,15 +67,14 @@ export function objectsLaidOver(objects: readonly BoardObject[], frames: readonl
 }
 
 export function outsidePagesText(count: number): string {
-  return count > 1 ? `${count} objets restent en dehors du fichier.` : 'un objet reste en dehors du fichier.';
+  return plural(count, 'un objet reste en dehors du fichier.', '{count} objets restent en dehors du fichier.', { count });
 }
 
 export function laidOverText(count: number): string {
-  return count > 1 ? `${count} objets posés sur ces zones sans en faire partie n’y figurent pas.`
-    : 'Un objet posé sur ces zones sans en faire partie n’y figure pas.';
+  return plural(count, 'Un objet posé sur ces zones sans en faire partie n’y figure pas.', '{count} objets posés sur ces zones sans en faire partie n’y figurent pas.', { count });
 }
 
 /** Une copie liée ne livre jamais le contenu d’un autre tableau : l’export le dit au lieu de le laisser découvrir. */
 export function linkedCopiesText(count: number): string {
-  return count > 1 ? `${count} copies liées figurent sans leur contenu.` : 'Une copie liée figure sans son contenu.';
+  return plural(count, 'Une copie liée figure sans son contenu.', '{count} copies liées figurent sans leur contenu.', { count });
 }

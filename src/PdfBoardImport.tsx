@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEv
 import type { BoardObject } from './model';
 import PdfPagePreview, { type PdfPreview } from './PdfPagePreview';
 import { openPdfImport, parsePdfPageRange, pdfImportLimits, type LocalPdfImport } from './pdf-import';
+import { plural, t } from './i18n/text.ts';
 
 type Props = {
   close: () => void;
@@ -55,7 +56,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
     setError('');
     if (!pdfExtension.test(file.name) || !file.size || file.size > pdfImportLimits.fileBytes) {
       setPhase(null);
-      setError(`Choisissez un fichier PDF non vide de ${maxMiB} Mio maximum.`);
+      setError(t('Choisissez un fichier PDF non vide de {maxMiB} Mio maximum.', { maxMiB }));
       return;
     }
     if (!customName.current) setName(file.name.replace(pdfExtension, '').trim().slice(0, 120));
@@ -75,7 +76,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
       setPreview({ image, page: 1, pageCount });
       if (pageCount <= pdfImportLimits.selectedPages) setRange(pageCount === 1 ? '1' : `1-${pageCount}`);
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Le PDF n’a pas pu être lu.');
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : t('Le PDF n’a pas pu être lu.'));
     } finally {
       release(document);
       if (work.current === controller) {
@@ -100,7 +101,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
       const image = await document.preview(page, controller.signal);
       if (current()) setPreview({ image, page, pageCount: preview.pageCount });
     } catch (cause) {
-      if (current()) setError(cause instanceof Error ? cause.message : 'Cette page n’a pas pu être affichée.');
+      if (current()) setError(cause instanceof Error ? cause.message : t('Cette page n’a pas pu être affichée.'));
     } finally {
       if (work.current === controller) {
         work.current = null;
@@ -138,7 +139,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
       await create(boardName, prepared.objects, prepared.id);
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof Error ? cause.message : 'Le tableau n’a pas pu être créé.');
+        setError(cause instanceof Error ? cause.message : t('Le tableau n’a pas pu être créé.'));
       }
     } finally {
       if (work.current === controller) {
@@ -159,11 +160,11 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
   const preparing = phase === 'building' || phase === 'posting';
   const maximumPages = Math.min(preview?.pageCount ?? 0, pdfImportLimits.selectedPages);
   return <form className="stack-form" onSubmit={submit}>
-    <p className="dialog-subtitle">Créez un tableau privé. Chaque page choisie devient une image placée dans une zone.</p>
-    <label>Fichier PDF<input type="file" autoFocus accept=".pdf,application/pdf" disabled={preparing}
+    <p className="dialog-subtitle">{t('Créez un tableau privé. Chaque page choisie devient une image placée dans une zone.')}</p>
+    <label>{t('Fichier PDF')}<input type="file" autoFocus accept=".pdf,application/pdf" disabled={preparing}
       onChange={event => void selectFile(event)}/></label>
     {fileName && <p className="field-hint">{fileName}</p>}
-    <label>Nom du tableau<input required maxLength={120} value={name} disabled={preparing} onChange={event => {
+    <label>{t('Nom du tableau')}<input required maxLength={120} value={name} disabled={preparing} onChange={event => {
       customName.current = true;
       setName(event.currentTarget.value);
       setError('');
@@ -171,19 +172,19 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
     {preview && <div className="office-import-preview">
       <PdfPagePreview preview={preview} busy={phase === 'previewing'} disabled={!!phase} turnPage={direction => void turnPage(direction)}/>
       <div className="stack-form">
-        <label>Pages à importer<input required maxLength={256} placeholder="1, 3-5" value={range} disabled={preparing}
+        <label>{t('Pages à importer')}<input required maxLength={256} placeholder="1, 3-5" value={range} disabled={preparing}
           aria-describedby={rangeHint} onChange={event => { setRange(event.currentTarget.value); setError(''); }}/></label>
-        <p className="field-hint" id={rangeHint}>Saisissez des numéros ou des plages, par exemple 1, 3-5. Choisissez jusqu’à {maximumPages} {maximumPages === 1 ? 'page' : 'pages'}.</p>
+        <p className="field-hint" id={rangeHint}>{plural(maximumPages, 'Saisissez des numéros ou des plages, par exemple 1, 3-5. Choisissez jusqu’à {count} page.', 'Saisissez des numéros ou des plages, par exemple 1, 3-5. Choisissez jusqu’à {count} pages.', { count: maximumPages })}</p>
       </div>
     </div>}
-    {phase && <p className="field-hint" role="status">{phase === 'opening' ? 'Lecture du PDF…'
-      : phase === 'previewing' ? 'Chargement de l’aperçu…'
-      : phase === 'building' ? `Préparation des pages · ${progress.done} sur ${progress.total}` : 'Création du tableau…'}</p>}
-    {phase === 'previewing' && <button type="button" className="text-button" onClick={() => work.current?.abort()}>Annuler l’aperçu</button>}
+    {phase && <p className="field-hint" role="status">{phase === 'opening' ? t('Lecture du PDF…')
+      : phase === 'previewing' ? t('Chargement de l’aperçu…')
+      : phase === 'building' ? t('Préparation des pages · {done} sur {total}', { done: progress.done, total: progress.total }) : t('Création du tableau…')}</p>}
+    {phase === 'previewing' && <button type="button" className="text-button" onClick={() => work.current?.abort()}>{t('Annuler l’aperçu')}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'posting'} onClick={cancel}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!preview || !!phase || !name.trim() || !range.trim()}>Créer le tableau</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'posting'} onClick={cancel}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={!preview || !!phase || !name.trim() || !range.trim()}>{t('Créer le tableau')}</button>
     </div>
   </form>;
 }

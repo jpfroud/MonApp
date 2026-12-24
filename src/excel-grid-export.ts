@@ -31,7 +31,7 @@ const fixedParts = {
 </Types>`,
   '_rels/.rels': relationsRoot(relationship(1, 'officeDocument', 'xl/workbook.xml')),
   'xl/workbook.xml': `<workbook xmlns="${spreadsheet}" xmlns:r="${office}"><sheets>
-  <sheet name="Grille" sheetId="1" r:id="rId1"/>
+  <sheet name="${t('Grille')}" sheetId="1" r:id="rId1"/>
 </sheets></workbook>`,
   'xl/_rels/workbook.xml.rels': relationsRoot(relationship(1, 'worksheet', 'worksheets/sheet1.xml') + relationship(2, 'styles', 'styles.xml')),
   'xl/styles.xml': `<styleSheet xmlns="${spreadsheet}">

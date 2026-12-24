@@ -33,7 +33,9 @@ function checkedText(value: string) {
     const point = character.codePointAt(0)!;
     if (character !== '\n' && !supportedRanges.some(([first, last]) => point >= first && point <= last)) {
       const codePoint = point.toString(16).toUpperCase().padStart(4, '0');
-      throw new Error(t('Le PDF ne prend pas en charge le caractère U+{code}. Utilisez l’export Markdown pour conserver tout le texte.', { code: codePoint }));
+      throw new Error(
+        t('Le PDF ne prend pas en charge le caractère U+{codePoint}. Utilisez l’export Markdown pour conserver tout le texte.', { codePoint }),
+      );
     }
   }
   return text;

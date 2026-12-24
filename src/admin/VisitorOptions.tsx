@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead, visitorDurationName, visitorDurations } from './shared';
+import { t } from '../i18n/text.ts';
 
 type Options = { installed: boolean; revision: number; maxHours: number; ssoEnforced: boolean; visitorsUnderSso: boolean;
   /** Règle de l’administration générale, quand elle en a posé une : l’espace ne peut pas la dépasser. */ application?: { maxHours: number; visitorsUnderSso: boolean } };
@@ -42,30 +43,33 @@ export default function VisitorOptions({ path, accountId, open, changed }: {
     }).then(() => { setConfirming(false); refresh(); });
   }
 
-  return <SettingsBlock title="Visiteurs et connexion obligatoire" titleRef={title}>
-    <p className="workspace-help">Un visiteur entre sans compte, par un lien, sur un seul tableau. Il n’atteint ni les salons, ni la bibliothèque, ni la liste des membres.</p>
+  return <SettingsBlock title={t('Visiteurs et connexion obligatoire')} titleRef={title}>
+    <p className="workspace-help">{t('Un visiteur entre sans compte, par un lien, sur un seul tableau. Il n’atteint ni les salons, ni la bibliothèque, ni la liste des membres.')}</p>
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
-    {!options && !failure && <p className="workspace-help" role="status">Chargement…</p>}
-    {options && !options.installed && <p className="workspace-help" role="status">
-      Ces réglages ne sont pas installés : la personne qui exploite Canevif doit d’abord le faire. En attendant, un lien visiteur dure sept jours au plus{options.ssoEnforced ? ', et la connexion obligatoire de l’organisation les ferme tous' : ''}.</p>}
+    {!options && !failure && <p className="workspace-help" role="status">{t('Chargement…')}</p>}
+    {options && !options.installed && <p className="workspace-help" role="status">{options.ssoEnforced
+      ? t('Ces réglages ne sont pas installés : la personne qui exploite Canevif doit d’abord le faire. En attendant, un lien visiteur dure sept jours au plus, et la connexion obligatoire de l’organisation les ferme tous.')
+      : t('Ces réglages ne sont pas installés : la personne qui exploite Canevif doit d’abord le faire. En attendant, un lien visiteur dure sept jours au plus.')}</p>}
     {options?.installed && shown && <form className="workspace-details-content" onSubmit={event => { event.preventDefault(); if (dirty) setConfirming(true); }}>
       <label className="checkbox-field"><input type="checkbox" checked={shown.visitorsUnderSso} disabled={action.busy || !options.ssoEnforced || (options.application?.visitorsUnderSso === false && !shown.visitorsUnderSso)}
-        onChange={event => edit({ visitorsUnderSso: event.currentTarget.checked })}/> Autoriser les visiteurs alors que la connexion de l’organisation est obligatoire</label>
-      {!options.ssoEnforced && <p className="workspace-help">La connexion de l’organisation n’est pas obligatoire : il n’y a rien à autoriser. Si elle le devient, les liens visiteurs se fermeront.</p>}
-      <div className="workspace-form"><label>Durée maximale d’un lien visiteur
+        onChange={event => edit({ visitorsUnderSso: event.currentTarget.checked })}/>{' '}{t('Autoriser les visiteurs alors que la connexion de l’organisation est obligatoire')}</label>
+      {!options.ssoEnforced && <p className="workspace-help">{t('La connexion de l’organisation n’est pas obligatoire : il n’y a rien à autoriser. Si elle le devient, les liens visiteurs se fermeront.')}</p>}
+      <div className="workspace-form"><label>{t('Durée maximale d’un lien visiteur')}
         <select value={shown.maxHours} disabled={action.busy} onChange={event => edit({ maxHours: Number(event.currentTarget.value) })}>
           {!visitorDurations.some(([value]) => value === shown.maxHours) && <option value={shown.maxHours}>{visitorDurationName(shown.maxHours)}</option>}
           {visitorDurations.filter(([value]) => value === shown.maxHours || value <= (options.application?.maxHours ?? value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label></div>
-      {options.application && <p className="workspace-help">L’administration générale de Canevif limite tous les espaces : {visitorDurationName(options.application.maxHours)} au plus{options.application.visitorsUnderSso ? '' : ', et aucun visiteur sous connexion obligatoire'}.</p>}
-      {outdated && <p className="workspace-help" role="status">Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.</p>}
-      <p className={saved && !dirty ? 'workspace-help' : 'sr-only'} role="status">{saved && !dirty ? 'Réglage enregistré. Les liens visiteurs déjà donnés ont été retirés.' : ''}</p>
-      {confirming && dirty ? <div className="share-confirm" role="group" aria-label="Confirmer le réglage des visiteurs">
-        <p>{opening ? 'Toute personne qui tient un lien entrera sans passer par la connexion de l’organisation, sur le seul tableau de ce lien. ' : ''}
-          Les liens visiteurs déjà donnés dans l’organisation cesseront de fonctionner et les visites en cours se fermeront. Ce geste est inscrit au journal.</p>
-        <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => setConfirming(false)}>Annuler</button>
-          <button type="button" className="button button-primary" autoFocus disabled={action.busy} onClick={save}>{opening ? 'Autoriser les visiteurs' : 'Enregistrer et retirer les liens'}</button></div>
-      </div> : <button type="submit" className="button button-primary workspace-fit" disabled={!dirty || action.busy}>Enregistrer</button>}
+      {options.application && <p className="workspace-help">{options.application.visitorsUnderSso
+        ? t('L’administration générale de Canevif limite tous les espaces : {duration} au plus.', { duration: visitorDurationName(options.application.maxHours) })
+        : t('L’administration générale de Canevif limite tous les espaces : {duration} au plus, et aucun visiteur sous connexion obligatoire.', { duration: visitorDurationName(options.application.maxHours) })}</p>}
+      {outdated && <p className="workspace-help" role="status">{t('Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.')}</p>}
+      <p className={saved && !dirty ? 'workspace-help' : 'sr-only'} role="status">{saved && !dirty ? t('Réglage enregistré. Les liens visiteurs déjà donnés ont été retirés.') : ''}</p>
+      {confirming && dirty ? <div className="share-confirm" role="group" aria-label={t('Confirmer le réglage des visiteurs')}>
+        <p>{opening ? t('Toute personne qui tient un lien entrera sans passer par la connexion de l’organisation, sur le seul tableau de ce lien.') : ''}{' '}
+          {t('Les liens visiteurs déjà donnés dans l’organisation cesseront de fonctionner et les visites en cours se fermeront. Ce geste est inscrit au journal.')}</p>
+        <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={() => setConfirming(false)}>{t('Annuler')}</button>
+          <button type="button" className="button button-primary" autoFocus disabled={action.busy} onClick={save}>{opening ? t('Autoriser les visiteurs') : t('Enregistrer et retirer les liens')}</button></div>
+      </div> : <button type="submit" className="button button-primary workspace-fit" disabled={!dirty || action.busy}>{t('Enregistrer')}</button>}
     </form>}
   </SettingsBlock>;
 }

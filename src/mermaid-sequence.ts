@@ -1,4 +1,5 @@
 import { mermaidSourceLimit } from './mermaid-flowchart.ts';
+import { t } from './i18n/text.ts';
 
 type Participant = { id: string; label: string; type: 'participant' | 'actor' };
 type Message = {
@@ -29,7 +30,7 @@ const messagePattern = new RegExp(String.raw`^(${identifier})[ \t]*(-->>|->>|-->
 const notePattern = new RegExp(String.raw`^note[ \t]+(?:(left|right)[ \t]+of|(over))[ \t]+(${identifier})(?:[ \t]*,[ \t]*(${identifier}))?[ \t]*:([\s\S]*)$`, 'iu');
 
 function fail(line: number, message: string): never {
-  throw new Error(`Ligne ${line} — ${message}`);
+  throw new Error(t('Ligne {line} — {message}', { line, message }));
 }
 
 function sequenceLines(source: string) {
@@ -52,19 +53,19 @@ export function isMermaidSequence(source: string): boolean {
 function readLabel(value: string, line: number, alias = false): string {
   let text = value.trim();
   if (alias && text.startsWith('"')) {
-    if (text.length < 2 || !text.endsWith('"')) fail(line, 'Fermez les guillemets du nom du participant.');
+    if (text.length < 2 || !text.endsWith('"')) fail(line, t('Fermez les guillemets du nom du participant.'));
     text = text.slice(1, -1);
   }
   const label = text.replace(/<br[ \t]*\/?>/giu, '\n');
   if ([...label].length > mermaidSequenceLimits.label) {
-    fail(line, `Un libellé ne peut pas dépasser ${mermaidSequenceLimits.label} caractères.`);
+    fail(line, t('Un libellé ne peut pas dépasser {label} caractères.', { label: mermaidSequenceLimits.label }));
   }
   return label;
 }
 
 export function parseMermaidSequence(source: string): MermaidSequence {
   if (source.length > mermaidSourceLimit || new TextEncoder().encode(source).byteLength > mermaidSourceLimit) {
-    fail(1, 'Le texte dépasse la limite de 64 Kio.');
+    fail(1, t('Le texte dépasse la limite de 64 Kio.'));
   }
 
   const lines = sequenceLines(source);
@@ -77,11 +78,11 @@ export function parseMermaidSequence(source: string): MermaidSequence {
   function addParticipant(id: string, line: number, declaration?: Participant) {
     const existing = participants.get(id);
     if (!existing && participants.size >= mermaidSequenceLimits.participants) {
-      fail(line, `Le diagramme dépasse ${mermaidSequenceLimits.participants} participants.`);
+      fail(line, t('Le diagramme dépasse {participants} participants.', { participants: mermaidSequenceLimits.participants }));
     }
     if (declaration) {
       if (existing && declared.has(id) && (existing.label !== declaration.label || existing.type !== declaration.type)) {
-        fail(line, 'Ce participant est déjà déclaré avec un autre nom ou type.');
+        fail(line, t('Ce participant est déjà déclaré avec un autre nom ou type.'));
       }
       participants.set(id, declaration);
       declared.add(id);
@@ -89,7 +90,7 @@ export function parseMermaidSequence(source: string): MermaidSequence {
   }
 
   function addEvent(event: MermaidSequence['events'][number], line: number) {
-    if (events.length >= mermaidSequenceLimits.events) fail(line, `Le diagramme dépasse ${mermaidSequenceLimits.events} événements.`);
+    if (events.length >= mermaidSequenceLimits.events) fail(line, t('Le diagramme dépasse {events} événements.', { events: mermaidSequenceLimits.events }));
     events.push(event);
   }
 
@@ -98,15 +99,15 @@ export function parseMermaidSequence(source: string): MermaidSequence {
     const statement = raw.trim();
     if (!statement || ordinaryComment(statement)) continue;
     if (statement.startsWith('%%{') || statement === '---') {
-      fail(line, 'Les directives et la configuration Mermaid sont indisponibles dans cet import.');
+      fail(line, t('Les directives et la configuration Mermaid sont indisponibles dans cet import.'));
     }
     if (!header) {
-      if (statement !== 'sequenceDiagram') fail(line, 'Indiquez sequenceDiagram au début du diagramme.');
+      if (statement !== 'sequenceDiagram') fail(line, t('Indiquez sequenceDiagram au début du diagramme.'));
       header = true;
       continue;
     }
     if (statement === 'autonumber') {
-      if (events.length || autonumber) fail(line, 'Placez autonumber une seule fois avant le premier message ou la première note.');
+      if (events.length || autonumber) fail(line, t('Placez autonumber une seule fois avant le premier message ou la première note.'));
       autonumber = true;
       continue;
     }
@@ -114,7 +115,7 @@ export function parseMermaidSequence(source: string): MermaidSequence {
     if (declaration) {
       const [, kind, id, alias] = declaration;
       const label = readLabel(alias ?? id, line, alias !== undefined);
-      if (!label.trim()) fail(line, 'Indiquez le nom du participant.');
+      if (!label.trim()) fail(line, t('Indiquez le nom du participant.'));
       addParticipant(id, line, { id, label, type: kind.toLowerCase() === 'actor' ? 'actor' : 'participant' });
       continue;
     }
@@ -122,9 +123,9 @@ export function parseMermaidSequence(source: string): MermaidSequence {
     if (note) {
       const [, side, , first, second, content] = note;
       const position = side?.toLowerCase() === 'left' ? 'left' : side ? 'right' : 'over';
-      if (second && (position !== 'over' || second === first)) fail(line, 'Une note commune attend deux participants distincts après over.');
+      if (second && (position !== 'over' || second === first)) fail(line, t('Une note commune attend deux participants distincts après over.'));
       const label = readLabel(content, line);
-      if (!label.trim()) fail(line, 'Indiquez le texte de la note.');
+      if (!label.trim()) fail(line, t('Indiquez le texte de la note.'));
       const members = second ? [first, second] : [first];
       for (const member of members) addParticipant(member, line);
       addEvent({ kind: 'note', position, participants: members, label }, line);
@@ -141,10 +142,10 @@ export function parseMermaidSequence(source: string): MermaidSequence {
       }, line);
       continue;
     }
-    fail(line, 'Instruction indisponible. Utilisez participant, actor, un message, une note ou autonumber.');
+    fail(line, t('Instruction indisponible. Utilisez participant, actor, un message, une note ou autonumber.'));
   }
 
-  if (!header) fail(lines.length, 'Indiquez sequenceDiagram au début du diagramme.');
-  if (!participants.size) fail(lines.length, 'Ajoutez au moins un participant au diagramme.');
+  if (!header) fail(lines.length, t('Indiquez sequenceDiagram au début du diagramme.'));
+  if (!participants.size) fail(lines.length, t('Ajoutez au moins un participant au diagramme.'));
   return { participants: [...participants.values()], events, autonumber };
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n/text.ts';
 /** Côtés d’une image du tableau entier, du plus net au plus sûr. */
 export const boardImageSides = [8_192, 4_096, 2_048] as const;
 
@@ -17,5 +18,5 @@ export async function largestImage<T>(render: (side: number) => Promise<T>, side
     try { return await render(side); }
     catch (error) { if (index === sides.length - 1) throw error; }
   }
-  throw new Error('Aucune taille d’image à essayer.');
+  throw new Error(t('Aucune taille d’image à essayer.'));
 }

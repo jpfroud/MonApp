@@ -3,6 +3,7 @@ import type { BoardObject } from './model';
 import type { PowerPointPackage } from './pptx-package';
 import type { PowerPointScene } from './pptx-scene';
 import { imageFromFile } from './board-files';
+import { t } from './i18n/text.ts';
 
 const mediaLimit = 5 * 1024 ** 2;
 const sceneLimit = 14 * 1024 ** 2;
@@ -37,7 +38,7 @@ function imageFile(path: string, bytes: Uint8Array) {
     : jpeg && expected === 'image/jpeg' ? jpegDimensions(view) : undefined;
   if (!expected || !dimensions || !dimensions.width || !dimensions.height || Math.max(dimensions.width, dimensions.height) > 8000
     || dimensions.width * dimensions.height > imagePixelLimit) {
-    throw new Error('Une image de la présentation est invalide ou trop grande.');
+    throw new Error(t('Une image de la présentation est invalide ou trop grande.'));
   }
   return new File([Uint8Array.from(bytes)], path.split('/').at(-1) ?? 'image', { type: expected });
 }
@@ -55,7 +56,7 @@ export async function powerPointBoardObjects(scene: PowerPointScene, archive: Po
 
   function add(object: BoardObject) {
     estimatedSize += encoder.encode(JSON.stringify(object)).byteLength + 1;
-    if (estimatedSize > sceneLimit) throw new Error('Les objets de la présentation dépassent la capacité d’un tableau.');
+    if (estimatedSize > sceneLimit) throw new Error(t('Les objets de la présentation dépassent la capacité d’un tableau.'));
     objects.push(object);
   }
 
@@ -85,11 +86,11 @@ export async function powerPointBoardObjects(scene: PowerPointScene, archive: Po
       let url = images.get(item.path);
       if (!url) {
         const bitmap = archive.read(item.path, mediaLimit);
-        if (!bitmap) throw new Error('Une image de la présentation est introuvable.');
+        if (!bitmap) throw new Error(t('Une image de la présentation est introuvable.'));
         const image = await imageFromFile(imageFile(item.path, bitmap));
         signal.throwIfAborted();
         url = image.url;
-        if (!url) throw new Error('Une image de la présentation n’a pas pu être importée.');
+        if (!url) throw new Error(t('Une image de la présentation n’a pas pu être importée.'));
         images.set(item.path, url);
       }
       add({ ...area, type: 'image', url });

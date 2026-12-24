@@ -1,5 +1,6 @@
 import type { PageArea } from '../pdf-page-tiles.ts';
 import { fullPictureSides } from './largest-image.ts';
+import { t } from '../i18n/text.ts';
 
 export type ExportFormat = 'png' | 'pdf' | 'pptx' | 'pptx-editable' | 'svg' | 'csv' | 'json' | 'org-chart' | 'mermaid' | 'visio';
 /** Tout le tableau, la sélection, une partie cadrée à la souris, ou le plan : une page par zone. */
@@ -22,16 +23,16 @@ export function rasterSize({ w, h }: Pick<PageArea, 'w' | 'h'>, side: number, sc
 }
 
 const formats: Record<ExportFormat, { label: string; hint: string; contents: readonly ExportContent[] }> = {
-  png: { label: 'PNG', hint: 'Une image, à coller dans un message ou un document.', contents: ['board', 'selection', 'part'] },
-  pdf: { label: 'PDF', hint: 'Pour imprimer ou envoyer. Net jusqu’à un fort grossissement.', contents: ['board', 'selection', 'part', 'zones'] },
-  pptx: { label: 'PowerPoint', hint: 'Des diapositives en image, fidèles au tableau.', contents: ['board', 'selection', 'part', 'zones'] },
-  'pptx-editable': { label: 'PowerPoint modifiable', hint: 'Une diapositive par zone, avec des textes et des formes que l’on peut retoucher.', contents: ['zones'] },
-  svg: { label: 'SVG', hint: 'Une image nette à toute taille, pour un logiciel de dessin.', contents: ['board', 'selection', 'part'] },
-  csv: { label: 'CSV', hint: 'Les textes, une ligne par objet, pour un tableur.', contents: ['board', 'selection'] },
-  json: { label: 'JSON', hint: 'Une copie de sauvegarde, à rouvrir avec « Importer » sur l’accueil.', contents: ['board'] },
-  'org-chart': { label: 'Organigramme (CSV)', hint: 'Les rectangles et les liens sélectionnés, pour réimporter l’organigramme.', contents: ['selection'] },
-  mermaid: { label: 'Mermaid', hint: 'Les formes et les liens sélectionnés, ou une branche de carte mentale complète. Places et couleurs sont recalculées à l’import.', contents: ['selection'] },
-  visio: { label: 'Visio', hint: 'Les formes simples et les liens droits ou coudés sélectionnés, modifiables.', contents: ['selection'] },
+  png: { label: 'PNG', hint: t('Une image, à coller dans un message ou un document.'), contents: ['board', 'selection', 'part'] },
+  pdf: { label: 'PDF', hint: t('Pour imprimer ou envoyer. Net jusqu’à un fort grossissement.'), contents: ['board', 'selection', 'part', 'zones'] },
+  pptx: { label: 'PowerPoint', hint: t('Des diapositives en image, fidèles au tableau.'), contents: ['board', 'selection', 'part', 'zones'] },
+  'pptx-editable': { label: t('PowerPoint modifiable'), hint: t('Une diapositive par zone, avec des textes et des formes que l’on peut retoucher.'), contents: ['zones'] },
+  svg: { label: 'SVG', hint: t('Une image nette à toute taille, pour un logiciel de dessin.'), contents: ['board', 'selection', 'part'] },
+  csv: { label: 'CSV', hint: t('Les textes, une ligne par objet, pour un tableur.'), contents: ['board', 'selection'] },
+  json: { label: 'JSON', hint: t('Une copie de sauvegarde, à rouvrir avec « Importer » sur l’accueil.'), contents: ['board'] },
+  'org-chart': { label: t('Organigramme (CSV)'), hint: t('Les rectangles et les liens sélectionnés, pour réimporter l’organigramme.'), contents: ['selection'] },
+  mermaid: { label: 'Mermaid', hint: t('Les formes et les liens sélectionnés, ou une branche de carte mentale complète. Places et couleurs sont recalculées à l’import.'), contents: ['selection'] },
+  visio: { label: 'Visio', hint: t('Les formes simples et les liens droits ou coudés sélectionnés, modifiables.'), contents: ['selection'] },
 };
 const allFormats = Object.keys(formats) as ExportFormat[];
 
@@ -77,14 +78,14 @@ export function lostSelection({ format, content }: ExportChoice, offer: ExportOf
 
 /** Nom de la commande, qui dit le contenu et le format : c’est aussi celui de la palette d’actions. */
 export function exportCommand(format: ExportFormat, content: ExportContent, framesOnly = false): string {
-  if (format === 'json') return 'Exporter le tableau (JSON)';
-  if (format === 'org-chart') return 'Exporter l’organigramme en CSV';
+  if (format === 'json') return t('Exporter le tableau (JSON)');
+  if (format === 'org-chart') return t('Exporter l’organigramme en CSV');
   const { label } = formats[format];
-  if (format === 'pptx-editable') return `Exporter en ${label}`;
-  if (content === 'zones') return `Exporter les zones en ${label}`;
-  if (content === 'part') return `Exporter cette partie en ${label}`;
-  if (content === 'selection') return format === 'pdf' && framesOnly ? 'Exporter les zones sélectionnées en PDF' : `Exporter la sélection en ${label}`;
-  return `Exporter en ${label}`;
+  if (format === 'pptx-editable') return t('Exporter en {label}', { label });
+  if (content === 'zones') return t('Exporter les zones en {label}', { label });
+  if (content === 'part') return t('Exporter cette partie en {label}', { label });
+  if (content === 'selection') return format === 'pdf' && framesOnly ? t('Exporter les zones sélectionnées en PDF') : t('Exporter la sélection en {label}', { label });
+  return t('Exporter en {label}', { label });
 }
 
 const storageKey = 'canevif-export';

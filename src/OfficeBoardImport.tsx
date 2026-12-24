@@ -3,6 +3,7 @@ import { renderBoardSvg } from './board-svg';
 import { drawioImportLimits } from './drawio-xml';
 import type { BoardObject } from './model';
 import { officePackageLimits, openPowerPointPackage } from './pptx-package';
+import { plural, t } from './i18n/text.ts';
 
 export type OfficeImportFormat = 'powerpoint' | 'visio' | 'drawio';
 
@@ -32,29 +33,27 @@ const officeFormats = {
   powerpoint: {
     extension: /\.pptx$/iu,
     accept: '.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    description: 'Importez les diapositives dans un nouveau tableau privé. Les textes, les formes et les images prises en charge deviennent des objets modifiables.',
-    file: 'Fichier PowerPoint',
-    invalid: 'Sélectionnez une présentation .pptx de 32 Mio maximum.',
-    unreadable: 'La présentation n’a pas pu être lue.',
-    reading: 'Lecture de la présentation…',
-    preview: 'Aperçu de la présentation',
-    order: 'Ordre des diapositives',
-    singular: 'diapositive',
-    plural: 'diapositives',
+    description: t('Importez les diapositives dans un nouveau tableau privé. Les textes, les formes et les images prises en charge deviennent des objets modifiables.'),
+    file: t('Fichier PowerPoint'),
+    invalid: t('Sélectionnez une présentation .pptx de 32 Mio maximum.'),
+    unreadable: t('La présentation n’a pas pu être lue.'),
+    reading: t('Lecture de la présentation…'),
+    preview: t('Aperçu de la présentation'),
+    order: t('Ordre des diapositives'),
+    count: count => plural(count, '1 diapositive', '{count} diapositives', { count }),
     read: readPowerPointImport,
   },
   visio: {
     extension: /\.vsdx$/iu,
     accept: '.vsdx,application/vnd.ms-visio.drawing',
-    description: 'Importez les pages dans un nouveau tableau privé. Les formes simples, les textes, les connecteurs et les images PNG et JPEG embarquées pris en charge deviennent des objets modifiables.',
-    file: 'Fichier Visio',
-    invalid: 'Sélectionnez un dessin .vsdx de 32 Mio maximum.',
-    unreadable: 'Le dessin n’a pas pu être lu.',
-    reading: 'Lecture du dessin…',
-    preview: 'Aperçu du dessin',
-    order: 'Ordre des pages',
-    singular: 'page',
-    plural: 'pages',
+    description: t('Importez les pages dans un nouveau tableau privé. Les formes simples, les textes, les connecteurs et les images PNG et JPEG embarquées pris en charge deviennent des objets modifiables.'),
+    file: t('Fichier Visio'),
+    invalid: t('Sélectionnez un dessin .vsdx de 32 Mio maximum.'),
+    unreadable: t('Le dessin n’a pas pu être lu.'),
+    reading: t('Lecture du dessin…'),
+    preview: t('Aperçu du dessin'),
+    order: t('Ordre des pages'),
+    count: count => plural(count, '1 page', '{count} pages', { count }),
     async read(bytes: Uint8Array, signal: AbortSignal): Promise<ImportScene> {
       const { readVisioImport } = await import('./visio-scene');
       return readVisioImport(bytes, signal);
@@ -64,15 +63,14 @@ const officeFormats = {
     extension: /\.drawio$/iu,
     accept: '.drawio,application/vnd.jgraph.mxfile',
     maxBytes: drawioImportLimits.fileBytes,
-    description: 'Importez les pages dans un nouveau tableau privé. Les rectangles, ellipses, losanges, textes et connecteurs attachés deviennent des objets modifiables.',
-    file: 'Fichier Draw.io',
-    invalid: 'Sélectionnez un fichier .drawio de 2 Mio maximum.',
-    unreadable: 'Le fichier Draw.io n’a pas pu être lu.',
-    reading: 'Lecture du fichier Draw.io…',
-    preview: 'Aperçu du dessin Draw.io',
-    order: 'Ordre des pages',
-    singular: 'page',
-    plural: 'pages',
+    description: t('Importez les pages dans un nouveau tableau privé. Les rectangles, ellipses, losanges, textes et connecteurs attachés deviennent des objets modifiables.'),
+    file: t('Fichier Draw.io'),
+    invalid: t('Sélectionnez un fichier .drawio de 2 Mio maximum.'),
+    unreadable: t('Le fichier Draw.io n’a pas pu être lu.'),
+    reading: t('Lecture du fichier Draw.io…'),
+    preview: t('Aperçu du dessin Draw.io'),
+    order: t('Ordre des pages'),
+    count: count => plural(count, '1 page', '{count} pages', { count }),
     async read(bytes: Uint8Array, signal: AbortSignal): Promise<ImportScene> {
       const { readDrawioImport } = await import('./drawio-scene');
       return readDrawioImport(bytes, signal);
@@ -80,7 +78,7 @@ const officeFormats = {
   },
 } satisfies Record<OfficeImportFormat, {
   extension: RegExp; accept: string; maxBytes?: number; description: string; file: string; invalid: string; unreadable: string;
-  reading: string; preview: string; order: string; singular: string; plural: string;
+  reading: string; preview: string; order: string; count: (count: number) => string;
   read: (bytes: Uint8Array, signal: AbortSignal) => Promise<ImportScene>;
 }>;
 
@@ -151,7 +149,7 @@ export default function OfficeBoardImport({ format, close, create, setImporting 
     setImporting(true);
     setError('');
     try { await create(boardName, preview.objects, request.current.id); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Le tableau n’a pas pu être créé.'); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : t('Le tableau n’a pas pu être créé.')); }
     finally { posting.current = false; setPhase(null); setImporting(false); }
   }
 
@@ -159,21 +157,21 @@ export default function OfficeBoardImport({ format, close, create, setImporting 
     <p className="dialog-subtitle">{source.description}</p>
     <label>{source.file}<input type="file" autoFocus accept={source.accept} disabled={phase === 'importing'} onChange={event => void selectFile(event)}/></label>
     {fileName && <p className="field-hint">{fileName}</p>}
-    <label>Nom du tableau<input required maxLength={120} value={name} disabled={phase === 'importing'} onChange={event => {
+    <label>{t('Nom du tableau')}<input required maxLength={120} value={name} disabled={phase === 'importing'} onChange={event => {
       customName.current = true;
       setName(event.currentTarget.value);
     }}/></label>
     {preview && <div className="office-import-preview">
-      <figure><img alt={source.preview} src={preview.image}/><figcaption>{preview.titles.length} {preview.titles.length === 1 ? source.singular : source.plural}</figcaption></figure>
+      <figure><img alt={source.preview} src={preview.image}/><figcaption>{source.count(preview.titles.length)}</figcaption></figure>
       <div><h3>{source.order}</h3><ol>{preview.titles.map((title, index) => <li key={index}>{title}</li>)}</ol></div>
     </div>}
-    {Boolean(preview?.omitted) && <p className="field-hint" role="status">{preview?.omitted} {preview?.omitted === 1 ? 'élément non pris en charge a été écarté' : 'éléments non pris en charge ont été écartés'}.</p>}
-    {Boolean(preview?.approximated) && <p className="field-hint" role="status">{preview?.approximated} {preview?.approximated === 1 ? 'élément a été simplifié' : 'éléments ont été simplifiés'}.</p>}
-    {phase && <p className="field-hint" role="status">{phase === 'reading' ? source.reading : 'Création du tableau…'}</p>}
+    {preview && preview.omitted > 0 && <p className="field-hint" role="status">{plural(preview.omitted, '{count} élément non pris en charge a été écarté.', '{count} éléments non pris en charge ont été écartés.', { count: preview.omitted })}</p>}
+    {preview && preview.approximated > 0 && <p className="field-hint" role="status">{plural(preview.approximated, '{count} élément a été simplifié.', '{count} éléments ont été simplifiés.', { count: preview.approximated })}</p>}
+    {phase && <p className="field-hint" role="status">{phase === 'reading' ? source.reading : t('Création du tableau…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!preview || !!phase || !name.trim()}>Créer le tableau</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={!preview || !!phase || !name.trim()}>{t('Créer le tableau')}</button>
     </div>
   </form>;
 }
