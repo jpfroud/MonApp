@@ -138,10 +138,9 @@ test('a refused reveal counts in the rate, and a reveal under way does not stop 
 test('a right withdrawn between two parts leaves the rest private', { timeout: 30_000 }, async t => {
   const f = await fixture(t, false);
   assert.equal((await f.round(f.owner, { action: 'settings', roundId: f.roundId, allowSelfReveal: true })).status, 200);
-  const revealing = f.round(f.author, { action: 'reveal-own', roundId: f.roundId });
-  await f.live.next(({ type }) => type === 'op');
-  assert.equal((await f.round(f.owner, { action: 'settings', roundId: f.roundId, allowSelfReveal: false })).status, 200);
-  assert.equal((await revealing).status, 403);
+  // Le droit tombe pendant l’écriture de la première part : la vitesse de la machine n’y change rien.
+  f.sql(db => db.exec('CREATE TRIGGER retrait AFTER INSERT ON board_operations BEGIN UPDATE private_workshop_rounds SET allow_self_reveal = 0 WHERE board_id = NEW.board_id; END'));
+  assert.equal((await f.round(f.author, { action: 'reveal-own', roundId: f.roundId })).status, 403);
   const { objects } = (await f.send(f.owner, f.path)).data;
   assert.ok(objects.length > 0 && objects.length < 4, `${objects.length} parus`);
   const left = (await Promise.all([f.author, f.other].map(user => f.round(user)))).flatMap(({ data }) => data.notes);
