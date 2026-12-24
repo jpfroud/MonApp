@@ -1,2 +1,5 @@
 # EXC-03, docs/security/controls.md. Valeur inventée d’un essai (une suite 0123456789abcdef répétée), dans un ancien commit.
 846f5af34bc92ec3bda8d894cfae6dfc4d678239:tests/browser/board-files.spec.mjs:generic-api-key:276
+# EXC-04, docs/security/controls.md. Deux mots de passe inventés d’essais, dans d’anciens commits. Expiration : 24 mars 2027.
+bbb4eeb30cb4e57c347df46e0d0439bd4c9f07e2:scripts/check-compose-postgres.sh:generic-api-key:15
+ac7798b3fe1ee13ea99ad99506db884ee8090222:tests/product/langues.test.mjs:generic-api-key:151

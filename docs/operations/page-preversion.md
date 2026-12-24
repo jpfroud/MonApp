@@ -1,12 +1,12 @@
 Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle n’est pas prête pour la production.** À essayer avec Chrome, Edge ou Firefox, sur un projet OpenShift de recette ou sur un PC Windows avec Docker.
 
-**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-c0af0de/GUIDE-ESSAI-BASCULE.md)**
+**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-c2e490e/GUIDE-ESSAI-BASCULE.md)**
 
-**[Parcours de recette, à suivre pas à pas](https://github.com/jpfroud/MonApp/blob/c0af0de1b85708e399665373b2cee6321397c28f/docs/quality/recette-proprietaire.md)**
+**[Parcours de recette, à suivre pas à pas](https://github.com/jpfroud/MonApp/blob/c2e490e91f2469b3e6fe25ee468fa398509b1a9d/docs/quality/recette-proprietaire.md)**
 
 ## Pourquoi mettre à jour
 
-Depuis `7d206f3` : une zone emporte une carte mentale, le dernier éditeur se lit sur tout objet, et une IA de votre choix peut aider. Aucun défaut de sécurité connu n’oblige à quitter `7d206f3`.
+Depuis `7d206f3`, la dernière mise en ligne : Canevif se lit en anglais, une zone emporte une carte mentale même en grille, le dernier éditeur se lit sur tout objet, et une IA de votre choix peut aider. Aucun défaut de sécurité connu n’oblige à quitter `7d206f3`.
 
 Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se perdent plus au rechargement, les votes s’annoncent aussitôt, la frappe rapide arrive en entier. Aucun défaut de sécurité connu n’oblige à quitter `7fd81ed`.
 
@@ -14,7 +14,8 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 
 ## Ce qui change pour les participants
 
-- **Zone** : elle emporte tout ce qu’elle entoure en entier, cartes mentales comprises.
+- **Anglais** : Canevif s’ouvre en anglais si le navigateur est en anglais. Chacun garde sa langue dans une même salle. Pour changer : sous la connexion, à l’entrée d’un visiteur, ou dans **Mon compte › Profil › Langue**. Le contenu des tableaux n’est pas traduit.
+- **Zone** : elle emporte tout ce qu’elle entoure en entier, cartes mentales comprises. **Une zone en grille aussi**.
 - **Dernier éditeur** : affichable sous tous les types d’objets, pas seulement les post-it.
 - **Clic droit** sur un trait, un bord ou un bouton d’un tableau : le menu de Canevif s’ouvre.
 - **Thèmes de couleurs** : aussi pour des textes.
@@ -29,6 +30,16 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 - **Tout éditeur peut déverrouiller un objet**, sauf si le verrou est réservé aux animateurs.
 - **Un document déposé est lisible par tous les membres du tableau.** Canevif ne cherche pas les virus.
 - **Un visiteur dont le lien dit « Peut modifier » a presque les mêmes outils qu’un membre.** Si vous venez de `21e63d8` ou de `856a63a`, retirer avant la mise à jour les liens déjà donnés qui permettent d’écrire.
+
+## Changements depuis c0af0de
+
+`c0af0de` a été préparée sans être publiée. Ce qui s’y ajoute :
+
+- **Anglais**, pour les membres, les visiteurs et les participants.
+- **Zones en grille** : elles prennent cartes mentales et zones libres. Un visiteur déplace aussi une zone qui contient une grille.
+- **Visiteur au téléphone** : **Plus d’outils** ne paraît plus quand il est vide.
+- **Safari** : le clavier garde sa place après un `Échap` très rapide.
+- **PostgreSQL**, en option, à essayer à part sur une base vide. SQLite reste la base normale.
 
 ## Changements depuis 7fd81ed
 
@@ -83,6 +94,8 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 - **IA** : elle se trompe parfois, et ne lit pas toujours un grand tableau en entier ; le volet le dit.
 - **Page rechargée pendant une saisie** : le texte est perdu pour un visiteur, et sur un tableau protégé par l’organisation.
 - **Verrou réservé aux animateurs, au retour** : les versions d’avant `7d206f3` l’ignorent pour les nouveaux types d’objets ; tout éditeur peut alors le lever.
+- **Mise à jour** : très rarement, une demande est refusée au moment où l’ancien Canevif s’arrête. Recharger la page suffit.
+- **Zone libre dans une grille, au retour** : sous une version d’avant, déplacer la grille laisse sur place le contenu de cette zone. Rien n’est effacé.
 - **Images et tableaux privés, au retour** : terminer les manches avant. Une manche terminée sous une version d’avant `7d206f3` perd leur contenu.
 - **Consignes mises en forme, au retour** : modifier le plan sous une version d’avant `7d206f3` efface gras, italique et souligné. Le texte reste.
 
@@ -90,21 +103,24 @@ Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui 
 
 ## OpenShift
 
-L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Pour revenir à `21e63d8` ou à `856a63a`, couper aussi les liens visiteurs : ces versions leur montrent le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
+L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `c0af0de`, `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Pour revenir à `21e63d8` ou à `856a63a`, couper aussi les liens visiteurs : ces versions leur montrent le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
 
 La mise à jour sans interruption reste à vérifier sur votre cluster ; le guide donne un essai de cinq minutes.
 
 ## Sur un PC Windows, avec Docker
 
-Le guide donne les commandes à copier dans PowerShell : charger l’image, garder vos données du volume `canevif-donnees`, revenir en arrière, brancher une IA. Elles ont été essayées dans PowerShell sous Linux, **pas sous Windows**.
+Le guide donne les commandes à copier dans PowerShell : charger l’image, garder vos données du volume `canevif-donnees`, revenir en arrière, brancher une IA, essayer PostgreSQL. Elles ont été essayées dans PowerShell sous Linux, **pas sous Windows**.
 
 ## Vérifications
 
-- **Parcours automatiques** : 2 578 réussis avec Chromium et 1 échec, 2 544 avec Firefox sans échec, 2 545 avec WebKit et 1 échec. Le premier échec vient de l’essai, qui lisait une vidéo trop tôt. Le second montre un défaut léger sous Safari : après un `Échap` très rapide, le clavier peut perdre sa place. La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51562798083) est donc rouge.
-- **Essais du serveur** : 3 511 réussis, aucun échec. **Détection de secrets** : aucune alerte.
-- **Image** : mise à jour depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
+- **Parcours automatiques** : 2 702 réussis avec Chromium, 2 664 avec Firefox, 2 669 avec WebKit, aucun échec. Trois essais de Firefox, coupés faute de temps, ont réussi dans la passe suivante, sur le même code de Canevif.
+- **Essais du serveur** : 3 592 réussis, aucun échec.
+- **La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51601129923) est rouge** pour deux travaux coupés par leur limite de temps, et pour deux alertes de détection de secrets : des mots de passe inventés, dans des essais, qui n’ouvrent rien. Le propriétaire du projet a accepté ces deux fausses alertes.
+- **Image** : mise à jour depuis `c0af0de`, `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
 - **Sécurité de l’image** : aucune alerte critique, une haute (CVE-2026-146838) sans correctif, acceptée par le propriétaire du projet pour la recette jusqu’au 21 janvier 2027.
+- **Deux langues** : une personne en français et l’autre en anglais sur le même tableau, sur grand écran et en largeur de téléphone.
+- **PostgreSQL** : essayé avec PostgreSQL 16 sur une base vide, et reprise d’une petite base inventée, à sens unique.
 - **IA** : essayée avec une IA imitée, pas avec un vrai modèle.
-- **Pas essayé** : Windows, vrai cluster OpenShift, vrai Safari, vrai téléphone, vrai fournisseur d’identité.
+- **Pas essayé** : Windows, vrai cluster OpenShift, vrai Safari, vrai téléphone, vrai fournisseur d’identité. L’anglais n’a pas été relu par une personne anglophone.
 
-Commit c0af0de1b85708e399665373b2cee6321397c28f
+Commit c2e490e91f2469b3e6fe25ee468fa398509b1a9d
