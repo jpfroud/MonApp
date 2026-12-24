@@ -6,7 +6,7 @@ import StepArt from './StepArt';
 import { praises, stepText, stepTitle, type StepContext } from './texts';
 import type { FirstStepsGuide } from './use-first-steps';
 import './first-steps.css';
-import { t } from '../i18n/text.ts';
+import { t, tc } from '../i18n/text.ts';
 
 const edge = 8;
 const dragStart = 5;
@@ -191,7 +191,7 @@ export default function FirstSteps({ guide, compact, panel, minimap, ...rights }
               data-done={done.includes(id) || undefined} onClick={() => go(id)}><i aria-hidden="true">{done.includes(id) && <Check size={10} strokeWidth={4}/>}</i></button>
           </li>)}</ol>
           {step !== 'end' && <button type="button" className="text-button" onClick={leave}>{t('Passer')}</button>}
-          <button ref={primary} type="button" className="button button-primary" onClick={step === 'end' ? leave : next}>{step === 'end' ? t('Terminer') : t('Suivant')}</button>
+          <button ref={primary} type="button" className="button button-primary" onClick={step === 'end' ? leave : next}>{step === 'end' ? tc('guide', 'Terminer') : t('Suivant')}</button>
         </div>
       </div>
     </section>

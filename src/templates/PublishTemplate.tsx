@@ -3,7 +3,7 @@ import { ApiError } from '../home/workspace-api';
 import { Dialog } from '../ui';
 import TemplateFields, { readTemplateFields } from './TemplateFields';
 import { listTemplates, publishTemplate, templateMessage, type TemplateDetails } from './template-data';
-import { plural, t } from '../i18n/text.ts';
+import { plural, t, tc } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
 /** Publie le tableau ouvert comme modèle. Le serveur le relève lui-même : rien de ce qui est affiché ici ne lui est envoyé. */
@@ -78,7 +78,7 @@ export default function PublishTemplate({ accountId, board, settled, restoreFocu
       {!settled && !busy && <p className="field-hint" role="status">{t('Vos dernières modifications s’enregistrent. Vous pourrez publier ensuite.')}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
-        <button className="button button-primary" disabled={busy || !settled}>{busy ? t('Publication…') : t('Publier')}</button></div>
+        <button className="button button-primary" disabled={busy || !settled}>{busy ? t('Publication…') : tc('modèle', 'Publier')}</button></div>
     </form>
   </Dialog>;
 }
