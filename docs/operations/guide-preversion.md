@@ -301,6 +301,7 @@ Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu
 
 - **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Un compte ne voit que ses tableaux et ceux qu’on partage avec lui. Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
 - **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
+- **Quelqu’un du réseau peut ralentir fortement ce PC, même sans compte**, par une faille connue du serveur HTTPS, sans version corrigée au 24 décembre 2026. Elle ne donne accès à aucune donnée. Refermer après l’atelier.
 - **Canevif voit tout le monde sous une seule adresse** : beaucoup de mots de passe faux peuvent faire patienter tout le monde.
 - **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
 - N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.
