@@ -1,6 +1,7 @@
 import { mermaidSourceLimit, type MermaidDirection, type MermaidEdge, type MermaidFlowchart, type MermaidNode } from './mermaid-flowchart.ts';
 
 import { connectionPairKey } from './connection-line.ts';
+import { t } from './i18n/text.ts';
 
 export const mermaidStateLimits = Object.freeze({ nodes: 200, edges: 300, label: 240, transitionsPerPair: 8 });
 
@@ -18,7 +19,7 @@ function stateLines(source: string) {
 }
 
 function fail(line: number, message: string): never {
-  throw new Error(`Ligne ${line} — ${message}`);
+  throw new Error(t('Ligne {line} — {message}', { line, message }));
 }
 
 function contentOf(raw: string) {
@@ -42,13 +43,13 @@ export function isMermaidState(source: string) {
 
 function readLabel(text: string, line: number) {
   const value = text.trim().replace(/<br[ \t]*\/?>/giu, '\n');
-  if ([...value].length > mermaidStateLimits.label) fail(line, `Un libellé ne peut pas dépasser ${mermaidStateLimits.label} caractères.`);
+  if ([...value].length > mermaidStateLimits.label) fail(line, t('Un libellé ne peut pas dépasser {label} caractères.', { label: mermaidStateLimits.label }));
   return value;
 }
 
 export function parseMermaidState(source: string): MermaidFlowchart {
   if (source.length > mermaidSourceLimit || new TextEncoder().encode(source).byteLength > mermaidSourceLimit) {
-    fail(1, 'Le texte dépasse la limite de 64 Kio.');
+    fail(1, t('Le texte dépasse la limite de 64 Kio.'));
   }
 
   const nodes = new Map<string, MermaidNode>();
@@ -60,10 +61,10 @@ export function parseMermaidState(source: string): MermaidFlowchart {
 
   function addNode(id: string, line: number, label?: string) {
     const previous = nodes.get(id);
-    if (!previous && nodes.size >= mermaidStateLimits.nodes) fail(line, `Le diagramme dépasse ${mermaidStateLimits.nodes} formes.`);
+    if (!previous && nodes.size >= mermaidStateLimits.nodes) fail(line, t('Le diagramme dépasse {nodes} formes.', { nodes: mermaidStateLimits.nodes }));
     if (previous && label === undefined) return id;
     const marker = id === initial || id === terminal;
-    const text = marker ? (id === initial ? 'Début' : 'Fin') : label || readLabel(id, line);
+    const text = marker ? (id === initial ? t('Début') : t('Fin')) : label || readLabel(id, line);
     nodes.set(id, { id, label: text, shape: marker ? 'ellipse' : 'rounded' });
     return id;
   }
@@ -74,26 +75,26 @@ export function parseMermaidState(source: string): MermaidFlowchart {
     const statement = contentOf(raw);
     if (!statement) continue;
     if (!headerSeen) {
-      if (!header.test(statement)) fail(line, 'Indiquez stateDiagram ou stateDiagram-v2.');
+      if (!header.test(statement)) fail(line, t('Indiquez stateDiagram ou stateDiagram-v2.'));
       headerSeen = true;
       continue;
     }
 
     const order = /^direction[ \t]+(TB|TD|BT|LR|RL)$/u.exec(statement)?.[1];
     if (order) {
-      if (directionSeen) fail(line, 'Indiquez une seule direction pour le diagramme.');
+      if (directionSeen) fail(line, t('Indiquez une seule direction pour le diagramme.'));
       directionSeen = true;
       direction = order === 'TD' ? 'TB' : order as MermaidDirection;
       continue;
     }
     const edge = transition.exec(statement);
     if (edge) {
-      if (edges.length >= mermaidStateLimits.edges) fail(line, `Le diagramme dépasse ${mermaidStateLimits.edges} transitions.`);
+      if (edges.length >= mermaidStateLimits.edges) fail(line, t('Le diagramme dépasse {edges} transitions.', { edges: mermaidStateLimits.edges }));
       const from = addNode(edge[1] === '[*]' ? initial : edge[1], line);
       const to = addNode(edge[2] === '[*]' ? terminal : edge[2], line);
       const pair = connectionPairKey(from, to);
       const count = (connectedPairs.get(pair) ?? 0) + 1;
-      if (count > mermaidStateLimits.transitionsPerPair) fail(line, 'Gardez au plus huit transitions par paire d’états ou boucles par état.');
+      if (count > mermaidStateLimits.transitionsPerPair) fail(line, t('Gardez au plus huit transitions par paire d’états ou boucles par état.'));
       connectedPairs.set(pair, count);
       const label = edge[3] === undefined ? '' : readLabel(edge[3], line);
       edges.push({ from, to, style: 'arrow', ...(label && { label }) });
@@ -106,11 +107,11 @@ export function parseMermaidState(source: string): MermaidFlowchart {
     }
     const named = plainState.exec(statement);
     if (!named || ['state', 'direction', 'note', 'class', 'classDef', 'click'].includes(named[1])) {
-      fail(line, 'Ajoutez un état simple ou une transition -->.');
+      fail(line, t('Ajoutez un état simple ou une transition -->.'));
     }
     addNode(named[1], line, named[2] === undefined ? undefined : readLabel(named[2], line));
   }
-  if (!headerSeen) fail(1, 'Indiquez stateDiagram ou stateDiagram-v2.');
-  if (!nodes.size) fail(lines.length, 'Ajoutez au moins un état au diagramme.');
+  if (!headerSeen) fail(1, t('Indiquez stateDiagram ou stateDiagram-v2.'));
+  if (!nodes.size) fail(lines.length, t('Ajoutez au moins un état au diagramme.'));
   return { direction, nodes: [...nodes.values()], edges };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { boardCoverPresets, boardCoverThumbnailHeight, boardCoverThumbnailWidth, makeBoardCoverPreset, makeBoardCoverThumbnail } from './board-cover-presets';
 import './board-cover-gallery.css';
+import { t } from './i18n/text.ts';
 
 interface Props {
   selected?: string;
@@ -42,7 +43,7 @@ export default function BoardCoverGallery({ selected, disabled, onChoose }: Prop
     };
   }, []);
 
-  return <div className="board-cover-gallery" role="group" aria-label="Choisir une illustration">
+  return <div className="board-cover-gallery" role="group" aria-label={t('Choisir une illustration')}>
     {boardCoverPresets.map(({ id, label, colors }) => {
       const image = previews.get(id);
       return <button key={id} type="button" className="board-cover-preset" aria-pressed={selected === id} disabled={disabled}

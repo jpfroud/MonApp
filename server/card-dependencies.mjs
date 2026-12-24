@@ -1,4 +1,5 @@
 import { invalid, RequestError, validateCardDependencyShape } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const cardDependencyLimit = 2048;
 const fromCard = "json_extract(payload, '$.fromId')";
@@ -16,12 +17,12 @@ export const cardDependencySchema = `
 `;
 
 const rejectionMessages = new Map([
-  ['card_dependency_endpoint', 'Les deux cartes d’origine doivent être présentes sur ce tableau.'],
-  ['card_dependency_exists', 'Cette dépendance entre les deux cartes existe déjà.'],
-  ['card_dependency_cycle', 'Cette dépendance créerait un cycle entre les cartes.'],
-  ['card_dependency_immutable', 'Supprimez le connecteur de dépendance avant de relier d’autres cartes.'],
-  ['card_dependency_limit', `Ce tableau accepte jusqu’à ${cardDependencyLimit} dépendances entre cartes.`],
-  ['card_has_dependencies', 'Retirez les dépendances de cette carte avant de la supprimer.'],
+  ['card_dependency_endpoint', phrase('Les deux cartes d’origine doivent être présentes sur ce tableau.')],
+  ['card_dependency_exists', phrase('Cette dépendance entre les deux cartes existe déjà.')],
+  ['card_dependency_cycle', phrase('Cette dépendance créerait un cycle entre les cartes.')],
+  ['card_dependency_immutable', phrase('Supprimez le connecteur de dépendance avant de relier d’autres cartes.')],
+  ['card_dependency_limit', phrase('Ce tableau accepte jusqu’à {max} dépendances entre cartes.', { max: cardDependencyLimit })],
+  ['card_has_dependencies', phrase('Retirez les dépendances de cette carte avant de la supprimer.')],
 ]);
 
 export const isCardDependencyRejection = code => rejectionMessages.has(code);

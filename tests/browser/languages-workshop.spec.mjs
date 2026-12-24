@@ -32,7 +32,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
 
   for (const [moment, names] of [
     ['tools', ['Board chat', 'Timer', 'Private mode', 'Lock objects', 'Unlock objects', 'Participant tools', 'Start a voting session', 'Voting session results']],
-    ['panels', ['Multiple-choice question', 'Activities', 'Breakout groups', 'Preview the prototype', 'Outline', 'Comments', 'People']],
+    ['panels', ['Multiple-choice poll', 'Activities', 'Breakout groups', 'Preview the prototype', 'Outline', 'Comments', 'People']],
   ]) test(`the ${moment} of a workshop read in English`, async ({ page }) => {
     test.setTimeout(60_000);
     await openBoard(page);
@@ -157,7 +157,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await seen('presentation-menu');
   });
 
-  test('activities, a multiple-choice question and breakout groups read in English', async ({ page }) => {
+  test('activities, a multiple-choice poll and breakout groups read in English', async ({ page }) => {
     test.setTimeout(60_000);
     await openBoard(page);
     const seen = async name => { await reads(page, own); await shoot(page, name); };
@@ -178,8 +178,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await seen('activite-resultat');
     await button(page, 'Activity history').click();
     await seen('activite-historique');
-    await run(page, 'Multiple-choice question');
-    await button(page, 'Create a question').click();
+    await run(page, 'Multiple-choice poll');
+    await button(page, 'Create a poll').click();
     await seen('question');
     await page.keyboard.press('Escape');
     await run(page, 'Breakout groups');

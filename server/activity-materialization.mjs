@@ -1,3 +1,4 @@
+import { boardNumber, boardWord } from './board-words.mjs';
 import { ordinaryTable, serializeTableText, tableCellLimit } from './table-text.mjs';
 import { coordinate, invalid, RequestError } from './validation.mjs';
 
@@ -8,14 +9,13 @@ const coordinateLimit = 1e8;
 const accountExportBudget = 400;
 const installationExportBudget = 2_400;
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const averageFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 const resultHeaders = {
-  scale: ['Note', 'Réponses'],
-  text: ['Réponse', 'Occurrences'],
-  words: ['Mot', 'Occurrences'],
-  rank: ['Choix', 'Points'],
-  quiz: ['Choix', 'Réponses', 'Solution'],
-  poll: ['Choix', 'Sélections'],
+  scale: ['rating', 'answers'],
+  text: ['answer', 'occurrences'],
+  words: ['word', 'occurrences'],
+  rank: ['choice', 'points'],
+  quiz: ['choice', 'answers', 'solution'],
+  poll: ['choice', 'selections'],
 };
 
 const tooLarge = () => new RequestError(413, 'activity_materialization_too_large', 'Ces résultats dépassent la capacité maximale d’une insertion.');
@@ -43,19 +43,19 @@ export function createActivityExportBudget(now = () => performance.now()) {
 
 function summaryRows(activity) {
   const { kind, prompt, settings, results } = activity;
-  const rows = [['Question', prompt], ['Réponses', String(results.responseCount)]];
+  const rows = [[boardWord('question'), prompt], [boardWord('answers'), String(results.responseCount)]];
   if (kind === 'scale') {
-    rows.push(['Moyenne', results.average === null ? '—' : `${averageFormat.format(results.average)} / ${settings.steps}`],
-      ['Minimum', settings.minLabel], ['Maximum', settings.maxLabel]);
+    rows.push([boardWord('average'), results.average === null ? '—' : `${boardNumber(results.average, { maximumFractionDigits: 2 })} / ${settings.steps}`],
+      [boardWord('minimum'), settings.minLabel], [boardWord('maximum'), settings.maxLabel]);
   }
-  if (kind === 'quiz') rows.push(['Bonnes réponses', String(results.correctCount)]);
-  if (kind === 'poll') rows.push(['Total des sélections', String(results.selectionCount)]);
+  if (kind === 'quiz') rows.push([boardWord('correctAnswers'), String(results.correctCount)]);
+  if (kind === 'poll') rows.push([boardWord('totalSelections'), String(results.selectionCount)]);
   if (kind === 'text' || kind === 'words') {
     const omitted = results.omittedEntryCount;
     if (Number.isSafeInteger(omitted) && omitted > 0) {
-      rows.push(['Historique', omitted === 1 ? '1 libellé supplémentaire omis de la projection.' : `${omitted} libellés supplémentaires omis de la projection.`]);
+      rows.push([boardWord('history'), omitted === 1 ? boardWord('oneOmitted') : boardWord('omitted', { count: omitted })]);
     } else if (results.entries.length === entryLimit) {
-      rows.push(['Historique', 'La projection historique est limitée à 100 libellés.']);
+      rows.push([boardWord('history'), boardWord('historyLimited')]);
     }
   }
   return rows;
@@ -64,12 +64,12 @@ function summaryRows(activity) {
 function resultRows(activity) {
   const { kind, settings, results } = activity;
   if (kind === 'matrix') {
-    return { header: ['Ligne / colonne', ...settings.columns],
+    return { header: [boardWord('rowAndColumn'), ...settings.columns],
       rows: settings.rows.map((label, index) => [label, ...results.matrix[index].map(String)]) };
   }
-  const header = resultHeaders[kind];
+  const header = resultHeaders[kind].map(name => boardWord(name));
   return { header, rows: results.entries.map(({ label, count }, index) => kind === 'quiz'
-    ? [label, String(count), index + 1 === results.correctOption ? 'Bonne réponse' : '']
+    ? [label, String(count), index + 1 === results.correctOption ? boardWord('correctAnswer') : '']
     : [label, String(count)]) };
 }
 
@@ -113,14 +113,14 @@ function resultNotes(activity, summary) {
   if (kind === 'matrix') {
     for (const [rowIndex, row] of settings.rows.entries()) {
       for (const [columnIndex, column] of settings.columns.entries()) {
-        notes.push(note(`Ligne · ${row}\nColonne · ${column}\nRéponses · ${results.matrix[rowIndex][columnIndex]}`));
+        notes.push(note(boardWord('matrixCell', { row, column, count: results.matrix[rowIndex][columnIndex] })));
       }
     }
   } else {
-    const countLabel = resultHeaders[kind][1];
+    const countLabel = boardWord(resultHeaders[kind][1]);
     for (const [index, { label, count }] of results.entries.entries()) {
       const correct = kind === 'quiz' && index + 1 === results.correctOption;
-      notes.push(note(`${label}\n${countLabel} · ${count}${correct ? '\nBonne réponse' : ''}`));
+      notes.push(note(`${label}\n${countLabel} · ${count}${correct ? `\n${boardWord('correctAnswer')}` : ''}`));
     }
   }
   return notes;

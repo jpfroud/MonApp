@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { dropLive } from './live-drop';
 import type { VisitorPresenceMessage } from './visitor/presence-messages';
+import { withReadNames } from './visitor/visitor-names.ts';
 import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
 
 /** Rend de quoi cesser d’écouter. L’état de la séance déjà reçu est redonné aussitôt. */
@@ -186,6 +187,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           return;
         }
         if (presenceTypes.has(message?.type)) {
+          message = withReadNames(message);
           if (message.type === 'visitor-timer' || message.type === 'visitor-presentation') stage.set(message.type, message);
           for (const listener of listeners) listener(message);
           return;

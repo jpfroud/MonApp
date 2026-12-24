@@ -1,4 +1,5 @@
 import { identifier, invalid, nameText, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 // Favoris et descriptions des salons. Comme les favoris de modèles, ils tiennent dans une ligne de `boards` à l’état 4 : sans membre,
 // sans organisation, hors de toute lecture de tableau et de la recherche. Une version précédente du serveur les ignore et les garde.
@@ -11,7 +12,7 @@ const aboutId = roomId => `room:about:${roomId}`;
 /** Une phrase sur une ligne ; vide, elle retire la description. */
 export function roomDescription(value) {
   if (typeof value !== 'string' || value.trim().length > roomDescriptionLimit) {
-    throw invalid(`La description du salon contient au plus ${roomDescriptionLimit} caractères.`);
+    throw invalid(phrase('La description du salon contient au plus {max} caractères.', { max: roomDescriptionLimit }));
   }
   return value.trim() && nameText(value.replace(/\s+/gu, ' '), 'La description du salon', roomDescriptionLimit);
 }

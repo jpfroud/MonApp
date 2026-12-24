@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { acceptedAttachments, attachmentFormat, attachmentNameLimit, refusedAttachmentName } from './attachment-kinds.mjs';
+import { attachmentFormat, attachmentNameLimit, refusedAttachmentName } from './attachment-kinds.mjs';
 import { inspectAttachment } from './attachment-signatures.mjs';
 import { blockedFile } from './organization-file-policy.mjs';
 import { attachmentId, invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export { attachmentId } from './validation.mjs';
 
@@ -52,7 +53,7 @@ export const boardAttachmentsSchema = `
 
 const invalidName = () => invalid('Le nom du fichier est invalide.');
 const unsupportedType = message => new RequestError(415, 'unsupported_attachment_type', message);
-const wrongContent = 'Le contenu de ce fichier ne correspond pas à son type. Il est peut-être abîmé, protégé par un mot de passe ou renommé.';
+const wrongContent = phrase('Le contenu de ce fichier ne correspond pas à son type. Il est peut-être abîmé, protégé par un mot de passe ou renommé.');
 const missing = () => new RequestError(404, 'attachment_not_found', 'Fichier introuvable.');
 const conflict = (code, message) => new RequestError(409, code, message);
 const quotaExceeded = () => conflict('attachment_quota', 'La limite de stockage des fichiers a été atteinte.');
@@ -67,7 +68,7 @@ export function attachmentName(value) {
   const leading = name.split('.')[0].trimEnd();
   if (!leading || name.length > attachmentNameLimit || Buffer.byteLength(name) > 255
     || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/iu.test(leading)) throw invalidName();
-  if (!attachmentFormat(name)) throw unsupportedType(refusedAttachmentName(name) ?? `Choisissez un fichier ${acceptedAttachments}.`);
+  if (!attachmentFormat(name)) throw unsupportedType(refusedAttachmentName(name));
   return name;
 }
 

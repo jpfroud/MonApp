@@ -1,4 +1,5 @@
 import { invalid, operationInput } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const heldEditBatchType = 'op-batch-held-edit';
 export const heldEditLimit = 200;
@@ -13,7 +14,7 @@ const isMove = ({ patch, expectedFrameLayout, ...operation }) => Object.keys(ope
 export function heldEditInput(input) {
   const { operations: sent } = input;
   if (Object.keys(input).length !== 4 || !Array.isArray(sent) || !sent.length || sent.length > heldEditLimit) {
-    throw invalid(`Une action sur des objets verrouillés en accepte de 1 à ${heldEditLimit}.`);
+    throw invalid(phrase('Une action sur des objets verrouillés en accepte de 1 à {max}.', { max: heldEditLimit }));
   }
   const operations = Array.from(sent, item => operationInput(item));
   const [{ kind }] = operations;

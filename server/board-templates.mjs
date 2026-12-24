@@ -6,6 +6,7 @@ import { portableTableFields } from './table-field-data.mjs';
 import { readTemplateCatalog } from './template-catalog.mjs';
 import { templateCategories, templateLimits } from './template-categories.mjs';
 import { identifier, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 // Modèles de tableaux : ceux livrés avec Canevif (server/templates), ceux d’un compte et ceux d’un espace.
 // Un modèle publié est une ligne de `boards` à l’état 4, comme la bibliothèque emploie l’état 3 : sans membre, sans organisation
@@ -27,7 +28,7 @@ function details(input) {
   const { name, description = '', category, ...rest } = input;
   const oneLine = value => typeof value === 'string' ? value.replace(/\s+/gu, ' ') : value;
   if (typeof description !== 'string' || description.trim().length > templateLimits.description) {
-    throw invalid(`La description contient au plus ${templateLimits.description} caractères.`);
+    throw invalid(phrase('La description contient au plus {max} caractères.', { max: templateLimits.description }));
   }
   if (!templateCategories.some(({ id }) => id === category)) throw invalid('Choisissez une catégorie.');
   return {
@@ -156,13 +157,13 @@ export function createBoardTemplates(db, {
 
   function requireRoom(scope, holder, userId, bytes) {
     const kept = rows(scope, holder);
-    if (scope === 'mine' && kept.length >= templateLimits.personal) throw full(`Vous avez déjà ${templateLimits.personal} modèles. Retirez-en un pour publier celui-ci.`);
-    if (scope === 'space' && kept.length >= templateLimits.space) throw full(`Cet espace a déjà ${templateLimits.space} modèles. Retirez-en un pour publier celui-ci.`);
+    if (scope === 'mine' && kept.length >= templateLimits.personal) throw full(phrase('Vous avez déjà {max} modèles. Retirez-en un pour publier celui-ci.', { max: templateLimits.personal }));
+    if (scope === 'space' && kept.length >= templateLimits.space) throw full(phrase('Cet espace a déjà {max} modèles. Retirez-en un pour publier celui-ci.', { max: templateLimits.space }));
     if (scope === 'space' && kept.filter(row => row.owner_id === userId).length >= templateLimits.spaceEach) {
-      throw full(`Vous avez déjà publié ${templateLimits.spaceEach} modèles dans cet espace. Retirez-en un pour publier celui-ci.`);
+      throw full(phrase('Vous avez déjà publié {max} modèles dans cet espace. Retirez-en un pour publier celui-ci.', { max: templateLimits.spaceEach }));
     }
     if (kept.reduce((total, row) => total + about(row).bytes, bytes) > templateLimits.bytes) {
-      throw full(`Ces modèles atteignent ${megabytes(templateLimits.bytes)} Mo. Retirez-en un pour publier celui-ci.`);
+      throw full(phrase('Ces modèles atteignent {max} Mo. Retirez-en un pour publier celui-ci.', { max: megabytes(templateLimits.bytes) }));
     }
   }
 
@@ -220,19 +221,19 @@ export function createBoardTemplates(db, {
         }
         // Le poids se lit sans analyser le contenu : un tableau d’images lourdes occuperait le serveur pour finir refusé.
         const weight = statement.weight.get(source);
-        if (weight.bytes > sourceBytes) throw new RequestError(413, 'template_too_large', `Le contenu de ce tableau est trop lourd. Un modèle ne peut pas dépasser ${megabytes(portableSceneLimits.bytes)} Mo.`);
+        if (weight.bytes > sourceBytes) throw new RequestError(413, 'template_too_large', phrase('Le contenu de ce tableau est trop lourd. Un modèle ne peut pas dépasser {max} Mo.', { max: megabytes(portableSceneLimits.bytes) }));
         if (weight.count > sourceObjects) {
-          throw new RequestError(413, 'template_too_large', `Ce tableau réunit trop d’objets. Un modèle en garde jusqu’à ${portableSceneLimits.objects}.`);
+          throw new RequestError(413, 'template_too_large', phrase('Ce tableau réunit trop d’objets. Un modèle en garde jusqu’à {max}.', { max: portableSceneLimits.objects }));
         }
         const { scene: { layouts, ...parts }, background, omitted } = capture(board);
         if (!parts.objects.length) throw invalid('Ce tableau n’a rien à publier.');
         if (parts.objects.length > portableSceneLimits.objects) {
-          throw new RequestError(413, 'template_too_large', `Ce tableau réunit ${parts.objects.length} objets. Un modèle en garde jusqu’à ${portableSceneLimits.objects}.`);
+          throw new RequestError(413, 'template_too_large', phrase('Ce tableau réunit {count} objets. Un modèle en garde jusqu’à {max}.', { count: parts.objects.length, max: portableSceneLimits.objects }));
         }
         const scene = wholeScene({ ...parts, ...portableTableFields(layouts) });
         const payload = JSON.stringify(scene);
         const bytes = Buffer.byteLength(payload);
-        if (bytes > portableSceneLimits.bytes) throw new RequestError(413, 'template_too_large', `Un modèle ne peut pas dépasser ${megabytes(portableSceneLimits.bytes)} Mo.`);
+        if (bytes > portableSceneLimits.bytes) throw new RequestError(413, 'template_too_large', phrase('Un modèle ne peut pas dépasser {max} Mo.', { max: megabytes(portableSceneLimits.bytes) }));
         requireRoom(scope, holder, userId, bytes);
         const time = new Date().toISOString();
         const { w, h } = sceneBounds(scene.objects);

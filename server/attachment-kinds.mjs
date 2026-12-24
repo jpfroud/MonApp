@@ -1,3 +1,5 @@
+import { phrase } from './phrase.mjs';
+
 /**
  * Fichiers admis sur un tableau, communs au serveur et à la page : l’extension donne le type, que le serveur vérifie ensuite
  * dans le contenu (`attachment-signatures.mjs`).
@@ -48,15 +50,13 @@ export function attachmentFormatOf(mediaType) {
   return undefined;
 }
 
-export const acceptedAttachments = 'PDF, Word, Excel, PowerPoint, OpenDocument, texte, CSV, Markdown, ZIP, image, son (MP3, WAV, M4A) ou vidéo (MP4, WebM)';
-
 /** Pourquoi ce nom est refusé, ou rien. */
 export function refusedAttachmentName(name) {
   const extension = attachmentExtension(name);
   if (formats.has(extension)) return undefined;
-  if (oldOffice.has(extension)) return `L’ancien format .${extension} peut cacher des macros. Enregistrez le document en .${oldOffice.get(extension)}, puis ajoutez-le.`;
-  if (macroOffice.has(extension)) return 'Les documents avec macros sont refusés. Enregistrez une copie sans macros, puis ajoutez-la.';
-  return `Ce type de fichier est refusé. Choisissez un fichier ${acceptedAttachments}.`;
+  if (oldOffice.has(extension)) return phrase('L’ancien format .{extension} peut cacher des macros. Enregistrez le document en .{current}, puis ajoutez-le.', { extension, current: oldOffice.get(extension) });
+  if (macroOffice.has(extension)) return phrase('Les documents avec macros sont refusés. Enregistrez une copie sans macros, puis ajoutez-la.');
+  return phrase('Ce type de fichier est refusé. Choisissez un fichier PDF, Word, Excel, PowerPoint, OpenDocument, texte, CSV, Markdown, ZIP, image, son (MP3, WAV, M4A) ou vidéo (MP4, WebM).');
 }
 
 const utf8Length = text => new TextEncoder().encode(text).length;

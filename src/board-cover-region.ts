@@ -1,4 +1,5 @@
 import type { BoardView, Point } from './model';
+import { t } from './i18n/text.ts';
 
 export type BoardCoverRegion = Point & { w: number; h: number };
 type ViewportSize = { width: number; height: number };
@@ -39,7 +40,7 @@ function notAbove(value: number, limit: number) {
 export function coverWorldRegion(region: BoardCoverRegion, viewport: ViewportSize, view: BoardView): BoardCoverRegion {
   const { width, height } = viewport;
   const { zoom } = view;
-  const invalid = () => new Error('La zone de couverture est invalide. Sélectionnez de nouveau une zone sur le tableau.');
+  const invalid = () => new Error(t('La zone de couverture est invalide. Sélectionnez de nouveau une zone sur le tableau.'));
   if (!validViewport(viewport) || !(zoom > 0) || ![view.x, view.y, zoom].every(Number.isFinite)
     || !within(region.x, width) || !within(region.y, height) || !(region.w > 0 && region.h > 0)
     || !notAbove(region.x + region.w, width) || !notAbove(region.y + region.h, height)) throw invalid();

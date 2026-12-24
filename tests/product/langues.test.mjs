@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,7 +159,7 @@ test('le serveur donne le repli avec la page, et une phrase à trous avec sa ré
     const app = await startServer(database.path, { staticDir });
     try {
       const cookies = await Promise.all(['/', '/page.css'].map(async path => (await fetch(`${app.url}${path}`)).headers.get('set-cookie')));
-      const refusal = await request(app.url, '/api/auth/register', { method: 'POST', body: { name: ' ', email: 'a@example.test', password: 'Qa-0123456789' } });
+      const refusal = await request(app.url, '/api/auth/register', { method: 'POST', body: { name: ' ', email: 'a@example.test', password: `Qa-${randomUUID()}` } });
       return { cookies, refusal };
     } finally { await app.close(); }
   };

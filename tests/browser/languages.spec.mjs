@@ -6,14 +6,37 @@ import { createBoardByApi, facilitateByApi, grantByApi, registerByApi } from './
 for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
 
-  test('a person picks English before signing in, is told it is unfinished, and keeps it', async ({ page }) => {
+  test('an English browser opens every page in English, any other one keeps French', async ({ browser }) => {
+    for (const [locale, language, heading, label] of [['en-US', 'en', 'Create an account', 'Language'], ['en-IE', 'en', 'Create an account', 'Language'],
+      ['fr-CA', 'fr', 'Créer un compte', 'Langue (Language)'], ['de-DE', 'fr', 'Créer un compte', 'Langue (Language)']]) {
+      const context = await browser.newContext({ locale });
+      const page = await context.newPage();
+      await page.goto('/');
+      await expect(button(page, heading), locale).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      await expect(page.getByRole('combobox', { name: label, exact: true })).toHaveValue(language);
+      if (language === 'en') for (const path of ['/', '/visiteur', '/aide']) {
+        await page.goto(path);
+        await expect(page.locator('html'), path).toHaveAttribute('lang', 'en');
+        await expect(page.locator('.loading-page')).toHaveCount(0);
+        await reads(page, ['Français']);
+        expect(await page.title()).not.toMatch(/Tableau|Aide/u);
+      } else {
+        // Le choix d’une personne passe avant son navigateur.
+        await page.getByRole('combobox', { name: label, exact: true }).selectOption({ label: 'English' });
+        await expect(button(page, 'Create an account')).toBeVisible();
+      }
+      await context.close();
+    }
+  });
+
+  test('a person picks English before signing in, and keeps it', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
     await expect(button(page, 'Créer un compte')).toBeVisible();
-    await page.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English (in progress)' });
+    await page.getByRole('combobox', { name: 'Langue (Language)', exact: true }).selectOption({ label: 'English' });
     await expect(button(page, 'Create an account')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByText(/^English is in progress\./u)).toBeVisible();
     await reads(page, ['Français']);
     await shoot(page, 'connexion');
     await button(page, 'Create an account').click();

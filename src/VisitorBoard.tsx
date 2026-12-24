@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { keepForReload } from './i18n/reload-link.ts';
 import type { BoardObject } from './model';
 import type { VisitorCommentDraft } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
@@ -34,8 +35,14 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
     saveVisitorIdentity(next);
   }
 
+  /** Changer de langue recharge la page, qui n’a plus le lien dans son adresse. */
+  function keepLink(name: string) {
+    rename(name);
+    if (visit.token) keepForReload({ visiteur: visit.token, ...(boardId && { tableau: boardId }) });
+  }
+
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
-  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} account={account} identity={identity} rename={rename}>{messages}</VisitorEntry>;
+  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} account={account} identity={identity} rename={rename} keepLink={keepLink}>{messages}</VisitorEntry>;
   return <VisitorThemeContext value={knownTheme(snapshot.board.avatars)}>
     <VisitorWorkspace visit={visit} snapshot={snapshot} module={canvasModule} editing={editing} identity={identity} rename={rename}
       commentDraft={commentDraft} setCommentDraft={setCommentDraft}/>

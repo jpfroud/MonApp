@@ -1,4 +1,5 @@
 import { invalid, operationInput, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const strokeCutBatchType = 'op-batch-stroke-cut';
 export const strokeCutLimit = 200;
@@ -16,7 +17,7 @@ export function strokeCutInput(input) {
   if (Object.keys(input).length !== 5 || !Number.isSafeInteger(observedRevision) || observedRevision < 0) {
     throw invalid('Indiquez la révision observée pour gommer un trait.');
   }
-  if (!Array.isArray(sent) || !sent.length || sent.length > strokeCutLimit) throw invalid(`La gomme accepte jusqu’à ${strokeCutLimit} traits à la fois.`);
+  if (!Array.isArray(sent) || !sent.length || sent.length > strokeCutLimit) throw invalid(phrase('La gomme accepte jusqu’à {max} traits à la fois.', { max: strokeCutLimit }));
   const operations = Array.from(sent, item => {
     const operation = operationInput(item);
     const fits = operation.kind === 'create' ? operation.object.type === 'pen'

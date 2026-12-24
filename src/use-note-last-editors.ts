@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { t } from './i18n/text.ts';
+import { readName } from './visitor/visitor-names';
 
 export type NoteEditor = { objectId: string; badge?: true } & (
   { kind: 'anonymous' | 'unknown' } | { kind: 'member' | 'visitor'; key: string; name: string });
@@ -8,7 +9,8 @@ type EditorState = NoteEditorSnapshot & { scope: string; outdated?: boolean };
 
 export function noteEditorName(editor: NoteEditor | undefined) {
   if (!editor || editor.kind === 'unknown') return t('Attribution indisponible');
-  return 'name' in editor ? editor.name : t('Anonyme');
+  if ('name' in editor) return editor.kind === 'visitor' ? readName(editor.name) : editor.name;
+  return t('Anonyme');
 }
 
 /** Attente avant de relire après des échecs : 2 s, puis le double, jusqu’à 30 s. */

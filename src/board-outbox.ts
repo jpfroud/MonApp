@@ -1,6 +1,7 @@
 import { atomicLifecycleOperations, operationInput } from '../server/validation.mjs';
 import type { BoardOperation } from './model';
 import type { ProtectedBoardLocalDataKey } from './board-local-data-key';
+import { t } from './i18n/text.ts';
 
 export interface DraftEntry {
   id: string;
@@ -46,7 +47,7 @@ function openDatabase() {
       store.createIndex('board', ['userId', 'boardId', 'scope']);
       store.createIndex('draft', ['userId', 'boardId', 'scope', 'id'], { unique: true });
     };
-    request.onerror = () => reject(request.error ?? new Error('Stockage local indisponible.'));
+    request.onerror = () => reject(request.error ?? new Error(t('Stockage local indisponible.')));
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => { database.close(); openingDatabase = undefined; };
@@ -93,7 +94,7 @@ function write(database: IDBDatabase, run: (store: IDBObjectStore) => void, acce
     const cleanup = () => access?.signal.removeEventListener('abort', abort);
     access?.signal.addEventListener('abort', abort, { once: true });
     transaction.oncomplete = () => { cleanup(); resolve(); };
-    transaction.onabort = () => { cleanup(); reject(access?.signal.reason ?? transaction.error ?? new Error('Écriture locale interrompue.')); };
+    transaction.onabort = () => { cleanup(); reject(access?.signal.reason ?? transaction.error ?? new Error(t('Écriture locale interrompue.'))); };
     try { run(transaction.objectStore(storeName)); }
     catch (error) { cleanup(); abort(); reject(error); }
   });
@@ -103,10 +104,10 @@ async function loadKey(userId: string) {
   const response = await fetch('/api/auth/draft-key', {
     method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(5000),
   });
-  if (!response.ok) throw new Error('Clé de récupération indisponible.');
+  if (!response.ok) throw new Error(t('Clé de récupération indisponible.'));
   const result: { userId?: unknown; key?: unknown } = await response.json();
   if (result.userId !== userId || typeof result.key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(result.key)) {
-    throw new Error('Clé de récupération invalide.');
+    throw new Error(t('Clé de récupération invalide.'));
   }
   const bytes = Uint8Array.from(atob(`${result.key.replaceAll('-', '+').replaceAll('_', '/')}=`), character => character.charCodeAt(0));
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -138,7 +139,7 @@ function sameStoredDraft(record: StoredDraft, current: StoredDraft | undefined) 
 function decodeEntry(raw: string, id: string): DraftEntry {
   const value: { atomic?: unknown; operations?: unknown } = JSON.parse(raw);
   if (typeof value?.atomic !== 'boolean' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 200) {
-    throw new Error('Brouillon local invalide.');
+    throw new Error(t('Brouillon local invalide.'));
   }
   const first = value.operations[0] as { kind?: unknown } | null | undefined;
   if (value.atomic && (first?.kind === 'create' || first?.kind === 'delete')) {
@@ -147,7 +148,7 @@ function decodeEntry(raw: string, id: string): DraftEntry {
   const operations = value.operations.map(operationInput);
   if (new Set(operations.map(operation => operation.id)).size !== operations.length ||
     (value.atomic ? operations.some(operation => operation.kind !== 'update') : operations.length !== 1 || operations[0].id !== id)) {
-    throw new Error('Opérations locales invalides.');
+    throw new Error(t('Opérations locales invalides.'));
   }
   return { id, atomic: value.atomic, operations };
 }
@@ -189,7 +190,7 @@ function strandedVersion(record: StoredDraft, currentScope: string | null): { ve
   let scope = record.scope;
   if (sso) {
     const [former]: unknown[] = JSON.parse(record.scope.slice(ssoPrefix(sso).length));
-    if (typeof former !== 'string') throw new Error('Portée locale invalide.');
+    if (typeof former !== 'string') throw new Error(t('Portée locale invalide.'));
     scope = former;
   } else for (const candidate of personalVersions.slice(1)) {
     const prefix = personalScope('', candidate);
@@ -208,7 +209,7 @@ export async function readStrandedDrafts(userId: string, boardId: string, curren
     const request = database.transaction(storeName, 'readonly').objectStore(storeName).index('board')
       .getAll(IDBKeyRange.bound([userId, boardId], [userId, boardId, []]));
     request.onsuccess = () => resolve(request.result as StoredDraft[]);
-    request.onerror = () => reject(request.error ?? new Error('Lecture locale interrompue.'));
+    request.onerror = () => reject(request.error ?? new Error(t('Lecture locale interrompue.')));
   });
   const stranded = records.sort((left, right) => left.sequence - right.sequence).flatMap(record => {
     if (known(record.id)) return [];
@@ -248,7 +249,7 @@ export class BoardOutbox {
 
   private scopeFor(version: CipherVersion) {
     if (!isSsoVersion(version)) return personalScope(this.scope, version);
-    if (!this.access) throw new Error('La clé du tableau protégé est indisponible.');
+    if (!this.access) throw new Error(t('La clé du tableau protégé est indisponible.'));
     return ssoPrefix(version) + JSON.stringify([this.scope, this.access.keyId]);
   }
 
@@ -262,7 +263,7 @@ export class BoardOutbox {
 
   private versionFor(record: DraftRecord): CipherVersion {
     const version = cipherVersions.find(version => (!isSsoVersion(version) || this.access) && record.scope === this.scopeFor(version));
-    if (version === undefined) throw new Error('Portée locale invalide.');
+    if (version === undefined) throw new Error(t('Portée locale invalide.'));
     return version;
   }
 
@@ -296,7 +297,7 @@ export class BoardOutbox {
       const transaction = this.database.transaction(storeName, 'readonly');
       const board = transaction.objectStore(storeName).index('board');
       const requests = lanes.map(scope => board.getAll(boardKey(this.userId, this.boardId, scope)));
-      transaction.onabort = () => reject(transaction.error ?? new Error('Lecture locale interrompue.'));
+      transaction.onabort = () => reject(transaction.error ?? new Error(t('Lecture locale interrompue.')));
       transaction.oncomplete = () => resolve(requests.flatMap(request => request.result as StoredDraft[]));
     });
   }

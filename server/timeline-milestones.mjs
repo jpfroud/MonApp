@@ -1,4 +1,5 @@
 import { calendarDateInput, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const timelineMilestoneBodyLimit = 32 * 1024;
 export const maximumTimelineMilestones = 50;
@@ -39,7 +40,7 @@ export function timelineMilestoneList(milestones) {
     if (typeof id !== 'string' || !milestoneId.test(id) || ids.has(id)) throw invalid('Identifiant de jalon invalide ou dupliqué.');
     if (!colors.has(color)) throw invalid('Couleur de jalon inconnue.');
     ids.add(id);
-    return { id, date: calendarDateInput(date, 'Date du jalon invalide.'), title: milestoneTitle(title), color };
+    return { id, date: calendarDateInput(date, phrase('Date du jalon invalide.')), title: milestoneTitle(title), color };
   });
   return canonical.sort((left, right) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id));
 }

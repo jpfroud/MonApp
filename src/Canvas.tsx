@@ -140,7 +140,7 @@ import { useTypingField } from './typing/use-typing-field';
 import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
-import { markedName } from '../server/visitor-identity.mjs';
+import { markedName } from './visitor/visitor-names.ts';
 import { drawTypingMark } from './typing/draw-typing-mark';
 import { writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';

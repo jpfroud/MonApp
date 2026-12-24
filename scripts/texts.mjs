@@ -29,6 +29,8 @@ const shownAttributes = /^(aria-(label|description|roledescription|valuetext|pla
 const technicalAttributes = /^(className|class|id|key|name|type|role|href|src|rel|target|method|style|d|viewBox|fill|stroke|transform|points|autoComplete|inputMode|enterKeyHint|pattern|accept|value|htmlFor|form|data-.*|aria-(live|current|haspopup|controls|labelledby|describedby|keyshortcuts|orientation|sort|autocomplete|activedescendant|owns))$/u;
 const technicalCalls = /^(querySelector|querySelectorAll|closest|matches|getAttribute|setAttribute|removeAttribute|hasAttribute|addEventListener|removeEventListener|getElementById|createElement|createElementNS|getItem|setItem|removeItem|import|fetch|startsWith|endsWith|includes|indexOf|split|exec|test|has|delete|prepare|run|contains|toggle|set|append|get|getPropertyValue|setProperty|requestPermission|registerProperty|supports|require|glob|actionGroup)$/u;
 // Noms propres, formats et touches de l’API du navigateur : les mêmes dans toutes les langues.
+/** Dans ces fichiers, un mot anglais seul nomme une balise ou une cellule du dessin Visio ou Draw.io, pas un texte affiché. */
+const drawingFiles = /^src\/(visio-scene|board-visio-export|drawio-xml)\.ts$/u;
 const sameEverywhere = /^(Aa|Canevif|MonApp|Mural|Miro|FigJam|Klaxoon|GitHub|OpenAI|OpenShift|Draw\.io|PostgreSQL|SQLite|LiveKit|Mermaid|Graphviz|Excel|Word|PowerPoint|Visio|Google|Microsoft|Unsplash|Mac|Windows|Escape|Enter|Tab|Space|Spacebar|Backspace|Delete|Insert|Home|End|Page(Up|Down)|Arrow(Up|Down|Left|Right)|Shift(Left|Right)?|Control(Left|Right)?|Alt(Left|Right)?|Meta(Left|Right)?|Key[A-Z]|Digit\d|Numpad\w*|Esc|Del|Bearer|Authorization|Inter|Arial|Georgia|Courier New|Noto Sans|Helvetica|Roboto|Segoe UI|Times New Roman|Verdana|Accept|Origin|Content-Type|AbortError|TimeoutError|[A-Z][A-Za-z]*Error|NotAllowed\w*|Ctrl|Alt|Option|Mod|[A-Z0-9 .,/+×-]+|px|ms|vs|auto|(https?:|mailto:|\/).*)$/u;
 
 const letters = /\p{L}{2}/u;
@@ -81,6 +83,10 @@ const calleeName = node => node.callee?.type === 'Identifier' ? node.callee.name
   : node.callee?.type === 'MemberExpression' && !node.callee.computed ? node.callee.property.name
     : node.callee?.type === 'V8IntrinsicExpression' ? '' : '';
 
+/** Fonctions de `server/` qui reçoivent un refus, ou le nom d’un champ placé dans une phrase : son rang parmi leurs arguments. */
+const messageRanks = { invalid: 0, spokenError: 0, spoken: 0, say: 0, named: 0, nameText: 1, requiredText: 1, calendarDateInput: 1, RequestError: 2, plainText: 2 };
+const messageRank = name => Object.hasOwn(messageRanks, name ?? '') ? messageRanks[name] : -1;
+
 /** Textes d’un fichier : `hard` sont écrits en dur, `calls` passent par les traductions, `faults` sont mal employés. */
 export function readTexts(path, source) {
   const program = parseSync(path, source, { sourceType: 'module', lang: path.endsWith('.tsx') ? 'tsx' : path.endsWith('.ts') || path.endsWith('.mts') ? 'ts' : 'js' });
@@ -105,7 +111,7 @@ export function readTexts(path, source) {
   const faults = [];
   const literal = node => node?.type === 'Literal' && typeof node.value === 'string' ? node.value
     : node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : undefined;
-  const report = (node, text, kind) => { const line = lineAt(node.start); if (!excused.has(line)) hard.push({ line, start: node.start, end: node.end, text, kind, node }); };
+  const report = (node, text, kind) => { const line = lineAt(node.start); if (!excused.has(line) && !(drawingFiles.test(path) && /^[A-Z][A-Za-z.]*$/u.test(text))) hard.push({ line, start: node.start, end: node.end, text, kind, node }); };
 
   function readCall(node, name) {
     const line = lineAt(node.start);
@@ -127,17 +133,20 @@ export function readTexts(path, source) {
     else if (node.type === 'TemplateLiteral') report(node, templateText(node), 'template');
   }
 
-  /** Fonctions du fichier qui ne font que porter un message jusqu’à `RequestError` : le rang de ce message. */
+  /** Fonctions du fichier qui ne font que porter un message, ou le nom d’un champ, jusqu’à la réponse : leurs rangs. */
   const carriers = new Map();
   if (server) for (const node of walk(program.program)) {
     const [name, maker] = node.type === 'VariableDeclarator' ? [node.id.name, node.init] : node.type === 'FunctionDeclaration' ? [node.id?.name, node] : [];
     if (!name || !/Function/u.test(maker?.type)) continue;
+    const ranks = new Set();
     for (const made of walk(maker.body)) {
-      const given = made.type !== 'NewExpression' && made.type !== 'CallExpression' ? undefined
-        : calleeName(made) === 'RequestError' ? made.arguments[2] : calleeName(made) === 'invalid' ? made.arguments[0] : undefined;
+      const given = made.type === 'NewExpression' || made.type === 'CallExpression' ? made.arguments[messageRank(calleeName(made))] : undefined;
       const rank = given?.type === 'Identifier' ? maker.params.findIndex(param => (param.left ?? param).name === given.name) : -1;
-      if (rank >= 0) carriers.set(name, rank);
+      if (rank < 0) continue;
+      ranks.add(rank);
+      readMessage(maker.params[rank].right);
     }
+    if (ranks.size) carriers.set(name, ranks);
   }
   /** `reason` porte tantôt une phrase, tantôt un code : seule la phrase a une espace. */
   const readReason = node => {
@@ -157,11 +166,8 @@ export function readTexts(path, source) {
       if (node.type === 'CallExpression' || node.type === 'NewExpression') {
         const name = calleeName(node);
         if (callers.has(name) && name.startsWith('phrase') && !foreign.has(name)) { readCall(node, name); visit(node.arguments.slice(1), node, 'arguments', context); return; }
-        if (name === 'RequestError') readMessage(node.arguments[2]);
-        else if (name === 'invalid') readMessage(node.arguments[0]);
-        // Le nom d’un champ entre dans la phrase de `validation.mjs`.
-        else if (carriers.has(name) && node.callee.type === 'Identifier') readMessage(node.arguments[carriers.get(name)]);
-        else if (name === 'nameText' || name === 'requiredText') readMessage(node.arguments[1]);
+        if (carriers.has(name) && node.callee.type === 'Identifier') for (const rank of carriers.get(name)) readMessage(node.arguments[rank]);
+        else readMessage(node.arguments[messageRank(name)]);
       } else if (node.type === 'Property' && !node.computed && (node.key.name ?? node.key.value) === 'message' && parent?.type === 'ObjectExpression') readMessage(node.value);
       else if (node.type === 'Property' && !node.computed && (node.key.name ?? node.key.value) === 'reason' && parent?.type === 'ObjectExpression') readReason(node.value);
       else if (node.type === 'VariableDeclarator' && node.id.name === 'reason') readReason(node.init);
@@ -206,7 +212,7 @@ export function readTexts(path, source) {
       // « membre » ou « membres », « permis » ou « fermés » : deux mots entre lesquels une phrase choisit.
       if (node.type === 'ConditionalExpression' && !context?.shown && !context?.technical) {
         const [one, other] = [node.consequent, node.alternate].map(literal);
-        if (one && other && (reads(one) || reads(other) || `${one}s` === other || `${other}s` === one)) context = { shown: true };
+        if (one && other && (reads(one) || reads(other) || [one, other].some(word => [`${word}s`, `${word}x`].some(many => many === one || many === other)))) context = { shown: true };
       }
       if (node.type === 'TemplateLiteral') {
         const text = templateText(node);

@@ -4,18 +4,21 @@ import SettingsBlock from '../admin/shared';
 import { ApiError, organizationsPath, request } from '../home/workspace-api';
 import { Dialog } from '../ui';
 import { defaultDestinations, groupMurals, planProblems, type Destination, type PlanPass, type ServerPlan } from './bulk-plan';
-import { FolderInput, plural, WorkProgress } from './FolderInput';
+import { FolderInput, WorkProgress } from './FolderInput';
 import { readMuralFolder, type MuralEntry, type MuralFolder } from './mural-folder';
 import { prepareBoard, type PreparedBoard } from './prepare-board';
 import { reportOf, saveReports } from './reports';
 import './mural-import.css';
+import { rich } from '../i18n/rich';
+import { locale, plural, t } from '../i18n/text.ts';
 
 type Checked = { entry: MuralEntry; emails: string[]; counts: PreparedBoard['report']['counts']; problem: string; report: string };
 type Trial = { folder: MuralFolder; checked: Checked[]; plan: ServerPlan; passId: string };
 type Outcome = { created: number; already: number; failed: { title: string; reason: string }[]; stopped: string };
 
-const states = { imported: 'déjà importés', changed: 'déjà importés, modifiés depuis dans Mural', archived: 'déjà importés, puis archivés ici' } as const;
-const messageOf = (error: unknown) => error instanceof ApiError || error instanceof Error && error.name === 'Error' ? error.message : 'La réponse du serveur est indisponible.';
+const states = { imported: t('déjà importés'), changed: t('déjà importés, modifiés depuis dans Mural'), archived: t('déjà importés, puis archivés ici') } as const;
+const shown = (count: number) => count.toLocaleString(locale);
+const messageOf = (error: unknown) => error instanceof ApiError || error instanceof Error && error.name === 'Error' ? error.message : t('La réponse du serveur est indisponible.');
 /** Ces refus valent pour tous les tableaux qui suivent. */
 const stopping = new Set(['mural_owner_unavailable', 'mural_space_changed', 'organization_limit', 'organization_sso_required', 'forbidden', 'organization_not_found', 'space_not_found', 'membership_account_changed', 'unauthorized']);
 
@@ -53,7 +56,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
     setError('');
     setNotice('');
     try { await task(controller.signal); }
-    catch (failure) { if (controller.signal.aborted) setNotice('Arrêté : rien n’a été enregistré.'); else setError(messageOf(failure)); }
+    catch (failure) { if (controller.signal.aborted) setNotice(t('Arrêté : rien n’a été enregistré.')); else setError(messageOf(failure)); }
     finally { running.current = null; setWork(null); }
   }
 
@@ -67,13 +70,13 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
     const folder = await readMuralFolder(files);
     const checked: Checked[] = [];
     for (const entry of folder.entries) {
-      setWork({ label: 'Essai à blanc', done: checked.length, total: folder.entries.length });
+      setWork({ label: t('Essai à blanc'), done: checked.length, total: folder.entries.length });
       try {
         const prepared = await prepareBoard(folder, entry, signal);
         checked.push({ entry, emails: prepared.emails, counts: prepared.report.counts, problem: prepared.problem, report: reportOf(prepared) });
       } catch (failure) {
         signal.throwIfAborted();
-        const problem = failure instanceof Error && failure.name === 'Error' ? failure.message : 'Contenu illisible.';
+        const problem = failure instanceof Error && failure.name === 'Error' ? failure.message : t('Contenu illisible.');
         checked.push({ entry, emails: [], counts: { imported: 0, simplified: 0, lost: 0 }, problem, report: `${entry.title}\n${problem}` });
       }
     }
@@ -98,7 +101,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
     for (const { entry, emails } of ready) {
       const owner = server.get(entry.id)!.owner;
       if (owner) owners.set(owner.id, { name: owner.name, count: (owners.get(owner.id)?.count ?? 0) + 1 });
-      else { const email = emails[0] ?? 'Sans adresse dans Mural'; strangers.set(email, (strangers.get(email) ?? 0) + 1); }
+      else { const email = emails[0] ?? t('Sans adresse dans Mural'); strangers.set(email, (strangers.get(email) ?? 0) + 1); }
     }
     return { server, ready, groups, destinations, known, owners: [...owners.values()], strangers: [...strangers], problems: planProblems(groups, destinations, trial.plan),
       broken: selected.filter(({ entry, problem }) => problem && server.get(entry.id)?.state === 'new'), counts: ready.reduce((sum, { counts }) => ({ imported: sum.imported + counts.imported, simplified: sum.simplified + counts.simplified, lost: sum.lost + counts.lost }), { imported: 0, simplified: 0, lost: 0 }) };
@@ -114,7 +117,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
     try {
       for (const [index, { entry }] of going.entries()) {
         signal.throwIfAborted();
-        setWork({ label: 'Import', done: index, total: going.length });
+        setWork({ label: t('Import'), done: index, total: going.length });
         const to = view.destinations.get(groupOf.get(entry.id)!.key)!;
         try {
           if (to.startsWith('new:') && !spaces.has(to)) {
@@ -138,7 +141,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
       }
     } catch (failure) {
       if (!signal.aborted) throw failure;
-      result.stopped = 'Import arrêté à votre demande.';
+      result.stopped = t('Import arrêté à votre demande.');
     }
     setOutcome(result);
     refreshRooms();
@@ -152,7 +155,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
   const undo = (pass: PlanPass) => run(async signal => {
     setUndoing(null);
     const { removed, kept } = await call<{ removed: number; kept: number }>('mural-import/undo', signal, { passId: pass.id });
-    setNotice(`${plural(removed, 'tableau archivé', 'tableaux archivés')}.${kept ? ` ${plural(kept, 'tableau gardé, parce que quelqu’un l’a déjà utilisé', 'tableaux gardés, parce que quelqu’un les a déjà utilisés')}.` : ''}`);
+    setNotice(`${plural(removed, '{count} tableau archivé.', '{count} tableaux archivés.', { count: shown(removed) })}${kept ? ` ${plural(kept, '{count} tableau gardé, parce que quelqu’un l’a déjà utilisé.', '{count} tableaux gardés, parce que quelqu’un les a déjà utilisés.', { count: shown(kept) })}` : ''}`);
     setOutcome(null);
     const plan = await planOf(trial?.checked ?? [], signal);
     setPasses(plan.passes);
@@ -160,77 +163,78 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
   });
 
   const busy = work !== null;
+  const toImport = view ? view.groups.reduce((sum, { key, muralIds }) => sum + (view.destinations.get(key) === 'skip' ? 0 : muralIds.length), 0) : 0;
   return <div className="admin-section mural-import">
-    <SettingsBlock title="Reprendre les tableaux de Mural">
-      <p className="workspace-help">L’outil d’extraction écrit vos tableaux Mural dans un dossier. Choisissez ce dossier : un essai à blanc montre ce qui sera repris, sans rien créer.
-        Chaque tableau revient à son propriétaire s’il est déjà membre de cet espace. Aucun compte n’est créé et personne d’autre ne reçoit d’accès.</p>
+    <SettingsBlock title={t('Reprendre les tableaux de Mural')}>
+      <p className="workspace-help">{t('L’outil d’extraction écrit vos tableaux Mural dans un dossier. Choisissez ce dossier : un essai à blanc montre ce qui sera repris, sans rien créer. Chaque tableau revient à son propriétaire s’il est déjà membre de cet espace. Aucun compte n’est créé et personne d’autre ne reçoit d’accès.')}</p>
       <FolderInput disabled={busy} choose={files => void tryFolder(files)}/>
       {work && <WorkProgress {...work} stop={() => running.current?.abort()}/>}
       {error && <p className="workspace-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
     </SettingsBlock>
 
-    {outcome && <SettingsBlock title="Résultat de l’import" titleRef={resultTitle}>
-      <p>{plural(outcome.created, 'tableau importé', 'tableaux importés')}{outcome.already > 0 && `, ${plural(outcome.already, 'déjà présent', 'déjà présents')}`}{outcome.failed.length > 0 && `, ${plural(outcome.failed.length, 'refusé', 'refusés')}`}.</p>
-      {outcome.stopped && <p className="workspace-error" role="alert">{outcome.stopped} Ce qui est importé est gardé : relancer l’import reprend le reste, sans doublon.</p>}
-      {outcome.failed.length > 0 && <ul className="mural-list">{outcome.failed.map(({ title, reason }, index) => <li key={index}><bdi>{title}</bdi> : {reason}</li>)}</ul>}
+    {outcome && <SettingsBlock title={t('Résultat de l’import')} titleRef={resultTitle}>
+      <p>{plural(outcome.created, '{count} tableau importé', '{count} tableaux importés', { count: shown(outcome.created) })}{outcome.already > 0 && `, ${plural(outcome.already, '{count} déjà présent', '{count} déjà présents', { count: shown(outcome.already) })}`}{outcome.failed.length > 0 && `, ${plural(outcome.failed.length, '{count} refusé', '{count} refusés', { count: shown(outcome.failed.length) })}`}.</p>
+      {outcome.stopped && <p className="workspace-error" role="alert">{t('{stopped} Ce qui est importé est gardé : relancer l’import reprend le reste, sans doublon.', { stopped: outcome.stopped })}</p>}
+      {outcome.failed.length > 0 && <ul className="mural-list">{outcome.failed.map(({ title, reason }, index) => <li key={index}>{rich('{title} : {reason}', { title: <bdi>{title}</bdi>, reason })}</li>)}</ul>}
     </SettingsBlock>}
 
-    {trial && view && <SettingsBlock title="Essai à blanc" titleRef={outcome ? undefined : resultTitle}>
+    {trial && view && <SettingsBlock title={t('Essai à blanc')} titleRef={outcome ? undefined : resultTitle}>
       <dl className="mural-figures">
-        <div><dt>À importer</dt><dd>{view.ready.length.toLocaleString('fr-FR')}</dd></div>
-        {view.known.map(({ label, count }) => <div key={label}><dt>{label[0].toUpperCase() + label.slice(1)}</dt><dd>{count.toLocaleString('fr-FR')}</dd></div>)}
-        {view.broken.length > 0 && <div><dt>Impossibles à reprendre</dt><dd>{view.broken.length.toLocaleString('fr-FR')}</dd></div>}
+        <div><dt>{t('À importer')}</dt><dd>{view.ready.length.toLocaleString(locale)}</dd></div>
+        {view.known.map(({ label, count }) => <div key={label}><dt>{label[0].toUpperCase() + label.slice(1)}</dt><dd>{count.toLocaleString(locale)}</dd></div>)}
+        {view.broken.length > 0 && <div><dt>{t('Impossibles à reprendre')}</dt><dd>{view.broken.length.toLocaleString(locale)}</dd></div>}
       </dl>
-      {view.ready.length > 0 && <p>Objets repris à l’identique : {view.counts.imported.toLocaleString('fr-FR')}. Simplifiés : {view.counts.simplified.toLocaleString('fr-FR')}. Perdus : {view.counts.lost.toLocaleString('fr-FR')}. Les dessins à main levée et les grilles ne sont pas repris.</p>}
+      {view.ready.length > 0 && <p>{t('Objets repris à l’identique : {imported}. Simplifiés : {simplified}. Perdus : {lost}. Les dessins à main levée et les grilles ne sont pas repris.', { imported: shown(view.counts.imported), simplified: shown(view.counts.simplified), lost: shown(view.counts.lost) })}</p>}
       {(trial.folder.failed > 0 || trial.folder.absent > 0 || trial.folder.unreachable > 0) && <ul className="mural-list">
-        {trial.folder.failed > 0 && <li>{plural(trial.folder.failed, 'tableau n’a pas été téléchargé', 'tableaux n’ont pas été téléchargés')} : relancez l’outil d’extraction.</li>}
-        {trial.folder.unreachable > 0 && <li>{plural(trial.folder.unreachable, 'tableau est hors', 'tableaux sont hors')} de l’accès de la personne qui a lancé l’outil. Chaque propriétaire peut lancer l’outil à son tour.</li>}
-        {trial.folder.absent > 0 && <li>{plural(trial.folder.absent, 'tableau supprimé', 'tableaux supprimés')} dans Mural depuis un passage précédent : laissés de côté.</li>}
+        {trial.folder.failed > 0 && <li>{plural(trial.folder.failed, '{count} tableau n’a pas été téléchargé : relancez l’outil d’extraction.', '{count} tableaux n’ont pas été téléchargés : relancez l’outil d’extraction.', { count: shown(trial.folder.failed) })}</li>}
+        {trial.folder.unreachable > 0 && <li>{plural(trial.folder.unreachable, '{count} tableau est hors de l’accès de la personne qui a lancé l’outil. Chaque propriétaire peut lancer l’outil à son tour.', '{count} tableaux sont hors de l’accès de la personne qui a lancé l’outil. Chaque propriétaire peut lancer l’outil à son tour.', { count: shown(trial.folder.unreachable) })}</li>}
+        {trial.folder.absent > 0 && <li>{plural(trial.folder.absent, '{count} tableau supprimé dans Mural depuis un passage précédent : laissés de côté.', '{count} tableaux supprimés dans Mural depuis un passage précédent : laissés de côté.', { count: shown(trial.folder.absent) })}</li>}
       </ul>}
       {trial.checked.some(({ entry }) => entry.archived) && <label className="mural-check"><input type="checkbox" checked={archived} disabled={busy} onChange={event => setArchived(event.currentTarget.checked)}/>
-        Reprendre aussi les tableaux archivés dans Mural ({trial.checked.filter(({ entry }) => entry.archived).length})</label>}
-      {view.broken.length > 0 && <details><summary>Tableaux impossibles à reprendre</summary><ul className="mural-list">{view.broken.map(({ entry, problem }) => <li key={entry.id}><bdi>{entry.title}</bdi> : {problem}</li>)}</ul></details>}
+        {t('Reprendre aussi les tableaux archivés dans Mural ({count})', { count: trial.checked.filter(({ entry }) => entry.archived).length })}</label>}
+      {view.broken.length > 0 && <details><summary>{t('Tableaux impossibles à reprendre')}</summary><ul className="mural-list">{view.broken.map(({ entry, problem }) => <li key={entry.id}>{rich('{title} : {reason}', { title: <bdi>{entry.title}</bdi>, reason: problem })}</li>)}</ul></details>}
 
       {view.groups.length > 0 && <>
-        <h3>Propriétaires</h3>
+        <h3>{t('Propriétaires')}</h3>
         <ul className="mural-list">
-          {view.owners.map(({ name, count }) => <li key={name + count}><bdi>{name}</bdi> : {plural(count, 'tableau', 'tableaux')}</li>)}
-          {view.strangers.map(([email, count]) => <li key={email}><bdi>{email}</bdi> : {plural(count, 'tableau', 'tableaux')}, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.</li>)}
+          {view.owners.map(({ name, count }) => <li key={name + count}>{rich('{name} : {boards}', { name: <bdi>{name}</bdi>, boards: plural(count, '{count} tableau', '{count} tableaux', { count: shown(count) }) })}</li>)}
+          {view.strangers.map(([email, count]) => <li key={email}>{rich('{name} : {boards}', { name: <bdi>{email}</bdi>, boards: plural(count, '{count} tableau, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', '{count} tableaux, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', { count: shown(count) }) })}</li>)}
         </ul>
-        <h3>Salons</h3>
+        <h3>{t('Salons')}</h3>
         <ul className="mural-rooms">{view.groups.map(group => {
           const to = view.destinations.get(group.key)!;
           const suggested = defaultDestinations([group], trial.plan.spaces.map(space => ({ ...space, people: 1 }))).get(group.key)!;
           const created = to.startsWith('new:') ? to : suggested;
           const space = trial.plan.spaces.find(({ id }) => id === to);
-          return <li key={group.key}><label><span><bdi>{group.name}</bdi> <small>{plural(group.muralIds.length, 'tableau', 'tableaux')}</small></span>
+          return <li key={group.key}><label><span><bdi>{group.name}</bdi> <small>{plural(group.muralIds.length, '{count} tableau', '{count} tableaux', { count: shown(group.muralIds.length) })}</small></span>
             <select value={to} disabled={busy} onChange={event => { const value = event.currentTarget.value; setChoices(current => new Map(current).set(group.key, value)); }}>
-              <option value={created}>Créer «&nbsp;{created.slice(4)}&nbsp;»</option>
-              {trial.plan.spaces.map(({ id, name }) => <option key={id} value={id}>Dans «&nbsp;{name}&nbsp;»</option>)}
-              <option value="none">Sans salon</option><option value="skip">Ne pas importer</option>
+              <option value={created}>{t('Créer «\u00a0{name}\u00a0»', { name: created.slice(4) })}</option>
+              {trial.plan.spaces.map(({ id, name }) => <option key={id} value={id}>{t('Dans «\u00a0{name}\u00a0»', { name })}</option>)}
+              <option value="none">{t('Sans salon')}</option><option value="skip">{t('Ne pas importer')}</option>
             </select></label>
-            {space && space.people > 0 && <p className="mural-warning">{plural(space.people, 'personne a accès', 'personnes ont accès')} à ce salon et {space.people > 1 ? 'verront' : 'verra'} ces tableaux.</p>}</li>;
+            {space && space.people > 0 && <p className="mural-warning">{plural(space.people, '{count} personne a accès à ce salon et verra ces tableaux.', '{count} personnes ont accès à ce salon et verront ces tableaux.', { count: shown(space.people) })}</p>}</li>;
         })}</ul>
         {view.problems.map(problem => <p key={problem} className="workspace-error" role="alert">{problem}</p>)}
       </>}
       <div className="mural-actions">
         {view.groups.length > 0 && <button type="button" className="button button-primary" disabled={busy || view.problems.length > 0 || view.groups.every(({ key }) => view.destinations.get(key) === 'skip')}
-          onClick={() => void start()}>Importer {plural(view.groups.reduce((sum, { key, muralIds }) => sum + (view.destinations.get(key) === 'skip' ? 0 : muralIds.length), 0), 'tableau', 'tableaux')}</button>}
-        <button type="button" className="button button-secondary" disabled={busy} onClick={() => saveReports(trial.checked.map(({ report }) => report))}>Télécharger le compte rendu</button>
+          onClick={() => void start()}>{plural(toImport, 'Importer {count} tableau', 'Importer {count} tableaux', { count: shown(toImport) })}</button>}
+        <button type="button" className="button button-secondary" disabled={busy} onClick={() => saveReports(trial.checked.map(({ report }) => report))}>{t('Télécharger le compte rendu')}</button>
       </div>
-      <p className="field-hint">Le compte rendu cite les textes des tableaux : il est aussi confidentiel qu’eux.</p>
+      <p className="field-hint">{t('Le compte rendu cite les textes des tableaux : il est aussi confidentiel qu’eux.')}</p>
     </SettingsBlock>}
 
-    {passes.length > 0 && <SettingsBlock title="Imports précédents">
-      <ul className="mural-passes">{passes.map(pass => <li key={pass.id}><span>{new Date(pass.startedAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}
-        <small>{plural(pass.boards, 'tableau', 'tableaux')}, dont {pass.untouched.toLocaleString('fr-FR')} que personne n’a encore modifié{pass.untouched > 1 ? 's' : ''}</small></span>
-        <button type="button" className="button button-secondary" disabled={busy || !pass.untouched} onClick={event => setUndoing({ pass, button: event.currentTarget })}>Annuler cet import</button></li>)}</ul>
+    {passes.length > 0 && <SettingsBlock title={t('Imports précédents')}>
+      <ul className="mural-passes">{passes.map(pass => <li key={pass.id}><span>{new Date(pass.startedAt).toLocaleString(locale, { dateStyle: 'long', timeStyle: 'short' })}
+        <small>{plural(pass.untouched, '{boards}, dont {count} que personne n’a encore modifié', '{boards}, dont {count} que personne n’a encore modifiés', {
+          boards: plural(pass.boards, '{count} tableau', '{count} tableaux', { count: shown(pass.boards) }), count: shown(pass.untouched) })}</small></span>
+        <button type="button" className="button button-secondary" disabled={busy || !pass.untouched} onClick={event => setUndoing({ pass, button: event.currentTarget })}>{t('Annuler cet import')}</button></li>)}</ul>
     </SettingsBlock>}
-    {undoing && <Dialog title="Annuler cet import ?" icon="undo" restoreFocus={undoing.button} onClose={() => setUndoing(null)}>
-      <p>{plural(undoing.pass.untouched, 'tableau que personne n’a modifié ni partagé sera archivé', 'tableaux que personne n’a modifiés ni partagés seront archivés')}. Leur propriétaire peut les restaurer pendant 90 jours. Les autres tableaux et les salons créés restent en place.</p>
-      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setUndoing(null)}>Garder les tableaux</button>
-        <button type="button" className="button button-danger" onClick={() => void undo(undoing.pass)}>Annuler l’import</button></div>
+    {undoing && <Dialog title={t('Annuler cet import ?')} icon="undo" restoreFocus={undoing.button} onClose={() => setUndoing(null)}>
+      <p>{plural(undoing.pass.untouched, '{count} tableau que personne n’a modifié ni partagé sera archivé. Leur propriétaire peut les restaurer pendant 90 jours. Les autres tableaux et les salons créés restent en place.', '{count} tableaux que personne n’a modifiés ni partagés seront archivés. Leur propriétaire peut les restaurer pendant 90 jours. Les autres tableaux et les salons créés restent en place.', { count: shown(undoing.pass.untouched) })}</p>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setUndoing(null)}>{t('Garder les tableaux')}</button>
+        <button type="button" className="button button-danger" onClick={() => void undo(undoing.pass)}>{t('Annuler l’import')}</button></div>
     </Dialog>}
   </div>;
 }

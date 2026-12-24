@@ -1,6 +1,7 @@
 import { objectKind, type ObjectKind } from '../object-kinds.ts';
 import type { BoardObject } from '../model.ts';
 import type { ActivityEntry } from './activity-days.ts';
+import { locale } from '../i18n/text.ts';
 
 export type ActivityPage = { history: ActivityEntry[]; more?: true };
 export type ActivityAuthor = { key: string; name: string };
@@ -11,7 +12,7 @@ export const authorKey = ({ userId, authorName }: Pick<ActivityEntry, 'userId' |
 export function activityAuthors(entries: readonly ActivityEntry[]): ActivityAuthor[] {
   const authors = new Map<string, string>();
   for (const entry of entries) if (!authors.has(authorKey(entry))) authors.set(authorKey(entry), entry.authorName);
-  return Array.from(authors, ([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  return Array.from(authors, ([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name, locale));
 }
 
 /** Objet réduit à ce que les libellés et les familles regardent. */

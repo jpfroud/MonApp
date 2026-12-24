@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AttachmentError } from './board-attachment-request';
 import { cueTime, transcriptVtt, type AttachmentTranscript, type PublishedTranscript, type TranscriptAccess, type TranscriptCue } from './attachment-transcript';
 import { downloadFile } from './board-files';
+import { t } from './i18n/text.ts';
 
 type Draft = { baseVersion: string | null; cues: TranscriptCue[] };
 
@@ -78,7 +79,7 @@ export default function AttachmentVideo({ blob, name, close, transcribe, caption
       const result = await transcribe(controller.signal);
       if (!controller.signal.aborted) setTranscript(result);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'La transcription n’a pas abouti.');
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : t('La transcription n’a pas abouti.'));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -99,7 +100,7 @@ export default function AttachmentVideo({ blob, name, close, transcribe, caption
     setRemoveConfirmation(null);
     setUnconfirmed(null);
     setError('');
-    setNotice(remove ? 'Sous-titres retirés.' : 'Sous-titres publiés.');
+    setNotice(remove ? t('Sous-titres retirés.') : t('Sous-titres publiés.'));
   }, []);
 
   useEffect(() => {
@@ -132,7 +133,7 @@ export default function AttachmentVideo({ blob, name, close, transcribe, caption
       if (controller.signal.aborted) return;
       if (!(failure instanceof AttachmentError) || failure.status >= 500) setUnconfirmed(remove ? 'remove' : 'save');
       setRefresh(value => value + 1);
-      setError(failure instanceof AttachmentError ? failure.message : 'Les sous-titres n’ont pas pu être enregistrés.');
+      setError(failure instanceof AttachmentError ? failure.message : t('Les sous-titres n’ont pas pu être enregistrés.'));
     } finally {
       if (mutation.current === controller) {
         mutation.current = null;
@@ -154,41 +155,41 @@ export default function AttachmentVideo({ blob, name, close, transcribe, caption
     previousMode.current = formMode;
   }, [formMode]);
 
-  return <section className="board-attachment-video" aria-label={`Aperçu de ${name}`}>
-    {source && <video ref={video} src={source} controls playsInline aria-label={`Vidéo ${name}`} onError={() => setFailed(true)}>
-      {captionSource && <track key={captionSource} kind="subtitles" srcLang="fr" label="Français" src={captionSource}/>}
+  return <section className="board-attachment-video" aria-label={t('Aperçu de {name}', { name })}>
+    {source && <video ref={video} src={source} controls playsInline aria-label={t('Vidéo {name}', { name })} onError={() => setFailed(true)}>
+      {captionSource && <track key={captionSource} kind="subtitles" srcLang="fr" label={t('Français')} src={captionSource}/>}
     </video>}
-    {failed && <p className="form-error" role="alert">Ce navigateur ne peut pas lire cette vidéo.</p>}
+    {failed && <p className="form-error" role="alert">{t('Ce navigateur ne peut pas lire cette vidéo.')}</p>}
     <div className="board-attachments-actions">
-      <button type="button" className="button button-secondary" ref={closeButton} onClick={close}>Fermer l’aperçu</button>
-      {transcribe && !busy && !transcript && !draft && !removeConfirmation && <button type="button" className="button button-secondary" onClick={() => void start()}>Transcrire en français</button>}
-      {busy && <button type="button" className="button button-secondary" onClick={cancel}>Annuler la transcription</button>}
+      <button type="button" className="button button-secondary" ref={closeButton} onClick={close}>{t('Fermer l’aperçu')}</button>
+      {transcribe && !busy && !transcript && !draft && !removeConfirmation && <button type="button" className="button button-secondary" onClick={() => void start()}>{t('Transcrire en français')}</button>}
+      {busy && <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler la transcription')}</button>}
       {!!shown?.cues.length && <button type="button" className="button button-secondary" onClick={() => {
         downloadFile(new Blob([transcriptVtt(shown)], { type: 'text/vtt;charset=utf-8' }), `${name.replace(/\.(?:webm|mp4)$/iu, '')}.vtt`);
-      }}>Télécharger les sous-titres</button>}
+      }}>{t('Télécharger les sous-titres')}</button>}
       {mayEdit && shown && !draft && !busy && !removeConfirmation && <button type="button" className="button button-secondary" onClick={() => {
         setNotice(''); setError(''); setDraft({ baseVersion: published?.version ?? null, cues: shown.cues });
-      }}>Corriger et publier</button>}
+      }}>{t('Corriger et publier')}</button>}
       {published && captions.remove && !draft && !busy && !removeConfirmation && <button type="button" className="button button-secondary" onClick={() => {
         setError(''); setNotice(''); setRemoveConfirmation(published.version);
-      }}>Retirer les sous-titres</button>}
+      }}>{t('Retirer les sous-titres')}</button>}
     </div>
-    {busy && <p role="status">Transcription locale en cours…</p>}
+    {busy && <p role="status">{t('Transcription locale en cours…')}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
-    {readError && <div className="board-transcript-conflict"><p role="alert">Les sous-titres sont indisponibles.</p>
-      <button type="button" className="button button-secondary" onClick={() => setRefresh(value => value + 1)}>Réessayer la lecture</button>
+    {readError && <div className="board-transcript-conflict"><p role="alert">{t('Les sous-titres sont indisponibles.')}</p>
+      <button type="button" className="button button-secondary" onClick={() => setRefresh(value => value + 1)}>{t('Réessayer la lecture')}</button>
     </div>}
     {draft && <form className="board-transcript-form" onSubmit={event => { event.preventDefault(); if (!changedElsewhere) void save(false); }}>
       {changedElsewhere && <div className="board-transcript-conflict">
-        <p role="status">Les sous-titres publiés ont changé. Relisez la version actuelle avant de confirmer votre texte.</p>
+        <p role="status">{t('Les sous-titres publiés ont changé. Relisez la version actuelle avant de confirmer votre texte.')}</p>
         <button type="button" className="button button-secondary" disabled={saving} onClick={() => {
           setDraft({ ...draft, baseVersion: published?.version ?? null }); setError('');
-        }}>Conserver mon texte pour la nouvelle version</button>
+        }}>{t('Conserver mon texte pour la nouvelle version')}</button>
       </div>}
       <div className="board-transcript board-transcript-fields">
         {draft.cues.map(({ startMs, endMs, text }, index) => <label key={`${startMs}:${endMs}:${index}`}>
-          Passage {index + 1} · {cueTime(startMs)}
+          {t('Passage {number} · {cueTime}', { number: index + 1, cueTime: cueTime(startMs) })}
           <textarea ref={index === 0 ? firstPassage : undefined} value={text} required disabled={saving} onChange={event => {
             const text = event.currentTarget.value;
             setUnconfirmed(null);
@@ -197,26 +198,26 @@ export default function AttachmentVideo({ blob, name, close, transcribe, caption
         </label>)}
       </div>
       <div className="board-attachments-actions">
-        <button type="button" className="button button-secondary" disabled={saving} onClick={() => { setDraft(null); setUnconfirmed(null); setError(''); }}>Annuler la correction</button>
-        <button type="submit" className="button button-primary" disabled={saving || changedElsewhere}>Publier les sous-titres</button>
+        <button type="button" className="button button-secondary" disabled={saving} onClick={() => { setDraft(null); setUnconfirmed(null); setError(''); }}>{t('Annuler la correction')}</button>
+        <button type="submit" className="button button-primary" disabled={saving || changedElsewhere}>{t('Publier les sous-titres')}</button>
       </div>
     </form>}
     {removeConfirmation && <form className="board-transcript-form" onSubmit={event => { event.preventDefault(); if (!changedBeforeRemoval) void save(true); }}>
-      <p>Retirer les sous-titres de la vidéo pour les membres du tableau ?</p>
-      {changedBeforeRemoval && <p role="status">Les sous-titres ont changé. Fermez cette confirmation pour relire la version actuelle.</p>}
+      <p>{t('Retirer les sous-titres de la vidéo pour les membres du tableau ?')}</p>
+      {changedBeforeRemoval && <p role="status">{t('Les sous-titres ont changé. Fermez cette confirmation pour relire la version actuelle.')}</p>}
       <div className="board-attachments-actions">
-        <button type="button" className="button button-secondary" ref={cancelRemoval} disabled={saving} onClick={() => { setRemoveConfirmation(null); setUnconfirmed(null); }}>Annuler le retrait</button>
-        <button type="submit" className="button button-danger" disabled={saving || changedBeforeRemoval}>Confirmer le retrait des sous-titres</button>
+        <button type="button" className="button button-secondary" ref={cancelRemoval} disabled={saving} onClick={() => { setRemoveConfirmation(null); setUnconfirmed(null); }}>{t('Annuler le retrait')}</button>
+        <button type="submit" className="button button-danger" disabled={saving || changedBeforeRemoval}>{t('Confirmer le retrait des sous-titres')}</button>
       </div>
     </form>}
-    {shown && (shown.cues.length ? <ol className="board-transcript" aria-label={published && shown === published ? 'Sous-titres publiés' : 'Transcription française'}>
+    {shown && (shown.cues.length ? <ol className="board-transcript" aria-label={published && shown === published ? t('Sous-titres publiés') : t('Transcription française')}>
       {shown.cues.map(({ startMs, endMs, text }, index) => <li key={`${startMs}:${endMs}:${index}`}>
-        <button type="button" className="button button-secondary" aria-label={`Aller à ${cueTime(startMs)}`} disabled={failed} onClick={() => {
+        <button type="button" className="button button-secondary" aria-label={t('Aller à {cueTime}', { cueTime: cueTime(startMs) })} disabled={failed} onClick={() => {
           const player = video.current;
           if (player && player.readyState >= HTMLMediaElement.HAVE_METADATA) player.currentTime = startMs / 1000;
         }}>{cueTime(startMs)}</button>
         <span>{text}</span>
       </li>)}
-    </ol> : <p role="status">Aucun passage transcrit.</p>)}
+    </ol> : <p role="status">{t('Aucun passage transcrit.')}</p>)}
   </section>;
 }

@@ -4,6 +4,7 @@ import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area
 import { carriedOthers, gridAreaLimit, gridColumns, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { contentOfArea, gridMembers } from '../server/grid-area-settle.mjs';
 import { carriedOrder } from './grid-area-order.ts';
+import { t } from './i18n/text.ts';
 
 export type GridAreaMarker = { version: 1; noteIds: string[] };
 type AreaPlacement = Point & { w: number; text: string; noteIds: string[] };
@@ -70,7 +71,7 @@ function nextArea(area: GridAreaObject, noteIds: string[]): AreaPlacement {
 
 function readNote(objects: ReadonlyMap<string, BoardObject>, id: string) {
   const note = objects.get(id);
-  if (!note || !canOrganizeGridNote(note)) throw new Error('Un post-it de la zone est indisponible ou verrouillé.');
+  if (!note || !canOrganizeGridNote(note)) throw new Error(t('Un post-it de la zone est indisponible ou verrouillé.'));
   return note;
 }
 
@@ -84,7 +85,7 @@ function currentSource(objects: ReadonlyMap<string, BoardObject>, before: BoardO
   const arranged = source?.frameParentId ? isGridArea(objects.get(source.frameParentId)) : false;
   if (!source || source.locked || source.type !== before.type || source.w !== before.w || (source.frameParentId ?? null) !== (before.frameParentId ?? null)
     || !arranged && (source.x !== before.x || source.y !== before.y) || !isGridArea(source) && source.h !== before.h) {
-    throw new Error('L’objet a changé. Vérifiez sa position et réessayez.');
+    throw new Error(t('L’objet a changé. Vérifiez sa position et réessayez.'));
   }
   return source;
 }
@@ -93,31 +94,31 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observed
   const areas: GridAreaPlan['areas'] = [];
   const leaving = new Map<string, OutsidePlacement>();
   if (edit.kind === 'create') {
-    if (edit.placement.noteIds.length > gridAreaLimit) throw new Error(`Une zone peut contenir jusqu’à ${gridAreaLimit} post-it.`);
+    if (edit.placement.noteIds.length > gridAreaLimit) throw new Error(t('Une zone peut contenir jusqu’à {gridAreaLimit} post-it.', { gridAreaLimit }));
     for (const id of edit.placement.noteIds) {
       const { frameParentId } = readNote(objects, id);
-      if (frameParentId && isGridArea(objects.get(frameParentId))) throw new Error('Choisissez des post-it libres pour créer cette zone.');
+      if (frameParentId && isGridArea(objects.get(frameParentId))) throw new Error(t('Choisissez des post-it libres pour créer cette zone.'));
     }
     areas.push({ id: edit.id, expected: null, next: edit.placement });
   } else {
     const source = currentSource(objects, edit.source);
     if (edit.kind === 'create-note') {
-      if (!isGridArea(source)) throw new Error('La zone en grille n’est plus disponible.');
+      if (!isGridArea(source)) throw new Error(t('La zone en grille n’est plus disponible.'));
       const expected = gridAreaSnapshot(source);
-      if (expected.noteIds.length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+      if (expected.noteIds.length >= gridAreaLimit) throw new Error(t('Cette zone en grille est pleine.'));
       const wanted = [...edit.source.gridArea.noteIds];
       wanted.splice(edit.index, 0, edit.note.id);
       const noteIds = carriedOrder(edit.source.gridArea.noteIds, wanted, expected.noteIds, new Set([edit.note.id]));
       areas.push({ id: source.id, expected, next: nextArea(source, noteIds) });
     } else if (edit.kind === 'geometry' || edit.kind === 'remove') {
-      if (!isGridArea(source)) throw new Error('La zone en grille n’est plus disponible.');
+      if (!isGridArea(source)) throw new Error(t('La zone en grille n’est plus disponible.'));
       const expected = gridAreaSnapshot(source);
       if (edit.kind === 'geometry') {
         const { x, y, w } = edit.geometry;
         const seen = isGridArea(edit.source) ? edit.source.gridArea.noteIds : expected.noteIds;
         const taken = new Set(edit.noteIds?.filter(id => !seen.includes(id)));
         const noteIds = taken.size ? carriedOrder(seen, edit.noteIds!, expected.noteIds, taken) : expected.noteIds;
-        if (noteIds.length > gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+        if (noteIds.length > gridAreaLimit) throw new Error(t('Cette zone en grille est pleine.'));
         if (x === expected.x && y === expected.y && w === expected.w && sameIds(noteIds, expected.noteIds)) return undefined;
         areas.push({ id: source.id, expected, next: { ...nextArea(source, noteIds), x, y, w } });
       } else {
@@ -128,7 +129,7 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observed
         areas.push({ id: source.id, expected, next: null });
       }
     } else {
-      if (!canOrganizeGridNote(source)) throw new Error('Choisissez un post-it autonome et déverrouillé.');
+      if (!canOrganizeGridNote(source)) throw new Error(t('Choisissez un post-it autonome et déverrouillé.'));
       const previousArea = source.frameParentId ? objects.get(source.frameParentId) : undefined;
       const destination = edit.destination;
       if ('outside' in destination) {
@@ -138,13 +139,13 @@ export function gridAreaPlan(objects: ReadonlyMap<string, BoardObject>, observed
           next: nextArea(previousArea, previousArea.gridArea.noteIds.filter(id => id !== source.id)) });
       } else {
         const target = objects.get(destination.areaId);
-        if (!isGridArea(target) || target.locked) throw new Error('La zone de destination est indisponible ou verrouillée.');
+        if (!isGridArea(target) || target.locked) throw new Error(t('La zone de destination est indisponible ou verrouillée.'));
         const expected = gridAreaSnapshot(target);
         const preview = destination.expectedArea;
         if (preview && (expected.x !== preview.x || expected.y !== preview.y || expected.w !== preview.w)) {
-          throw new Error('La zone de destination a changé. Faites glisser le post-it de nouveau.');
+          throw new Error(t('La zone de destination a changé. Faites glisser le post-it de nouveau.'));
         }
-        if (expected.noteIds.filter(id => id !== source.id).length >= gridAreaLimit) throw new Error('Cette zone en grille est pleine.');
+        if (expected.noteIds.filter(id => id !== source.id).length >= gridAreaLimit) throw new Error(t('Cette zone en grille est pleine.'));
         const seen = (preview ?? expected).noteIds;
         const wanted = seen.filter(id => id !== source.id);
         wanted.splice(destination.index, 0, source.id);

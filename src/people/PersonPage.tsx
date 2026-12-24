@@ -3,6 +3,7 @@ import { errorText } from '../error-text';
 import type { ApiRequest, BoardSummary } from '../model';
 import { Avatar } from '../ui';
 import './person.css';
+import { t } from '../i18n/text.ts';
 
 type Page = { person: { id: string; name: string }; boardIds: string[]; total: number };
 
@@ -21,26 +22,26 @@ export default function PersonPage({ personId, accountId, request, boards, tiles
       .catch(reason => {
         if (reading.signal.aborted) return;
         setPage(null);
-        setError((reason as { status?: unknown } | null)?.status === 404 ? 'Vous n’avez aucun tableau en commun avec cette personne.' : errorText(reason));
+        setError((reason as { status?: unknown } | null)?.status === 404 ? t('Vous n’avez aucun tableau en commun avec cette personne.') : errorText(reason));
       });
     return () => reading.abort();
   }, [accountId, boards, personId, request]);
 
   if (error) return <p className="muted" role="alert">{error}</p>;
-  if (!page || !boards) return <p className="muted" role="status">Chargement…</p>;
+  if (!page || !boards) return <p className="muted" role="status">{t('Chargement…')}</p>;
   const own = page.person.id === accountId;
   const shown = page.boardIds.flatMap(id => boards.find(board => board.id === id) ?? []);
-  const title = own ? 'Vos tableaux récents' : 'Tableaux récents en commun';
+  const title = own ? t('Vos tableaux récents') : t('Tableaux récents en commun');
   return <div className="person-page">
     <header className="person-page__head">
       <Avatar name={page.person.name} decorative/>
-      <h2>{page.person.name}{own && ' (vous)'}</h2>
-      {own && <button type="button" className="button button-secondary" onClick={editProfile}>Modifier le profil</button>}
+      <h2>{own ? t('{name} (vous)', { name: page.person.name }) : page.person.name}</h2>
+      {own && <button type="button" className="button button-secondary" onClick={editProfile}>{t('Modifier le profil')}</button>}
     </header>
     <section className="home-section" aria-label={title}>
       <h2>{title}</h2>
-      {shown.length ? tiles(shown, title) : <p className="muted">Aucun tableau pour le moment.</p>}
-      {page.total > page.boardIds.length && <p className="muted">Les {page.boardIds.length} derniers modifiés, sur {page.total}.</p>}
+      {shown.length ? tiles(shown, title) : <p className="muted">{t('Aucun tableau pour le moment.')}</p>}
+      {page.total > page.boardIds.length && <p className="muted">{t('Les {count} derniers modifiés, sur {total}.', { count: page.boardIds.length, total: page.total })}</p>}
     </section>
   </div>;
 }

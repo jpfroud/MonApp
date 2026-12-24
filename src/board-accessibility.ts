@@ -69,8 +69,8 @@ function cellKeys(box: Box) {
 // Linked content has its own access lease. Inspect only the canonical board, and
 // treat each neutral placeholder as potentially painting a projected frame title.
 function linkedPlaceholder(object: BoardObject) {
-  // hors traduction : texte écrit tel quel par le serveur
-  return object.type === 'rect' && object.text === 'Copie liée' && object.fill === '#e6e2f2' && object.stroke === '#7157a6';
+  // hors traduction : écrit tel quel par `server/board-words.mjs`, dans la langue de qui a créé la copie
+  return object.type === 'rect' && (object.text === 'Copie liée' || object.text === 'Linked copy') && object.fill === '#e6e2f2' && object.stroke === '#7157a6';
 }
 
 function penBounds(object: BoardObject, checkPoints: boolean): Box {

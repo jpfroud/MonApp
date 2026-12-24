@@ -28,6 +28,10 @@ rich('Voir <link>le guide</link>', { link: text => <a href={guide}>{text}</a> })
 
 - Phrase sans trou : rien à faire, `new RequestError(409, 'code', 'Ce tableau a changé.')`.
 - Phrase à trous : `phrase('Un salon accepte jusqu’à {count} groupes.', { count })`, de `server/phrase.mjs`. La réponse porte alors `message`, lu par une page plus ancienne, et `phrase`, traduite par la page.
+- Raison ou libellé écrit hors d’un refus : `spoken(phrase(…))` envoie `message` et `phrase` ; `spokenReason` fait de même sous le nom `reason`. Un nom gardé dans une table s’écrit `named('Zone')`.
+- **Mot écrit sur le tableau par le serveur** (« Groupe 1 ») : `boardWord`, de `server/board-words.mjs`. Il suit l’en-tête `X-MonApp-Language` de la page. Ne pas importer ce module dans un fichier que la page charge aussi.
+- **Mot que le serveur montre à toute une salle** (« Visiteur 1A2B… ») : le garder en français et le traduire à l’affichage, comme `readName` dans `src/visitor/visitor-names.ts`.
+- Ce qu’un trou contient ne doit rien dire de plus en anglais qu’en français.
 - Dans la page, `getApiError` et la connexion en direct traduisent déjà. Ailleurs, passer la réponse à `serverText`.
 
 ## Traduire
@@ -62,17 +66,13 @@ Les icônes et les émojis se cherchent avec les mots de `src/i18n/<code>/words/
 
 **Français sans accent.** Le contrôle le reconnaît à ses mots courants (`frenchWords`, dans `scripts/texts.mjs`), au nom d’un composant, aux deux mots entre lesquels une phrase choisit et au texte posé dans du SVG ou du XML. S’il apprend à voir davantage de textes, augmenter `searchRules` puis lancer `record` : la liste d’attente repart une seule fois de ce qu’il trouve.
 
-**Limites.** Un mot seul en minuscules, hors d’une balise, peut lui échapper, comme un refus du serveur qui traverse plusieurs fonctions ou un message du serveur qui n’est ni un refus ni une raison. Un fichier passé sous son nombre garde cette marge tant que personne ne lance `record`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
+**Limites.** Un mot seul en minuscules, hors d’une balise, peut lui échapper. Un texte du serveur rangé dans une table ou une constante aussi : l’écrire avec `phrase(…)`. `tests/browser/languages.spec.mjs` cherche le français resté à l’écran et dans les noms accessibles des parcours traduits : y ajouter chaque parcours terminé.
 
 ## Langue inachevée
 
-Le champ `unfinished` de `language.json` porte la mention de la liste et l’avis. Tant qu’il est là, la langue se choisit à la main et ne se prend jamais d’après le navigateur. Mettre l’avis à jour à chaque tranche.
+Le champ `unfinished` de `language.json` porte la mention de la liste et l’avis. Tant qu’il est là, la langue se choisit à la main et ne se prend jamais d’après le navigateur. L’anglais est complet : il ne l’a plus. `check` refuse qu’une langue se dise complète avec une liste d’attente.
 
-Quand la liste d’attente est vide :
-
-1. Retirer `unfinished` : un navigateur anglais ouvre alors Canevif en anglais.
-2. Mettre `locale: 'fr-FR'` dans les deux configurations Playwright : les essais existants lisent le français, et le navigateur d’essai se présente en `en-US`.
-3. Brancher `startLanguage` dans `src/main.tsx` pour les pages visiteur, participation et tableau intégré.
+**Essais.** `playwright.config.mjs` fixe `locale: 'fr-FR'`, contextes ouverts à la main compris. Un essai en anglais écrit `test.use({ locale: 'en-US' })` ou pose le cookie. Un outil hors de Playwright Test passe `locale` à `newContext`.
 
 ## Ajouter une langue
 

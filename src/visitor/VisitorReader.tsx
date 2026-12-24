@@ -1,15 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import CodeBlockEditor from '../CodeBlockEditor';
 import type { BoardObject } from '../model';
+import { t } from '../i18n/text.ts';
 
 export type VisitorTextObject = BoardObject & { type: 'code' | 'document' | 'chart' };
 type Module = typeof import('../BoardDocumentEditor') | typeof import('../BoardChartPanel');
 const noSave = () => false;
 
 export const readingLabels = {
-  code: { title: 'Bloc de code', open: 'Lire le code', close: 'Fermer le bloc de code' },
-  document: { title: 'Document', open: 'Lire le document', close: 'Fermer le document' },
-  chart: { title: 'Graphique', open: 'Lire le graphique', close: 'Fermer le graphique' },
+  code: { title: t('Bloc de code'), open: t('Lire le code'), close: t('Fermer le bloc de code') },
+  document: { title: t('Document'), open: t('Lire le document'), close: t('Fermer le document') },
+  chart: { title: t('Graphique'), open: t('Lire le graphique'), close: t('Fermer le graphique') },
 };
 
 export function isReadable(object: BoardObject | undefined): object is VisitorTextObject {
@@ -19,7 +20,6 @@ export function isReadable(object: BoardObject | undefined): object is VisitorTe
 function StructuredReader({ kind, text, close }: { kind: 'document' | 'chart'; text: string; close: () => void }) {
   const [module, setModule] = useState<Module>();
   const [failed, setFailed] = useState(false);
-  const label = kind === 'document' ? 'document' : 'graphique';
   useEffect(() => {
     let cancelled = false;
     const loading = kind === 'document' ? import('../BoardDocumentEditor') : import('../BoardChartPanel');
@@ -27,7 +27,7 @@ function StructuredReader({ kind, text, close }: { kind: 'document' | 'chart'; t
     return () => { cancelled = true; };
   }, [kind]);
 
-  if (!module) return failed ? <p className="form-error" role="alert">Le {label} n’a pas pu être chargé.</p> : <p role="status">Chargement du {label}…</p>;
+  if (!module) return failed ? <p className="form-error" role="alert">{kind === 'document' ? t('Le document n’a pas pu être chargé.') : t('Le graphique n’a pas pu être chargé.')}</p> : <p role="status">{kind === 'document' ? t('Chargement du document…') : t('Chargement du graphique…')}</p>;
   const Reader = module.default;
   return <Reader text={text} readOnly save={noSave} close={close}/>;
 }

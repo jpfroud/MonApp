@@ -1,4 +1,5 @@
 import { locale, t } from './i18n/text.ts';
+
 const pasteLimit = 256 * 1024;
 export const pasteWarning = 100 * 1024;
 

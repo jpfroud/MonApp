@@ -1,7 +1,7 @@
 import { invalid } from '../validation.mjs';
 import { generation } from './generate.mjs';
 import { numbers, readPassages } from './contents.mjs';
-import { choice, UnusableAnswer, wrapped } from './prompts.mjs';
+import { choice, languages, UnusableAnswer, wrapped } from './prompts.mjs';
 import { wholeBoard } from './whole-board.mjs';
 import { firstJson, plainLine, plainText, rewrittenText, squeezed } from './text.mjs';
 
@@ -51,7 +51,6 @@ const tones = ['Positif', 'Neutre', 'Négatif'];
 /** Types dont le texte se réécrit : ni dessin, ni données, ni contenu mis en forme à part. */
 const rewritable = type => !['document', 'chart', 'image', 'pen', 'table', 'code'].includes(type);
 const notes = type => type === 'sticky';
-export const languages = { fr: 'français', en: 'anglais', es: 'espagnol', de: 'allemand', it: 'italien', pt: 'portugais', nl: 'néerlandais', pl: 'polonais', ar: 'arabe', zh: 'chinois', ja: 'japonais' };
 
 /** Chaque texte change pour lui-même, à sa place. `near` : le nouveau texte garde à peu près la longueur de l’ancien. */
 function rewriting({ task, language, options = () => ({}), near }) {

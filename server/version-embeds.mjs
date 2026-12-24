@@ -1,3 +1,4 @@
+import { boardWord } from './board-words.mjs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { detachVideoAttachment, identifier, invalid, RequestError, requireRecord, stripCardAssignee } from './validation.mjs';
 import { projectVersionEmbedFrame } from './version-embed-scene.mjs';
@@ -249,7 +250,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, readTags = 
           const scoped = projectVersionEmbedFrame(objects, row.frame_id);
           if (!scoped) throw unavailable();
           const frame = scoped.find(object => object.id === row.frame_id);
-          const title = Array.from(frame.text?.trim() || 'Zone publiée').slice(0, 120).join('');
+          const title = Array.from(frame.text?.trim() || boardWord('publishedArea')).slice(0, 120).join('');
           return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], ...colors(scoped), expiresAt };
         }
         const presentation = version.presentation ? JSON.parse(version.presentation) : null;

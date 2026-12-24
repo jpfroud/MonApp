@@ -1,6 +1,7 @@
 import { boardTagLimit, boardTagList, changeBoardTags } from './board-tag-rules.mjs';
 import { stickyTagKey } from './sticky-tags.mjs';
 import { invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 /**
  * Étiquettes d’un tableau, avec leur couleur : `{ version, tags: [{ label, color? }] }`.
@@ -12,7 +13,7 @@ import { invalid, RequestError } from './validation.mjs';
 export const boardTagsRow = ':tags';
 
 const changed = () => new RequestError(409, 'board_tags_changed', 'Cette étiquette vient d’être modifiée. Vérifiez-la, puis réessayez.');
-const full = () => new RequestError(409, 'board_tags_full', `Un tableau accepte ${boardTagLimit} étiquettes. Supprimez-en une avant d’en créer une autre.`);
+const full = () => new RequestError(409, 'board_tags_full', phrase('Un tableau accepte {max} étiquettes. Supprimez-en une avant d’en créer une autre.', { max: boardTagLimit }));
 const workshop = () => new RequestError(409, 'board_tags_private_workshop', 'Quittez le mode privé pour modifier les étiquettes du tableau.');
 
 const rejections = new Map([['board_tags_changed', changed], ['board_tags_full', full], ['board_tags_private_workshop', workshop]]);

@@ -1,9 +1,10 @@
 import { identifier, invalid, isRecord, mindMapBranchLabelInput, requireRecord, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const linkFields = ['mindMapParentId', 'mindMapBranchLabel'];
 /** Niveaux remontés pour refuser une boucle : chaque rattachement les relit. */
 export const mindMapDepthLimit = 200;
-export const mindMapTooDeep = () => new RequestError(409, 'mind_map_depth', `Une branche se rattache à ${mindMapDepthLimit} niveaux au plus.`);
+export const mindMapTooDeep = () => new RequestError(409, 'mind_map_depth', phrase('Une branche se rattache à {max} niveaux au plus.', { max: mindMapDepthLimit }));
 const isNode = object => object?.type === 'rect' && object.mindMapParentId !== undefined;
 const sameLabel = (first, second) => (first?.text ?? null) === (second?.text ?? null) && first?.labelPosition === second?.labelPosition;
 

@@ -17,11 +17,11 @@ import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { proportionalImageSize } from './image-sizing.mjs';
 import { gridAreaLimit } from './grid-area-layout.mjs';
-import { phrase, Phrase } from './phrase.mjs';
+import { named, phrase, Phrase, say, spokenError } from './phrase.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
-    super(String(message));
+    super(say(message));
     this.status = status;
     this.code = code;
     /** Ce que la page reçoit : une phrase à trous garde son modèle, pour se traduire. */
@@ -44,7 +44,7 @@ export function requireRecord(value) {
 
 export function requiredText(value, label, maxLength) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
-    throw invalid(phrase('{label} doit contenir entre 1 et {max} caractères.', { label: phrase(label), max: maxLength }));
+    throw invalid(phrase('{label} doit contenir entre 1 et {max} caractères.', { label: named(label), max: maxLength }));
   }
   return value.trim();
 }
@@ -55,7 +55,7 @@ const misleadingCharacters = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u20
 /** Nom d’une personne, d’un espace, d’un salon, d’un tableau : ce qu’on lit est ce qui est écrit. */
 export function nameText(value, label, maxLength) {
   const name = requiredText(value, label, maxLength);
-  if (misleadingCharacters.test(name)) throw invalid(phrase('{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.', { label: phrase(label) }));
+  if (misleadingCharacters.test(name)) throw invalid(phrase('{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.', { label: named(label) }));
   return name;
 }
 
@@ -181,13 +181,13 @@ export function operationInput(input, allowStickyBatch = false) {
           tableFieldGuard = normalizeTableFieldState(expectedTableFields);
           fields.tableFields = normalizeTableFieldLayout(tableFields);
           validateTableFieldCells(fields.text, fields.tableFields);
-          if (tableFieldGuard.rowLayout && !updatesRows) throw new Error('Indiquez les identifiants des lignes parmi les champs de la grille.');
+          if (tableFieldGuard.rowLayout && !updatesRows) throw spokenError('Indiquez les identifiants des lignes parmi les champs de la grille.');
           if (updatesRows) {
-            if (tableRowLayout !== null && !fields.tableFields) throw new Error('Un profil de colonnes est nécessaire aux dépendances de lignes.');
+            if (tableRowLayout !== null && !fields.tableFields) throw spokenError('Un profil de colonnes est nécessaire aux dépendances de lignes.');
             fields.tableRowLayout = tableRowLayout === null ? null : normalizeTableRowLayout(tableRowLayout, fields.text);
             validateLegacyRowColumns(fields.tableRowLayout, tableFieldGuard, fields.tableFields, expectedText, fields.text);
           }
-        } catch (cause) { throw invalid(cause.message); }
+        } catch (cause) { throw invalid(cause.spoken ?? cause.message); }
       } else {
         const allowFillReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyFill');
         const allowTypographyReset = allowStickyBatch && isRecord(expectedFrameLayout) && Object.hasOwn(expectedFrameLayout, 'stickyTypography');
@@ -401,7 +401,7 @@ export function richCellOperationInput(input) {
   }
   let state;
   try { state = normalizeTableFieldState(expectedTableFields); }
-  catch (error) { throw invalid(error.message); }
+  catch (error) { throw invalid(error.spoken ?? error.message); }
   if (!state.fields || !state.rowLayout) throw invalid('Confirmez les identifiants des lignes et des colonnes avant de modifier le format.');
   return { id: identifier(id), objectId: identifier(objectId), observedRevision, expectedTableFields: state, rowId, columnId,
     expectedText: boundedString(expectedText, tableCellLimit), expectedTextFormat, text: boundedString(text, tableCellLimit), textFormat };
@@ -1107,7 +1107,7 @@ function boundedString(value, maxLength) {
 /** Seul un tableau bien formé dépasse la longueur d’un texte. */
 function objectText(value) {
   if (!isLargeTableText(value)) return boundedString(value, ordinaryTable.text);
-  try { validateTableEditText(boundedString(value, tableTextLimit)); } catch (cause) { throw invalid(cause.message); }
+  try { validateTableEditText(boundedString(value, tableTextLimit)); } catch (cause) { throw invalid(cause.spoken ?? cause.message); }
   return value;
 }
 
@@ -1159,7 +1159,7 @@ function taskOption(value, choices, message) {
   return value;
 }
 
-export function calendarDateInput(value, error = 'Date civile invalide.') {
+export function calendarDateInput(value, error = phrase('Date civile invalide.')) {
   if (typeof value === 'string' && /^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
     const date = new Date(`${value}T00:00:00.000Z`);
     if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) return value;
@@ -1186,7 +1186,7 @@ const unsafeDescriptionControls = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f
 
 function cardDescription(value) {
   if (value === null) return null;
-  const errorMessage = `La description accepte jusqu’à ${cardDescriptionLimit} caractères de texte.`;
+  const errorMessage = phrase('La description accepte jusqu’à {max} caractères de texte.', { max: cardDescriptionLimit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeDescriptionControls.test(value)) throw invalid(errorMessage);
   const text = value.replace(/\r\n?/gu, '\n').trim();
   if (text.length > cardDescriptionLimit) throw invalid(errorMessage);
@@ -1196,7 +1196,7 @@ function cardDescription(value) {
 function cardEstimate(value) {
   if (value === null) return null;
   if (!Number.isSafeInteger(value) || value < 0 || value > cardEstimateLimit) {
-    throw invalid(`L’estimation doit être un entier de 0 à ${cardEstimateLimit}.`);
+    throw invalid(phrase('L’estimation doit être un entier de 0 à {max}.', { max: cardEstimateLimit }));
   }
   return value === 0 ? 0 : value;
 }
@@ -1229,11 +1229,11 @@ function imageUrl(value) {
 }
 
 function tagsInput(value, { comparison = false, existing = [] } = {}) {
-  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(`Une note accepte au maximum ${stickyTagLimit} étiquettes.`);
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Une note accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
   const tags = new Map();
   for (const input of value) {
     const label = stickyTagLabel(input, comparison || existing.includes(input));
-    if (label === null) throw invalid(`Une étiquette doit contenir une lettre ou un chiffre et tenir sur une ligne de ${stickyTagLength} caractères au maximum.`);
+    if (label === null) throw invalid(phrase('Une étiquette doit contenir une lettre ou un chiffre et tenir sur une ligne de {max} caractères au maximum.', { max: stickyTagLength }));
     const key = stickyTagKey(label);
     if (!tags.has(key)) tags.set(key, label);
   }
@@ -1255,7 +1255,7 @@ function objectLink(value) {
 
 function stickySketch(input) {
   try { return normalizeStickySketch(input); }
-  catch (error) { throw invalid(error.message); }
+  catch (error) { throw invalid(error.spoken ?? error.message); }
 }
 
 function mindMapBranchStyleInput(input) {

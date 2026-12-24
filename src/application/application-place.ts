@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { request, useRevalidation } from '../home/workspace-api';
+import { t } from '../i18n/text.ts';
 
 /** Rubriques de l’administration générale, dans l’ordre de sa colonne. */
 export const applicationSections = [
-  { id: 'visiteurs', label: 'Visiteurs', hint: 'Ce que les personnes sans compte peuvent ouvrir, dans toute l’installation.' },
-  { id: 'espaces', label: 'Espaces', hint: 'Tous les espaces de travail, leurs propriétaires et qui peut en créer.' },
-  { id: 'comptes', label: 'Comptes', hint: 'Toutes les personnes qui ont un compte dans Canevif.' },
-  { id: 'connexion', label: 'Connexion et annuaire', hint: 'Ce que règle la personne qui exploite Canevif, en lecture seule.' },
-  { id: 'journal', label: 'Journal', hint: 'Les gestes de l’administration générale.' },
+  { id: 'visiteurs', label: t('Visiteurs'), hint: t('Ce que les personnes sans compte peuvent ouvrir, dans toute l’installation.') },
+  { id: 'espaces', label: t('Espaces'), hint: t('Tous les espaces de travail, leurs propriétaires et qui peut en créer.') },
+  { id: 'comptes', label: t('Comptes'), hint: t('Toutes les personnes qui ont un compte dans Canevif.') },
+  { id: 'connexion', label: t('Connexion et annuaire'), hint: t('Ce que règle la personne qui exploite Canevif, en lecture seule.') },
+  { id: 'journal', label: t('Journal'), hint: t('Les gestes de l’administration générale.') },
 ] as const;
 export type ApplicationSection = typeof applicationSections[number]['id'];
 

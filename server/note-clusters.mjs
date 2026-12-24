@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { identifier, invalid, operationInput, RequestError, requireRecord, requiredText, signature } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const previewLifetime = 5 * 60 * 1000;
 const receiptLimit = 256;
@@ -91,7 +92,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
     return { draftScope, requestId, previousRequestId, direction: body.direction };
   }
   if (!Array.isArray(body.noteIds) || body.noteIds.length < 2 || body.noteIds.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const noteIds = Array.from(body.noteIds, identifier);
   if (new Set(noteIds).size !== noteIds.length || noteIds.includes(requestId)) throw invalid('Les identifiants de la sélection doivent être distincts.');

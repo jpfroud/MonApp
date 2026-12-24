@@ -6,6 +6,7 @@ import { guestForbidden } from './organization-guests.mjs';
 import { organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
+import { phrase } from './phrase.mjs';
 
 export const organizationSchema = `
   CREATE TABLE IF NOT EXISTS organizations (
@@ -442,7 +443,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     requireLooseTransfer(boardId, userId) {
       const scope = statement.boardScope.get(boardId);
-      if (scope && scope.space_id === null) requireLooseCapacity(scope.organization_id, userId, 'Cette personne ne peut pas recevoir un tableau hors salon de plus dans cet espace. Placez d’abord celui-ci dans un salon.');
+      if (scope && scope.space_id === null) requireLooseCapacity(scope.organization_id, userId, phrase('Cette personne ne peut pas recevoir un tableau hors salon de plus dans cet espace. Placez d’abord celui-ci dans un salon.'));
     },
     guestInvites,
     canOwnAnother(userId) { return statement.organizationCount.get(userId).count < organizationLimit; },
@@ -682,7 +683,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     attachBoard(boardId, { organizationId, spaceId = null }, ownerId) {
       refuseGuest(requireOrganization(organizationId, ownerId).role);
       validateBoardCapacity(organizationId, spaceId);
-      if (!spaceId) requireLooseCapacity(organizationId, ownerId, `Vous avez déjà ${looseBoardLimit} tableaux hors salon dans cet espace. Archivez-en un, ou créez celui-ci dans un salon.`);
+      if (!spaceId) requireLooseCapacity(organizationId, ownerId, phrase('Vous avez déjà {max} tableaux hors salon dans cet espace. Archivez-en un, ou créez celui-ci dans un salon.', { max: looseBoardLimit }));
       statement.attachBoard.run(boardId, organizationId, spaceId);
       if (spaceId) {
         for (const { userId, role } of spaceGroupGrants.roster(spaceId)) {
@@ -703,7 +704,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       suspended.forgetBoard(scope.organization_id, boardId);
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
-      requireLooseCapacity(scope.organization_id, ownerId, `Vous avez déjà ${looseBoardLimit} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.`);
+      requireLooseCapacity(scope.organization_id, ownerId, phrase('Vous avez déjà {max} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.', { max: looseBoardLimit }));
       statement.detachBoardSpace.run(boardId);
       return null;
     },

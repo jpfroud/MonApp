@@ -28,7 +28,7 @@ button.activity-row:hover { background: #edf3f7; }
 .activity-text { display: grid; min-width: 0; gap: 2px; font-size: .86rem; line-height: 1.35; }
 .activity-text > span { overflow-wrap: anywhere; }
 .activity-object { color: #43596c; }
-.activity-object q { quotes: '« ' ' »'; }
+.activity-object q:lang(fr) { quotes: '« ' ' »'; }
 .activity-text small { color: var(--muted); font-size: .75rem; }
 .activity-recovered { display: inline-flex; flex: none; align-items: center; gap: 4px; padding-inline-end: 6px; color: var(--accent-strong); font-size: .8rem; font-weight: 650; }
 .object-thumb { flex: none; margin-block-start: 2px; }

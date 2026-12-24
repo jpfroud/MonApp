@@ -76,7 +76,7 @@ export default function ExcelGridImport({ center, close, insert }: Props) {
     </select></label>}
     {sheet && sample && <>
       <p className="field-hint" role="status">{plural(sheet.rows.length, '1 ligne', '{count} lignes', { count: sheet.rows.length })}, {plural(sheet.rows[0].length, '1 colonne', '{count} colonnes', { count: sheet.rows[0].length })}.
-        {sheet.uncachedFormulas > 0 && (plural(sheet.uncachedFormulas, ' Une formule sans valeur enregistrée restera vide.', ' {count} formules sans valeur enregistrée resteront vides.', { count: sheet.uncachedFormulas }))}</p>
+        {sheet.uncachedFormulas > 0 && <> {plural(sheet.uncachedFormulas, 'Une formule sans valeur enregistrée restera vide.', '{uncachedFormulas} formules sans valeur enregistrée resteront vides.', { uncachedFormulas: sheet.uncachedFormulas })}</>}</p>
       <div className="excel-import-preview" role="region" aria-label={t('Aperçu de la feuille')} tabIndex={0}>
         <table aria-label={t('Premières lignes de la feuille Excel')}>
           <thead><tr>{sample[0].map((cell, index) => <th scope="col" key={index}>{cell}</th>)}</tr></thead>

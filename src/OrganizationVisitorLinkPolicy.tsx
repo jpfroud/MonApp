@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SettingsBlock from './admin/shared';
+import { t } from './i18n/text.ts';
 
 type Mode = 'closed' | 'read' | 'contribute';
 type Policy = {
@@ -21,8 +22,8 @@ type Props = {
   request: <T>(path: string, signal?: AbortSignal, method?: string, body?: unknown) => Promise<T>;
 };
 
-const unavailablePolicy = 'La politique de partage par lien est indisponible.';
-const changedPolicy = 'La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.';
+const unavailablePolicy = t('La politique de partage par lien est indisponible.');
+const changedPolicy = t('La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.');
 
 function isMode(value: unknown): value is Mode {
   return value === 'closed' || value === 'read' || value === 'contribute';
@@ -76,8 +77,8 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
         if (!update || controller.signal.aborted || !(error instanceof Error && 'status' in error && error.status === 409)) throw error;
         const code = 'code' in error ? error.code : undefined;
         conflictNotice = code === 'visitor_link_policy_changed' ? changedPolicy
-          : code === 'visitor_link_policy_classification_unavailable' ? 'Les classifications admissibles ont changé. Vérifiez votre sélection.'
-          : 'Cette ouverture est indisponible. Vérifiez les réglages actualisés.';
+          : code === 'visitor_link_policy_classification_unavailable' ? t('Les classifications admissibles ont changé. Vérifiez votre sélection.')
+          : t('Cette ouverture est indisponible. Vérifiez les réglages actualisés.');
         received = await request<{ policy?: unknown }>(path, controller.signal);
       }
       if (controller.signal.aborted) return;
@@ -94,7 +95,7 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
       if (conflictNotice) {
         setNotice(conflictNotice);
       } else if (update) {
-        setNotice('La politique est enregistrée. Les liens visiteurs déjà émis pour l’organisation ont été révoqués.');
+        setNotice(t('La politique est enregistrée. Les liens visiteurs déjà émis pour l’organisation ont été révoqués.'));
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -119,33 +120,33 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
   const canSave = !busy && dirty && (mode === 'closed' || (policy.available
     && (mode === 'read' || policy.contributionAvailable) && (unclassified || allowedLabelIds.length > 0) && !hasIneligibleLabels));
 
-  return <SettingsBlock title="Liens visiteurs de l’organisation">
+  return <SettingsBlock title={t('Liens visiteurs de l’organisation')}>
     <div className="workspace-details-content">
-      <p className="workspace-help">Autorisez les propriétaires de tableaux à créer des liens visiteurs pour les classifications que vous sélectionnez.</p>
-      <p className="workspace-help">Tout changement enregistré révoque les liens visiteurs déjà émis pour l’organisation.</p>
+      <p className="workspace-help">{t('Autorisez les propriétaires de tableaux à créer des liens visiteurs pour les classifications que vous sélectionnez.')}</p>
+      <p className="workspace-help">{t('Tout changement enregistré révoque les liens visiteurs déjà émis pour l’organisation.')}</p>
       {failure && <p className="workspace-error" role="alert">{failure}</p>}
       {notice && <p className="workspace-help" role="status">{notice}</p>}
-      {busy && <p className="workspace-help" role="status">{policy ? 'Mise à jour de la politique…' : 'Chargement de la politique…'}</p>}
-      {(failure || !policy) && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Relire la politique</button>}
+      {busy && <p className="workspace-help" role="status">{policy ? t('Mise à jour de la politique…') : t('Chargement de la politique…')}</p>}
+      {(failure || !policy) && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>{t('Relire la politique')}</button>}
       {policy && <form className="workspace-details-content" onSubmit={event => {
         event.preventDefault();
         if (canSave) void submit({ mode, expectedVersion: policy.version, 
           ...(mode !== 'closed' && unclassified ? { allowedLabelIds: [], unclassified: true } : { allowedLabelIds: [...idsToSave].sort() }) });
       }}>
         <div className="workspace-form">
-          <label>Accès par lien visiteur
+          <label>{t('Accès par lien visiteur')}
             <select value={mode} disabled={busy} onChange={event => {
               if (isMode(event.currentTarget.value)) setMode(event.currentTarget.value);
             }}>
-              <option value="closed">Fermé</option>
-              <option value="read" disabled={!policy.available}>Lecture seule</option>
-              <option value="contribute" disabled={!policy.available || !policy.contributionAvailable}>Lecture et contribution</option>
+              <option value="closed">{t('Fermé')}</option>
+              <option value="read" disabled={!policy.available}>{t('Lecture seule')}</option>
+              <option value="contribute" disabled={!policy.available || !policy.contributionAvailable}>{t('Lecture et contribution')}</option>
             </select>
           </label>
         </div>
-        {!policy.available && <p className="workspace-help">{policy.closedByApplication ? 'L’administration générale de Canevif a fermé les liens visiteurs pour tous les espaces.' : 'Les réglages actuels de l’organisation empêchent l’ouverture des liens visiteurs.'}</p>}
+        {!policy.available && <p className="workspace-help">{policy.closedByApplication ? t('L’administration générale de Canevif a fermé les liens visiteurs pour tous les espaces.') : t('Les réglages actuels de l’organisation empêchent l’ouverture des liens visiteurs.')}</p>}
         {mode !== 'closed' && <fieldset disabled={busy}>
-          <legend>Classifications autorisées</legend>
+          <legend>{t('Classifications autorisées')}</legend>
           {policy.labels.map(label => <div key={label.id}>
             <label><input type="checkbox" checked={allowedLabelIds.includes(label.id)} onChange={event => {
               const checked = event.currentTarget.checked;
@@ -153,20 +154,19 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
             }}/> {label.name}</label>
           </div>)}
           {policy.unclassifiedAvailable && <>
-            <label><input type="checkbox" checked={unclassified} onChange={event => setUnclassified(event.currentTarget.checked)}/> Tableaux sans classification</label>
-            <p className="workspace-help">Cet espace n’a publié aucune classification. Chaque propriétaire de tableau pourra donner un lien, sans autre choix.
-              Publier une classification plus tard refermera ces liens.</p>
+            <label><input type="checkbox" checked={unclassified} onChange={event => setUnclassified(event.currentTarget.checked)}/>{' '}{t('Tableaux sans classification')}</label>
+            <p className="workspace-help">{t('Cet espace n’a publié aucune classification. Chaque propriétaire de tableau pourra donner un lien, sans autre choix. Publier une classification plus tard refermera ces liens.')}</p>
           </>}
-          <p className="workspace-help" hidden={policy.unclassifiedAvailable}>{policy.labels.length === 0 ? 'Aucune classification publiée ne permet le partage par lien.'
-            : 'Sélectionnez au moins une classification publiée.'}</p>
+          <p className="workspace-help" hidden={policy.unclassifiedAvailable}>{policy.labels.length === 0 ? t('Aucune classification publiée ne permet le partage par lien.')
+            : t('Sélectionnez au moins une classification publiée.')}</p>
           {hasIneligibleLabels && <>
-            <p className="workspace-help">Des classifications sélectionnées ne permettent plus le partage par lien.</p>
+            <p className="workspace-help">{t('Des classifications sélectionnées ne permettent plus le partage par lien.')}</p>
             <button type="button" className="button button-secondary" onClick={() => setAllowedLabelIds(ids => ids.filter(id => eligibleIds.has(id)))}>
-              Retirer les classifications indisponibles
+              {t('Retirer les classifications indisponibles')}
             </button>
           </>}
         </fieldset>}
-        <button type="submit" className="button button-primary workspace-fit" disabled={!canSave}>Enregistrer</button>
+        <button type="submit" className="button button-primary workspace-fit" disabled={!canSave}>{t('Enregistrer')}</button>
       </form>}
     </div>
   </SettingsBlock>;

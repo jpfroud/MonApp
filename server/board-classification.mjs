@@ -1,6 +1,7 @@
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { archiveRecoveryWindow } from './board-archive.mjs';
 import { classificationImpact } from './classification-impact.mjs';
+import { named, phrase } from './phrase.mjs';
 
 const labelIdPattern = /^[a-z0-9_-]{1,64}$/u;
 const colors = new Set(['neutral', 'teal', 'blue', 'amber', 'violet', 'red']);
@@ -90,11 +91,12 @@ function labelId(value) {
 }
 
 function cleanText(value, limit, name, { required = false, singleLine = false } = {}) {
-  if (typeof value !== 'string' || !value.isWellFormed() || prohibitedText.test(value)) throw invalid(`${name} invalide.`);
+  if (typeof value !== 'string' || !value.isWellFormed() || prohibitedText.test(value)) throw invalid(phrase('{name} invalide.', { name: named(name) }));
   const normalized = value.normalize('NFC').replace(/\r\n?/gu, '\n').trim();
   const text = singleLine ? normalized.replace(/\s+/gu, ' ') : normalized;
   if (text.length > limit || required && !text.length) {
-    throw invalid(`${name} doit contenir ${required ? 'entre 1 et' : 'au plus'} ${limit} caractères.`);
+    throw invalid(required ? phrase('{name} doit contenir entre 1 et {max} caractères.', { name: named(name), max: limit })
+      : phrase('{name} doit contenir au plus {max} caractères.', { name: named(name), max: limit }));
   }
   return text;
 }
@@ -116,7 +118,7 @@ function guideline(value) {
 function normalizeCatalog(input) {
   const { labels, defaultId } = fields(input, ['labels', 'defaultId']);
   if (!Array.isArray(labels) || labels.length < 1 || labels.length > maximumLabels) {
-    throw invalid(`Le catalogue doit contenir de 1 à ${maximumLabels} niveaux de classification.`);
+    throw invalid(phrase('Le catalogue doit contenir de 1 à {max} niveaux de classification.', { max: maximumLabels }));
   }
   const ids = new Set();
   const names = new Set();
@@ -312,9 +314,9 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
         const impact = impactFor(organizationId, current);
         if (impact.blocked) {
           const use = impact.rows.find(row => row.blocked).counts;
-          let message = 'Un tableau actif ou récupérable utilise encore un niveau indisponible. Réaffectez-le avant de publier.';
-          if (use.spaces > 0) message = 'Un salon utilise encore un niveau indisponible comme défaut. Modifiez son réglage avant de publier.';
-          if (use.rules > 0) message = 'Une règle de détection utilise encore un niveau indisponible. Modifiez-la avant de publier.';
+          let message = phrase('Un tableau actif ou récupérable utilise encore un niveau indisponible. Réaffectez-le avant de publier.');
+          if (use.spaces > 0) message = phrase('Un salon utilise encore un niveau indisponible comme défaut. Modifiez son réglage avant de publier.');
+          if (use.rules > 0) message = phrase('Une règle de détection utilise encore un niveau indisponible. Modifiez-la avant de publier.');
           throw new RequestError(409, 'classification_label_in_use', message);
         }
       }
@@ -413,7 +415,7 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       const liftsInheritedRestriction = classification.automatic?.restrictReplication && !label?.restrictReplication;
       const lowersLevel = classification.labelId !== null && (next === null || newRank < oldRank);
       if ((lowersLevel || liftsInheritedRestriction) && !reason) {
-        const message = lowersLevel ? 'Justifiez la baisse du niveau de classification.' : 'Justifiez la levée de la restriction de réplication.';
+        const message = lowersLevel ? phrase('Justifiez la baisse du niveau de classification.') : phrase('Justifiez la levée de la restriction de réplication.');
         throw new RequestError(400, 'classification_reason_required', message);
       }
       writeAssignment(boardId, organizationId, configured, expected, next);

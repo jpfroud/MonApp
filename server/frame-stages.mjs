@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const frameStageNoteLimit = 16;
 export const frameStageTextLimit = 2000;
@@ -68,7 +69,7 @@ function stageGuard(input) {
 }
 
 function noteInput(value) {
-  const message = `Chaque note accepte de 1 à ${frameStageTextLimit} caractères de texte.`;
+  const message = phrase('Chaque note accepte de 1 à {max} caractères de texte.', { max: frameStageTextLimit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeTextControls.test(value)) throw invalid(message);
   const text = value.replace(/\r\n?/gu, '\n').trim();
   if (!text || text.length > frameStageTextLimit) throw invalid(message);
@@ -78,7 +79,7 @@ function noteInput(value) {
 export function frameStageSaveInput(value) {
   const input = requireRecord(value);
   if (Object.keys(input).length !== 4 || !Array.isArray(input.notes) || input.notes.length > frameStageNoteLimit) {
-    throw invalid(`Une préparation accepte jusqu’à ${frameStageNoteLimit} notes.`);
+    throw invalid(phrase('Une préparation accepte jusqu’à {max} notes.', { max: frameStageNoteLimit }));
   }
   return { ...stageGuard(input), notes: input.notes.map(noteInput) };
 }

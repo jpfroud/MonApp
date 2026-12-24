@@ -130,7 +130,7 @@ export interface UnchangedVisitorSnapshot { unchanged: true; version: string; ex
 export const passphraseRequiredCode = 'visitor_passphrase_required';
 
 export class VisitorRequestError extends Error {
-  constructor(readonly status: number, readonly code?: string, readonly retryAt?: number) { super(`Visitor request ${status}`); }
+  constructor(readonly status: number, readonly code?: string, readonly retryAt?: number) { super(`Visitor request ${status}`); } // hors traduction : message technique, jamais montré.
 }
 
 function retryAt(value: string | null) {

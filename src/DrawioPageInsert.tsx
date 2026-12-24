@@ -3,6 +3,7 @@ import { renderBoardSvg } from './board-svg';
 import { drawioImportLimits } from './drawio-xml';
 import { boardDiagramLimit } from './mermaid-flowchart';
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
 
 export { boardDiagramLimit };
 
@@ -47,7 +48,7 @@ export default function DrawioPageInsert({ close, setImporting, insert }: Props)
     try { setPreviewUrl(URL.createObjectURL(renderBoardSvg(page.objects))); }
     catch (cause) {
       setPreviewUrl('');
-      setError(cause instanceof Error ? cause.message : 'L’aperçu de la page Draw.io a échoué.');
+      setError(cause instanceof Error ? cause.message : t('L’aperçu de la page Draw.io a échoué.'));
     }
   }
 
@@ -62,7 +63,7 @@ export default function DrawioPageInsert({ close, setImporting, insert }: Props)
     setError('');
     if (!/\.drawio$/iu.test(file.name) || !file.size || file.size > drawioImportLimits.fileBytes) {
       setPhase(null);
-      setError('Sélectionnez un fichier .drawio non vide de 2 Mio maximum.');
+      setError(t('Sélectionnez un fichier .drawio non vide de 2 Mio maximum.'));
       return;
     }
     const controller = new AbortController();
@@ -82,7 +83,7 @@ export default function DrawioPageInsert({ close, setImporting, insert }: Props)
       setPages(next);
       showPage(next[0], 0);
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Le fichier Draw.io n’a pas pu être lu.');
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : t('Le fichier Draw.io n’a pas pu être lu.'));
     } finally {
       if (reading.current === controller && !controller.signal.aborted) {
         reading.current = null;
@@ -101,7 +102,7 @@ export default function DrawioPageInsert({ close, setImporting, insert }: Props)
     setError('');
     try { await insert(page.objects); }
     catch (cause) {
-      if (mounted.current) setError(cause instanceof Error ? cause.message : 'La page Draw.io n’a pas pu être insérée.');
+      if (mounted.current) setError(cause instanceof Error ? cause.message : t('La page Draw.io n’a pas pu être insérée.'));
     } finally {
       posting.current = false;
       setImporting(false);
@@ -110,22 +111,22 @@ export default function DrawioPageInsert({ close, setImporting, insert }: Props)
   }
 
   return <form className="stack-form" onSubmit={submit}>
-    <label>Fichier Draw.io<input type="file" ref={fileInput} accept=".drawio,application/vnd.jgraph.mxfile"
+    <label>{t('Fichier Draw.io')}<input type="file" ref={fileInput} accept=".drawio,application/vnd.jgraph.mxfile"
       disabled={phase === 'importing'} onChange={event => void selectFile(event)}/></label>
-    {pages.length > 0 && <label>Page du dessin<select value={pageIndex} disabled={phase !== null} onChange={event => {
+    {pages.length > 0 && <label>{t('Page du dessin')}<select value={pageIndex} disabled={phase !== null} onChange={event => {
       const index = Number(event.currentTarget.value);
       const page = pages[index];
       if (page) showPage(page, index);
     }}>{pages.map(({ title }, index) => <option key={index} value={index}>{index + 1}. {title}</option>)}</select></label>}
     {preview && <figure className="mermaid-import-preview">
-      <div className="mermaid-preview-viewport"><img src={preview} alt="Aperçu de la page Draw.io"/></div>
+      <div className="mermaid-preview-viewport"><img src={preview} alt={t('Aperçu de la page Draw.io')}/></div>
       <figcaption>{pages[pageIndex].title}</figcaption>
     </figure>}
-    {phase && <p className="field-hint" role="status">{phase === 'reading' ? 'Lecture du fichier Draw.io…' : 'Insertion de la page…'}</p>}
+    {phase && <p className="field-hint" role="status">{phase === 'reading' ? t('Lecture du fichier Draw.io…') : t('Insertion de la page…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={phase !== null || !preview}>Insérer la page</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={phase !== null || !preview}>{t('Insérer la page')}</button>
     </div>
   </form>;
 }

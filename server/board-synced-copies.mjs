@@ -4,6 +4,7 @@ import { readBoardRichTextLinks } from './board-rich-text.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { isPortableTableText, parseTableText, serializeTableText, tableTextLimit } from './table-text.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, isRecord, RequestError, requireRecord } from './validation.mjs';
+import { spokenError } from './phrase.mjs';
 
 const scalarSourceTypes = ['sticky', 'text', 'rect', 'ellipse', 'document', 'chart', 'code', 'table'];
 const sourceTypes = new Set([...scalarSourceTypes, 'frame']);
@@ -197,7 +198,7 @@ export function syncedTableEditInput(raw) {
   try {
     expectedTableFields = normalizeTableFieldState(input.expectedTableFields);
   } catch (error) {
-    throw invalid(error.message);
+    throw invalid(error.spoken ?? error.message);
   }
   return { id: copyIdentifier(input.id).toLowerCase(), draftScope: identifier(input.draftScope), expectedText, expectedTableFields, text };
 }
@@ -205,9 +206,9 @@ export function syncedTableEditInput(raw) {
 export function validateSyncedTableEditText(expectedText, text) {
   const rows = parseTableText(text);
   try {
-    if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille Canevif.');
+    if (serializeTableText(rows) !== text) throw spokenError('Enregistrez les cellules au format de grille Canevif.');
   } catch (error) {
-    throw invalid(error.message);
+    throw invalid(error.spoken ?? error.message);
   }
   const previous = parseTableText(expectedText);
   if (previous.length !== rows.length || previous[0].length !== rows[0].length) {

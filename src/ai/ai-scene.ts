@@ -7,6 +7,7 @@ import { placeMindMapBranch, resizeMindMapNode, type MindMapMoves } from '../min
 import { stickyBatchPlacement } from '../sticky-batch.ts';
 import type { BoardObject } from '../model';
 import type { AiDiagram, AiTreeNode } from './ai-request';
+import { t } from '../i18n/text.ts';
 
 /** Ce que l’IA propose, en objets ordinaires du tableau : chacun se modifie ensuite comme les autres. */
 const newId = () => aiObjectId();
@@ -68,5 +69,5 @@ export function reportObjects(sections: readonly { title: string; text: string }
     const heading = { ...write(title, columnSpan, { fontSize: 24, fontWeight: 'bold' }), x, y: top, frameParentId: zone };
     return [heading, { ...write(text, columnSpan, { fontSize: 18, fontWeight: 'normal' }), x, y: top + heading.h + 12, frameParentId: zone }];
   }).flat();
-  return [{ id: zone, type: 'frame', text: 'Compte rendu', x: 0, y: 0, w: sections.length * (columnSpan + gutter) + gutter, h: Math.max(...columns.map(({ y, h }) => y + h)) + gutter }, ...columns];
+  return [{ id: zone, type: 'frame', text: t('Compte rendu'), x: 0, y: 0, w: sections.length * (columnSpan + gutter) + gutter, h: Math.max(...columns.map(({ y, h }) => y + h)) + gutter }, ...columns];
 }

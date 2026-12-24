@@ -96,8 +96,8 @@ test('fermer la page arrête le modèle ; une seule demande à la fois par perso
   assert.equal(code(await f.ask(f.editor, 'summary', ['a'])), '429 ai_one_at_a_time');
   stop.abort();
   assert.equal(await pending, 'AbortError');
-  while (!f.logs.length) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(f.llm.calls[0].closed, true);
+  // Le journal et la coupure arrivent par deux connexions, dans un ordre quelconque.
+  while (!f.logs.length || !f.llm.calls[0].closed) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(f.logs[0].outcome, 'cancelled');
 });
 

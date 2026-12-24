@@ -1,18 +1,19 @@
 import { useId, useRef, useState } from 'react';
 import type { AttachmentKind } from '../../server/attachment-kinds.mjs';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from './shared';
+import { t } from '../i18n/text.ts';
 
 type Mode = 'all' | 'none' | 'except' | 'only';
 type Policy = { mode: Mode; kinds: AttachmentKind[]; revision: number; mayLoosen: boolean };
 
 const modes: [Mode, string, string][] = [
-  ['all', 'Tous les fichiers', 'Les invités ouvrent et téléchargent tout fichier d’un tableau qu’ils peuvent lire.'],
-  ['except', 'Tous sauf certains types', 'Les types cochés leur sont fermés.'],
-  ['only', 'Seulement certains types', 'Les autres types leur sont fermés.'],
-  ['none', 'Aucun fichier', 'Ils en voient le nom, sans pouvoir les ouvrir.'],
+  ['all', t('Tous les fichiers'), t('Les invités ouvrent et téléchargent tout fichier d’un tableau qu’ils peuvent lire.')],
+  ['except', t('Tous sauf certains types'), t('Les types cochés leur sont fermés.')],
+  ['only', t('Seulement certains types'), t('Les autres types leur sont fermés.')],
+  ['none', t('Aucun fichier'), t('Ils en voient le nom, sans pouvoir les ouvrir.')],
 ];
-const kindLabels: Record<AttachmentKind, string> = { pdf: 'PDF', image: 'Images', word: 'Textes Word et OpenDocument', sheet: 'Classeurs et CSV', slides: 'Présentations',
-  text: 'Texte et Markdown', archive: 'Archives ZIP', audio: 'Sons', video: 'Vidéos' };
+const kindLabels: Record<AttachmentKind, string> = { pdf: 'PDF', image: t('Images'), word: t('Textes Word et OpenDocument'), sheet: t('Classeurs et CSV'), slides: t('Présentations'),
+  text: t('Texte et Markdown'), archive: t('Archives ZIP'), audio: t('Sons'), video: t('Vidéos') };
 const allKinds = Object.keys(kindLabels) as AttachmentKind[];
 const lists = (mode: Mode) => mode === 'except' || mode === 'only';
 
@@ -39,29 +40,29 @@ export default function GuestFiles({ path, accountId, open }: { path: string; ac
     setDraft({ mode: shown.mode, kinds: shown.kinds, ...change, revision: policy.revision });
   }
 
-  return <SettingsBlock title="Fichiers ouverts aux invités" titleRef={title}>
-    <p className="workspace-help">Choisissez les fichiers que les invités de l’espace peuvent ouvrir, télécharger et retirer dans les tableaux. Un visiteur par lien n’a accès à aucun fichier.</p>
+  return <SettingsBlock title={t('Fichiers ouverts aux invités')} titleRef={title}>
+    <p className="workspace-help">{t('Choisissez les fichiers que les invités de l’espace peuvent ouvrir, télécharger et retirer dans les tableaux. Un visiteur par lien n’a accès à aucun fichier.')}</p>
     <Feedback error={action.error || (failure?.message ?? '')} refresh={refresh}/>
-    {!policy && !failure && <p className="workspace-help" role="status">Chargement…</p>}
+    {!policy && !failure && <p className="workspace-help" role="status">{t('Chargement…')}</p>}
     {policy && shown && <form className="admin-guest-files" onSubmit={event => {
       event.preventDefault();
       if (!ready) return;
       void action.run(signal => accountRequest(accountId)<{ policy: Policy }>(path, signal, 'PUT', { mode: shown.mode, kinds: lists(shown.mode) ? shown.kinds : [], expectedRevision: policy.revision }),
         result => { setWritten(result.policy); setDraft(undefined); setSaved(true); title.current?.focus({ preventScroll: true }); }).then(refresh);
     }}>
-      <fieldset className="admin-invite-kind" disabled={action.busy}><legend>Les invités peuvent ouvrir</legend>
+      <fieldset className="admin-invite-kind" disabled={action.busy}><legend>{t('Les invités peuvent ouvrir')}</legend>
         {modes.map(([value, label, hint]) => <label key={value}><input type="radio" name={name} checked={shown.mode === value} onChange={() => edit({ mode: value })}/>
           <span><strong>{label}</strong><small>{hint}</small></span></label>)}
       </fieldset>
-      {lists(shown.mode) && <fieldset className="admin-file-kinds" disabled={action.busy}><legend>{shown.mode === 'only' ? 'Types ouverts' : 'Types fermés'}</legend>
+      {lists(shown.mode) && <fieldset className="admin-file-kinds" disabled={action.busy}><legend>{shown.mode === 'only' ? t('Types ouverts') : t('Types fermés')}</legend>
         {allKinds.map(kind => <label key={kind}><input type="checkbox" checked={shown.kinds.includes(kind)}
           onChange={event => edit({ kinds: event.currentTarget.checked ? [...shown.kinds, kind] : shown.kinds.filter(item => item !== kind) })}/>{kindLabels[kind]}</label>)}
       </fieldset>}
-      {!policy.mayLoosen && <p className="workspace-help">Vous pouvez fermer d’autres types. Seul le propriétaire de l’espace en ouvre de nouveau un.</p>}
-      <p className="workspace-help">Ce qui est posé sur un tableau, pages extraites d’un PDF comprises, reste visible : la classification du tableau le protège.</p>
-      {outdated && <p className="workspace-help" role="status">Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.</p>}
-      <p className={saved && !dirty ? 'workspace-help' : 'sr-only'} role="status">{saved && !dirty ? 'Réglage enregistré.' : ''}</p>
-      <button type="submit" className="button button-primary workspace-fit" disabled={!ready || action.busy}>Enregistrer</button>
+      {!policy.mayLoosen && <p className="workspace-help">{t('Vous pouvez fermer d’autres types. Seul le propriétaire de l’espace en ouvre de nouveau un.')}</p>}
+      <p className="workspace-help">{t('Ce qui est posé sur un tableau, pages extraites d’un PDF comprises, reste visible : la classification du tableau le protège.')}</p>
+      {outdated && <p className="workspace-help" role="status">{t('Le réglage a changé. Vérifiez-le avant de le modifier de nouveau.')}</p>}
+      <p className={saved && !dirty ? 'workspace-help' : 'sr-only'} role="status">{saved && !dirty ? t('Réglage enregistré.') : ''}</p>
+      <button type="submit" className="button button-primary workspace-fit" disabled={!ready || action.busy}>{t('Enregistrer')}</button>
     </form>}
   </SettingsBlock>;
 }

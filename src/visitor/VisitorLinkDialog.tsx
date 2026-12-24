@@ -3,6 +3,7 @@ import { votableKind, voteText } from '../../server/voting-objects.mjs';
 import { voteKindLabels } from '../facilitation/voting-text';
 import type { BoardObject } from '../model';
 import { Dialog } from '../ui';
+import { t } from '../i18n/text.ts';
 
 /** Une ligne ou un tracé n’a pas de bord où accrocher un connecteur. */
 export const canBeLinked = (object: BoardObject) => votableKind(object) !== null;
@@ -32,23 +33,23 @@ export default function VisitorLinkDialog({ from, objects, connect, close }: {
   const options = useMemo(() => namedObjects(objects), [objects]);
   const start = options.find(({ id }) => id === from.id);
   const target = objects.find(({ id }) => id === chosen && id !== from.id);
-  return <Dialog title="Relier à un autre objet" icon="connector" onClose={close} initialFocus={field}>
+  return <Dialog title={t('Relier à un autre objet')} icon="connector" onClose={close} initialFocus={field}>
     <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       if (!start || !target) return;
       connect(target);
       close();
     }}>
-      {start ? <p>Départ : {start.label}</p> : <p className="form-error" role="alert">L’objet de départ n’est plus disponible.</p>}
-      <label>Arrivée
+      {start ? <p>{t('Départ : {label}', { label: start.label })}</p> : <p className="form-error" role="alert">{t('L’objet de départ n’est plus disponible.')}</p>}
+      <label>{t('Arrivée')}
         <select ref={field} value={target ? chosen : ''} onChange={event => setChosen(event.currentTarget.value)}>
-          <option value="">Choisir un objet</option>
+          <option value="">{t('Choisir un objet')}</option>
           {options.filter(({ id }) => id !== from.id).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button type="submit" className="button button-primary" disabled={!start || !target}>Relier</button>
+        <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+        <button type="submit" className="button button-primary" disabled={!start || !target}>{t('Relier')}</button>
       </div>
     </form>
   </Dialog>;

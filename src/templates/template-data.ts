@@ -2,7 +2,7 @@ import { templateCategories } from '../../server/template-categories.mjs';
 import { drawScene, scenePatience } from '../content-library/library-data';
 import type { LibraryScene } from '../content-library/library-scene';
 import { ApiError, request } from '../home/workspace-api';
-import { language, t } from '../i18n/text.ts';
+import { languageHeader, t } from '../i18n/text.ts';
 import type { BoardSummary } from '../model';
 
 export type TemplateCategory = typeof templateCategories[number]['id'];
@@ -23,7 +23,7 @@ export type TemplateDetails = Pick<BoardTemplate, 'name' | 'description' | 'cate
 const path = '/api/templates';
 const templatePath = (id: string, action = '') => `${path}/${encodeURIComponent(id)}${action}`;
 /** Les modèles livrés avec Canevif arrivent dans la langue de la page ; le contenu posé, lui, ne change plus. */
-const access = (accountId: string) => ({ 'X-MonApp-Account': accountId, ...(language !== 'fr' && { 'X-MonApp-Language': language }) });
+const access = (accountId: string) => ({ 'X-MonApp-Account': accountId, ...languageHeader() });
 
 export const templateMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
   ? error.message : t('Les modèles ne répondent pas. Vérifiez votre connexion.');

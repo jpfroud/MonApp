@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AudienceHttpError, audienceRequest, audienceSessionHeader } from './activity-audience';
 import './audience-quiz-ranking.css';
 import { locale, t } from './i18n/text.ts';
+import { pseudonymText } from './audience-pseudonym.ts';
 
 type Clock = { monotonic: number; wall: number };
 type RankingLine = { pseudonym: string; rank: number; points: number };
@@ -215,14 +216,14 @@ export default function AudienceQuizRanking({ scope, deadline, collecting }: { s
     {projection?.state === 'published' && ranking && <>
       <p className="audience-ranking-mine">
         <strong>{t('Votre résultat')}</strong> {projection.mine
-          ? <>{t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: projection.mine.pseudonym, rank: projection.mine.rank, points: pointsFormat.format(projection.mine.points) })}</>
+          ? <>{t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: pseudonymText(projection.mine.pseudonym), rank: projection.mine.rank, points: pointsFormat.format(projection.mine.points) })}</>
           : t('Vous n’avez pas de rang pour ce quiz.')}
       </p>
       {projection.entries.length ? <table>
         <caption>{t('Résultats publiés · page {number}', { number: ranking.page.number })}</caption>
         <thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Pseudonyme')}</th><th scope="col">{t('Points')}</th></tr></thead>
         <tbody>{projection.entries.map(entry => <tr key={entry.pseudonym}>
-          <td>{entry.rank}</td><th scope="row">{entry.pseudonym}</th><td>{pointsFormat.format(entry.points)}</td>
+          <td>{entry.rank}</td><th scope="row">{pseudonymText(entry.pseudonym)}</th><td>{pointsFormat.format(entry.points)}</td>
         </tr>)}</tbody>
       </table> : <p>{t('Aucun participant classé.')}</p>}
       {(ranking.page.number > 1 || projection.nextCursor) && <nav className="audience-ranking-pages" aria-label={t('Pagination du classement')}>

@@ -185,7 +185,7 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
     const chart = prepared?.chart;
     if (!canReplicateContent || !chart) return;
     setFailure('');
-    try { downloadFile(new Blob([boardChartCsv(chart)], { type: 'text/csv;charset=utf-8' }), `${chart.title.trim() || t('Graphique')}.csv`); }
+    try { downloadFile(new Blob([boardChartCsv(chart, { category: t('Catégorie'), value: t('Valeur') })], { type: 'text/csv;charset=utf-8' }), `${chart.title.trim() || t('Graphique')}.csv`); }
     catch (error) { setFailure(error instanceof Error ? error.message : t('L’export du graphique a échoué.')); }
   }
 

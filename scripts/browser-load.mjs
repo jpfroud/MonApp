@@ -724,7 +724,7 @@ function protocolActor(url, path, actor) {
 
 async function browserActor(browser, url, boardId, actor, target) {
   const opening = values.diagnostics ? { timeOrigin: performance.timeOrigin, contextStarted: performance.now() } : null;
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, locale: 'fr-FR' });
   if (opening) opening.contextCreated = performance.now();
   const [name, value] = actor.cookie.split('=', 2);
   await context.addCookies([{ name, value, url, httpOnly: true, sameSite: 'Strict' }]);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isHiddenToolList, orderedTools } from './participant-tools.mjs';
 import { invalid, requireRecord, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 /**
  * Fiche d’animation d’un tableau : qui anime avec le propriétaire, quels outils restent aux participants, quel son
@@ -94,7 +95,7 @@ export function createFacilitation(db) {
       const members = Object.fromEntries(valid.filter(id => id !== userId).map(id => [id, sheet.members[id]]));
       if (facilitator) {
         if (valid.length >= facilitatorLimit) {
-          throw new RequestError(409, 'facilitator_limit', `Un tableau accepte ${facilitatorLimit} animateurs au plus.`);
+          throw new RequestError(409, 'facilitator_limit', phrase('Un tableau accepte {max} animateurs au plus.', { max: facilitatorLimit }));
         }
         members[userId] = fingerprint(scope);
       }

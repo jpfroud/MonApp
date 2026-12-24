@@ -3,7 +3,7 @@
   " Gardés, ils se posent à droite du tableau.": " If kept, they go to the right of the table.",
   " Les autres objets sélectionnés ne sont supprimés qu’avec le contenu.": " The other selected objects are only deleted along with the content.",
   " Les étiquettes partent aussi, mais Annuler les rendra.": " The tags go too, but Undo will bring them back.",
-  " Sans la mise en forme, trop riche pour cette forme.": " Without the formatting, which is too rich for this shape.",
+  " Sans la mise en forme, trop riche pour cette forme.": " Without the formatting, which is too complex for this shape.",
   " Son étiquette part aussi, mais Annuler la rendra. |  Ses étiquettes partent aussi, mais Annuler les rendra.": {
     "one": " Its tag goes too, but Undo will bring it back.",
     "other": " Its tags go too, but Undo will bring them back."
@@ -578,7 +578,7 @@
   "Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.": "Publishing canceled. If the template still appears, remove it in Templates.",
   "Publier comme modèle": "Publish as template",
   "Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.": "Four points surround the selected object: drag one to draw a connector.",
-  "Question à choix": "Multiple-choice question",
+  "Question à choix": "Multiple-choice poll",
   "Quitter la présentation": "Leave the presentation",
   "Quitter l’outil Post-it": "Leave the sticky note tool",
   "Quitter l’outil Texte": "Leave the text tool",
@@ -738,8 +738,8 @@
   "Un vote est déjà en cours sur ce tableau.": "A voting session is already running on this board.",
   "Une commande de connecteur attend sa confirmation.": "A connector command is waiting for confirmation.",
   "Une feuille devient un tableau": "A sheet becomes a table",
-  "Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.": "A grid area cannot contain another one. Move this area out before changing its layout.",
-  "Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.": "A grid area cannot contain another one. Move out the area that holds a grid before changing the layout.",
+  "Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.": "A grid area can’t contain another one. Move this area out before changing its layout.",
+  "Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.": "A grid area can’t contain another one. Move out the area that holds a grid before changing the layout.",
   "Une ligne par post-it": "One line per sticky note",
   "Une note révélée. | {count} notes révélées.": {
     "one": "One note revealed.",

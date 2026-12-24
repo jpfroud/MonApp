@@ -9,13 +9,15 @@ import type BoardCanvas from './Canvas';
 import type { ApiRequest, BoardObject, BoardSummary, CameraCommand, Presence } from './model';
 import { Dialog } from './ui';
 import './archived-board.css';
+import { locale, t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 export type ArchivedScene = ArchivedBoard & { background: BoardBackground; boardTags: BoardTag[]; objects: BoardObject[];
   textFormats: { objectId: string; format: BoardLabelTextFormat }[] };
 const idle = () => {};
 const selection: string[] = [];
 const peers: Presence[] = [];
-const longDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' });
+const longDate = new Intl.DateTimeFormat(locale, { dateStyle: 'long' });
 
 /** Tableau archivé, tel que son propriétaire l’a laissé : il se regarde, ne se modifie pas, et se restaure d’ici. */
 export default function ArchivedBoardView({ Canvas, archive, accountId, request, close, restored }: {
@@ -47,31 +49,31 @@ export default function ArchivedBoardView({ Canvas, archive, accountId, request,
       const { board } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(archive.id)}/restore`, 'POST',
         space ? { returnToSpaceId: space.id } : {}, signal, { 'X-MonApp-Account': accountId });
       if (!signal.aborted) restored(space && board.spaceId !== space.id
-        ? `Le salon «\u00a0${space.name}\u00a0» n’a pas pu reprendre ce tableau. Il est revenu hors de tout salon, pour vous seul.` : undefined);
+        ? t('Le salon «\u00a0{name}\u00a0» n’a pas pu reprendre ce tableau. Il est revenu hors de tout salon, pour vous seul.', { name: space.name }) : undefined);
     } catch (failure) {
-      if (!signal.aborted) { setError(failure instanceof Error ? failure.message : 'La restauration est indisponible.'); setBusy(false); }
+      if (!signal.aborted) { setError(failure instanceof Error ? failure.message : t('La restauration est indisponible.')); setBusy(false); }
     }
   }
 
   return <div className="archived-board">
     <header>
-      <button type="button" className="icon-button" aria-label="Mes tableaux" title="Mes tableaux" onClick={close}><ArrowLeft size={20} aria-hidden="true"/></button>
+      <button type="button" className="icon-button" aria-label={t('Mes tableaux')} title={t('Mes tableaux')} onClick={close}><ArrowLeft size={20} aria-hidden="true"/></button>
       <h1>{archive.name}</h1>
-      <button type="button" className="button button-secondary" onClick={() => setCamera(({ token }) => ({ action: 'fit', token: token + 1 }))}>Tout voir</button>
+      <button type="button" className="button button-secondary" onClick={() => setCamera(({ token }) => ({ action: 'fit', token: token + 1 }))}>{t('Tout voir')}</button>
     </header>
     <div className="archived-board-banner" role="status"><Archive size={18} aria-hidden="true"/>
-      <p><strong>Archivé</strong> <span>le {longDate.format(new Date(archive.archivedAt))}. Lecture seule.</span></p>
-      <button ref={trigger} type="button" className="button button-primary" onClick={() => setAsking(true)}>Restaurer</button></div>
-    <main aria-label="Contenu du tableau archivé">
+      <p>{rich('<strong>Archivé</strong> <rest>le {date}. Lecture seule.</rest>', { strong: text => <strong>{text}</strong>, rest: text => <span>{text}</span>, date: longDate.format(new Date(archive.archivedAt)) })}</p>
+      <button ref={trigger} type="button" className="button button-primary" onClick={() => setAsking(true)}>{t('Restaurer')}</button></div>
+    <main aria-label={t('Contenu du tableau archivé')}>
       <Canvas objects={archive.objects} background={archive.background} tagColors={tagColors} richTextFormats={formats} selectedIds={selection} peers={peers} canEdit={false}
         tool="hand" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false} onSelection={idle} onToolChange={idle} onOperation={idle} onPresence={idle}/>
     </main>
-    {asking && <Dialog title="Restaurer le tableau" icon="boards" initialFocus={cancel} restoreFocus={trigger.current} dismissible={!busy} onClose={() => setAsking(false)}>
-      <p className="dialog-subtitle">{space ? `Il revient dans le salon «\u00a0${space.name}\u00a0». Les membres du salon y auront accès. Les autres personnes invitées ne reviennent pas.`
-        : 'Il revient comme tableau privé, hors de tout salon. Vous pourrez ensuite choisir avec qui le partager.'}</p>
+    {asking && <Dialog title={t('Restaurer le tableau')} icon="boards" initialFocus={cancel} restoreFocus={trigger.current} dismissible={!busy} onClose={() => setAsking(false)}>
+      <p className="dialog-subtitle">{space ? t('Il revient dans le salon «\u00a0{name}\u00a0». Les membres du salon y auront accès. Les autres personnes invitées ne reviennent pas.', { name: space.name })
+        : t('Il revient comme tableau privé, hors de tout salon. Vous pourrez ensuite choisir avec qui le partager.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={() => setAsking(false)}>Annuler</button>
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => void restore()}>{busy ? 'Restauration…' : space ? 'Restaurer dans le salon' : 'Restaurer en privé'}</button></div>
+      <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={() => setAsking(false)}>{t('Annuler')}</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => void restore()}>{busy ? t('Restauration…') : space ? t('Restaurer dans le salon') : t('Restaurer en privé')}</button></div>
     </Dialog>}
   </div>;
 }

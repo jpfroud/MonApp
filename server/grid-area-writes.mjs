@@ -1,6 +1,7 @@
 import { fitsUnderGrid, gridAreaLimit } from './grid-area-layout.mjs';
 import { gridBelow, gridMembers, settleGridArea } from './grid-area-settle.mjs';
 import { invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 /** Un seul geste ne déplace pas plus de post-it qu’une connexion n’écrit d’objets en une seconde. */
 export const gridSettleLimit = 1200;
@@ -8,7 +9,7 @@ const sizeLimit = 1e6;
 export const coordinateLimit = 1e8;
 
 export const gridAreaManaged = () => new RequestError(409, 'grid_area_managed', 'Déplacez ou redimensionnez cet objet via sa zone en grille.');
-export const gridAreaFull = () => new RequestError(409, 'grid_area_full', `Une zone en grille contient jusqu’à ${gridAreaLimit} post-it.`);
+export const gridAreaFull = () => new RequestError(409, 'grid_area_full', phrase('Une zone en grille contient jusqu’à {max} post-it.', { max: gridAreaLimit }));
 export const gridAreaTooLarge = () => new RequestError(409, 'grid_area_too_large', 'La zone en grille deviendrait trop grande ou sortirait des limites du tableau.');
 const locked = () => new RequestError(409, 'object_locked', 'Déverrouillez la zone en grille et ses post-it avant de les modifier.');
 

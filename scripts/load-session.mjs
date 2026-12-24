@@ -544,7 +544,7 @@ try {
   const pageErrors = [];
   if (!values['no-page']) {
     browser = await chromium.launch(values.chromium ? { executablePath: values.chromium } : {});
-    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'fr-FR', viewport: { width: 1440, height: 900 } });
     const [name, ...value] = accounts.at(-1).cookie.split('=');
     await context.addCookies([{ name, value: value.join('='), url: server.origin, httpOnly: true, secure: true, sameSite: 'Lax' }]);
     page = await context.newPage();

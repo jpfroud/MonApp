@@ -1,20 +1,21 @@
 import { createRoot } from 'react-dom/client';
 import { normalizeAudienceCode } from './activity-audience';
 import { startLanguage } from './i18n/language.ts';
+import { takeKept } from './i18n/reload-link.ts';
 import { t } from './i18n/text.ts';
 import './app.css';
 
 const container = document.getElementById('root');
 
 if (!container) {
-  throw new Error('Le conteneur de Canevif est indisponible.');
+  throw new Error('Le conteneur de Canevif est indisponible.'); // hors traduction : page mal livrée, lue dans la console.
 }
 
 const root = createRoot(container);
-// Les pages visiteur et participation restent entièrement en français jusqu’à leur traduction : docs/engineering/langues.md.
 if (/^\/participer\/?$/u.test(window.location.pathname)) {
   const readCode = () => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const kept = takeKept();
+    const fragment = new URLSearchParams(window.location.hash.slice(1) || (kept ?? ''));
     if (window.location.hash || window.location.search || window.location.pathname !== '/participer') {
       window.history.replaceState(window.history.state, '', '/participer');
     }
@@ -27,16 +28,21 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     code = readCode();
     render?.(code);
   });
-  root.render(<main className="loading-page"><p role="status">Ouverture de la participation…</p></main>);
-  void import('./AudienceParticipation').then(({ default: AudienceParticipation }) => {
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture de la participation…')}</p></main>);
+    return import('./AudienceParticipation');
+  }).then(({ default: AudienceParticipation }) => {
     render = initialCode => root.render(<AudienceParticipation initialCode={initialCode}/>);
     render(code);
   })
-    .catch(() => root.render(<main className="loading-page"><p role="alert">La participation n’a pas pu être chargée.</p><a href="/participer">Réessayer</a></main>));
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('La participation n’a pas pu être chargée.')}</p><a href="/participer">{t('Réessayer')}</a></main>));
 } else if (/^\/visiteur\/?$/u.test(window.location.pathname)) {
   function readVisit() {
-    const receivedLink = Boolean(window.location.hash);
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const kept = takeKept();
+    const received = window.location.hash.slice(1) || kept;
+    const receivedLink = Boolean(window.location.hash || kept);
+    const fragment = new URLSearchParams(received ?? '');
     const tokens = fragment.getAll('visiteur');
     const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
     if (receivedLink) window.history.replaceState({ ...window.history.state, canevifVisitorLink: null }, '', '/visiteur');
@@ -51,12 +57,15 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     mount++;
     renderVisit?.();
   });
-  root.render(<main className="loading-page"><p role="status">Ouverture du tableau…</p></main>);
-  void import('./VisitorBoard').then(({ default: VisitorBoard }) => {
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture du tableau…')}</p></main>);
+    return import('./VisitorBoard');
+  }).then(({ default: VisitorBoard }) => {
     renderVisit = () => root.render(<VisitorBoard key={mount} {...visit}/>);
     renderVisit();
   })
-    .catch(() => root.render(<main className="loading-page"><p role="alert">La visite n’a pas pu être chargée.</p><a href="/visiteur">Réessayer</a></main>));
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('La visite n’a pas pu être chargée.')}</p><a href="/visiteur">{t('Réessayer')}</a></main>));
 } else if (/^\/aide\/?$/u.test(window.location.pathname)) {
   void startLanguage().then(() => {
     document.title = t('Aide de Canevif');

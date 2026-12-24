@@ -1,4 +1,5 @@
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const suspensionBatch = 50;
 /** Après un refus, la même personne attend avant de redemander : une demande repoussée ne revient pas aussitôt. */
@@ -216,7 +217,7 @@ export function createOrganizationSuspensions(db, {
 export function suspensionInput(value) {
   const { userIds } = requireRecord(value);
   if (Object.keys(value).length !== 1 || !Array.isArray(userIds) || userIds.length < 1 || userIds.length > suspensionBatch
-    || new Set(userIds).size !== userIds.length) throw invalid(`Choisissez de 1 à ${suspensionBatch} personnes.`);
+    || new Set(userIds).size !== userIds.length) throw invalid(phrase('Choisissez de 1 à {max} personnes.', { max: suspensionBatch }));
   return userIds.map(identifier);
 }
 

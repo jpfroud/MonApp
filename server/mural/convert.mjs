@@ -2,6 +2,7 @@ import { normalizeBoardTextFormat } from '../board-rich-text.mjs';
 import { boardTagLimit } from '../board-tag-rules.mjs';
 import { frameHierarchyLimits } from '../frame-hierarchy.mjs';
 import { normalizeObjectLink } from '../object-link.mjs';
+import { phrase, say } from '../phrase.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from '../sticky-tags.mjs';
 import { muralHtmlLimit, muralTextLimit, plainText, readMuralHtml } from './html-text.mjs';
 
@@ -10,6 +11,8 @@ import { muralHtmlLimit, muralTextLimit, plainText, readMuralHtml } from './html
  *
  * Tout vient d’un fichier non fiable. Rien n’est recopié sans être relu : une valeur inattendue est ignorée ou signalée,
  * jamais transmise. L’import du serveur vérifie de nouveau le résultat.
+ *
+ * La page le fait travailler : `say` écrit le compte rendu, et les mots ajoutés au tableau, dans la langue de la personne.
  */
 export const muralConversionLimits = Object.freeze({ widgets: 10_000, objects: 10_000, text: muralTextLimit, entries: 1000 });
 
@@ -34,8 +37,8 @@ const shapeKinds = new Map([
 
 const linePatterns = new Map([['solid', 'solid'], ['dashed', 'dashed'], ['dotted', 'dotted'], ['dotted-spaced', 'dotted']]);
 const lineRoutes = new Map([['straight', 'straight'], ['curved', 'curve'], ['orthogonal', 'elbow']]);
-const typeNames = new Map([['sticky note', 'Post-it'], ['text', 'Texte'], ['shape', 'Forme'], ['area', 'Zone'], ['arrow', 'Liaison'],
-  ['image', 'Image'], ['icon', 'Icône'], ['file', 'Fichier'], ['comment', 'Commentaire']]);
+const typeNames = new Map([['sticky note', phrase('Post-it')], ['text', phrase('Texte')], ['shape', phrase('Forme')], ['area', phrase('Zone')], ['arrow', phrase('Liaison')],
+  ['image', phrase('Image')], ['icon', phrase('Icône')], ['file', phrase('Fichier')], ['comment', phrase('Commentaire')]]);
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
 const list = value => Array.isArray(value) ? value : [];
@@ -62,9 +65,9 @@ function defined(fields) {
 }
 
 function person(value, hidden = false) {
-  if (hidden) return 'Une personne';
+  if (hidden) return say(phrase('Une personne'));
   const { firstName, lastName, alias } = record(value);
-  return line([string(firstName), string(lastName)].join(' '), 80) || line(alias, 80) || 'Une personne';
+  return line([string(firstName), string(lastName)].join(' '), 80) || line(alias, 80) || say(phrase('Une personne'));
 }
 
 /**
@@ -120,7 +123,7 @@ export function convertMural(source, { images = new Map() } = {}) {
       return;
     }
     const box = widget.box;
-    entries.push({ level, type: widget.typeName, label: widget.concealed ? '' : widget.label, reason,
+    entries.push({ level, type: widget.typeName, label: widget.concealed ? '' : widget.label, reason: say(reason),
       ...(box && { x: Math.round(box.x), y: Math.round(box.y) }),
       ...(level === 'simplified' && { objectId: widget.objectId }) });
   }
@@ -138,7 +141,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     objectIds.add(objectId);
     const type = string(data.type);
     const widget = { key: index, concealed: concealed.has(index), data, type, objectId, style: record(data.style),
-      typeName: typeNames.get(type) ?? 'Élément inconnu', label: line(data.text, 60) || line(data.title, 60) || line(data.message, 60) };
+      typeName: say(typeNames.get(type) ?? phrase('Élément inconnu')), label: line(data.text, 60) || line(data.title, 60) || line(data.message, 60) };
     widgets.push(widget);
     if (id && !byId.has(id)) byId.set(id, widget);
   }
@@ -178,9 +181,9 @@ export function convertMural(source, { images = new Map() } = {}) {
 
   const kept = [];
   for (const widget of widgets) {
-    if (!typeNames.has(widget.type)) note(widget, 'lost', `Type d’élément inconnu${line(widget.type, 40) && ` : « ${line(widget.type, 40)} »`}.`);
-    else if (widget.concealed) note(widget, 'lost', 'Caché dans Mural, ou lié à un élément caché ou absent : non repris, pour ne pas le montrer à tous.');
-    else if (!widget.box) note(widget, 'lost', 'Place ou dimensions illisibles.');
+    if (!typeNames.has(widget.type)) note(widget, 'lost', line(widget.type, 40) ? phrase('Type d’élément inconnu : « {type} ».', { type: line(widget.type, 40) }) : phrase('Type d’élément inconnu.'));
+    else if (widget.concealed) note(widget, 'lost', phrase('Caché dans Mural, ou lié à un élément caché ou absent : non repris, pour ne pas le montrer à tous.'));
+    else if (!widget.box) note(widget, 'lost', phrase('Place ou dimensions illisibles.'));
     else kept.push(widget);
   }
 
@@ -213,7 +216,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     } else {
       if (widget.area) {
         widget.area = undefined;
-        note(widget, 'simplified', `Sorti de sa zone, qui dépasse ${frameHierarchyLimits.members} objets ou ${frameHierarchyLimits.depth} niveaux.`);
+        note(widget, 'simplified', phrase('Sorti de sa zone, qui dépasse {members} objets ou {depth} niveaux.', frameHierarchyLimits));
       }
       widget.depth = 0;
       widget.root = widget;
@@ -242,10 +245,10 @@ export function convertMural(source, { images = new Map() } = {}) {
     // La réponse d’un « text » n’annonce pas de HTML, mais sa création en accepte : ses balises connues sont lues.
     const markup = html || (widget.type === 'text' && /<\/?(?:b|i|u|s|ul|ol|li|span|br|p|div)\b[^<>]*>/iu.test(string(data.text)) ? data.text : '');
     let content = markup && markup.length <= muralHtmlLimit ? readMuralHtml(markup) : { text: plainText(string(data.text)), runs: [], list: [] };
-    if (markup.length > muralHtmlLimit) note(widget, 'simplified', 'Mise en forme trop longue : seul le texte est repris.');
+    if (markup.length > muralHtmlLimit) note(widget, 'simplified', phrase('Mise en forme trop longue : seul le texte est repris.'));
     if (content.text.length > muralConversionLimits.text) {
       content = { text: cut(content.text, muralConversionLimits.text), runs: [], list: [] };
-      note(widget, 'simplified', `Texte coupé à ${muralConversionLimits.text} caractères, sans mise en forme.`);
+      note(widget, 'simplified', phrase('Texte coupé à {max} caractères, sans mise en forme.', { max: muralConversionLimits.text }));
     }
     if (rich) {
       const defaults = defined({ underline: style.underline === true || undefined, strikethrough: style.strike === true || undefined });
@@ -253,7 +256,7 @@ export function convertMural(source, { images = new Map() } = {}) {
         ...(content.runs.length && { runs: content.runs }), ...(content.list.length && { list: content.list }) };
       if (content.text && Object.keys(label).length > 1) {
         try { textFormats.push({ objectId: widget.objectId, format: normalizeBoardTextFormat({ version: 1, label }, { kind: 'label', text: content.text }) }); }
-        catch { note(widget, 'simplified', 'Mise en forme trop riche : seul le texte est repris.'); }
+        catch { note(widget, 'simplified', phrase('Mise en forme trop riche : seul le texte est repris.')); }
       }
     }
     return content.text;
@@ -271,7 +274,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     if (typeof value !== 'string' || !value) return {};
     const linkUrl = normalizeObjectLink(value);
     if (linkUrl) return { linkUrl };
-    note(widget, 'simplified', 'Lien retiré : ce n’est pas une adresse web complète.');
+    note(widget, 'simplified', phrase('Lien retiré : ce n’est pas une adresse web complète.'));
     return {};
   }
 
@@ -280,7 +283,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     const turned = degrees > 180 ? degrees - 360 : degrees < -180 ? degrees + 360 : degrees;
     if (!turned) return {};
     if (supported && widget.box.w > 0 && widget.box.h > 0) return { rotation: turned, rotationActive: true };
-    note(widget, 'simplified', 'Remis droit : cet objet ne s’incline pas dans Canevif.');
+    note(widget, 'simplified', phrase('Remis droit : cet objet ne s’incline pas dans Canevif.'));
     return {};
   }
 
@@ -290,16 +293,16 @@ export function convertMural(source, { images = new Map() } = {}) {
       const known = tagsById.get(raw);
       const shortened = stickyTagLabel(cut(known?.text ?? '', stickyTagLength));
       if (!known || !shortened) {
-        note(widget, 'simplified', 'Une étiquette sans nom connu a été retirée.');
+        note(widget, 'simplified', phrase('Une étiquette sans nom connu a été retirée.'));
         continue;
       }
       const key = stickyTagKey(shortened);
       if (labels.has(key)) continue;
       if (labels.size >= stickyTagLimit || !usedTags.has(key) && usedTags.size >= boardTagLimit) {
-        note(widget, 'simplified', `Étiquette « ${shortened} » retirée : limite atteinte.`);
+        note(widget, 'simplified', phrase('Étiquette « {name} » retirée : limite atteinte.', { name: shortened }));
         continue;
       }
-      if (shortened !== known.text) note(widget, 'simplified', `Étiquette raccourcie : « ${shortened} ».`);
+      if (shortened !== known.text) note(widget, 'simplified', phrase('Étiquette raccourcie : « {name} ».', { name: shortened }));
       if (!usedTags.has(key)) usedTags.set(key, { label: shortened, ...(known.color && { color: known.color }) });
       labels.set(key, usedTags.get(key).label);
     }
@@ -308,7 +311,7 @@ export function convertMural(source, { images = new Map() } = {}) {
 
   function push(widget, fields) {
     const { box, data, area, objectId } = widget;
-    if (data.lockedByFacilitator === true) note(widget, 'simplified', 'Verrou d’animateur devenu un verrou ordinaire.');
+    if (data.lockedByFacilitator === true) note(widget, 'simplified', phrase('Verrou d’animateur devenu un verrou ordinaire.'));
     objects.push({ id: objectId, ...box, ...fields, layer: objects.length,
       ...(area && { frameParentId: area.objectId }), ...((data.locked === true || data.lockedByFacilitator === true) && { locked: true }) });
     if (!outcome.has(widget.key)) outcome.set(widget.key, 'imported');
@@ -331,24 +334,24 @@ export function convertMural(source, { images = new Map() } = {}) {
       const { style, data } = widget;
       const text = textOf(widget);
       const background = color(style.backgroundColor);
-      if (background && background !== transparent) note(widget, 'simplified', 'Fond de texte retiré.');
+      if (background && background !== transparent) note(widget, 'simplified', phrase('Fond de texte retiré.'));
       if (!widget.box.h) widget.box = { ...widget.box, h: Math.min(1e6, Math.ceil((number(style.fontSize, 1, 2000) ?? 24) * 1.4 * text.split('\n').length)) };
       push(widget, { type: 'text', text, ...typography(widget), ...rotation(widget, true), ...link(widget, data.hyperlink) });
     },
     shape(widget) {
       const { style, data } = widget;
       const [shape, approximate] = shapeKinds.get(data.shape) ?? ['rounded-rectangle', true];
-      if (approximate) note(widget, 'simplified', `Forme « ${line(data.shape, 40) || 'inconnue'} » remplacée par une forme proche.`);
+      if (approximate) note(widget, 'simplified', phrase('Forme « {name} » remplacée par une forme proche.', { name: line(data.shape, 40) || phrase('inconnue') }));
       const ellipse = shape === 'ellipse';
       push(widget, { type: ellipse ? 'ellipse' : 'rect', ...(!ellipse && { shape }), text: textOf(widget), ...typography(widget),
         ...defined({ fill: color(style.backgroundColor), stroke: color(style.borderColor), textColor: color(style.fontColor),
           strokeWidth: number(style.borderWidth, 0, 32) }),
         ...rotation(widget, ellipse || shape === 'rectangle' || shape === 'rounded-rectangle') });
-      if (style.borderStyle === 'dotted') note(widget, 'simplified', 'Contour pointillé devenu plein.');
+      if (style.borderStyle === 'dotted') note(widget, 'simplified', phrase('Contour pointillé devenu plein.'));
     },
     area(widget) {
       const { style, data } = widget;
-      if (data.layout === 'column' || data.layout === 'row') note(widget, 'simplified', 'Rangement automatique de la zone retiré : les objets gardent leur place.');
+      if (data.layout === 'column' || data.layout === 'row') note(widget, 'simplified', phrase('Rangement automatique de la zone retiré : les objets gardent leur place.'));
       push(widget, { type: 'frame', shape: 'rectangle', text: line(data.title, 500), fontWeight: 'bold',
         ...defined({ fill: color(style.backgroundColor), stroke: color(style.borderColor), strokeWidth: number(style.borderWidth, 0, 32),
           linePattern: linePatterns.get(style.borderStyle), fontSize: number(style.titleFontSize, 1, 2000) }),
@@ -359,24 +362,24 @@ export function convertMural(source, { images = new Map() } = {}) {
       const points = list(data.points).slice(0, 8192).map(raw => ({ x: number(record(raw).x, -1e6, 1e6), y: number(record(raw).y, -1e6, 1e6) }));
       const usable = points.length >= 2 && points.every(({ x, y }) => x !== undefined && y !== undefined);
       const ends = { fromId: attached(data.startRefId, widget), toId: attached(data.endRefId, widget) };
-      if (!usable && !(ends.fromId && ends.toId)) return note(widget, 'lost', 'Tracé illisible.');
+      if (!usable && !(ends.fromId && ends.toId)) return note(widget, 'lost', phrase('Tracé illisible.'));
       // À confirmer au premier essai réel : la documentation ne dit pas si les points partent de l’élément ou du tableau.
       const [start, end] = usable ? [points[0], points.at(-1)] : [{ x: 0, y: 0 }, { x: box.w, y: box.h }];
       const left = Math.min(start.x, end.x);
       const top = Math.min(start.y, end.y);
       widget.box = { x: box.x + left, y: box.y + top, w: Math.abs(end.x - start.x), h: Math.abs(end.y - start.y) };
-      if (widget.box.w > 1e6 || widget.box.h > 1e6) return note(widget, 'lost', 'Tracé démesuré.');
-      if (points.length > 2 && data.arrowType !== 'straight') note(widget, 'simplified', 'Coudes et courbes retracés entre les deux extrémités.');
+      if (widget.box.w > 1e6 || widget.box.h > 1e6) return note(widget, 'lost', phrase('Tracé démesuré.'));
+      if (points.length > 2 && data.arrowType !== 'straight') note(widget, 'simplified', phrase('Coudes et courbes retracés entre les deux extrémités.'));
       const label = record(data.label);
       const besideHidden = conceals(data.startRefId) || conceals(data.endRefId);
-      if (besideHidden && list(label.labels).length) note(widget, 'simplified', 'Libellé retiré : la liaison touche un élément caché ou absent.');
+      if (besideHidden && list(label.labels).length) note(widget, 'simplified', phrase('Libellé retiré : la liaison touche un élément caché ou absent.'));
       const labels = (besideHidden ? [] : list(label.labels)).map(entry => plainText(string(record(entry).text)).trim()).filter(Boolean);
-      if (labels.length > 1) note(widget, 'simplified', 'Plusieurs libellés réunis en un seul.');
+      if (labels.length > 1) note(widget, 'simplified', phrase('Plusieurs libellés réunis en un seul.'));
       const joined = labels.join('\n');
-      if (joined.length > 512) note(widget, 'simplified', 'Libellé de liaison coupé à 512 caractères.');
+      if (joined.length > 512) note(widget, 'simplified', phrase('Libellé de liaison coupé à 512 caractères.'));
       const format = record(label.format);
       for (const [refId, objectId] of [[data.startRefId, ends.fromId], [data.endRefId, ends.toId]]) {
-        if (refId && !objectId) note(widget, 'simplified', 'Extrémité détachée : l’objet relié n’est pas repris.');
+        if (refId && !objectId) note(widget, 'simplified', phrase('Extrémité détachée : l’objet relié n’est pas repris.'));
       }
       push(widget, { type: ends.fromId || ends.toId ? 'connector' : 'arrow', points: [start, end].map(({ x, y }) => ({ x: x - left, y: y - top })),
         lineAnchors: 'outline', lineRoute: lineRoutes.get(data.arrowType) ?? 'straight', ...defined(ends),
@@ -389,10 +392,10 @@ export function convertMural(source, { images = new Map() } = {}) {
       const image = images.get(string(data.id));
       if (!image) {
         missingImages.push(string(data.id));
-        note(widget, 'simplified', 'Image non récupérée : un cadre marque sa place.');
-        return placeholder(widget, `Image non récupérée${widget.label && ` : ${widget.label}`}`, link(widget, data.link));
+        note(widget, 'simplified', phrase('Image non récupérée : un cadre marque sa place.'));
+        return placeholder(widget, say(widget.label ? phrase('Image non récupérée : {name}', { name: widget.label }) : phrase('Image non récupérée')), link(widget, data.link));
       }
-      if (data.mask && !image.cropped) note(widget, 'simplified', 'Image montrée sans son recadrage.');
+      if (data.mask && !image.cropped) note(widget, 'simplified', phrase('Image montrée sans son recadrage.'));
       const alt = line(data.description, 240) || line(data.title, 240);
       push(widget, { type: 'image', url: image.url, ...(/[^\s\p{Default_Ignorable_Code_Point}]/u.test(alt.normalize('NFC')) && { imageAlt: cut(alt.normalize('NFC'), 240) }),
         ...rotation(widget, false), ...link(widget, data.link) });
@@ -406,13 +409,13 @@ export function convertMural(source, { images = new Map() } = {}) {
       }
     },
     icon(widget) {
-      const name = line(widget.data.title, 80) || line(widget.data.name, 80) || 'Icône';
-      note(widget, 'simplified', `Icône « ${name} » remplacée par son nom.`);
+      const name = line(widget.data.title, 80) || line(widget.data.name, 80) || say(phrase('Icône'));
+      note(widget, 'simplified', phrase('Icône « {name} » remplacée par son nom.', { name }));
       placeholder(widget, name, { fill: transparent, ...defined({ stroke: color(widget.style.color) }) });
     },
     file(widget) {
-      note(widget, 'simplified', 'Fichier non repris : un cadre porte son nom.');
-      placeholder(widget, `Fichier : ${line(widget.data.title, 200) || 'sans nom'}`);
+      note(widget, 'simplified', phrase('Fichier non repris : un cadre porte son nom.'));
+      placeholder(widget, say(phrase('Fichier : {name}', { name: line(widget.data.title, 200) || phrase('sans nom') })));
     },
     comment(widget) {
       comments.push(widget);
@@ -428,22 +431,23 @@ export function convertMural(source, { images = new Map() } = {}) {
 
   // 5. Commentaires et votes : rangés à droite du tableau, où ils ne couvrent rien.
   const side = [];
+  const message = (name, html) => say(phrase('{name} : {text}', { name, text: plainText(string(html)).trim() }));
   for (const widget of comments) {
     const { data } = widget;
     const place = byId.get(string(data.referenceWidgetId))?.label;
-    const text = [`${person(data.createdBy, data.hideOwner === true)} : ${plainText(string(data.message)).trim()}`,
-      ...list(data.replies).slice(0, 200).map(raw => `↳ ${person(record(raw).user)} : ${plainText(string(record(raw).message)).trim()}`),
-      ...(place ? [`À propos de : ${place}`] : []), ...(data.resolvedOn || data.resolvedBy ? ['Résolu dans Mural'] : [])].join('\n');
-    note(widget, 'simplified', 'Commentaire repris en post-it, dans la zone « Repris de Mural » à droite du tableau.');
-    if (text.length > muralConversionLimits.text) note(widget, 'simplified', 'Conversation coupée : trop longue pour un post-it.');
+    const text = [message(person(data.createdBy, data.hideOwner === true), data.message),
+      ...list(data.replies).slice(0, 200).map(raw => `↳ ${message(person(record(raw).user), record(raw).message)}`),
+      ...(place ? [say(phrase('À propos de : {name}', { name: place }))] : []), ...(data.resolvedOn || data.resolvedBy ? [say(phrase('Résolu dans Mural'))] : [])].join('\n');
+    note(widget, 'simplified', phrase('Commentaire repris en post-it, dans la zone « Repris de Mural » à droite du tableau.'));
+    if (text.length > muralConversionLimits.text) note(widget, 'simplified', phrase('Conversation coupée : trop longue pour un post-it.'));
     side.push({ id: widget.objectId, fill: '#fff3bf', text: cut(text, muralConversionLimits.text) });
   }
   for (const [index, raw] of list(rawVotes).slice(0, 100).entries()) {
     const { title, results } = record(raw);
     const lines = list(results).slice(0, 5000).map(record).filter(({ widgetId, totalVotes }) => number(totalVotes, 1, 1e6) && !byId.get(string(widgetId))?.concealed)
       .sort((left, right) => right.totalVotes - left.totalVotes).slice(0, 50)
-      .map(({ widgetId, totalVotes }) => `${totalVotes} · ${byId.get(string(widgetId))?.label || 'Élément sans texte'}`);
-    side.push({ id: `mural-vote-${index}`, fill: '#d0ebff', text: [`Vote « ${line(title, 120) || 'sans titre'} »`, ...lines].join('\n') });
+      .map(({ widgetId, totalVotes }) => `${totalVotes} · ${byId.get(string(widgetId))?.label || say(phrase('Élément sans texte'))}`);
+    side.push({ id: `mural-vote-${index}`, fill: '#d0ebff', text: [say(phrase('Vote « {name} »', { name: line(title, 120) || phrase('sans titre') })), ...lines].join('\n') });
   }
   const right = objects.reduce((edge, { x, w }) => Math.max(edge, x + w), 0);
   const top = objects.reduce((edge, { y }) => Math.min(edge, y), objects.length ? Infinity : 0);
@@ -455,7 +459,7 @@ export function convertMural(source, { images = new Map() } = {}) {
     const x = right + 200 + (start / perArea) * (25 * cell + 200);
     const id = `mural-repris-${start / perArea}`;
     objects.push({ id, type: 'frame', shape: 'rectangle', x, y: top, w: columns * cell + commentGap,
-      h: Math.ceil(notes.length / columns) * cell + commentGap + 60, fill: '#ffffff', fontSize: 36, fontWeight: 'bold', text: 'Repris de Mural', layer: objects.length });
+      h: Math.ceil(notes.length / columns) * cell + commentGap + 60, fill: '#ffffff', fontSize: 36, fontWeight: 'bold', text: say(phrase('Repris de Mural')), layer: objects.length });
     notes.forEach(({ id: noteId, fill, text }, index) => objects.push({ id: noteId, type: 'sticky', shape: 'rectangle', fill, text, fontSize: 14, textAlign: 'left',
       x: x + commentGap + (index % columns) * cell, y: top + 60 + commentGap + Math.floor(index / columns) * cell,
       w: commentColumn, h: commentColumn, layer: objects.length, frameParentId: id }));
@@ -463,29 +467,33 @@ export function convertMural(source, { images = new Map() } = {}) {
 
   for (const level of outcome.values()) counts[level] += 1;
   counts.lost += omittedWidgets;
-  const general = ['Les dessins à main levée ne sont pas fournis par Mural : vérifiez-les sur le tableau d’origine.',
-    'Les auteurs et les dates des objets ne sont pas repris.'];
-  if (omittedWidgets) general.push(`${omittedWidgets} éléments au-delà de ${muralConversionLimits.widgets} ne sont pas repris.`);
-  if (objects.length > muralConversionLimits.objects) general.push(`Ce tableau dépasse ${muralConversionLimits.objects} objets : il ne peut pas être importé d’un bloc.`);
-  if (hiddenEntries) general.push(`${hiddenEntries} autres remarques ne sont pas détaillées.`);
+  const general = [phrase('Les dessins à main levée ne sont pas fournis par Mural : vérifiez-les sur le tableau d’origine.'),
+    phrase('Les auteurs et les dates des objets ne sont pas repris.')];
+  if (omittedWidgets) general.push(phrase('{count} éléments au-delà de {max} ne sont pas repris.', { count: omittedWidgets, max: muralConversionLimits.widgets }));
+  if (objects.length > muralConversionLimits.objects) general.push(phrase('Ce tableau dépasse {max} objets : il ne peut pas être importé d’un bloc.', { max: muralConversionLimits.objects }));
+  if (hiddenEntries) general.push(phrase('{count} autres remarques ne sont pas détaillées.', { count: hiddenEntries }));
   const background = color(mural.backgroundColor);
-  if (background && background !== '#ffffff' && background !== transparent) general.push('La couleur de fond du tableau n’est pas reprise.');
+  if (background && background !== '#ffffff' && background !== transparent) general.push(phrase('La couleur de fond du tableau n’est pas reprise.'));
   return {
-    name: line(mural.title, 120) || 'Tableau sans titre',
+    name: line(mural.title, 120) || say(phrase('Tableau sans titre')),
     scene: { objects, textFormats, ...(background === '#ffffff' && { background: 'white' }), ...(usedTags.size && { stickyTags: [...usedTags.values()] }) },
     missingImages, importable: objects.length > 0 && objects.length <= muralConversionLimits.objects,
-    report: { counts, entries, general },
+    report: { counts, entries, general: general.map(say) },
   };
 }
 
-const levels = new Map([['lost', 'Perdu'], ['simplified', 'Simplifié']]);
+const levels = new Map([['lost', phrase('Perdu')], ['simplified', phrase('Simplifié')]]);
 
 /** Compte rendu à lire ou à garder. Les textes du tableau y figurent : il est aussi confidentiel que lui. */
 export function muralReportText({ name, report: { counts, entries, general } }) {
-  return [name, `${counts.imported} importés, ${counts.simplified} simplifiés, ${counts.lost} perdus`, '', ...general.map(text => `• ${text}`),
+  return [name, say(phrase('{imported} importés, {simplified} simplifiés, {lost} perdus', counts)), '', ...general.map(text => `• ${text}`),
     ...[...levels].flatMap(([level, title]) => {
       const lines = entries.filter(entry => entry.level === level);
-      return lines.length ? ['', title, ...lines.map(({ type, label, reason, x, y }) =>
-        `• ${type}${label && ` « ${label} »`}${x === undefined ? '' : ` (x ${x}, y ${y})`} : ${reason}`)] : [];
+      return lines.length ? ['', say(title), ...lines.map(entry => `• ${say(entryPhrase(entry))}`)] : [];
     })].join('\n');
+}
+
+function entryPhrase({ type, label, reason, x, y }) {
+  if (x === undefined) return label ? phrase('{type} « {label} » : {reason}', { type, label, reason }) : phrase('{type} : {reason}', { type, reason });
+  return label ? phrase('{type} « {label} » (x {x}, y {y}) : {reason}', { type, label, reason, x, y }) : phrase('{type} (x {x}, y {y}) : {reason}', { type, reason, x, y });
 }

@@ -1,4 +1,5 @@
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
 
 export type PageArea = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 export type PageTile = {
@@ -28,7 +29,7 @@ function cuts(length: number): [start: number, end: number][] {
  */
 export function pageTiles(area: PageArea, pixels: number): TiledPage {
   if (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0) {
-    throw new Error('La page à exporter doit avoir une largeur et une hauteur positives.');
+    throw new Error(t('La page à exporter doit avoir une largeur et une hauteur positives.'));
   }
   const scale = pixels <= tileSide ** 2 ? Math.min(maximumScale, tileSide / area.w, tileSide / area.h)
     : Math.min(maximumScale, Math.sqrt(pixels / area.w / area.h));

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Eye, Trash2, X } from 'lucide-react';
 import { downloadFile } from '../board-files';
 import { requestVoting, VotingRequestError, type VotingAccess, type VotingResults as Results, type VotingSummary } from './voting-api';
-import { fewVoters, fewVotersWarning, ranked, voteCount, voteKindLabels, voterCount, votingCsv } from './voting-text';
+import { fewVoters, fewVotersWarning, ranked, shownLabel, voteCount, voteKindLabels, voterCount, votingCsv } from './voting-text';
 import './voting.css';
 import { locale, plural, t } from '../i18n/text.ts';
 
@@ -118,8 +118,8 @@ export default function VotingResults({ access, changes, initialId, canManage, v
               : <table><thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Objet')}</th><th scope="col">{t('Votes')}</th><th scope="col">{t('Votants')}</th></tr></thead>
                 <tbody>{entries.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>
                   <td><span className="voting-results__kind">{voteKindLabels[entry.kind]}</span>
-                    {exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{entry.label}</button>
-                      : <span className="voting-results__object">{entry.label}<em>{t('Objet supprimé')}</em></span>}
+                    {exists(entry.objectId) ? <button type="button" className="voting-results__object" title={t('Montrer sur le tableau')} onClick={() => locate(entry.objectId)}>{shownLabel(entry.label)}</button>
+                      : <span className="voting-results__object">{shownLabel(entry.label)}<em>{t('Objet supprimé')}</em></span>}
                     <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></td>
                   <td><strong>{entry.count}</strong></td><td>{entry.voters}</td></tr>)}</tbody></table>}
             {results.omitted > 0 && <p className="field-hint">{plural(results.omitted, 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', { omitted: results.omitted })}</p>}

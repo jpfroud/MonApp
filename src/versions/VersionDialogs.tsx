@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, BoardVersion } from '../model';
 import { Dialog } from '../ui';
+import { t } from '../i18n/text.ts';
 
 type Props = {
   boardId: string;
@@ -26,7 +27,7 @@ function useVersionChange({ boardId, accountId, version, request, refused }: Pro
       await request(versionPath(boardId, version.id), method, body, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
       done();
     } catch (failure) {
-      const message = errorText(failure, 'La version est momentanément indisponible.');
+      const message = errorText(failure, t('La version est momentanément indisponible.'));
       setError(message);
       setConflict(typeof failure === 'object' && failure !== null && 'status' in failure && failure.status === 409);
       setBusy(false);
@@ -50,13 +51,13 @@ export function RenameVersionDialog({ renamed, ...props }: Props & { renamed: ()
     if (next === version.name) close();
     else void change('PATCH', { name: next, expectedName: conflict ? version.name : read });
   }
-  return <Dialog title="Renommer la version" icon="history" onClose={close} dismissible={!busy} initialFocus={input}>
+  return <Dialog title={t('Renommer la version')} icon="history" onClose={close} dismissible={!busy} initialFocus={input}>
     <form className="stack-form" onSubmit={submit}>
-      <label>Nom de la version<input ref={input} value={name} maxLength={120} required disabled={busy} onFocus={event => event.currentTarget.select()}
+      <label>{t('Nom de la version')}<input ref={input} value={name} maxLength={120} required disabled={busy} onFocus={event => event.currentTarget.select()}
         onChange={event => setName(event.currentTarget.value)}/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy || !name.trim()}>Renommer</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={busy || !name.trim()}>{t('Renommer')}</button></div>
     </form>
   </Dialog>;
 }
@@ -65,11 +66,11 @@ export function DeleteVersionDialog({ removed, ...props }: Props & { removed: ()
   const { version, close } = props;
   const { busy, error, change } = useVersionChange(props, removed);
   const cancel = useRef<HTMLButtonElement>(null);
-  return <Dialog title="Supprimer cette version" icon="trash" onClose={close} dismissible={!busy} initialFocus={cancel}>
-    <p className="dialog-subtitle">« {version.name} » sera supprimée pour de bon. Si elle est partagée, son lien de relecture et sa publication sur un site cesseront de fonctionner.</p>
-    <p className="field-hint">Le tableau actuel et les tableaux créés depuis cette version ne changent pas.</p>
+  return <Dialog title={t('Supprimer cette version')} icon="trash" onClose={close} dismissible={!busy} initialFocus={cancel}>
+    <p className="dialog-subtitle">{t('« {name} » sera supprimée pour de bon. Si elle est partagée, son lien de relecture et sa publication sur un site cesseront de fonctionner.', { name: version.name })}</p>
+    <p className="field-hint">{t('Le tableau actuel et les tableaux créés depuis cette version ne changent pas.')}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
-      <button type="button" className="button button-danger" disabled={busy} onClick={() => void change('DELETE')}>Supprimer la version</button></div>
+    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
+      <button type="button" className="button button-danger" disabled={busy} onClick={() => void change('DELETE')}>{t('Supprimer la version')}</button></div>
   </Dialog>;
 }

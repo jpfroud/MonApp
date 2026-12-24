@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { openingHash, plainText, uuid } from './activities.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, votingNameLimit, votingSelectionLimit } from './voting-objects.mjs';
+import { phrase } from './phrase.mjs';
 
 /**
  * Votes sur les objets d’un tableau (docs/adr/0003-votes-sur-les-objets.md).
@@ -45,7 +46,7 @@ export function votingAction(input) {
     case 'start': {
       const { id, name, votes, closers, kinds, objectIds } = exact(input, 'action', 'id', 'name', 'votes', 'closers', 'kinds', 'objectIds');
       if (!Number.isSafeInteger(votes) || votes < 1 || votes > votesPerPersonLimit) {
-        throw invalid(`Donnez de 1 à ${votesPerPersonLimit} votes par personne.`);
+        throw invalid(phrase('Donnez de 1 à {max} votes par personne.', { max: votesPerPersonLimit }));
       }
       if (closers !== 'owner' && closers !== 'editors') throw invalid('Choisissez qui peut terminer le vote.');
       if (!Array.isArray(kinds) || kinds.some(kind => !votableKinds.includes(kind)) || new Set(kinds).size !== kinds.length) {

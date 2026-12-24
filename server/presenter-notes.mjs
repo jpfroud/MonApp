@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const presenterNoteTextLimit = 2000;
 const memberSlotLimit = 256;
@@ -53,7 +54,7 @@ export function presenterNoteInput(value) {
     throw invalid('Paramètres de note de présentation invalides.');
   }
   if (text !== null && (typeof text !== 'string' || text.length > presenterNoteTextLimit || !text.isWellFormed() || controls.test(text))) {
-    throw invalid(`La note de présentation accepte jusqu’à ${presenterNoteTextLimit} caractères.`);
+    throw invalid(phrase('La note de présentation accepte jusqu’à {max} caractères.', { max: presenterNoteTextLimit }));
   }
   if ((expectedVersion !== null && (typeof expectedVersion !== 'string' || !versionFormat.test(expectedVersion)))
     || !Number.isSafeInteger(frameRevision)) {

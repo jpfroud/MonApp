@@ -10,7 +10,8 @@ export default defineConfig({
   expect: { timeout: 7500 },
   workers: 1,
   reporter: 'list',
-  use: { baseURL, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
+  // Canevif suit la langue du navigateur : ces parcours lisent le français.
+  use: { baseURL, locale: 'fr-FR', screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     ...(process.env.MONAPP_ALL_BROWSERS === '1' ? [

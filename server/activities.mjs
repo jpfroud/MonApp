@@ -3,6 +3,7 @@ import { activityAudienceSchema } from './activity-audience.mjs';
 import { migratePollStorage } from './activity-poll-migration.mjs';
 import { runTransaction } from './database.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { named, phrase } from './phrase.mjs';
 
 const activitiesTable = (table) => `
   CREATE TABLE ${table} (
@@ -210,7 +211,7 @@ export function activityExportInput(activityId, input) {
 }
 
 export function plainText(value, limit, label) {
-  const message = `${label} doit contenir entre 1 et ${limit} caractères de texte.`;
+  const message = phrase('{label} doit contenir entre 1 et {max} caractères de texte.', { label: named(label), max: limit });
   if (typeof value !== 'string' || !value.isWellFormed() || unsafeControls.test(value)) throw invalid(message);
   const text = value.replace(/\r\n?/gu, '\n').trim().normalize('NFC');
   if (!text || text.length > limit) throw invalid(message);

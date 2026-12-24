@@ -1,5 +1,6 @@
 import { french, pickLanguage, readCookie, regionalLocale, type OfferedLanguage } from './choose.ts';
-import { installTexts, type Catalogue } from './text.ts';
+import { speakWith } from '../../server/phrase.mjs';
+import { installTexts, sentence, serverText, type Catalogue } from './text.ts';
 import { installWords, type Words } from './words.ts';
 
 /**
@@ -21,10 +22,16 @@ export const offeredLanguages: readonly OfferedLanguage[] = [french,
 let current = french;
 export const currentLanguage = () => current;
 
+/** Un tableau intégré dans un cadre fermé n’a pas droit aux cookies : les lire y lève une erreur. */
+function readableCookies() {
+  try { return document.cookie; } catch { return ''; }
+}
+
 /** À attendre avant de charger l’application : ses modules lisent la langue en se chargeant. */
 export async function startLanguage() {
+  const cookies = readableCookies();
   const wanted = pickLanguage({
-    chosen: readCookie(document.cookie, chosenCookie), fallback: readCookie(document.cookie, fallbackCookie),
+    chosen: readCookie(cookies, chosenCookie), fallback: readCookie(cookies, fallbackCookie),
     preferred: navigator.languages, offered: offeredLanguages,
   });
   if (wanted.code === french.code) return;
@@ -32,6 +39,8 @@ export async function startLanguage() {
     const catalogues = await Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, load]) => load()));
     current = wanted;
     installTexts({ language: wanted.code, locale: regionalLocale(wanted, navigator.languages), catalogues });
+    // Les modules partagés avec le serveur disent leurs refus par `say` et `spokenError`.
+    speakWith(message => typeof message === 'string' ? sentence(message) : serverText({ phrase: message }) ?? String(message));
     document.documentElement.lang = wanted.code;
   } catch { /* Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. */ }
 }

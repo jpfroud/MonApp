@@ -248,7 +248,7 @@ test('a space changes hands only when its owner is really away, never to the adm
   await f.refused('application_space_heir', ...assign({ id: 'inconnu' }));
   f.db.prepare('INSERT INTO application_account_suspensions VALUES (?, 1)').run(member.id);
   await f.refused('application_space_heir', ...assign(member));
-  assert.equal(recoverOwnership(f.path, id).candidates.find(person => person.id === member.id).obstacle, 'compte suspendu par l’administration générale');
+  assert.equal(String(recoverOwnership(f.path, id).candidates.find(person => person.id === member.id).obstacle), 'compte suspendu par l’administration générale');
   f.db.prepare('DELETE FROM application_account_suspensions WHERE user_id = ?').run(member.id);
   assert.equal((await f.ok(...assign(member))).space.owner.id, member.id);
   assert.equal(f.db.prepare("SELECT count(*) AS total FROM organization_audit WHERE type = 'organization.ownership.assigned' AND actor_id = ?").get(admin.id).total, 2);

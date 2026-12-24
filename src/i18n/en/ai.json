@@ -1,0 +1,269 @@
+{
+  "Affiner la demande": "Refine the request",
+  "Affiner le compte rendu": "Refine the report",
+  "Affiner le regroupement": "Refine the groups",
+  "Affiner le résumé": "Refine the summary",
+  "Allemand": "German",
+  "Anglais": "English",
+  "Aperçu : {name}": "Preview: {name}",
+  "Aperçu du tableau": "Table preview",
+  "Aperçu en taille réelle": "Actual size preview",
+  "Arabe": "Arabic",
+  "Autre question": "Another question",
+  "Autres fonctions": "Other features",
+  "Canevif ne garde ni la demande ni la réponse dans ses journaux.": "Canevif keeps neither the request nor the answer in its logs.",
+  "Ce message ne s’affiche qu’une fois.": "This message only appears once.",
+  "Ce texte a changé depuis la demande : il reste tel quel.": "This text has changed since the request: it stays as it is.",
+  "Cette réponse ne cite aucun objet : à vérifier de près.": "This answer cites no objects: check it carefully.",
+  "Ceux qui parlent de votre question sont passés d’abord.": "The ones about your question were read first.",
+  "Chaque question se comprend seule : l’IA ne relit pas les précédentes.": "Each question stands alone: the AI doesn’t reread earlier ones.",
+  "Chinois": "Chinese",
+  "Choisissez au moins {minimum} post-it qui contiennent du texte.": "Choose at least {minimum} sticky notes with text.",
+  "Choisissez au plus {count} objets.": "Choose at most {count} objects.",
+  "Comprendre le tableau": "Understand the board",
+  "Compte rendu": "Report",
+  "Compte rendu prêt.": "Report ready.",
+  "Correction de {count} objet | Correction de {count} objets": {
+    "one": "Corrections for {count} object",
+    "other": "Corrections for {count} objects"
+  },
+  "Corriger l’orthographe": "Fix spelling",
+  "Créer sur le tableau": "Create on the board",
+  "Demande annulée. Rien n’a changé sur le tableau.": "Request canceled. Nothing changed on the board.",
+  "Demander": "Ask",
+  "Demander à l’IA": "Ask AI",
+  "Demandez de 3 à {most} idées.": "Ask for 3 to {most} ideas.",
+  "Décisions": "Decisions",
+  "Espagnol": "Spanish",
+  "Faire le compte rendu": "Write the report",
+  "Français": "French",
+  "Groupe de « {text} »": "Group for “{text}”",
+  "Idées en post-it": "Ideas on sticky notes",
+  "Italien": "Italian",
+  "Japonais": "Japanese",
+  "La lecture suit l’ordre du tableau, de haut en bas.": "The board is read in order, from top to bottom.",
+  "La proposition dépassait la taille prévue : la fin manque.": "The suggestion was longer than allowed: the end is missing.",
+  "La proposition n’a pas pu être posée. Réessayez.": "The suggestion couldn’t be added to the board. Try again.",
+  "La réponse s’est arrêtée avant la fin.": "The answer stopped before the end.",
+  "Laisser à sa place": "Leave where it is",
+  "Le compte rendu n’a pas pu être posé. Réessayez.": "The report couldn’t be added to the board. Try again.",
+  "Le dernier n’a pas été lu : le tableau est trop grand pour cette IA. | Les {missing} autres n’ont pas été lus : le tableau est trop grand pour cette IA.": {
+    "one": "The last one wasn’t read: the board is too large for this AI.",
+    "other": "The other {missing} weren’t read: the board is too large for this AI."
+  },
+  "Le regroupement n’a pas pu être posé. Réessayez.": "The groups couldn’t be added to the board. Try again.",
+  "Le texte de ce nœud, des nœuds qui mènent à lui et de ses sous-nœuds va partir vers l’IA choisie par votre organisation. Rien d’autre du tableau ne part.": "The text of this node, of the nodes leading to it and of its child nodes will be sent to the AI chosen by your organization. Nothing else on the board is sent.",
+  "Le texte de ce nœud, des nœuds qui mènent à lui et de ses sous-nœuds va partir vers l’IA « {label} », choisie par votre organisation. Rien d’autre du tableau ne part.": "The text of this node, of the nodes leading to it and of its child nodes will be sent to the AI “{label}”, chosen by your organization. Nothing else on the board is sent.",
+  "Le texte de tout le tableau va partir vers l’IA choisie par votre organisation, avec la nature des objets, le nom et les totaux des trois derniers votes terminés, et votre question s’il y en a une. Un nom écrit dans un texte part avec lui.": "All the text on the board will be sent to the AI chosen by your organization, with the type of each object, the name and totals of the last three completed voting sessions, and your question if you ask one. Any name written in a text goes with it.",
+  "Le texte de tout le tableau va partir vers l’IA « {label} », choisie par votre organisation, avec la nature des objets, le nom et les totaux des trois derniers votes terminés, et votre question s’il y en a une. Un nom écrit dans un texte part avec lui.": "All the text on the board will be sent to the AI “{label}”, chosen by your organization, with the type of each object, the name and totals of the last three completed voting sessions, and your question if you ask one. Any name written in a text goes with it.",
+  "Le texte des objets choisis va partir vers l’IA choisie par votre organisation.": "The text of the selected objects will be sent to the AI chosen by your organization.",
+  "Le texte des objets choisis va partir vers l’IA « {label} », choisie par votre organisation.": "The text of the selected objects will be sent to the AI “{label}”, chosen by your organization.",
+  "Lecture du tableau : partie {step} sur {parts}…": "Reading the board: part {step} of {parts}…",
+  "L’IA cherche des idées…": "The AI is coming up with ideas…",
+  "L’IA cherche les thèmes…": "The AI is looking for themes…",
+  "L’IA cherche un titre…": "The AI is looking for a title…",
+  "L’IA dessine la carte…": "The AI is drawing the map…",
+  "L’IA dessine le schéma…": "The AI is drawing the diagram…",
+  "L’IA dessine l’organigramme…": "The AI is drawing the org chart…",
+  "L’IA lit la sélection…": "The AI is reading the selection…",
+  "L’IA lit le tableau…": "The AI is reading the board…",
+  "L’IA lit le ton des post-it…": "The AI is reading the tone of the sticky notes…",
+  "L’IA ne propose aucun changement.": "The AI has no changes to suggest.",
+  "L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.": "The AI isn’t responding right now. Nothing changed on the board.",
+  "L’IA peut se tromper. Rien n’entre sur le tableau sans votre accord.": "AI can make mistakes. Nothing goes on the board without your approval.",
+  "L’IA prolonge la branche…": "The AI is extending the branch…",
+  "L’IA propose et peut se tromper. Rien n’entre sur le tableau sans votre accord.": "The AI makes suggestions and can be wrong. Nothing goes on the board without your approval.",
+  "L’IA prépare le tableau…": "The AI is preparing the table…",
+  "L’IA raccourcit les textes…": "The AI is shortening the texts…",
+  "L’IA relit les textes…": "The AI is proofreading the texts…",
+  "L’IA réunit ce qu’elle a relevé…": "The AI is putting its notes together…",
+  "L’IA réécrit les textes…": "The AI is rewriting the texts…",
+  "L’IA traduit les textes…": "The AI is translating the texts…",
+  "L’animation a retiré les outils que l’IA utilise ici.": "The facilitator has removed the tools the AI uses here.",
+  "L’animation a retiré l’outil nécessaire. Rien n’a été posé.": "The facilitator has removed the tool this needs. Nothing was added.",
+  "Modifier la demande": "Edit the request",
+  "Moins de groupes": "Fewer groups",
+  "Montrer l’objet {number} sur le tableau": "Show object {number} on the board",
+  "Montrer « {text} » sur le tableau": "Show “{text}” on the board",
+  "Ne partent pas : les auteurs, les commentaires, les images, ce qu’une étape masque pour vous et les copies liées d’un autre tableau.": "What isn’t sent: authors, comments, images, anything a step hides from you, and linked copies from another board.",
+  "Ne rien changer": "Change nothing",
+  "Ne rien poser": "Discard",
+  "Neutre": "Neutral",
+  "Nombre d’idées": "Number of ideas",
+  "Nommer la zone": "Name the area",
+  "Nouveau texte {number}, modifiable": "New text {number}, editable",
+  "Néerlandais": "Dutch",
+  "Négatif": "Negative",
+  "Organigramme ⟦hiérarchie⟧": "Org chart",
+  "Par exemple : Comparer trois lieux de séminaire : prix, accès, capacité": "For example: compare three offsite venues by price, access and capacity",
+  "Par exemple : Des idées pour accueillir une nouvelle personne dans l’équipe": "For example: ideas for welcoming a new team member",
+  "Par exemple : Le circuit d’une demande d’achat, avec validation au-delà de 500 €": "For example: how a purchase request is handled, with approval above €500",
+  "Par exemple : Organiser une journée portes ouvertes": "For example: organize an open day",
+  "Par exemple : Une direction, trois services et leurs équipes": "For example: one head office, three departments and their teams",
+  "Par exemple : qu’avons-nous dit du budget ?": "For example: what did we say about the budget?",
+  "Plus court": "Shorter",
+  "Plus de groupes": "More groups",
+  "Plus long": "Longer",
+  "Polonais": "Polish",
+  "Portugais": "Portuguese",
+  "Pose en cours…": "Adding…",
+  "Poser": "Add",
+  "Poser sur le tableau": "Add to the board",
+  "Poser {count} post-it | Poser {count} post-it": {
+    "one": "Add {count} sticky note",
+    "other": "Add {count} sticky notes"
+  },
+  "Poser {count} sous-nœud | Poser {count} sous-nœuds": {
+    "one": "Add {count} child node",
+    "other": "Add {count} child nodes"
+  },
+  "Positif": "Positive",
+  "Post-it {number}, modifiable": "Sticky note {number}, editable",
+  "Prolonger la branche": "Extend the branch",
+  "Prolonger « {excerpt} »": "Extend “{excerpt}”",
+  "Proposer": "Suggest",
+  "Proposer un titre": "Suggest a title",
+  "Proposition prête.": "Suggestion ready.",
+  "Proposé par l’IA, à vérifier": "Suggested by AI, please check",
+  "Questions et réponses": "Questions and answers",
+  "Raccourcir": "Shorten",
+  "Refaire": "Try again",
+  "Refaire la demande": "Ask again",
+  "Regroupement par thème de {count} objet | Regroupement par thème de {count} objets": {
+    "one": "Grouping {count} object by theme",
+    "other": "Grouping {count} objects by theme"
+  },
+  "Regroupement par ton de {count} objet | Regroupement par ton de {count} objets": {
+    "one": "Grouping {count} object by tone",
+    "other": "Grouping {count} objects by tone"
+  },
+  "Regroupement…": "Grouping…",
+  "Regrouper par thème": "Group by theme",
+  "Regrouper par ton": "Group by tone",
+  "Regrouper sur le tableau": "Group on the board",
+  "Remplacer le texte {number}": "Replace text {number}",
+  "Remplacer le texte | Remplacer {count} textes": {
+    "one": "Replace the text",
+    "other": "Replace {count} texts"
+  },
+  "Retirer le post-it {number}": "Remove sticky note {number}",
+  "Retirer le sous-nœud {number}": "Remove child node {number}",
+  "Rien de ce qui a été lu ne répond à cette question.": "Nothing that was read answers this question.",
+  "Rien de relevé. Cette partie ne sera pas posée.": "Nothing found. This part won’t be added.",
+  "Réponse prête.": "Answer ready.",
+  "Résumer": "Summarize",
+  "Résumé de {count} objet | Résumé de {count} objets": {
+    "one": "Summary of {count} object",
+    "other": "Summary of {count} objects"
+  },
+  "Résumé proposé, modifiable": "Suggested summary, editable",
+  "Résumé prêt.": "Summary ready.",
+  "Réécrire plus clairement": "Rewrite more clearly",
+  "Réécriture de {count} objet | Réécriture de {count} objets": {
+    "one": "Rewrite of {count} object",
+    "other": "Rewrite of {count} objects"
+  },
+  "Schéma": "Diagram",
+  "Seul le texte de la sélection part : ni les auteurs, ni les commentaires, ni le reste du tableau. Un nom écrit dans un texte part avec lui.": "Only the selected text is sent: no authors, no comments, nothing else from the board. Any name written in a text goes with it.",
+  "Sous-nœud {number}, modifiable": "Child node {number}, editable",
+  "Synthèse": "Summary",
+  "Taille réelle": "Actual size",
+  "Titre choisi, modifiable": "Chosen title, editable",
+  "Titre de {count} objet | Titre de {count} objets": {
+    "one": "Title for {count} object",
+    "other": "Title for {count} objects"
+  },
+  "Titre du groupe {number}": "Title of group {number}",
+  "Titres proposés": "Suggested titles",
+  "Traduction de {count} objet | Traduction de {count} objets": {
+    "one": "Translation of {count} object",
+    "other": "Translation of {count} objects"
+  },
+  "Traduction de {count} texte | Traduction de {count} textes": {
+    "one": "Translation of {count} text",
+    "other": "Translation of {count} texts"
+  },
+  "Traduire": "Translate",
+  "Traduire de nouveau": "Translate again",
+  "Traduire en": "Translate into",
+  "Traduire…": "Translate…",
+  "Un autre texte reste tel quel. | {unchanged} autres textes restent tels quels.": {
+    "one": "One other text stays as it is.",
+    "other": "{unchanged} other texts stay as they are."
+  },
+  "Un point ne cite aucun objet : à vérifier de près. | {unsourced} points ne citent aucun objet : à vérifier de près.": {
+    "one": "One point cites no objects: check it carefully.",
+    "other": "{unsourced} points cite no objects: check them carefully."
+  },
+  "Un texte trop long a été raccourci avant l’envoi. | {shortened} textes trop longs ont été raccourcis avant l’envoi.": {
+    "one": "One text was too long and was shortened before sending.",
+    "other": "{shortened} texts were too long and were shortened before sending."
+  },
+  "Une réponse de l’IA s’est arrêtée avant la fin.": "One of the AI’s answers stopped before the end.",
+  "Une synthèse, les décisions, les actions et le résultat des votes, à relire avant de les poser.": "A summary, decisions, actions and voting results, to review before adding them.",
+  "Version courte de {count} objet | Version courte de {count} objets": {
+    "one": "Short version of {count} object",
+    "other": "Short version of {count} objects"
+  },
+  "Votre demande": "Your request",
+  "Votre demande va partir vers l’IA choisie par votre organisation. Le contenu du tableau ne part pas.": "Your request will be sent to the AI chosen by your organization. The board’s content isn’t sent.",
+  "Votre demande va partir vers l’IA « {label} », choisie par votre organisation. Le contenu du tableau ne part pas.": "Your request will be sent to the AI “{label}”, chosen by your organization. The board’s content isn’t sent.",
+  "Votre question": "Your question",
+  "{count} groupe proposé. | {count} groupes proposés.": {
+    "one": "{count} group suggested.",
+    "other": "{count} groups suggested."
+  },
+  "{count} objet cité | {count} objets cités": {
+    "one": "{count} cited object",
+    "other": "{count} cited objects"
+  },
+  "{count} objet n’a pas été envoyé : sans texte, masqué ou venu d’un autre tableau. | {count} objets n’ont pas été envoyés : sans texte, masqué ou venu d’un autre tableau.": {
+    "one": "{count} object wasn’t sent: no text, hidden, or from another board.",
+    "other": "{count} objects weren’t sent: no text, hidden, or from another board."
+  },
+  "{count} post-it proposé. | {count} post-it proposés.": {
+    "one": "{count} sticky note suggested.",
+    "other": "{count} sticky notes suggested."
+  },
+  "{count} post-it restera à sa place. | {count} post-it resteront à leur place.": {
+    "one": "{count} sticky note will stay where it is.",
+    "other": "{count} sticky notes will stay where they are."
+  },
+  "{count} post-it | {count} post-it": {
+    "one": "{count} sticky note",
+    "other": "{count} sticky notes"
+  },
+  "{count} sous-nœud proposé. | {count} sous-nœuds proposés.": {
+    "one": "{count} child node suggested.",
+    "other": "{count} child nodes suggested."
+  },
+  "{count} texte n’a pas été rendu et reste tel quel. | {count} textes n’ont pas été rendus et restent tels quels.": {
+    "one": "{count} text didn’t come back and stays as it is.",
+    "other": "{count} texts didn’t come back and stay as they are."
+  },
+  "{count} texte proposé. | {count} textes proposés.": {
+    "one": "{count} text suggested.",
+    "other": "{count} texts suggested."
+  },
+  "{count} texte trop long a été raccourci avant l’envoi. | {count} textes trop longs ont été raccourcis avant l’envoi.": {
+    "one": "{count} text was too long and was shortened before sending.",
+    "other": "{count} texts were too long and were shortened before sending."
+  },
+  "{count} texte | {count} textes": {
+    "one": "{count} text",
+    "other": "{count} texts"
+  },
+  "{count} titre proposé. | {count} titres proposés.": {
+    "one": "{count} title suggested.",
+    "other": "{count} titles suggested."
+  },
+  "{label} : {aiObjectLimit} objets au plus": "{label}: {aiObjectLimit} objects at most",
+  "{number}, montrer « {excerpt} » sur le tableau": "{number}, show “{excerpt}” on the board",
+  "{read} objets lus sur {total}.": "{read} of {total} objects read.",
+  "{title}, modifiable": "{title}, editable",
+  "Écrivez votre demande, en {count} caractères au plus.": "Write your request in {count} characters or fewer.",
+  "• {text} : {voices} voix | • {text} : {voices} voix": {
+    "one": "• {text}: {voices} vote",
+    "other": "• {text}: {voices} votes"
+  }
+}

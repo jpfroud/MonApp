@@ -3,6 +3,7 @@ import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
 import { sketchStaysVisible } from './outline-sketches.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const actions = new Set(['hide', 'reveal']);
 /** Chaque écriture d’un participant et chaque lecture publique comparent le tableau à toutes les étapes masquées. */
@@ -20,8 +21,7 @@ const same = (object, next, field) => {
   return former === value || typeof former === 'object' && typeof value === 'object' && signature(former) === signature(value);
 };
 const stepHidden = message => new RequestError(409, 'presentation_outline_step_hidden', message);
-const covered = () => revealFirst('Cet objet est sous une étape masquée.');
-const revealFirst = cause => stepHidden(`${cause} Une personne qui anime le tableau doit d’abord révéler l’étape.`);
+const covered = () => stepHidden('Cet objet est sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
 
 export function outlineCoverInput(value) {
   const { draftScope, objectId, generation, action } = requireRecord(value);
@@ -81,7 +81,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
 
   function requireRoom(boardId, message) {
     if (list(boardId).length >= hiddenStepLimit) {
-      throw new RequestError(409, 'presentation_outline_hidden_limit', `Le plan masque déjà ${hiddenStepLimit} étapes. ${message}`);
+      throw new RequestError(409, 'presentation_outline_hidden_limit', message);
     }
   }
 
@@ -136,7 +136,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
           if (attaches && object?.mindMapBranchLabel && next && !same(object, next, 'mindMapParentId')) {
             const curtains = drawCurtains(readSteps(boardId), read);
             const [then, now] = [object, next].map(({ mindMapParentId: id }) => { const parent = id && read(id); return Boolean(parent && curtains.hides(parent)); });
-            if (then !== now) throw revealFirst(then ? 'Ce geste découvrirait un contenu que le plan masque.' : 'Ce geste cacherait un contenu sous une étape masquée.');
+            if (then !== now) throw stepHidden(then ? 'Ce geste découvrirait un contenu que le plan masque. Une personne qui anime le tableau doit d’abord révéler l’étape.' : 'Ce geste cacherait un contenu sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
           }
           const stays = object && next && placeFields.every(field => same(object, next, field));
           if (stays && !guest && gridTitleBand(object) === gridTitleBand(next)) return;
@@ -153,7 +153,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             throw covered();
           }
           if (next) return;
-          if (before.has(id)) throw revealFirst('Cette étape est masquée.');
+          if (before.has(id)) throw stepHidden('Cette étape est masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
           if (former.get(id) && before.hides(former.get(id))) throw covered();
         },
         check() {
@@ -193,7 +193,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             if (!current) continue;
             const hidden = then.hides(object);
             if (now.hides(current) === hidden) continue;
-            throw revealFirst(hidden ? 'Ce geste découvrirait un contenu que le plan masque.' : 'Ce geste cacherait un contenu sous une étape masquée.');
+            throw stepHidden(hidden ? 'Ce geste découvrirait un contenu que le plan masque. Une personne qui anime le tableau doit d’abord révéler l’étape.' : 'Ce geste cacherait un contenu sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.');
           }
         },
       };
@@ -220,7 +220,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const former = steps.find(step => step.id === objectId && step.generation === formerGeneration && step.hidden);
       if (!former) return;
       if (!mayReveal(boardId, userId)) throw stepHidden('Cette étape était masquée. Seules les personnes qui animent le tableau peuvent la rétablir.');
-      requireRoom(boardId, 'Révélez-en une avant de rétablir celle-ci.');
+      requireRoom(boardId, phrase('Le plan masque déjà {max} étapes. Révélez-en une avant de rétablir celle-ci.', { max: hiddenStepLimit }));
       saveOutline(boardId, steps.map(step => step === former ? { ...step, generation } : step));
       restoring().add(boardId);
     },
@@ -247,7 +247,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
         const changed = Boolean(target.hidden) !== hidden;
         if (changed) {
           if (hidden && target.sketch) throw sketchStaysVisible();
-          if (hidden) requireRoom(boardId, 'Révélez-en une avant de masquer celle-ci.');
+          if (hidden) requireRoom(boardId, phrase('Le plan masque déjà {max} étapes. Révélez-en une avant de masquer celle-ci.', { max: hiddenStepLimit }));
           saveOutline(boardId, steps.map(step => step === target ? { ...step, hidden } : step));
           recordEvent(boardId, hidden ? 'board.outline_step.hidden' : 'board.outline_step.revealed', userId, { subjectId: objectId });
           coverChanged(boardId, objectId);

@@ -2,6 +2,7 @@ import { Heading, Languages, Layers, Lightbulb, Network, Scissors, ScrollText, S
 import { BarGroup, BarMenu, type BarChoice } from '../object-bar/ObjectBar';
 import type { BoardObject } from '../model';
 import type { AiSelectionFeature } from './ai-request';
+import { t } from '../i18n/text.ts';
 
 /** Limite d’une demande, la même que sur le serveur. */
 const aiObjectLimit = 199;
@@ -25,11 +26,11 @@ export default function AiMenu({ objects, features, sorts, rewritable, grow, ask
   const notes = sorts ? objects.filter(sortable).map(({ id }) => id) : [];
   const plain = texts.length ? objects.filter(object => written(object) && object.type !== 'code' && rewritable(object)).map(({ id }) => id) : [];
   const offers: [AiSelectionFeature, string, typeof Sparkles, string[], number][] = [
-    ['summary', 'Résumer', ScrollText, texts, 1], ['themes', 'Regrouper par thème', Layers, notes, 3], ['tone', 'Regrouper par ton', Smile, notes, 2], ['title', 'Proposer un titre', Heading, texts, 1],
-    ['correct', 'Corriger l’orthographe', SpellCheck, plain, 1], ['rewrite', 'Réécrire plus clairement', Lightbulb, plain, 1], ['shorten', 'Raccourcir', Scissors, plain, 1], ['translate', 'Traduire…', Languages, plain, 1]];
+    ['summary', t('Résumer'), ScrollText, texts, 1], ['themes', t('Regrouper par thème'), Layers, notes, 3], ['tone', t('Regrouper par ton'), Smile, notes, 2], ['title', t('Proposer un titre'), Heading, texts, 1],
+    ['correct', t('Corriger l’orthographe'), SpellCheck, plain, 1], ['rewrite', t('Réécrire plus clairement'), Lightbulb, plain, 1], ['shorten', t('Raccourcir'), Scissors, plain, 1], ['translate', t('Traduire…'), Languages, plain, 1]];
   const choices = offers.flatMap(([feature, label, Icon, ids, minimum]): BarChoice[] => features.includes(feature) && ids.length >= minimum
-    ? [{ label: ids.length > aiObjectLimit ? `${label} : ${aiObjectLimit} objets au plus` : label, icon: <Icon size={16}/>, disabled: ids.length > aiObjectLimit, run: () => ask(feature, ids) }] : []);
-  if (grow && features.includes('branch')) choices.unshift({ label: 'Prolonger la branche', icon: <Network size={16}/>, run: grow });
+    ? [{ label: ids.length > aiObjectLimit ? t('{label} : {aiObjectLimit} objets au plus', { label, aiObjectLimit }) : label, icon: <Icon size={16}/>, disabled: ids.length > aiObjectLimit, run: () => ask(feature, ids) }] : []);
+  if (grow && features.includes('branch')) choices.unshift({ label: t('Prolonger la branche'), icon: <Network size={16}/>, run: grow });
   if (!choices.length) return null;
-  return <BarGroup><BarMenu id="ai" label="Demander à l’IA" text="IA" icon={<Sparkles size={17} aria-hidden="true"/>} chevron aside choices={choices}/></BarGroup>;
+  return <BarGroup><BarMenu id="ai" label={t('Demander à l’IA')} text={t('IA')} icon={<Sparkles size={17} aria-hidden="true"/>} chevron aside choices={choices}/></BarGroup>;
 }

@@ -93,6 +93,7 @@ import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './boar
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import { shapeSections } from './shape-options';
 import PlannerControls from './object-bar/PlannerControls';
+import { readName } from './visitor/visitor-names';
 import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeCreation, shapeFields, shapeLook, shownShape } from './figure-shapes';
@@ -434,7 +435,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { LanguageMenu } from './i18n/LanguageChoice';
-import { locale, plural, serverText, t, tc } from './i18n/text.ts';
+import { languageHeader, locale, plural, serverText, t, tc } from './i18n/text.ts';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -532,8 +533,8 @@ class ApiRequestError extends Error {
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void): Promise<T> {
-  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers,
-    ...(body === undefined ? {} : { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers: { ...languageHeader(), ...headers },
+    ...(body === undefined ? {} : { headers: { ...languageHeader(), ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const messages: Record<number, string> = { 400: t('Vérifiez les informations saisies.'), 401: t('Adresse e-mail ou mot de passe incorrect.'), 403: t('Vous n’avez pas accès à cette action.'), 404: t('Cet élément est introuvable.'), 409: t('Cet élément existe déjà.'), 429: t('Trop de tentatives. Réessayez dans un instant.') };
@@ -7103,7 +7104,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       connection.addEventListener('message', event => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error') data.message = serverText(data) ?? data.message; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         switch (data.type) {
           case 'sticky-reaction-counts':
@@ -15719,7 +15720,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
         requireConfirmedFormats();
-        downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
+        downloadBoardContent(epoch, file, t('{name}-modifiable.pptx', { name: board.name }));
         reportExport(objectsOutsideBranches(objects, orderedPresentationFrames(snapshot.objects, snapshot.sequence)).length);
         return;
       }
@@ -21714,7 +21715,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       </div>
       {!presenting && <div className="board-tools">
         <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} focused={canvasOnlyActive} navigation={navigationTools} tools={creationTools}
-          more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
+          more={canEdit ? { expanded: toolPanel === 'more', extras: moreToolGroups().some(({ actions }) => actions.some(({ id }) => !overflowedTools.includes(id))),
+            close: () => setToolPanel(null), toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} placeIcon={offered('icons') && !privateRoundActive ? placeIcon : undefined} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
@@ -23493,9 +23495,11 @@ const visitorHistoryLabels = { undo: t('Contribution annulée'), redo: t('Contri
 
 type ObjectActivityPage = {
   scope: 'object-activity-v1'; objectId: string; createdRevision: number; observedRevision: number; nextBefore: number | null;
-  history: (Pick<ActivityEntry, 'revision' | 'kind' | 'authorName' | 'createdAt' | 'visitorHistoryAction'> & { restored?: true })[];
+  history: (Pick<ActivityEntry, 'revision' | 'kind' | 'authorName' | 'createdAt' | 'visitorHistoryAction'> & { restored?: true; authorKind?: 'visitor' })[];
 };
 type ObjectActivityQuery = { createdRevision?: number; before?: number };
+/** Nom que le serveur donne à qui a écrit en atelier privé. */
+const anonymousAuthor = 'Participant anonyme'; // hors traduction : comparé au texte du serveur
 const objectActivityDate = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
 
 function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectText, current, refresh, back }: {
@@ -23553,7 +23557,7 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
     {page && !page.history.length && <p className="panel-empty">{page.nextBefore === null ? t('Aucune modification dans cette période.') : t('Aucune modification dans cette période. Vous pouvez remonter plus loin.')}</p>}
     {page && !!page.history.length && <ul className="history-list">{page.history.map(entry => <li key={entry.revision}>
       <Icon name="history" size={15}/><span><strong>{entry.visitorHistoryAction ? visitorHistoryLabels[entry.visitorHistoryAction] : entry.restored ? t('Objet récupéré') : historyLabels[entry.kind]}</strong>
-        <small>{entry.authorName} · {objectActivityDate.format(new Date(entry.createdAt))}</small></span><span className="history-number">#{entry.revision}</span>
+        <small>{entry.authorKind === 'visitor' ? readName(entry.authorName) : entry.authorName === anonymousAuthor ? t('Participant anonyme') : entry.authorName} · {objectActivityDate.format(new Date(entry.createdAt))}</small></span><span className="history-number">#{entry.revision}</span>
     </li>)}</ul>}
     {page && <span className="sr-only" role="status">{plural(page.history.length, '1 événement affiché', '{count} événements affichés', { count: page.history.length })}</span>}
     <div className="object-activity-pagination">

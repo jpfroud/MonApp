@@ -5,6 +5,7 @@ import { useReactionSender } from '../live-reactions';
 import type { BoardReaction, LiveReactionKind } from '../model';
 import type { VisitorLiveConnection } from '../use-visitor-live';
 import type { VisitorPresentation } from './presence-messages';
+import { t } from '../i18n/text.ts';
 
 const reactionLifetime = 3200;
 type ShownReaction = BoardReaction & { expiresAt: number };
@@ -75,7 +76,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   const react = useCallback((kind: LiveReactionKind) => {
     if (!channel) return false;
     const sent = sender.press(kind);
-    setReactionError(sent ? '' : 'Patientez avant de réagir de nouveau.');
+    setReactionError(sent ? '' : t('Patientez avant de réagir de nouveau.'));
     return sent;
   }, [channel, sender]);
 

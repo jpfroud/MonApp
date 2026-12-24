@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export const boardCoverWidth = 480;
 export const boardCoverHeight = 270;
 export const boardCoverMime = 'image/jpeg';
@@ -18,12 +19,12 @@ function cleanCanvasJpeg(source: string) {
     if ((marker < 0xe1 || marker > 0xef) && marker !== 0xfe) segments.push(jpeg.slice(index, next));
     index = next;
   }
-  throw new Error('Le navigateur a produit un aperçu JPEG illisible.');
+  throw new Error(t('Le navigateur a produit un aperçu JPEG illisible.'));
 }
 
 export async function boardCoverPreview(imageFile: Blob, signal: AbortSignal): Promise<string> {
   if (!acceptedImages.has(imageFile.type) || !imageFile.size || imageFile.size > 12 * 1024 * 1024) {
-    throw new Error('Choisissez une image JPEG, PNG, GIF, WebP, AVIF ou BMP de 12 Mio maximum.');
+    throw new Error(t('Choisissez une image JPEG, PNG, GIF, WebP, AVIF ou BMP de 12 Mio maximum.'));
   }
   signal.throwIfAborted();
   const url = URL.createObjectURL(imageFile);
@@ -33,12 +34,12 @@ export async function boardCoverPreview(imageFile: Blob, signal: AbortSignal): P
     await image.decode();
     signal.throwIfAborted();
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (!width || !height || width * height > 32_000_000) throw new Error('La définition de cette image dépasse la capacité de la couverture.');
+    if (!width || !height || width * height > 32_000_000) throw new Error(t('La définition de cette image dépasse la capacité de la couverture.'));
     const canvas = document.createElement('canvas');
     canvas.width = boardCoverWidth;
     canvas.height = boardCoverHeight;
     const context = canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' });
-    if (!context) throw new Error('Le navigateur ne peut pas préparer l’image.');
+    if (!context) throw new Error(t('Le navigateur ne peut pas préparer l’image.'));
     const scale = Math.max(canvas.width / width, canvas.height / height);
     const targetWidth = width * scale;
     const targetHeight = height * scale;
@@ -51,7 +52,7 @@ export async function boardCoverPreview(imageFile: Blob, signal: AbortSignal): P
       const clean = cleanCanvasJpeg(preview.slice(coverPrefix.length));
       if (clean.length * 0.75 <= maximumCoverBytes) return coverPrefix + clean;
     }
-    throw new Error('L’image dépasse la taille disponible pour une couverture.');
+    throw new Error(t('L’image dépasse la taille disponible pour une couverture.'));
   } finally {
     URL.revokeObjectURL(url);
   }

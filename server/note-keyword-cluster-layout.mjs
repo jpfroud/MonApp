@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
+import { boardWord } from './board-words.mjs';
 import { placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { sharedNoteKeywords } from './note-keyword-terms.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumOperations = 200;
-const unmatchedTitle = 'Aucun mot-clé commun';
 /** Notes que l’on peut ranger ensemble : hors des groupes, sans verrou, toutes distinctes. */
 export function selectableNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const ids = new Set();
   const selected = notes.map(candidate => {
@@ -39,7 +40,7 @@ function keywordGroups(notes) {
   const unmatched = notes.filter((_, index) => !assigned[index]);
   if (unmatched.length) groups.push({ keyword: null, members: unmatched });
   if (notes.length + groups.length > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   return groups;
 }
@@ -55,7 +56,7 @@ export function planNoteKeywordClusters(notes, options) {
     const id = `keyword-cluster-${digest}`;
     if (ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     return id;
-  }, ({ keyword }) => keyword ?? unmatchedTitle);
+  }, ({ keyword }) => keyword ?? boardWord('noKeyword'));
   for (const { frame, group: { keyword }, placements } of layouts) {
     groups.push({ keyword, noteCount: placements.length, frame });
     for (const { note, x, y } of placements) {

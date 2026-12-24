@@ -3,6 +3,7 @@ import { aiObjectId } from './ai/object-mark.mjs';
 import { placeClusterFrames } from './note-cluster-geometry.mjs';
 import { selectableNotes } from './note-keyword-cluster-layout.mjs';
 import { identifier, invalid, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumOperations = 200;
 
@@ -12,7 +13,7 @@ export function planNoteThemeClusters(notes, options, obstacles) {
   identifier(requestId);
   const { selected, ids } = selectableNotes(notes);
   const byId = new Map(selected.map(note => [note.id, note]));
-  if (selected.length + groups.length > maximumOperations) throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+  if (selected.length + groups.length > maximumOperations) throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   const partition = groups.map(({ title, noteIds }, ordinal) => ({ title, ordinal, members: noteIds.map(id => byId.get(id)) }));
   const layouts = placeClusterFrames(partition, ({ ordinal }) => {
     const id = aiObjectId(createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex'));

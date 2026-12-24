@@ -1,3 +1,4 @@
+import { language, serverText, t } from '../i18n/text.ts';
 /** Ce que l’installation propose, lu avec le tableau. Absent : aucune trace d’IA dans la page. */
 export type AiOffer = { features: readonly string[]; /** Nom lisible de l’IA qui répond à chaque fonction. */ labels?: Readonly<Record<string, string>> };
 export type AiSelectionFeature = 'summary' | 'themes' | 'tone' | 'title' | 'correct' | 'rewrite' | 'shorten' | 'translate';
@@ -21,7 +22,7 @@ export type AiAnswer = {
   skipped?: number; shortened?: number; cut?: boolean;
 };
 
-export const aiUnreachable = 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.';
+export const aiUnreachable = t('L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.');
 /** Le serveur écrit au moins une ligne toutes les dix secondes : au-delà, la liaison est coupée. */
 const silence = 35_000;
 
@@ -46,18 +47,19 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
     const event = JSON.parse(line) as { type: string; text?: string; step?: number; steps?: number; result?: AiAnswer; message?: string };
     if (event.type === 'text' && event.text) onText(event.text);
     else if (event.type === 'progress' && event.step && event.steps) onProgress?.(event.step, event.steps);
-    else if (event.type === 'error') throw new AiError(event.message ?? aiUnreachable);
+    else if (event.type === 'error') throw new AiError(serverText(event) ?? aiUnreachable);
     else if (event.type === 'done') answer = event.result;
   };
   try {
     const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ai/${feature}`, {
       method: 'POST', credentials: 'same-origin', signal: AbortSignal.any([signal, quiet.signal]),
-      headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
+      // La langue de la page : une demande trop courte pour dire la sienne reçoit sa réponse dans celle-ci.
+      headers: { 'Content-Type': 'application/json', 'Accept-Language': language, 'X-MonApp-Account': accountId },
       body: JSON.stringify({ draftScope, ...(objectIds && { objectIds }), ...(prompt !== undefined && { prompt }), ...(options && { options }) }),
     });
     if (!response.ok || !response.body) {
-      const refusal = await response.json().catch(() => undefined) as { message?: string; error?: string } | undefined;
-      throw new AiError(refusal?.message ?? refusal?.error ?? aiUnreachable);
+      const refusal = await response.json().catch(() => undefined) as { error?: string } | undefined;
+      throw new AiError(serverText(refusal) ?? refusal?.error ?? aiUnreachable);
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let kept = '';
@@ -80,7 +82,7 @@ export async function askAi({ boardId, accountId, draftScope, feature, objectIds
   }
 }
 
-export const aiLanguages = { fr: 'Français', en: 'Anglais', es: 'Espagnol', de: 'Allemand', it: 'Italien', pt: 'Portugais', nl: 'Néerlandais', pl: 'Polonais', ar: 'Arabe', zh: 'Chinois', ja: 'Japonais' };
+export const aiLanguages = { fr: t('Français'), en: t('Anglais'), es: t('Espagnol'), de: t('Allemand'), it: t('Italien'), pt: t('Portugais'), nl: t('Néerlandais'), pl: t('Polonais'), ar: t('Arabe'), zh: t('Chinois'), ja: t('Japonais') };
 export type AiLanguage = keyof typeof aiLanguages;
 const languageKey = 'monapp:ai-language';
 export function lastAiLanguage(): AiLanguage {

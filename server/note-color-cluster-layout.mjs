@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { compareClusterKeys, placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumColors = 8;
 const maximumOperations = 200;
@@ -21,7 +22,7 @@ function colorKey(fill) {
 
 function classifyNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const byColor = new Map();
   const ids = new Set();
@@ -40,10 +41,10 @@ function classifyNotes(notes) {
     byColor.get(key).push({ id, x, y, w, h, parentId: note.frameParentId ?? null });
   }
   if (byColor.size < 2 || byColor.size > maximumColors) {
-    throw invalid(`Sélectionnez des notes de 2 à ${maximumColors} couleurs.`);
+    throw invalid(phrase('Sélectionnez des notes de 2 à {max} couleurs.', { max: maximumColors }));
   }
   if (notes.length + byColor.size > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   return { ids, groups: [...byColor].sort(([left], [right]) => compareClusterKeys(left, right)) };
 }

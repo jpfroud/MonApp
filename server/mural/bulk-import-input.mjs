@@ -3,6 +3,7 @@ import { normalizeImportedObjects } from '../board-batch-import-plan.mjs';
 import { nativeRichTextImportScene } from '../board-native-rich-text.mjs';
 import { boardTagsInput } from '../board-tags.mjs';
 import { identifier, invalid, nameText, requireRecord } from '../validation.mjs';
+import { phrase } from '../phrase.mjs';
 
 export const muralPlanBodyLimit = 2 * 1024 * 1024;
 /** Au-delà de 8 Mio, un tableau ne s’ouvre plus. */
@@ -25,7 +26,7 @@ function muralInput(value) {
 
 export function muralPlanInput(input) {
   const { murals } = only(input, ['murals']);
-  if (!Array.isArray(murals) || murals.length > muralLimit) throw invalid(`Un essai porte sur ${muralLimit} tableaux au plus.`);
+  if (!Array.isArray(murals) || murals.length > muralLimit) throw invalid(phrase('Un essai porte sur {max} tableaux au plus.', { max: muralLimit }));
   return murals.map(value => {
     const mural = only(value, ['id', 'updatedOn', 'emails']);
     const { emails } = mural;

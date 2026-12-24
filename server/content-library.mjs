@@ -4,6 +4,7 @@ import { portableScene, portableSceneLimits } from './portable-scene.mjs';
 import { sceneBounds } from './shape-rotation.mjs';
 import { portableTableFields } from './table-field-data.mjs';
 import { identifier, invalid, RequestError, requiredText, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 // Bibliothèque de contenu : ce qu’un compte garde pour le reposer dans ses tableaux.
 // Un contenu est une ligne de `boards` à l’état 3, sans membre, sans organisation et hors de la recherche, comme un
@@ -98,10 +99,10 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
 
   function requireRoom(kept, bytes) {
     if (kept.length >= contentLibraryLimits.items) {
-      throw new RequestError(409, 'library_full', `Votre bibliothèque contient déjà ${contentLibraryLimits.items} contenus. Retirez-en un pour enregistrer celui-ci.`);
+      throw new RequestError(409, 'library_full', phrase('Votre bibliothèque contient déjà {max} contenus. Retirez-en un pour enregistrer celui-ci.', { max: contentLibraryLimits.items }));
     }
     if (kept.reduce((total, row) => total + about(row).bytes, bytes) > contentLibraryLimits.bytes) {
-      throw new RequestError(409, 'library_full', `Votre bibliothèque atteint ${megabytes(contentLibraryLimits.bytes)} Mo. Retirez un contenu pour enregistrer celui-ci.`);
+      throw new RequestError(409, 'library_full', phrase('Votre bibliothèque atteint {max} Mo. Retirez un contenu pour enregistrer celui-ci.', { max: megabytes(contentLibraryLimits.bytes) }));
     }
   }
 
@@ -176,7 +177,7 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
       const payload = JSON.stringify(scene);
       const bytes = Buffer.byteLength(payload) + Buffer.byteLength(highlights ?? '');
       if (bytes > contentLibraryLimits.itemBytes) {
-        throw new RequestError(413, 'library_item_too_large', `Un contenu ne peut pas dépasser ${megabytes(contentLibraryLimits.itemBytes)} Mo.`);
+        throw new RequestError(413, 'library_item_too_large', phrase('Un contenu ne peut pas dépasser {max} Mo.', { max: megabytes(contentLibraryLimits.itemBytes) }));
       }
       const digest = createHash('sha256').update(JSON.stringify([name, source])).update(payload).update(highlights ?? '').digest('hex');
       return transaction(() => {

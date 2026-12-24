@@ -48,7 +48,7 @@ test('the space goes to an active member, with a trace, and nobody gains access 
   const f = await installation(t);
   const { owner, candidates } = recoverOwnership(f.database.path, f.organization.id);
   assert.equal(owner.id, f.gone.id);
-  assert.deepEqual(Object.fromEntries(candidates.map(({ name, role, obstacle }) => [name, [role, obstacle]])), {
+  assert.deepEqual(Object.fromEntries(candidates.map(({ name, role, obstacle }) => [name, [role, obstacle && String(obstacle)]])), {
     admin: ['administrator', null], member: ['member', null], guest: ['guest', 'invité de l’espace'], suspended: ['member', 'compte suspendu par l’annuaire'] });
   assert.deepEqual(f.journal(), [], 'lire n’écrit rien');
 

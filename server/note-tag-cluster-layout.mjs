@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
+import { boardWord } from './board-words.mjs';
 import { compareClusterKeys, placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumTags = 8;
 const maximumOperations = 200;
-const untaggedTitle = 'Sans étiquette';
 
 function canonicalTags(value) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(`Une note accepte au maximum ${stickyTagLimit} étiquettes.`);
+  if (!Array.isArray(value) || value.length > stickyTagLimit) throw invalid(phrase('Une note accepte au maximum {max} étiquettes.', { max: stickyTagLimit }));
   const tags = new Map();
   for (const rawLabel of value) {
     // Some older notes have a valid icon-only label. Keep those labels when organizing existing notes.
@@ -24,7 +25,7 @@ function canonicalTags(value) {
 
 function groupByTag(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const groups = new Map();
   const ids = new Set();
@@ -40,7 +41,7 @@ function groupByTag(notes) {
     if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
     ids.add(id);
     const tags = canonicalTags(note.tags);
-    const entries = tags.length ? tags : [[null, untaggedTitle]];
+    const entries = tags.length ? tags : [[null, boardWord('noTag')]];
     const originalTag = entries[0][0];
     for (const [tag, label] of entries) {
       if (!groups.has(tag)) groups.set(tag, { tag, title: label, members: [] });
@@ -51,10 +52,10 @@ function groupByTag(notes) {
     }
   }
   if (groups.size - Number(groups.has(null)) > maximumTags) {
-    throw invalid(`Sélectionnez des notes portant au maximum ${maximumTags} étiquettes distinctes.`);
+    throw invalid(phrase('Sélectionnez des notes portant au maximum {max} étiquettes distinctes.', { max: maximumTags }));
   }
   if (memberships + groups.size > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   const sorted = [...groups.values()].sort(({ tag: left }, { tag: right }) => {
     if (left === right) return 0;
