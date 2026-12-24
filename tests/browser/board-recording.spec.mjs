@@ -140,7 +140,10 @@ async function verifyDownload(page, link, withAudio) {
         video.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Downloaded recording is not playable')); }, { once: true });
         video.src = url;
       });
+      // « play » se résout parfois avant la première image : un dessin rendrait alors du noir.
+      const presented = new Promise(resolve => { video.requestVideoFrameCallback(resolve); });
       await video.play();
+      await presented;
       const pixel = document.createElement('canvas');
       pixel.width = 1;
       pixel.height = 1;
