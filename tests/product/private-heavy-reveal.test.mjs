@@ -29,7 +29,10 @@ async function fixture(t, anonymous) {
   live.socket.on('message', raw => frames.push(JSON.parse(raw)));
   await live.open;
   await live.next(({ type }) => type === 'snapshot');
-  return { owner, author, other, board, path, send, round, roundId, live, frames, database };
+  const sql = work => { const db = new DatabaseSync(database.path, { timeout: 5000 }); try { return work(db); } finally { db.close(); } };
+  /** La révélation s’arrête à l’image placée à 1 600 : les parts d’avant sont parues, la manche reste ouverte. */
+  const breakdown = () => sql(db => db.exec(`CREATE TRIGGER panne BEFORE INSERT ON board_operations WHEN json_extract(NEW.payload, '$.object.y') = 1600 BEGIN SELECT RAISE(ABORT, 'panne'); END`));
+  return { sql, breakdown, repair: () => sql(db => db.exec('DROP TRIGGER panne')), owner, author, other, board, path, send, round, roundId, live, frames, database };
 }
 const shown = frames => frames.filter(({ type }) => type === 'ops').map(({ operations }) => operations);
 
@@ -58,8 +61,7 @@ test('a heavy round is revealed in several parts, in the order of the places, an
 
 test('a heavy reveal that stops midway keeps the rest private, and goes on when asked again', { timeout: 30_000 }, async t => {
   const f = await fixture(t, false);
-  const sql = work => { const db = new DatabaseSync(f.database.path, { timeout: 5000 }); try { return work(db); } finally { db.close(); } };
-  sql(db => db.exec(`CREATE TRIGGER panne BEFORE INSERT ON board_operations WHEN json_extract(NEW.payload, '$.object.y') = 1600 BEGIN SELECT RAISE(ABORT, 'panne'); END`));
+  f.breakdown();
   assert.equal((await f.round(f.owner, { action: 'close', roundId: f.roundId })).status, 500);
   await f.live.next(({ type, active }) => type === 'private-workshop-changed' && active);
   const first = shown(f.frames).flat().map(({ op }) => op.object.y);
@@ -67,13 +69,13 @@ test('a heavy reveal that stops midway keeps the rest private, and goes on when 
   const mine = (await f.round(f.other)).data;
   assert.ok(mine.round, 'la manche reste ouverte');
 
-  sql(db => db.exec('DROP TRIGGER panne'));
+  f.repair();
   assert.equal((await f.round(f.owner, { action: 'close', roundId: f.roundId })).status, 200);
   await f.live.next(({ type, active }) => type === 'private-workshop-changed' && !active);
   const all = shown(f.frames).flat();
   assert.deepEqual(all.map(({ op }) => op.object.y).sort((a, b) => a - b), [0, 400, 800, 1200, 1600, 2000, 2400, 2800], 'aucune image perdue ni doublée');
   assert.ok(all.every(({ op, userId }) => userId === (op.object.y / 400 % 2 ? f.author.id : f.other.id)));
-  assert.equal(sql(db => db.prepare("SELECT count(*) AS n FROM board_objects WHERE id LIKE '~private:%'").get().n), 0);
+  assert.equal(f.sql(db => db.prepare("SELECT count(*) AS n FROM board_objects WHERE id LIKE '~private:%'").get().n), 0);
 });
 
 test('a note keeps the place it would have in a single block, whatever the parts', { timeout: 30_000 }, async t => {
@@ -86,7 +88,8 @@ test('a note keeps the place it would have in a single block, whatever the parts
 
 test('between two parts, each author learns which notes have left, and a late change is refused as already shown', { timeout: 30_000 }, async t => {
   const f = await fixture(t, true);
-  const closing = f.round(f.owner, { action: 'close', roundId: f.roundId });
+  f.breakdown();
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: f.roundId })).status, 500);
   await f.live.next(({ type, active }) => type === 'private-workshop-changed' && active);
   const state = (await f.round(f.other)).data;
   assert.ok(state.round && state.notes.length < 4, 'la manche dure encore');
@@ -95,7 +98,8 @@ test('between two parts, each author learns which notes have left, and a late ch
     const { status, data } = await f.round(f.other, { roundId: f.roundId, ...action });
     assert.deepEqual([status, data.code], [409, 'private_note_closed']);
   }
-  assert.equal((await closing).status, 200);
+  f.repair();
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: f.roundId })).status, 200);
   assert.equal((await f.send(f.owner, f.path)).data.objects.length, 8);
 });
 
