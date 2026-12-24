@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export const bpmnShapeKinds = [
   'bpmn-start', 'bpmn-intermediate', 'bpmn-end', 'bpmn-timer', 'bpmn-task', 'bpmn-user-task', 'bpmn-exclusive', 'bpmn-parallel',
 ] as const;
@@ -5,14 +6,14 @@ export const bpmnShapeKinds = [
 export type BpmnShapeKind = typeof bpmnShapeKinds[number];
 
 export const bpmnShapeLabels: Readonly<Record<BpmnShapeKind, string>> = {
-  'bpmn-start': 'Événement de début',
-  'bpmn-intermediate': 'Événement intermédiaire',
-  'bpmn-end': 'Événement de fin',
-  'bpmn-timer': 'Événement temporisé',
-  'bpmn-task': 'Tâche',
-  'bpmn-user-task': 'Tâche utilisateur',
-  'bpmn-exclusive': 'Passerelle exclusive',
-  'bpmn-parallel': 'Passerelle parallèle',
+  'bpmn-start': t('Événement de début'),
+  'bpmn-intermediate': t('Événement intermédiaire'),
+  'bpmn-end': t('Événement de fin'),
+  'bpmn-timer': t('Événement temporisé'),
+  'bpmn-task': t('Tâche'),
+  'bpmn-user-task': t('Tâche utilisateur'),
+  'bpmn-exclusive': t('Passerelle exclusive'),
+  'bpmn-parallel': t('Passerelle parallèle'),
 };
 
 type Point = { x: number; y: number };

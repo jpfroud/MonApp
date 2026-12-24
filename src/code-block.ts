@@ -27,7 +27,7 @@ export const codeBlockColors = Object.freeze({
   border: '#33465f',
   text: '#e5eefc',
   muted: '#9eb2ce',
-  label: '#d2e3fa',
+  label: '#d2e3fa', // hors traduction : couleur
 });
 
 const gutterWidth = 42;

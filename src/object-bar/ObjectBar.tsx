@@ -324,7 +324,7 @@ export function BarAction<Seen = undefined>({ label, hint, icon, text, pressed, 
 /** Poignée de déplacement : la glisser déplace l’objet, un clic le confie au pointeur. */
 export function MoveHandle({ objectId, label, run }: { objectId: string; label: string; run: () => void }) {
   return <button type="button" className="object-bar__button selection-toolbar-move" data-selection-toolbar-move={objectId}
-    aria-label={label} data-tooltip={`${label} (glisser ou cliquer)`} onClick={run}><Move size={17} aria-hidden="true"/></button>;
+    aria-label={label} data-tooltip={t('{label} (glisser ou cliquer)', { label })} onClick={run}><Move size={17} aria-hidden="true"/></button>;
 }
 
 type Placement = 'center' | 'start';

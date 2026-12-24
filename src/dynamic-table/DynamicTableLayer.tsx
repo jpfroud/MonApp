@@ -133,9 +133,10 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
         add={value => {
           select(table.id);
           edit((current, now) => {
-            const change = JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? addTextRows(current, now, [t('Nouvelle ligne')]) : t('Le tableau vient de changer. Réessayez.');
+            const newRow = t('Nouvelle ligne');
+            const change = JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? addTextRows(current, now, [newRow]) : t('Le tableau vient de changer. Réessayez.');
             if (typeof change === 'string') return change;
-            const row = change.rows!.findIndex((cells, index) => index && cells.includes('Nouvelle ligne') && !now[index]?.some(cell => cell.trim()));
+            const row = change.rows!.findIndex((cells, index) => index && cells.includes(newRow) && !now[index]?.some(cell => cell.trim()));
             return { ...change, rows: change.rows!.map((cells, index) => index === row ? cells.map((cell, column) => column === group ? value : cell) : cells) };
           });
         }}/>
@@ -144,7 +145,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
           ? <span key={row} style={{ top: ys[row], height: ys[row + 1] - ys[row] }}>{row}</span> : null)}</div>
         {!dynamic.asking && rows[0].map((head, column) => {
           if (hidden.columns.has(column)) return null;
-          const kind = dynamic.columns[column]?.kind ?? 'text', Icon = kindIcons[kind], label = head.trim() || `colonne ${column + 1}`;
+          const kind = dynamic.columns[column]?.kind ?? 'text', Icon = kindIcons[kind], label = head.trim() || t('colonne {number}', { number: column + 1 });
           const direction = directions[column], Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
           return <Fragment key={column}><div className="dynamic-table__head" onContextMenu={openContext} style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
             {control ? <>

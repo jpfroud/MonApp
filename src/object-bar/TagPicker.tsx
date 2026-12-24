@@ -21,7 +21,7 @@ function splitIcon(tag: string) {
 const joinIcon = (icon: string | undefined, text: string) => icon ? `${icon} ${text.trim()}` : text;
 
 /** Icône, nom, couleur puis validation, dans cet ordre : la même ligne crée et modifie une étiquette. */
-function TagForm({ focus = false, draft, colors, longest = newTagLength, label, submitLabel, disabled, waiting = false, change, submit }: {
+function TagForm({ focus = false, draft, colors, longest = newTagLength, label, adds = false, disabled, waiting = false, change, submit }: {
   /** Reprend le clavier en remplaçant une autre étape du panneau. */
   focus?: boolean;
   draft: TagDraft;
@@ -29,7 +29,8 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   colors: boolean;
   longest?: number;
   label: string;
-  submitLabel: string;
+  /** Formulaire d’une nouvelle étiquette ; sinon, d’une étiquette existante. */
+  adds?: boolean;
   disabled: boolean;
   /** Demande en attente : rien ne se modifie plus, et le bouton garde le clavier pour qu’Échap agisse encore dans le panneau. */
   waiting?: boolean;
@@ -37,6 +38,7 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   submit: () => void;
 }) {
   const { icon, text, color } = draft;
+  const submitLabel = adds ? t('Ajouter l’étiquette') : t('Enregistrer');
   const [picking, setPicking] = useState<'icon' | 'color'>();
   const field = useRef<HTMLInputElement>(null);
   const focusOnMount = useRef(focus);
@@ -59,7 +61,7 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
         aria-expanded={picking === 'color'} onClick={() => setPicking(open => open === 'color' ? undefined : 'color')}>
         <span style={{ background: tagChipStyle(color).fill }}/></button>}
       <button type="submit" className="tag-picker__create" aria-label={submitLabel} title={submitLabel} disabled={disabled} aria-disabled={waiting || undefined}>
-        {submitLabel === 'Enregistrer' ? <Check size={17} aria-hidden="true"/> : <Plus size={17} aria-hidden="true"/>}</button>
+        {adds ? <Plus size={17} aria-hidden="true"/> : <Check size={17} aria-hidden="true"/>}</button>
     </form>
     {picking === 'icon' && <div className="tag-picker__icons" role="group" aria-label={t('Icônes')} onKeyDown={navigateChoiceGrid}>
       {icons.map(value => <button key={value} type="button" aria-label={t('Icône {value}', { value })} aria-pressed={value === icon} onClick={() => pick({ icon: value })}>{value}</button>)}
@@ -125,7 +127,7 @@ function TagEditor({ tag, removing, colors, close, save }: {
         <button type="button" className="button button-danger" aria-disabled={waiting || undefined} onClick={() => ask(null)}>{t('Supprimer')}</button>
       </div>
     </div> : <>
-      <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label={t('Nom de l’étiquette')} submitLabel={t('Enregistrer')}
+      <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label={t('Nom de l’étiquette')}
         disabled={!next} waiting={waiting} change={draft => { if (!waiting) setDraft(draft); }}
         submit={() => { if (next?.label === tag.label && next.color === tag.color) back(); else if (next) ask(next); }}/>
       <p className="tag-picker__hint">{t('Le changement s’applique à tous les post-it du tableau.')}</p>
@@ -214,7 +216,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
   </section>;
 
   return <section className="tag-picker" aria-label={several ? t('Étiquettes de la sélection') : t('Étiquettes de la note')} aria-busy={pending || undefined}>
-    <TagForm focus={returning.current} draft={draft} colors={colors} label={t('Nouvelle étiquette')} submitLabel={t('Ajouter l’étiquette')}
+    <TagForm focus={returning.current} draft={draft} colors={colors} label={t('Nouvelle étiquette')} adds
       disabled={!typed || created !== undefined && refusesCreation} change={setDraft} submit={submit}/>
     {(shown.length > 0 || created) && <div className="tag-picker__list" role="group" aria-label={t('Étiquettes')} onKeyDown={navigateChoiceGrid}>
       {created && <button type="button" className="tag-picker__option tag-picker__option--create" aria-disabled={refusesCreation || undefined}

@@ -7,6 +7,7 @@ import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { CardAssigneePicker } from './Kanban';
 import type { BoardObject, Member } from './model';
 import './card-table.css';
+import { locale, plural, t, tc } from './i18n/text.ts';
 
 type Field = CardTableEdit['field'];
 type CellValue = string | number | null;
@@ -28,10 +29,14 @@ interface CardTableProps {
 }
 
 const initialOptions: CardTableOptions = { query: '', status: '', groupBy: 'none', sort: 'title', direction: 'asc' };
-const fields: Record<Field, string> = { title: 'Titre', description: 'Description', estimate: 'Estimation' };
-const editLabels: Record<Field, string> = { title: 'le titre', description: 'la description', estimate: 'l’estimation' };
-const metrics: Record<Metric, string> = { sum: 'Somme', mean: 'Moyenne', minimum: 'Minimum', maximum: 'Maximum', median: 'Médiane' };
-const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+const fields: Record<Field, string> = { title: t('Titre'), description: t('Description'), estimate: t('Estimation') };
+const editLabels: Record<Field, (title: string) => string> = {
+  title: title => t('Modifier le titre de {title}', { title }),
+  description: title => t('Modifier la description de {title}', { title }),
+  estimate: title => t('Modifier l’estimation de {title}', { title }),
+};
+const metrics: Record<Metric, string> = { sum: t('Somme'), mean: tc('calcul', 'Moyenne'), minimum: t('Minimum'), maximum: t('Maximum'), median: t('Médiane') };
+const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
 
 function valueOf(card: BoardObject, field: Field): CellValue {
   if (field === 'title') return card.text ?? null;
@@ -94,7 +99,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
 
   function begin(card: BoardObject, field: Field) {
     if (!canEdit || card.locked || pending || (draft?.id === card.id && draft.field === field)) return;
-    if (dirty) { setFailure('Enregistrez ou fermez la cellule en cours avant d’en choisir une autre.'); return; }
+    if (dirty) { setFailure(t('Enregistrez ou fermez la cellule en cours avant d’en choisir une autre.')); return; }
     const expected = valueOf(card, field);
     setDraft({ id: card.id, field, expected, value: String(expected ?? '') });
     setFailure('');
@@ -108,7 +113,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
     if (draft.field === 'estimate') {
       const next = draft.value === '' ? null : Number(draft.value);
       if (next !== null && (!Number.isInteger(next) || next < 0 || next > 10000)) {
-        setFailure('L’estimation doit être un entier entre 0 et 10 000.');
+        setFailure(t('L’estimation doit être un entier entre 0 et 10 000.'));
         return;
       }
       edit = { field: 'estimate', before: typeof draft.expected === 'number' ? draft.expected : null, next };
@@ -123,12 +128,12 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
     setFailure('');
     setNotice('');
     const accepted = update(draft.id, edit, {
-      accept: () => { setPending(false); setDraft(null); setNotice('Cellule enregistrée.'); },
-      reject: reason => { setPending(false); setFailure(reason || 'La cellule n’a pas pu être enregistrée.'); },
+      accept: () => { setPending(false); setDraft(null); setNotice(t('Cellule enregistrée.')); },
+      reject: reason => { setPending(false); setFailure(reason || t('La cellule n’a pas pu être enregistrée.')); },
     });
     if (!accepted) {
       setPending(false);
-      setFailure('La carte est indisponible ou attend la fin d’une synchronisation.');
+      setFailure(t('La carte est indisponible ou attend la fin d’une synchronisation.'));
     }
   }
 
@@ -136,11 +141,11 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
     event.preventDefault();
     const name = createTitle?.trim();
     if (!name || !canEdit || !addCard) return;
-    if (!addCard(name)) { setFailure('La carte n’a pas pu être créée.'); return; }
+    if (!addCard(name)) { setFailure(t('La carte n’a pas pu être créée.')); return; }
     setCreateTitle(null);
     changeOptions({ query: '', status: '' });
     setFailure('');
-    setNotice('Carte créée.');
+    setNotice(t('Carte créée.'));
   }
 
   function exportCsv() {
@@ -148,7 +153,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
     try {
       const csv = cardTableCsv(projection);
       downloadFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${boardName}-cartes.csv`);
-    } catch (error) { setFailure(error instanceof Error ? error.message : 'L’export CSV n’a pas pu être produit.'); }
+    } catch (error) { setFailure(error instanceof Error ? error.message : t('L’export CSV n’a pas pu être produit.')); }
   }
 
   function returnAssignmentFocus(target: HTMLElement | null) {
@@ -180,67 +185,67 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
         setAssignmentError(error);
       } else {
         closeAssignment();
-        setNotice('Responsable enregistré.');
+        setNotice(t('Responsable enregistré.'));
       }
     }
     if (!assign(card.id, userId, {
       accept: () => finish(),
-      reject: reason => finish(reason || 'Le responsable n’a pas pu être modifié.'),
-    })) finish('La carte est indisponible ou attend la fin d’une synchronisation.');
+      reject: reason => finish(reason || t('Le responsable n’a pas pu être modifié.')),
+    })) finish(t('La carte est indisponible ou attend la fin d’une synchronisation.'));
   }
 
   function cell(card: BoardObject, field: Field) {
     const raw = valueOf(card, field);
     const content = field === 'title' ? cardTableTitle(card) : raw ?? '—';
     if (canEdit && !card.locked) return <button type="button" className="card-table-cell" disabled={pending} onClick={() => begin(card, field)}
-      aria-label={`Modifier ${editLabels[field]} de ${cardTableTitle(card)}`}>{content}</button>;
+      aria-label={editLabels[field](cardTableTitle(card))}>{content}</button>;
     return <span className="card-table-cell">{content}</span>;
   }
 
   return <div className="card-table">
     <div className="card-table-controls">
-      <label>Rechercher des cartes<input type="search" value={options.query} maxLength={120} onChange={event => changeOptions({ query: event.currentTarget.value })}/></label>
-      <label>État<select value={options.status} onChange={event => changeOptions({ status: event.currentTarget.value as CardTableOptions['status'] })}>
-        <option value="">Tous les états</option>{cardStatuses.map(status => <option key={status} value={status}>{cardStatusLabels[status]}</option>)}
+      <label>{t('Rechercher des cartes')}<input type="search" value={options.query} maxLength={120} onChange={event => changeOptions({ query: event.currentTarget.value })}/></label>
+      <label>{t('État')}<select value={options.status} onChange={event => changeOptions({ status: event.currentTarget.value as CardTableOptions['status'] })}>
+        <option value="">{t('Tous les états')}</option>{cardStatuses.map(status => <option key={status} value={status}>{cardStatusLabels[status]}</option>)}
       </select></label>
-      <label>Trier<select value={options.sort} onChange={event => changeOptions({ sort: event.currentTarget.value as CardTableOptions['sort'] })}>
-        <option value="title">Titre</option><option value="estimate">Estimation</option><option value="status">État</option>
-        <option value="start-date">Début</option><option value="due-date">Échéance</option>
+      <label>{t('Trier')}<select value={options.sort} onChange={event => changeOptions({ sort: event.currentTarget.value as CardTableOptions['sort'] })}>
+        <option value="title">{t('Titre')}</option><option value="estimate">{t('Estimation')}</option><option value="status">{t('État')}</option>
+        <option value="start-date">{t('Début')}</option><option value="due-date">{t('Échéance')}</option>
       </select></label>
-      <label>Ordre<select value={options.direction} onChange={event => changeOptions({ direction: event.currentTarget.value as CardTableOptions['direction'] })}>
-        <option value="asc">Croissant</option><option value="desc">Décroissant</option>
+      <label>{t('Ordre')}<select value={options.direction} onChange={event => changeOptions({ direction: event.currentTarget.value as CardTableOptions['direction'] })}>
+        <option value="asc">{t('Croissant')}</option><option value="desc">{t('Décroissant')}</option>
       </select></label>
-      <label>Grouper<select value={options.groupBy} onChange={event => changeOptions({ groupBy: event.currentTarget.value as CardTableOptions['groupBy'] })}>
-        <option value="none">Aucun groupe</option><option value="status">État</option><option value="priority">Priorité</option>
+      <label>{t('Grouper')}<select value={options.groupBy} onChange={event => changeOptions({ groupBy: event.currentTarget.value as CardTableOptions['groupBy'] })}>
+        <option value="none">{t('Aucun groupe')}</option><option value="status">{t('État')}</option><option value="priority">{t('Priorité')}</option>
       </select></label>
-      <button type="button" className="button button-secondary" disabled={!canReplicateContent || !projection.cards.length} onClick={exportCsv}>Exporter les cartes en CSV</button>
+      <button type="button" className="button button-secondary" disabled={!canReplicateContent || !projection.cards.length} onClick={exportCsv}>{t('Exporter les cartes en CSV')}</button>
       {canEdit && addCard && createTitle === null && <button type="button" className="button button-primary" disabled={dirty || pending}
-        onClick={() => { setCreateTitle(''); setFailure(''); }}>Ajouter une carte</button>}
+        onClick={() => { setCreateTitle(''); setFailure(''); }}>{t('Ajouter une carte')}</button>}
     </div>
     {canEdit && createTitle !== null && <form className="card-table-controls card-table-form" onSubmit={create}>
-      <label>Titre de la nouvelle carte<input value={createTitle} autoFocus maxLength={200} onChange={event => setCreateTitle(event.currentTarget.value)}/></label>
-      <button type="button" className="button button-secondary" onClick={() => setCreateTitle(null)}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!createTitle.trim() || !addCard}>Créer la carte</button>
+      <label>{t('Titre de la nouvelle carte')}<input value={createTitle} autoFocus maxLength={200} onChange={event => setCreateTitle(event.currentTarget.value)}/></label>
+      <button type="button" className="button button-secondary" onClick={() => setCreateTitle(null)}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={!createTitle.trim() || !addCard}>{t('Créer la carte')}</button>
       {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}
     </form>}
     {projection.cards.length ? <>
       <div className="card-table-scroll">
-        <table aria-label="Cartes du tableau">
-          <thead><tr><th scope="col">Titre</th><th scope="col">Description</th><th scope="col">Estimation</th><th scope="col">État</th>
-            <th scope="col">Début</th><th scope="col">Échéance</th><th scope="col">Priorité</th><th scope="col">Responsable</th>
-            <th scope="col"><span className="sr-only">Canevas</span></th></tr></thead>
+        <table aria-label={t('Cartes du tableau')}>
+          <thead><tr><th scope="col">{t('Titre')}</th><th scope="col">{t('Description')}</th><th scope="col">{t('Estimation')}</th><th scope="col">{t('État')}</th>
+            <th scope="col">{t('Début')}</th><th scope="col">{t('Échéance')}</th><th scope="col">{t('Priorité')}</th><th scope="col">{t('Responsable')}</th>
+            <th scope="col"><span className="sr-only">{t('Canevas')}</span></th></tr></thead>
           {visible.groups.map(group => <tbody key={group.key}>
             {group.label && <tr className="card-table-group"><th scope="rowgroup" colSpan={9}>{group.label} · {group.stats.count}</th></tr>}
             {group.cards.map(card => {
               const metadata = cardFields(card);
-              const assigneeName = memberNames.get(card.cardAssigneeId ?? '') ?? 'Sans responsable';
+              const assigneeName = memberNames.get(card.cardAssigneeId ?? '') ?? t('Sans responsable');
               const editingAssignee = assignment?.cardId === card.id;
               return <tr key={card.id}>
                 <th scope="row">{cell(card, 'title')}</th><td>{cell(card, 'description')}</td><td>{cell(card, 'estimate')}</td>
                 <td>{cardStatusLabels[metadata.cardStatus]}</td><td>{metadata.cardStartDate ?? '—'}</td><td>{metadata.cardDueDate ?? '—'}</td>
                 <td>{cardPriorityLabels[metadata.cardPriority]}</td>
                 <td className="card-table-assignee">{canEdit && !card.locked ? <>
-                  <button type="button" className="card-table-cell" aria-label={'Modifier le responsable de ' + cardTableTitle(card)}
+                  <button type="button" className="card-table-cell" aria-label={t('Modifier le responsable de {title}', { title: cardTableTitle(card) })}
                     ref={editingAssignee ? assignmentTrigger : undefined}
                     aria-expanded={editingAssignee} disabled={assignment?.pending} onClick={() => {
                       if (editingAssignee) { closeAssignment(); return; }
@@ -256,43 +261,43 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
                     }}>
                     <CardAssigneePicker object={card} members={members} disabled={assignment.pending} focus
                       update={patch => chooseAssignee(card, patch.cardAssigneeId ?? null)}/>
-                    {assignment.pending && <p role="status">Synchronisation du responsable…</p>}
+                    {assignment.pending && <p role="status">{t('Synchronisation du responsable…')}</p>}
                   </div>}
                 </> : <span className="card-table-cell">{assigneeName}</span>}</td>
-                <td><button type="button" className="text-button" aria-label={`Afficher ${cardTableTitle(card)} sur le canevas`}
-                  onClick={() => openCard(card.id)}>Ouvrir</button></td>
+                <td><button type="button" className="text-button" aria-label={t('Afficher {label} sur le canevas', { label: cardTableTitle(card) })}
+                  onClick={() => openCard(card.id)}>{t('Ouvrir')}</button></td>
               </tr>;
             })}
           </tbody>)}
         </table>
       </div>
       <div className="card-table-summary">
-        <p aria-live="polite">{projection.stats.count} {projection.stats.count === 1 ? 'carte' : 'cartes'} · {projection.stats.estimated} {projection.stats.estimated === 1 ? 'estimée' : 'estimées'}</p>
-        <label>Calcul des estimations<select value={metric} onChange={event => setMetric(event.currentTarget.value as Metric)}>
+        <p aria-live="polite">{plural(projection.stats.count, '1 carte', '{count} cartes', { count: projection.stats.count })} · {plural(projection.stats.estimated, '1 estimée', '{count} estimées', { count: projection.stats.estimated })}</p>
+        <label>{t('Calcul des estimations')}<select value={metric} onChange={event => setMetric(event.currentTarget.value as Metric)}>
           {Object.entries(metrics).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <output aria-label="Résultat du calcul">{formattedMetric(projection.stats, metric)}</output>
+        <output aria-label={t('Résultat du calcul')}>{formattedMetric(projection.stats, metric)}</output>
       </div>
-    </> : <p className="card-table-empty">Aucune carte ne correspond à cette vue.</p>}
-    {visible.pageCount > 1 && <nav className="card-table-pagination" aria-label="Pages de la table des cartes">
-      <button type="button" className="text-button" onClick={() => setPage(visible.page - 1)} disabled={visible.page === 1}>Page précédente</button>
-      <span>Page {visible.page} / {visible.pageCount}</span>
-      <button type="button" className="text-button" onClick={() => setPage(visible.page + 1)} disabled={visible.page === visible.pageCount}>Page suivante</button>
+    </> : <p className="card-table-empty">{t('Aucune carte ne correspond à cette vue.')}</p>}
+    {visible.pageCount > 1 && <nav className="card-table-pagination" aria-label={t('Pages de la table des cartes')}>
+      <button type="button" className="text-button" onClick={() => setPage(visible.page - 1)} disabled={visible.page === 1}>{t('Page précédente')}</button>
+      <span>{t('Page {page} / {pageCount}', { page: visible.page, pageCount: visible.pageCount })}</span>
+      <button type="button" className="text-button" onClick={() => setPage(visible.page + 1)} disabled={visible.page === visible.pageCount}>{t('Page suivante')}</button>
     </nav>}
     {draft && <form className="card-table-form card-table-edit" onSubmit={submit}>
-      <div className="card-table-summary"><h3 tabIndex={-1} ref={editHeading}>{active ? cardTableTitle(active) : 'Carte indisponible'}</h3>
-        <button type="button" className="text-button" disabled={pending} onClick={() => { setDraft(null); setFailure(''); }}>Fermer la cellule</button></div>
+      <div className="card-table-summary"><h3 tabIndex={-1} ref={editHeading}>{active ? cardTableTitle(active) : t('Carte indisponible')}</h3>
+        <button type="button" className="text-button" disabled={pending} onClick={() => { setDraft(null); setFailure(''); }}>{t('Fermer la cellule')}</button></div>
       {active && <><label>{fields[draft.field]}
         {draft.field === 'estimate' ? <input type="number" min={0} max={10000} step={1} value={draft.value} readOnly={!canChange || pending}
           onChange={event => setDraft({ ...draft, value: event.currentTarget.value })}/>
           : <textarea rows={draft.field === 'description' ? 4 : 2} value={draft.value} maxLength={draft.field === 'description' ? 4096 : 8192}
             readOnly={!canChange || pending} onChange={event => setDraft({ ...draft, value: event.currentTarget.value })}/>}
       </label>
-      {stale && <div className="card-table-conflict" role="alert"><p>Cette cellule a changé pendant votre saisie.</p>
-        <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: authoritative, value: String(authoritative ?? '') })}>Reprendre la valeur enregistrée</button>
-        {canChange && <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: authoritative })}>Garder ma saisie</button>}
+      {stale && <div className="card-table-conflict" role="alert"><p>{t('Cette cellule a changé pendant votre saisie.')}</p>
+        <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: authoritative, value: String(authoritative ?? '') })}>{t('Reprendre la valeur enregistrée')}</button>
+        {canChange && <button type="button" className="text-button" onClick={() => setDraft({ ...draft, expected: authoritative })}>{t('Garder ma saisie')}</button>}
       </div>}
-      {canChange && <button type="submit" className="button button-primary" disabled={!dirty || stale || pending}>{pending ? 'Synchronisation…' : 'Enregistrer la cellule'}</button>}</>}
+      {canChange && <button type="submit" className="button button-primary" disabled={!dirty || stale || pending}>{pending ? t('Synchronisation…') : t('Enregistrer la cellule')}</button>}</>}
     </form>}
     {failure && <p className="form-error" role="alert">{failure}</p>}
     {assignmentError && <p className="form-error" role="alert">{assignmentError}</p>}

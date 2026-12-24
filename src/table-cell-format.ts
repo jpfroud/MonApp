@@ -79,7 +79,7 @@ export function cellLook(table: TableText, row: number, format: CellFormat = {})
     size: format.size ?? table.fontSize ?? tableFontSize, ...(color && { color }), align: format.align ?? table.textAlign ?? 'left' };
 }
 
-const boardFont = 'Inter, Segoe UI, sans-serif';
+const boardFont = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 export const cellFontFamily = ({ family }: Pick<CellLook, 'family'>, fallback = boardFont) => family ? boardRichTextFontFamily(family) : fallback;
 /** Police du canevas pour ce texte, à cette taille. */
 export const cellFont = (look: CellLook, size = look.size) => `${look.italic ? 'italic' : 'normal'} ${look.weight} ${size}px ${cellFontFamily(look)}`;

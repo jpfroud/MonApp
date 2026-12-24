@@ -4,6 +4,7 @@ import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { frameTitleInside } from '../server/frame-appearance.mjs';
 import { frameLevels } from '../server/frame-paint-order.mjs';
 import { fitsShapeText, fittedShapeTextSize, shapeTextSize } from './shape-text-size.ts';
+import { t } from './i18n/text.ts';
 
 export const canvasInk = '#29263d';
 
@@ -14,16 +15,16 @@ export const memberShapeStyle = { ...creationShapeStyle, strokeWidth: 2, textAli
 
 /** Couleurs franches pour tracer, relier et écrire. */
 export const inkSwatches = [
-  { value: '#33404b', label: 'Ardoise' }, { value: '#7b8794', label: 'Gris moyen' }, { value: '#ffffff', label: 'Blanc' },
-  { value: '#d9413b', label: 'Rouge' }, { value: '#ee7a2f', label: 'Orange' }, { value: '#f2b61f', label: 'Or' },
-  { value: '#2f9e5b', label: 'Vert' }, { value: '#139a9a', label: 'Sarcelle' }, { value: '#2f66e8', label: 'Bleu roi' },
-  { value: '#7b52d3', label: 'Violet' }, { value: '#d6478f', label: 'Fuchsia' }, { value: '#8a5a3c', label: 'Brun' },
+  { value: '#33404b', label: t('Ardoise') }, { value: '#7b8794', label: t('Gris moyen') }, { value: '#ffffff', label: t('Blanc') },
+  { value: '#d9413b', label: t('Rouge') }, { value: '#ee7a2f', label: t('Orange') }, { value: '#f2b61f', label: t('Or') },
+  { value: '#2f9e5b', label: t('Vert') }, { value: '#139a9a', label: t('Sarcelle') }, { value: '#2f66e8', label: t('Bleu roi') },
+  { value: '#7b52d3', label: t('Violet') }, { value: '#d6478f', label: t('Fuchsia') }, { value: '#8a5a3c', label: t('Brun') },
 ];
 
 /** Texte neuf, dans la proportion de Mural : un titre de 60 et un paragraphe de 48 pour un post-it de 168, le nôtre en fait 160. */
 export const newTexts = {
-  heading: { text: 'Titre', fontSize: 57, fontWeight: 'bold' },
-  paragraph: { text: 'Paragraphe', fontSize: 46 },
+  heading: { text: t('Titre'), fontSize: 57, fontWeight: 'bold' },
+  paragraph: { text: t('Paragraphe'), fontSize: 46 },
 } as const;
 const newTextWidth = 500;
 /** Largeur d’un texte neuf. Sur un petit écran, `view` la borne : ce que l’on écrit reste visible. */

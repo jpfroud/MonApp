@@ -3,6 +3,8 @@ import { isBoardCanvasBounds, maxCanvasDimension, minCanvasDimension,
   type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { canvasAroundContent, objectsOutsideCanvas } from './canvas-bounds';
 import type { BoardObject } from './model';
+import { locale, plural, t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 interface Props {
   state: BoardCanvasBoundsState;
@@ -44,32 +46,32 @@ export default function CanvasBoundsSettings({ state, centers, editable, objects
     setBusy(true);
     setError('');
     try { await save(displayed.bounded ? frame : null, displayed.version); setDraft(undefined); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Les dimensions du canevas n’ont pas pu être enregistrées.'); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : t('Les dimensions du canevas n’ont pas pu être enregistrées.')); }
     finally { setBusy(false); }
   }
 
   return <fieldset className="appearance-section">
-    <legend>Dimensions partagées du canevas</legend>
+    <legend>{t('Dimensions partagées du canevas')}</legend>
     {editable ? <>
-      <label>Mode du canevas<select value={displayed.bounded ? 'bounded' : 'infinite'} disabled={busy}
+      <label>{t('Mode du canevas')}<select value={displayed.bounded ? 'bounded' : 'infinite'} disabled={busy}
         onChange={event => edit({ bounded: event.target.value === 'bounded' })}>
-        <option value="infinite">Infini</option><option value="bounded">Borné</option>
+        <option value="infinite">{t('Infini')}</option><option value="bounded">{t('Borné')}</option>
       </select></label>
       {displayed.bounded && <div className="canvas-bounds-inputs">
-        <label>Largeur du canevas<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={displayed.width}
+        <label>{t('Largeur du canevas')}<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={displayed.width}
           disabled={busy} onChange={event => edit({ width: event.target.value })}/></label>
-        <label>Hauteur du canevas<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={displayed.height}
+        <label>{t('Hauteur du canevas')}<input type="number" min={minCanvasDimension} max={maxCanvasDimension} step={1} value={displayed.height}
           disabled={busy} onChange={event => edit({ height: event.target.value })}/></label>
       </div>}
-      {displayed.bounded && <p className="appearance-feedback">De 320 à 60 000 unités par côté.{centers && ' Le cadre se centre sur le contenu.'} Les objets gardent leur position.</p>}
-      {outside > 0 && <p className="appearance-feedback" role="status">{outside === 1 ? 'Un objet reste' : `${outside.toLocaleString('fr-FR')} objets restent`} hors
-        de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.</p>}
-      {stale && <p className="appearance-feedback" role="status">Le réglage partagé a changé. <button className="text-button" type="button"
-        onClick={() => { setDraft(undefined); setError(''); }}>Relire les dimensions</button></p>}
+      {displayed.bounded && <p className="appearance-feedback">{t('De 320 à 60 000 unités par côté.')}{centers && t(' Le cadre se centre sur le contenu.')}{' '}{t('Les objets gardent leur position.')}</p>}
+      {outside > 0 && <p className="appearance-feedback" role="status">{plural(outside, 'Un objet reste hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.',
+        '{count} objets restent hors de ces dimensions. Dans l’affichage, « Voir hors limites » montre ce qui dépasse.', { count: outside.toLocaleString(locale) })}</p>}
+      {stale && <p className="appearance-feedback" role="status">{rich('Le réglage partagé a changé. <link>Relire les dimensions</link>', { link: text => <button className="text-button" type="button"
+        onClick={() => { setDraft(undefined); setError(''); }}>{text}</button> })}</p>}
       <button className="button button-secondary" type="button" disabled={busy || stale || !valid || !changed} onClick={() => void submit()}>
-        {busy ? 'Enregistrement…' : displayed.bounded && moved && !resized ? 'Recentrer le cadre' : 'Enregistrer les dimensions'}
+        {busy ? t('Enregistrement…') : displayed.bounded && moved && !resized ? t('Recentrer le cadre') : t('Enregistrer les dimensions')}
       </button>
-    </> : <p className="appearance-feedback">{state.bounds ? `Canevas borné · ${state.bounds.width} × ${state.bounds.height}` : 'Canevas infini'}</p>}
+    </> : <p className="appearance-feedback">{state.bounds ? t('Canevas borné · {width} × {height}', { width: state.bounds.width, height: state.bounds.height }) : t('Canevas infini')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </fieldset>;
 }

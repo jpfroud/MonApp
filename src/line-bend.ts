@@ -2,6 +2,7 @@ import { bendLimit, shownBend } from '../server/drawing-looks.mjs';
 import { connectionGeometry } from './connection-line';
 import { lineLabelArea } from './line-label-drag';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 /** Près de son tracé d’origine, la courbe y revient d’elle-même. */
 const originPull = 7;
@@ -56,7 +57,7 @@ export function draggedBend(line: BoardObject, objects: ReadonlyMap<string, Boar
 const steps = 0.35;
 /** Même réglage que la poignée, sans glisser. */
 export const bendChoices: readonly { label: string; bend: Point | null }[] = [
-  { label: 'Tracé d’origine', bend: null }, { label: 'Bombée d’un côté', bend: { x: 0, y: -steps } }, { label: 'Bombée de l’autre côté', bend: { x: 0, y: steps } },
+  { label: t('Tracé d’origine'), bend: null }, { label: t('Bombée d’un côté'), bend: { x: 0, y: -steps } }, { label: t('Bombée de l’autre côté'), bend: { x: 0, y: steps } },
 ];
 export const canChooseBend = canBend;
 export const bendOf = (line: BoardObject): Point | null => shownBend(line) ?? null;

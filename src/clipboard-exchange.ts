@@ -2,6 +2,7 @@ import { boardTagList, type BoardTag } from '../server/board-tag-rules.mjs';
 import { clipboardCodeLimit, clipboardFormat, readableSelectionText, selectionRows } from './clipboard.ts';
 import { localImageType } from './image-formats.ts';
 import type { BoardObject } from './model';
+import { plural, t } from './i18n/text.ts';
 
 /**
  * Ce que Canevif met dans le presse-papiers. Un autre logiciel y lit du texte ou un tableau ; Canevif y retrouve ses objets,
@@ -38,12 +39,12 @@ export function dressClipboard(data: DataTransfer, encoded: string, objects: rea
   const html = `<meta charset="utf-8"><span ${codeAttribute}="${escapeHtml(encoded).replace(/\n/gu, '&#10;')}"${colors && ` ${tagsAttribute}="${escapeHtml(colors)}"`}></span>`
     + readableHtml(objects);
   data.setData('text/plain', readableSelectionText(objects)
-    || (objects.length > 1 ? `Sélection Canevif : ${objects.length} objets` : 'Sélection Canevif : 1 objet'));
+    || (plural(objects.length, 'Sélection Canevif : 1 objet', 'Sélection Canevif : {count} objets', { count: objects.length })));
   data.setData('text/html', html);
   if (colors) data.setData(tagsFormat, colors);
 }
 
-export const noClipboardImage = 'Le presse-papiers ne contient pas d’image.';
+export const noClipboardImage = t('Le presse-papiers ne contient pas d’image.');
 export const clipboardImages = (data: DataTransfer) => Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
 
 /** Les objets Canevif du presse-papiers, encore codés ; à défaut, le texte, où les versions précédentes mettaient ce code. */

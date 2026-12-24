@@ -4,6 +4,7 @@ import type { TableRows } from '../server/table-text.mjs';
 import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
 import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
+import { t } from './i18n/text.ts';
 
 export type TableAxis = 'row' | 'column';
 
@@ -66,9 +67,9 @@ export function pasteTableRange(table: BoardObject, row: number, column: number,
   const { rows, style } = content(table);
   const { rows: toRows, columns: toColumns } = pastedRanks(table, row, column, block);
   const height = Math.max(rows.length, toRows[toRows.length - 1] + 1), width = Math.max(rows[0].length, toColumns[toColumns.length - 1] + 1);
-  if (height > tableCapacity.rows || width > tableCapacity.columns) return `La plage ne tient pas : un tableau compte au plus ${tableCapacity.rows} lignes et ${tableCapacity.columns} colonnes.`;
+  if (height > tableCapacity.rows || width > tableCapacity.columns) return t('La plage ne tient pas : un tableau compte au plus {rows} lignes et {columns} colonnes.', { rows: tableCapacity.rows, columns: tableCapacity.columns });
   if (style.merges.some(merge => toRows.some(line => toColumns.some(rank => rangesMeet(merge, { row: line, column: rank, rows: 1, columns: 1 }))))) {
-    return 'La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.';
+    return t('La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.');
   }
   const next = Array.from({ length: height }, (_, line) => Array.from({ length: width }, (_, rank) =>
     block[toRows.indexOf(line)]?.[toColumns.indexOf(rank)]?.replace(/\r\n?/gu, '\n') ?? rows[line]?.[rank] ?? ''));

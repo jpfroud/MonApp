@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { tableViewName, tableViewNameLimit, validSavedTableView, type SavedTableView } from './table-saved-view';
+import { t } from './i18n/text.ts';
 
 type SharedTableViewChange = { expectedTag: string | null; view: SavedTableView | null };
 export type SharedTableViewState = { generation: number; tag: string | null; view: SavedTableView | null; unavailable: boolean };
@@ -77,27 +78,27 @@ export default function TableSharedView({ access, objectId, generation, ready, w
         if (!state) return;
         const view = action === 'publish' ? await capture(name) : null;
         assertCurrent();
-        if (action === 'publish' && !view) throw new Error('Validez la disposition de la grille avant de publier.');
+        if (action === 'publish' && !view) throw new Error(t('Validez la disposition de la grille avant de publier.'));
         change = { expectedTag: state.tag, view };
       }
       const next = await currentAccess.current.request(objectId, generation, change, signal);
       assertCurrent();
       if (next.generation !== generation || (next.view !== null && !validSavedTableView(next.view))) {
-        throw new Error('La réponse de la vue partagée est invalide.');
+        throw new Error(t('La réponse de la vue partagée est invalide.'));
       }
       if (action === 'open') {
-        if (!next.view || next.tag !== state?.tag) throw new Error('La vue partagée a changé. Rechargez-la avant de l’ouvrir.');
-        if (!await project(next.view, assertCurrent)) throw new Error('Les colonnes de la vue ont changé.');
-        setFeedback({ message: 'Vue partagée ouverte.' });
+        if (!next.view || next.tag !== state?.tag) throw new Error(t('La vue partagée a changé. Rechargez-la avant de l’ouvrir.'));
+        if (!await project(next.view, assertCurrent)) throw new Error(t('Les colonnes de la vue ont changé.'));
+        setFeedback({ message: t('Vue partagée ouverte.') });
       } else if (writing) {
         setName('');
-        setFeedback({ message: next.view ? 'Vue partagée publiée.' : 'Vue partagée retirée.' });
+        setFeedback({ message: next.view ? t('Vue partagée publiée.') : t('Vue partagée retirée.') });
       }
       setState(next);
     } catch (error) {
       if (!signal.aborted) {
         setState(undefined);
-        setFeedback({ error: true, message: error instanceof Error ? error.message : 'La vue partagée est indisponible.' });
+        setFeedback({ error: true, message: error instanceof Error ? error.message : t('La vue partagée est indisponible.') });
       }
     } finally {
       if (inFlight.current === signal) {
@@ -115,31 +116,31 @@ export default function TableSharedView({ access, objectId, generation, ready, w
     if (next) void run('load');
     else { release(); setState(undefined); setName(''); setFeedback(undefined); setBusy(false); }
   }}>
-    <summary>Vue partagée de la grille</summary>
+    <summary>{t('Vue partagée de la grille')}</summary>
     {open && <div className="table-editor-column-settings">
       {state && <p>{state.view ? state.view.name : state.unavailable
-        ? 'Les colonnes de la vue publiée ne correspondent plus à la grille.' : 'Aucune vue publiée.'}</p>}
+        ? t('Les colonnes de la vue publiée ne correspondent plus à la grille.') : t('Aucune vue publiée.')}</p>}
       <div className="table-editor-actions">
         {state?.view && <button className="button button-secondary" type="button" disabled={busy || !ready}
-          onClick={() => void run('open')}>Ouvrir la vue partagée</button>}
+          onClick={() => void run('open')}>{t('Ouvrir la vue partagée')}</button>}
         {canPublish && hasPublication && <button className="text-button" type="button" disabled={busy}
-          onClick={() => void run('remove')}>Retirer la vue partagée</button>}
-        {(!state && !busy) && <button className="text-button" type="button" onClick={() => void run('load')}>Recharger la vue partagée</button>}
+          onClick={() => void run('remove')}>{t('Retirer la vue partagée')}</button>}
+        {(!state && !busy) && <button className="text-button" type="button" onClick={() => void run('load')}>{t('Recharger la vue partagée')}</button>}
       </div>
       {canPublish && state && <form className="table-editor-view table-saved-views-form" onSubmit={event => {
         event.preventDefault();
         if (!busy && ready && tableViewName(name)) void run('publish');
       }}>
-        <p>La publication partage la disposition actuelle, sans les recherches ni les filtres.</p>
-        <label>Nom de la vue partagée
+        <p>{t('La publication partage la disposition actuelle, sans les recherches ni les filtres.')}</p>
+        <label>{t('Nom de la vue partagée')}
           <input value={name} onChange={event => setName(event.currentTarget.value)} maxLength={tableViewNameLimit}/>
         </label>
         <button className="button button-secondary" type="submit" disabled={busy || !ready || !tableViewName(name)}>
-          {hasPublication ? 'Remplacer la vue partagée' : 'Publier la vue partagée'}
+          {hasPublication ? t('Remplacer la vue partagée') : t('Publier la vue partagée')}
         </button>
       </form>}
       {feedback?.error ? <p className="form-error" role="alert">{feedback.message}</p>
-        : <p className="table-editor-status" role="status">{busy ? 'Chargement de la vue partagée…' : feedback?.message ?? ''}</p>}
+        : <p className="table-editor-status" role="status">{busy ? t('Chargement de la vue partagée…') : feedback?.message ?? ''}</p>}
     </div>}
   </details>;
 }

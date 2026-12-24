@@ -1,12 +1,13 @@
 import { hasRichTextHighlights, projectEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { t } from './i18n/text.ts';
 
 /** Teintes claires : l’encre d’origine se lit sur chacune. */
 export const highlightColors = [
-  { label: 'Jaune', value: '#ffe45c' },
-  { label: 'Vert', value: '#a8ec9c' },
-  { label: 'Bleu', value: '#9fd8ff' },
-  { label: 'Rose', value: '#ffb0d2' },
-  { label: 'Orange', value: '#ffc684' },
+  { label: t('Jaune'), value: '#ffe45c' },
+  { label: t('Vert'), value: '#a8ec9c' },
+  { label: t('Bleu'), value: '#9fd8ff' },
+  { label: t('Rose'), value: '#ffb0d2' },
+  { label: t('Orange'), value: '#ffc684' },
 ] as const;
 
 let lastColor: string = highlightColors[0].value;
@@ -18,7 +19,7 @@ export function rememberHighlight(color: string) { lastColor = color; }
 /** Le raccourci pose la dernière couleur, ou l’enlève d’un passage qui la porte déjà en entier. */
 export const toggledHighlight = (value: string | boolean) => typeof value === 'string' && value !== '' && value !== 'mixed' ? null : lastColor;
 
-export const highlightShortcut = { keys: 'Control+Shift+H Meta+Shift+H', label: 'Ctrl / ⌘ + Maj + H' } as const;
+export const highlightShortcut = { keys: 'Control+Shift+H Meta+Shift+H', label: t('Ctrl / ⌘ + Maj + H') } as const;
 
 /** Une disposition sans H latin garde la touche à sa place. */
 export function isHighlightShortcut(event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean; key: string; code: string }) {

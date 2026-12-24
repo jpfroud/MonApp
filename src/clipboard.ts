@@ -17,6 +17,7 @@ import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 const format = 'application/x-monapp-selection';
 const prefix = 'MonApp/1\n';
@@ -38,10 +39,10 @@ function objectCenter(object: BoardObject): Point {
 }
 
 function detachUncopiedTargets(object: BoardObject, selected: ReadonlyMap<string, BoardObject>): BoardObject {
-  if (object.prototypeTargetId != null && !canBePrototypeHotspot(object)) throw new Error('Interaction de prototype invalide dans la sélection.');
+  if (object.prototypeTargetId != null && !canBePrototypeHotspot(object)) throw new Error(t('Interaction de prototype invalide dans la sélection.'));
   if (object.prototypeBranch != null && (!isPrototypeBranch(object.prototypeBranch) || object.prototypeTargetId != null
     || object.prototypeControl !== undefined || !canBePrototypeHotspot(object))) {
-    throw new Error('Interaction de prototype invalide dans la sélection.');
+    throw new Error(t('Interaction de prototype invalide dans la sélection.'));
   }
   const portable = detachUnavailablePrototypeBranch(object, id => selected.get(id));
   const parentOutside = portable.frameParentId != null && !selected.has(portable.frameParentId);
@@ -56,7 +57,7 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
     const object = detachUncopiedTargets(original, selected);
     if (isCardMirror(object) && !selected.has(object.cardMirrorOf)) {
       const independent = detachCardMirror(object, { get: byId });
-      if (!independent) throw new Error('La carte source de cette sélection est introuvable.');
+      if (!independent) throw new Error(t('La carte source de cette sélection est introuvable.'));
       return independent;
     }
     if (object.mindMapParentId && !selected.has(object.mindMapParentId)) return omitRootMindMapBranchStyle({ ...object, mindMapParentId: null });
@@ -80,7 +81,7 @@ export function detachExternalLinks(selection: BoardObject[], byId: (id: string)
 }
 
 function withinObjectLimit(count: number) {
-  if (count > objectLimit) throw new Error(`Sélectionnez au maximum ${objectLimit} objets à la fois.`);
+  if (count > objectLimit) throw new Error(t('Sélectionnez au maximum {objectLimit} objets à la fois.', { objectLimit }));
 }
 
 const labelTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'table']);
@@ -126,23 +127,23 @@ export function readableSelectionText(objects: readonly BoardObject[]): string {
   // A pair of labels can otherwise look like the native object clipboard payload.
   const plain = items.flatMap(({ rows }) => rows.map(row => row.join('\t'))).join('\n');
   const text = plain.startsWith(prefix) ? "'" + plain : plain;
-  if (text.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
+  if (text.length > lengthLimit) throw new Error(t('La sélection dépasse la taille disponible dans le presse-papiers.'));
   return text;
 }
 
 export function selectionPlainText(objects: readonly BoardObject[]): string {
   withinObjectLimit(objects.length);
-  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, textes, formes, cartes, zones ou tableaux avec un texte.');
+  if (!canCopyPlainText(objects)) throw new Error(t('Sélectionnez des post-it, textes, formes, cartes, zones ou tableaux avec un texte.'));
   return readableSelectionText(objects);
 }
 
 function normalizeSelectionLinks(objects: BoardObject[]): BoardObject[] {
   const selected = new Map(objects.map(object => [object.id, object]));
-  if (selected.size !== objects.length) throw new Error('La sélection contient des identifiants en double.');
+  if (selected.size !== objects.length) throw new Error(t('La sélection contient des identifiants en double.'));
   if (objects.some(isCardMirror)) {
     const sources = new Set(objects.filter(isPlanningCard).map(object => object.id));
     if (objects.some(object => isCardMirror(object) && !sources.has(object.cardMirrorOf))) {
-      throw new Error('La sélection doit contenir les cartes sources de ses représentations synchronisées.');
+      throw new Error(t('La sélection doit contenir les cartes sources de ses représentations synchronisées.'));
     }
   }
   if (!objects.some(hasClipboardRelationships)) return objects;
@@ -185,7 +186,7 @@ function writeSelectionPayload(data: DataTransfer, payload: BoardObject[]
   | (ClipboardScene & { version: 2 }) | (ClipboardScene & { version: 3; gridAreas: NativeGridArea[] })
   | (ClipboardScene & { version: 4; tables: NativeTable[] })) {
   const encoded = prefix + JSON.stringify(payload);
-  if (encoded.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
+  if (encoded.length > lengthLimit) throw new Error(t('La sélection dépasse la taille disponible dans le presse-papiers.'));
   // The text representation allows browser engines to pass the selection between tabs.
   data.setData('text/plain', encoded);
   data.setData(format, encoded);
@@ -198,13 +199,13 @@ export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
 
 function requireClipboardGridAreas(input: unknown, objects: BoardObject[]) {
   const areas = normalizeNativeGridAreas(input, objects);
-  if (!areas.length) throw new Error('La sélection doit contenir au moins une zone en grille complète.');
+  if (!areas.length) throw new Error(t('La sélection doit contenir au moins une zone en grille complète.'));
   return areas;
 }
 
 function clipboardGridAreas(scene: ClipboardScene, objects = scene.objects) {
   const embedded = scene.objects.some(object => object.gridArea !== undefined);
-  if (embedded && scene.gridAreas !== undefined) throw new Error('Les zones en grille de la sélection sont décrites deux fois.');
+  if (embedded && scene.gridAreas !== undefined) throw new Error(t('Les zones en grille de la sélection sont décrites deux fois.'));
   if (scene.gridAreas !== undefined) return requireClipboardGridAreas(scene.gridAreas, objects);
   if (!embedded) return undefined;
   const areas = nativeGridAreasFromObjects(scene.objects);
@@ -246,17 +247,17 @@ export function matchesClipboardScene(data: DataTransfer, encoded: string, code 
 function readSelectionPayload(encoded: string): unknown {
   const header = encoded.startsWith(windowsPrefix) ? windowsPrefix : prefix;
   if (!encoded.startsWith(header)) return undefined;
-  if (encoded.length > lengthLimit) throw new Error('Le contenu du presse-papiers est trop volumineux.');
+  if (encoded.length > lengthLimit) throw new Error(t('Le contenu du presse-papiers est trop volumineux.'));
   try { return JSON.parse(encoded.slice(header.length)); }
-  catch { throw new Error('Sélection Canevif illisible.'); }
+  catch { throw new Error(t('Sélection Canevif illisible.')); }
 }
 
 function readPortableObjects(input: unknown, gridSelection = false) {
-  if (!Array.isArray(input) || !input.length) throw new Error('Sélection Canevif vide ou invalide.');
+  if (!Array.isArray(input) || !input.length) throw new Error(t('Sélection Canevif vide ou invalide.'));
   if (gridSelection) {
     withinObjectLimit(input.length);
     if (input.some(object => object && Object.hasOwn(object, 'gridArea'))) {
-      throw new Error('Les zones en grille doivent figurer dans le champ gridAreas de la sélection.');
+      throw new Error(t('Les zones en grille doivent figurer dans le champ gridAreas de la sélection.'));
     }
   }
   return portableSelectionObjects(input);
@@ -271,26 +272,26 @@ export function readClipboardScene(data: DataTransfer, text: string, options?: C
   const selection = data.getData(format);
   const input = readSelectionPayload(selection || text);
   if (input === undefined) {
-    if (selection) throw new Error('Sélection Canevif illisible.');
+    if (selection) throw new Error(t('Sélection Canevif illisible.'));
     return undefined;
   }
   if (Array.isArray(input)) return { objects: readPortableObjects(input), textFormats: [] };
   if (!input || typeof input !== 'object' || !('version' in input) || (input.version !== 2 && input.version !== 3 && input.version !== 4)
     || !('objects' in input) || !('textFormats' in input)) {
-    throw new Error('Sélection Canevif enrichie invalide.');
+    throw new Error(t('Sélection Canevif enrichie invalide.'));
   }
   const gridSelection = 'gridAreas' in input;
   const tableSelection = 'tables' in input;
   if (Object.keys(input).length !== 3 + Number(gridSelection) + Number(tableSelection) || tableSelection !== (input.version === 4)
     || !tableSelection && gridSelection !== (input.version === 3)) {
-    throw new Error('Sélection Canevif enrichie invalide.');
+    throw new Error(t('Sélection Canevif enrichie invalide.'));
   }
   const objects = readPortableObjects(input.objects, gridSelection);
   const textFormats = normalizeNativeRichTextFormats(input.textFormats, objects, options);
   const gridAreas = gridSelection ? requireClipboardGridAreas(input.gridAreas, objects) : undefined;
   if (tableSelection) return { objects, textFormats, tables: normalizeNativeTables(input.tables, objects), ...(gridAreas && { gridAreas }) };
   if (gridAreas) return { objects, textFormats, gridAreas };
-  if (!textFormats.length && !containsStickySketch(objects)) throw new Error('La sélection enrichie ne contient aucune mise en forme.');
+  if (!textFormats.length && !containsStickySketch(objects)) throw new Error(t('La sélection enrichie ne contient aucune mise en forme.'));
   return { objects, textFormats };
 }
 
