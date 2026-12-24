@@ -29,7 +29,7 @@ Ces corrections ont été relues à leur tour. Deux défauts importants y ont é
 
 ### Rouges de la passe `51477997448` (`5ad53724`)
 
-Lue pendant qu’elle tournait encore, WebKit surtout. Chaque rouge a été reproduit ici.
+Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici.
 
 | Rouge | Cause | Suite |
 |---|---|---|
@@ -39,7 +39,10 @@ Lue pendant qu’elle tournait encore, WebKit surtout. Chaque rouge a été repr
 | `external-board-paste:271` | Une plage de tableur devient un tableau privé pendant une manche | Essai accordé ; il vérifie aussi que des lignes de texte restent refusées |
 | `table-view:60` | La barre du tableau, plus large, couvrait la cellule cliquée | L’essai clique dans la colonne voisine |
 | `canvas-position-publication:34` | Le texte des formes, affiché en entier, couvrait le pixel lu | L’essai lit sous le texte |
+| `facilitator-v3-release:29`, WebKit seul, une fois | Non reproduit en cinq passes ; cause inconnue | À surveiller sur la passe du commit figé |
 | Détection de secrets | Fausse alerte connue, commit `846f5af3` | Aucune exception ajoutée |
+
+À surveiller aussi : `menu-lock-press:8`, essai accordé, a échoué une fois sur cinq ici sous WebKit, machine chargée ; le menu ne s’était pas ouvert.
 
 ### Retours essayés avant le gel
 
