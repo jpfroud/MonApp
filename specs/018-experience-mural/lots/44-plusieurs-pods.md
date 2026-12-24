@@ -446,7 +446,7 @@ C1 tenait déjà le but sur cette machine : les 163 à 523 ms relevés en C1 ven
 - Treize parcours sous trois moteurs : 371 réussis sur 372, 6 ignorés ; une fenêtre de propriétés de `languages-canvas` a dépassé son délai sous WebKit, puis passé deux fois seule.
 - Contrôle PostgreSQL de `9f7e95ae` rouge pour un seul essai, `one-person-load` : sur une machine lente, PostgreSQL ne rattrape pas assez vite pour que la limite serve. La lenteur était déjà dans la liste connue, mais son motif ne reconnaissait pas le texte du rapport ; corrigé.
 
-**Vu, pas corrigé, hors du lot.** `area-in-place:44` est tombé deux fois en CI sous WebKit, et passe ici cinq fois sur cinq. La trace montre un défaut de la page : `Maj`+clic sur un tableau de cellules, trois objets déjà choisis, garde le tableau seul au lieu de l’ajouter. À chercher dans `src/Canvas.tsx`.
+**Vu, pas corrigé, hors du lot.** `area-in-place:44` est tombé deux fois en CI sous WebKit, et passe ici quatre fois sur quatre. La trace montre un défaut de la page : `Maj`+clic sur un tableau de cellules, trois objets déjà choisis, garde le tableau seul au lieu de l’ajouter. À chercher dans `src/Canvas.tsx`.
 
 **Limites.**
 
