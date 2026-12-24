@@ -142,6 +142,7 @@ import { createTableSidecars } from './table-sidecars.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
 import { isPictogram, recolorsPictogram } from './pictogram-png.mjs';
 import { ImageCropError, inspectImageCropSource, validateCropBitmap } from './image-crop-codec.mjs';
+import { drawingFrame, requireHonestCrop } from './image-crop-drawing.mjs';
 import { createDocumentSuggestions, documentSuggestionsSchema } from './document-suggestions.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
@@ -1283,6 +1284,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     stickyLockChangedSince: `SELECT 1 FROM board_operations
       WHERE board_id = ? AND json_extract(payload, '$.objectId') = ? AND revision > ?
         AND (json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL) LIMIT 1`,
+    imageFrameChangedByOthers: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ? AND user_id <> ?
+      AND json_extract(payload, '$.objectId') = ? AND json_extract(payload, '$.kind') = 'update'
+      AND (json_type(payload, '$.patch.url') IS NOT NULL OR json_type(payload, '$.patch.x') IS NOT NULL OR json_type(payload, '$.patch.y') IS NOT NULL
+        OR json_type(payload, '$.patch.w') IS NOT NULL OR json_type(payload, '$.patch.h') IS NOT NULL) LIMIT 1`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
     boardOwner: 'SELECT owner_id FROM boards WHERE id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
@@ -1298,7 +1303,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       AND json_extract(payload, '$.connectorAttachment.previousId') = ?`,
     objectTypeConvertedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND json_extract(payload, '$.objectId') = ?
       AND revision > ? AND json_type(payload, '$.objectTypeConversion') = 'object' LIMIT 1`,
-    storedImageCrop: 'SELECT 1 FROM board_image_crops WHERE board_id = ? AND object_id = ?',
     imageReplacedSince: `SELECT 1 FROM board_operations WHERE board_id = ? AND revision > ?
       AND json_type(payload, '$.patch.url') IS NOT NULL
       AND json_extract(payload, '$.objectId') IN (SELECT value FROM json_each(?)) LIMIT 1`,
@@ -5035,18 +5039,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const { object, generation } = imageCropTarget(board.id, operation.objectId);
     const { observedRevision, w, h, url } = operation.expectedFrameLayout.pictogramColor;
     if (generation > observedRevision || observedRevision > board.revision) throw objectReplaced();
-    // Une écriture d’URL supprime l’annexe de recadrage, même à octets identiques.
+    // Une écriture d’URL supprime l’annexe de recadrage, même à octets identiques : une icône vérifiée retrouve seule son original.
     if (object.url !== url || object.w !== w || object.h !== h || !isImageSizeTarget(object)
       || imageCrops.stamp(board.id, object.id, generation) > observedRevision
-      || statement.storedImageCrop.get(board.id, object.id)
       || !imageSizeWithinCanvas(object, boardCanvasBounds.read(board.id).bounds)) throw pictogramChanged();
     // Only the palette may change. The known pixel data, dimensions and every checksum must match.
     if (!recolorsPictogram(url, operation.patch.url)) throw invalid('La couleur doit conserver le pictogramme d’origine.');
   }
 
+  function carriedCrop(url) {
+    const frame = drawingFrame(url);
+    return frame ? { ...frame, sourceRevision: null, cropRevision: null } : null;
+  }
+
   function imageCropSourceState(board, objectId) {
     const { object, generation } = imageCropTarget(board.id, objectId);
-    const crop = imageCrops.read(board.id, objectId, generation, object.url);
+    // Sans original enregistré, une icône ou un émoji porte lui-même son cadrage.
+    const crop = imageCrops.read(board.id, objectId, generation, object.url) ?? carriedCrop(object.url);
     return { object, generation, observedRevision: board.revision, editStamp: imageCrops.stamp(board.id, objectId, generation),
       visibleDigest: imageCropVisibleDigest(object.url), crop };
   }
@@ -5189,9 +5198,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function restoreImageCropAction(board, userId, state, command) {
     const { object, generation, crop } = state;
     const previous = imageCropActionReceipt(board, userId, object.id, command.previousId);
-    const active = activeImageCropJournal(board.id, state);
-    if (!previous || !crop || previous.receipt.generation !== generation || crop.cropRevision !== state.editStamp
-      || active?.userId !== userId || active.stateToken !== previous.journal.stateToken
+    // Un changement de couleur défait depuis a effacé l’annexe : l’image, le cadre et le cadrage identiques suffisent alors,
+    // si personne d’autre n’a écrit cette image entre-temps, même à l’identique.
+    const carried = Boolean(crop) && crop.cropRevision === null;
+    if (carried && previous) crop.sourceRevision = previous.journal.sourceRevision;
+    const active = carried ? null : activeImageCropJournal(board.id, state);
+    if (carried && previous && statement.imageFrameChangedByOthers.get(board.id, previous.receipt.revision, userId, object.id)) throw imageCropConflict();
+    if (!previous || !crop || previous.receipt.generation !== generation || !carried && (crop.cropRevision !== state.editStamp
+      || active?.userId !== userId || active.stateToken !== previous.journal.stateToken)
       || previous.journal.valueDigest !== imageCropValueDigest(crop, object) || previous.journal.sourceRevision !== crop.sourceRevision
       || (previous.journal.action === 'undo') !== (command.action === 'redo')) throw imageCropConflict();
     const original = previous.journal.action === 'crop' ? previous : imageCropActionReceipt(board, userId, object.id, previous.journal.originalId);
@@ -5200,7 +5214,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const originalId = original.receipt.requestId;
     if (command.action === 'redo') return { crop: original.journal.after, patch: original.op.patch, originalId, stateToken: originalId };
     const { rectangle, geometry, bitmapRevision } = original.journal.before;
-    let url = crop.originalUrl;
+    let url = original.journal.before.url ?? crop.originalUrl;
     if (bitmapRevision !== null) {
       const entry = statement.operationAtRevision.get(board.id, bitmapRevision);
       const operation = entry && JSON.parse(entry.payload);
@@ -5223,11 +5237,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (preflight.receipt) return preflight;
       if (imageCropProof(boardId, userId, draftScope, preflight) !== command.proof) throw imageCropConflict();
       const originalUrl = preflight.crop?.originalUrl ?? preflight.object.url;
-      const { source } = imageCropCodec(() => validateCropBitmap(originalUrl, command.crop, command.outputUrl));
+      const { source } = imageCropCodec(() => {
+        requireHonestCrop(originalUrl, command.crop, command.outputUrl);
+        return validateCropBitmap(originalUrl, command.crop, command.outputUrl);
+      });
       const before = preflight.crop ? imageCropRegion(preflight.crop) : imageCropFullRegion(source);
       const crop = { ...command.crop, sourceWidth: source.width, sourceHeight: source.height };
       prepared = { crop, patch: { ...imageCropPlacement(preflight.object, before, crop), url: command.outputUrl },
-        before: { bitmapRevision: preflight.crop?.cropRevision ?? null, geometry: imageCropGeometry(preflight.object),
+        before: { bitmapRevision: preflight.crop?.cropRevision ?? null,
+          // Sans annexe, l’original se reconstruit et peut différer de quelques octets : l’annulation rend l’image d’avant telle quelle.
+          ...(preflight.crop && preflight.crop.cropRevision === null && { url: preflight.object.url }), geometry: imageCropGeometry(preflight.object),
           rectangle: { ...before, sourceWidth: source.width, sourceHeight: source.height } } };
     }
     return transaction(() => {

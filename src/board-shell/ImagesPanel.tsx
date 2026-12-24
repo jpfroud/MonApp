@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { pictogramColor } from '../../server/icons/color.mjs';
 import type EmojiBrowserType from '../emoji/EmojiBrowser';
 import { readEmojiPreferences, saveEmojiPreferences, withRecentEmoji, type EmojiPreferences } from '../emoji/emoji-preferences';
-import { emojiIdOf } from '../emoji/placed-emojis';
+import { emojiCropOf, emojiIdOf } from '../../server/emojis/image.mjs';
 import type { BoardObject } from '../model';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
@@ -28,7 +28,7 @@ function reusableImages(objects: readonly BoardObject[]): ImagePanelChoice[] {
   const images = new Map<string, ImagePanelChoice>();
   for (let index = objects.length - 1; index >= 0 && images.size < reusedLimit; index--) {
     const { type, url, w, h, imageAlt } = objects[index];
-    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || emojiIdOf(url) || heavyPicture(url)) continue;
+    if (type !== 'image' || !url || images.has(url) || w <= emojiSize && h <= emojiSize || pictogramColor(url) || emojiIdOf(url) || emojiCropOf(url) || heavyPicture(url)) continue;
     const scale = Math.min(1, 280 / Math.max(w, h));
     images.set(url, { kind: 'image', url, label: imageAlt || t('Image {number}', { number: images.size + 1 }), w: w * scale, h: h * scale });
   }

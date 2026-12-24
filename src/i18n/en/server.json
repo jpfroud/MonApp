@@ -1130,6 +1130,7 @@
   "Les deux cartes d’origine doivent être présentes sur ce tableau.": "Both original cards must be on this board.",
   "Les dimensions doivent correspondre au nouveau format du post-it.": "The size must match the sticky note’s new format.",
   "Les dimensions du bitmap ont changé. Recommencez le recadrage.": "The image size has changed. Crop it again.",
+  "L’image recadrée ne correspond pas à son original. Recommencez le recadrage.": "The cropped image does not match its original. Crop it again.",
   "Les dimensions du canevas ont changé. Relisez le réglage avant d’enregistrer.": "The canvas size has changed. Check the setting before saving.",
   "Les dimensions du canevas sont invalides.": "The canvas size isn’t valid.",
   "Les dimensions à appliquer doivent correspondre à l’aperçu.": "The sizes to apply must match the preview.",

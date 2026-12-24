@@ -121,8 +121,9 @@ export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pix
   if (!drawing) throw new Error(t('Le traitement d’image est indisponible.'));
   drawing.drawImage(image, left, top, width, height, 0, 0, width, height);
 
+  // Le PNG, puis le WebP de qualité 1 quand le navigateur le fait sans perte ; ensuite, la meilleure qualité qui tient.
   const encodings = [
-    { type: 'image/png' }, { type: 'image/webp', quality: 0.9 }, { type: 'image/webp', quality: 0.76 }, { type: 'image/webp', quality: 0.58 },
+    { type: 'image/png' }, { type: 'image/webp', quality: 1 }, { type: 'image/webp', quality: 0.96 }, { type: 'image/webp', quality: 0.9 }, { type: 'image/webp', quality: 0.76 }, { type: 'image/webp', quality: 0.58 },
   ];
   for (const { type, quality } of encodings) {
     const blob = await encodeCanvas(output, type, quality);
