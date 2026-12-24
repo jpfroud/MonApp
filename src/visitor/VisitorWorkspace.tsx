@@ -341,6 +341,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     setCommenting(false);
     if (commentable) { setReader(undefined); setCommentTarget(commentable); } else say(t('Ce contenu ne se commente pas ici. Choisissez un post-it.'));
   }, [canEdit, commentable, commenting, panel, say, selection.length, shownTool]);
+  useEffect(() => {
+    if (!commenting) return;
+    // Avant le tableau, qui garde Échap pour lui.
+    const leave = (event: KeyboardEvent) => { if (event.key === 'Escape') setCommenting(false); };
+    window.addEventListener('keydown', leave, true);
+    return () => window.removeEventListener('keydown', leave, true);
+  }, [commenting]);
   const commentCurrent = commentTarget && currentCommentTarget(snapshot, connection, snapshotRead, commentTarget.objectId);
   const commentEpoch = commentTarget && commentCurrent && sameCommentTarget(commentTarget, commentCurrent) ? connection?.epoch : undefined;
   const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
@@ -456,7 +463,6 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         tapSelection.stop();
         if (following?.held && !selection.length) leaveHeld();
         setSelectedIds([]);
-        setCommenting(false);
         chooseTool('select');
         setMenu(false);
       } else if (key === '?') act(() => setDialog('shortcuts'));
@@ -574,8 +580,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   };
   const canPresent = Boolean(contributionLink) && contributes;
   const commentsNotes = contributes && Boolean(snapshot.contribution?.noteComments);
-  /** Choisir « Commentaire » ouvre ceux du post-it choisi, sinon ceux du prochain que l’on désigne. */
+  /** Choisir « Commentaire » ouvre ceux du post-it choisi, sinon ceux du prochain que l’on désigne. Un second appui y renonce. */
   const askComment = () => {
+    if (commenting) { setCommenting(false); return; }
     if (commentable) { setReader(undefined); setCommentTarget(commentable); return; }
     if (busyTyping()) return;
     setSelectedIds([]);
@@ -701,7 +708,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             else if (action === 'connector') { if (allowed('connector')) gestures.insert(point, 'connector'); } else if (tools?.images) pickImage();
           }}
           onPlaceText={(point, variant) => gestures.insert(point, variant)}
-          onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
+          onCommentKey={commentsNotes ? askComment : undefined} onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
