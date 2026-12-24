@@ -49,7 +49,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [71 Des modèles utiles dès l’installation](lots/71-modeles-populaires.md) | T86 | 52, 69 | `medium` | livré |
 | [72 Reprise de la vue, installation Windows](lots/72-reprise-et-windows.md) | T87 | 58 | `medium` | livré |
 | [73 Curseurs et gestes fluides](lots/73-curseurs-fluides.md) | T88 | 63 | `medium` | livré |
-| [74 Sans droit d’animation](lots/74-sans-animation.md) | T89 | 29, 58 | `medium` | livré |
+| [74 Sans droit d’animation](lots/74-sans-animation.md) | T89 | 58 | `medium` | livré |
 | [75 Recadrer sans perdre la netteté](lots/75-recadrage-net.md) | T90 | 47, 51 | `medium` | livré, derniers essais en cours |
 | 76 Canevif sert le HTTPS lui-même, sans Caddy | T91 | 72 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
