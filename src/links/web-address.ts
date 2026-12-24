@@ -1,8 +1,9 @@
 import { normalizeObjectLink } from '../../server/object-link.mjs';
 
 /** Terminaisons courantes : sans elles, un nom de fichier collé seul (« notes.md ») passerait pour un site. */
+// hors traduction : terminaisons d’adresses
 const commonEndings = new Set(('fr com org net eu io be ch ca lu de es it uk us nl pt at pl se no dk fi ie app dev ai co info tv me '
-  + 'gouv edu gov int bzh corsica paris re pf nc mu ma tn dz sn ci').split(' '));
+  + 'gouv edu gov int bzh corsica paris re pf nc mu ma tn dz sn ci').split(' ')); // hors traduction : terminaisons d’adresses
 const host = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+(\p{L}{2,}|xn--[a-z\d-]+)(?::\d{1,5})?(?=[/?#]|$)/iu;
 
 /** Adresse saisie dans un champ de lien : `https://` est ajouté quand il manque, tout autre protocole est refusé. */

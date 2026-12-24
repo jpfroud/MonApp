@@ -730,7 +730,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
       ...(hidden.length && { hiddenTools: hidden }),
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
-      ...(supportsRoundNotes && { roundNotes: true }), ...(supportsEdits && { drawingChoices: true, handRoutes: true }),
+      ...(supportsRoundNotes && { roundNotes: true }), ...(supportsEdits && { drawingChoices: true, handRoutes: true, areaGrids: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
     const freeText = history?.text ? { objects: [], history: history.text } : null;

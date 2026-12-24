@@ -42,7 +42,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     const ordered = column.gridArea.noteIds.flatMap(id => byId.get(id) ?? []);
     const from = { x: column.x, below: layoutGridArea(column, ordered).below };
     const { below } = layoutGridArea(frame, ordered);
-    const carried = carriedOthers(others, from, { x: frame.x, below }).map(object => keptBelow(object, below));
+    const carried = keptBelow(carriedOthers(others, from, { x: frame.x, below }), below);
     const { w, ...rest } = layoutGridArea(frame, ordered, carried);
     return { ...rest, w: others.length ? Math.max(w, widthOfOthers(column, others)) : w, carried };
   }
@@ -97,7 +97,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     for (const [id, before] of seen) {
       const found = parse(boardId, id);
       const object = found && !found.deleted ? found.object : undefined;
-      if (before?.type === 'frame' || object?.type === 'frame') {
+      if (isMarked(before) || isMarked(object)) {
         if (object && plannerOf.has(id)) affected.add(plannerOf.get(id));
         // Le planificateur que la colonne vient de quitter se resserre.
         if (isPlannerColumn(before)) {
@@ -111,7 +111,13 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
       }
       // Une ligne supprimée n’a plus de contenu : la zone d’avant est celle que ce geste a relevée.
       const kept = parse(boardId, before?.frameParentId);
-      const from = kept && { ...kept, object: kept.deleted ? seen.get(before.frameParentId) : kept.object };
+      let from = kept && { ...kept, object: kept.deleted ? seen.get(before.frameParentId) : kept.object };
+      // Une zone supprimée avec la colonne qui la tenait : son contenu quitte aussi la colonne.
+      for (let depth = 0; from?.deleted && from.object && !isMarked(from.object) && depth < 12; depth += 1) {
+        const above = parse(boardId, from.object.frameParentId);
+        if (!above?.deleted) break;
+        from = { ...above, object: seen.get(from.object.frameParentId) };
+      }
       const to = parse(boardId, object?.frameParentId);
       const [left, entered] = [from, to].map(area => isPlannerColumn(area?.object) ? area : undefined);
       for (const area of [left, entered]) if (area && plannerOf.has(area.object.id)) affected.add(plannerOf.get(area.object.id));
@@ -128,7 +134,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     const loose = [...released].flatMap(([column, notes]) => {
       const home = plannersOf([...planners.map(({ zone }) => zone), column]).find(({ columns }) => columns.length)?.zone;
       return home ? [{ zone: home, column, notes: column.gridArea.noteIds.flatMap(id => notes.find(note => note.id === id) ?? []),
-        others: notes.filter(({ type }) => type !== 'sticky') }] : [];
+        others: notes.flatMap(object => column.gridArea.noteIds.includes(object.id) ? [] : [object, ...(object.type === 'frame' ? readMembers(boardId, object) : [])]) }] : [];
     });
     const heights = new Map();
     const permits = [];
@@ -214,7 +220,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
       const { changes, muted } = state();
       if (muted || changes.has(id)) return;
       const held = [before, after].filter(Boolean);
-      if (held.some(isMarked) || held.some(object => object.type !== 'frame' && object.frameParentId) && (!before || !after || before.frameParentId !== after.frameParentId)) {
+      if (held.some(isMarked) || held.some(object => object.frameParentId) && (!before || !after || before.frameParentId !== after.frameParentId)) {
         changes.set(id, before);
       }
     },

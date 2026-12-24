@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, type ClipboardEvent } from 'react';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import type { BoardObject, Point } from './model';
 import './connector-drop-palette.css';
+import { t } from './i18n/text.ts';
 
 type Target = ConnectorDrop['target'];
-const labels = { sticky: 'Post-it', rect: 'Rectangle', ellipse: 'Ellipse' };
+const labels = { sticky: t('Post-it'), rect: t('Rectangle'), ellipse: t('Ellipse') };
 
 function ignoreClipboard(event: ClipboardEvent) {
   event.stopPropagation();
@@ -70,7 +71,7 @@ export function ConnectorDropPalette({ source, stickies, screen, canvas, close, 
       menu.hidePopover();
     };
   }, [canvas, close, screen]);
-  return <div ref={panel} popover="manual" className="connector-drop" role="group" aria-label="Prolonger la liaison"
+  return <div ref={panel} popover="manual" className="connector-drop" role="group" aria-label={t('Prolonger la liaison')}
     onCopy={ignoreClipboard} onCut={ignoreClipboard} onPaste={ignoreClipboard}
     onKeyDown={event => {
       event.stopPropagation();
@@ -78,17 +79,17 @@ export function ConnectorDropPalette({ source, stickies, screen, canvas, close, 
         || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') event.preventDefault();
     }}
     onMouseDown={event => event.preventDefault()}>
-    {(stickies || same !== 'sticky') && <button type="button" onClick={() => choose('same')} title="Reprendre les dimensions et le style de l’objet de départ">
+    {(stickies || same !== 'sticky') && <button type="button" onClick={() => choose('same')} title={t('Reprendre les dimensions et le style de l’objet de départ')}>
       <span aria-hidden="true" data-kind={same} style={{ background: source.fill ?? source.color,
         borderColor: source.stroke, borderRadius: source.shape === 'ellipse' ? '50%' : undefined }}/>
-      {same === 'shape' ? 'Même forme' : labels[same]}
+      {same === 'shape' ? t('Même forme') : labels[same]}
     </button>}
     {(['sticky', 'rect', 'ellipse'] as const).filter(type => type !== same && (stickies || type !== 'sticky')).map(type =>
       <button key={type} type="button" onClick={() => choose(type)}>
         <span aria-hidden="true" data-kind={type}/>{labels[type]}
       </button>)}
-    <button type="button" onClick={() => choose('free')}>Garder libre</button>
-    <button type="button" aria-label="Abandonner la liaison" title="Abandonner la liaison (Échap)"
+    <button type="button" onClick={() => choose('free')}>{t('Garder libre')}</button>
+    <button type="button" aria-label={t('Abandonner la liaison')} title={t('Abandonner la liaison (Échap)')}
       onClick={() => { close(); canvas.focus({ preventScroll: true }); }}>×</button>
   </div>;
 }

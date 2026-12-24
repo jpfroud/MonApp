@@ -9,6 +9,7 @@ import FontSizeControl, { steppedFontSize } from './FontSizeControl';
 import { labelStylePatch } from './label-target';
 import { styledTextTarget } from './text-target';
 import { AlignControl, TextControls } from './TextControls';
+import { t } from '../i18n/text.ts';
 
 type WholePatch = NonNullable<TableContentChange['look']>;
 const cellMarks = ['family', 'underline', 'strikethrough'] as const;
@@ -44,7 +45,7 @@ export default function TableTextControls({ table, selection, busy, update, chan
   }
 
   return <TextControls ink={canonicalFillColor(!isAutomaticInk(table.textColor) ? table.textColor! : inkOnFill(objectBodyFill(table)))}
-    size={<FontSizeControl label="Taille du texte" busy={busy} mixed={size === 'mixed'} {...(size !== 'mixed' && { value: size })}
+    size={<FontSizeControl label={t('Taille du texte')} busy={busy} mixed={size === 'mixed'} {...(size !== 'mixed' && { value: size })}
       change={next => { if (next !== null) { if (selection) cells({ size: next }); else whole({ size: next }, { fontSize: next }); } }}
       {...(size === 'mixed' && { step: (direction: 1 | -1) => cells(look => ({ size: steppedFontSize(look.size, direction) ?? look.size })) })}/>}
     whole={styledTextTarget({ busy, bold, italic: common('italic'), underline: common('underline'), strikethrough: common('strikethrough'),

@@ -506,7 +506,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; objectHolds?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; gridAreaBlocks?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; objectHolds?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -931,11 +931,12 @@ export interface CanvasProps {
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean | 'alone'; areaLayouts?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
   gridOthers?: boolean;
+  gridBlocks?: boolean;
   areaLockedContent?: boolean;
   tableContents?: boolean; scaleBatches?: boolean;
   onInteractionError?: (message: string) => void;

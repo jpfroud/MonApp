@@ -1,6 +1,7 @@
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { canvasInk, colorContrast } from './canvas-object-style';
+import { t } from './i18n/text.ts';
 
 export type TextSelection = { start: number; end: number };
 export type BaseMarks = { bold?: boolean; italic?: boolean; color?: string };
@@ -10,17 +11,17 @@ export type FormatControl = TextMark | 'family' | 'color' | 'highlight';
 export type ListKind = 'bullet' | 'ordered';
 
 export const textFamilies = [
-  { value: 'sans', label: 'Sans sérif' },
-  { value: 'serif', label: 'Sérif' },
-  { value: 'mono', label: 'Monospace' },
+  { value: 'sans', label: t('Sans sérif') },
+  { value: 'serif', label: t('Sérif') },
+  { value: 'mono', label: t('Monospace') },
 ] as const;
 
 const inkPalette = [
-  { label: 'Ardoise', dark: '#33404b', light: '#ffffff', fallback: '#000000' },
-  { label: 'Bleu', dark: '#174b86', light: '#aad0ff' },
-  { label: 'Vert', dark: '#075957', light: '#a5eed4' },
-  { label: 'Rouge', dark: '#8b2938', light: '#ffbcc6' },
-  { label: 'Prune', dark: '#593789', light: '#ddc5ff' },
+  { label: t('Ardoise'), dark: '#33404b', light: '#ffffff', fallback: '#000000' },
+  { label: t('Bleu'), dark: '#174b86', light: '#aad0ff' },
+  { label: t('Vert'), dark: '#075957', light: '#a5eed4' },
+  { label: t('Rouge'), dark: '#8b2938', light: '#ffbcc6' },
+  { label: t('Prune'), dark: '#593789', light: '#ddc5ff' },
 ];
 
 export function inkBackdrop(background: string, surface: string) {

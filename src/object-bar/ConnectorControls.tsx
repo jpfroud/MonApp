@@ -8,6 +8,7 @@ import ColorControl from './ColorControl';
 import { allDashes, allEnds, dashOf, dashPatch, endOf, endPatch } from './line-choices';
 import { BendControl, EndControl, LabelPlaceControl, PatternControl, RouteControl, WidthControl } from './LineControls';
 import { BarAction, BarGroup } from './ObjectBar';
+import { t } from '../i18n/text.ts';
 
 export type ConnectionAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'lineRoute' | 'linePattern'
   | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor' | 'points'>> & ConnectionLook;
@@ -29,19 +30,19 @@ export default function ConnectorControls({ line, branch, shapes, labels, looks,
   const style = connectionStyle(line);
   return <>
     <BarGroup>
-      <ColorControl id="stroke" label={branch ? 'Couleur de la liaison de carte mentale' : 'Couleur du trait'} kind="stroke"
+      <ColorControl id="stroke" label={branch ? t('Couleur de la liaison de carte mentale') : t('Couleur du trait')} kind="stroke"
         value={canonicalFillColor(line.stroke ?? line.color ?? '#8065e9')} busy={busy} choose={stroke => change({ stroke })}/>
-      <PatternControl label="Style du trait" value={dashOf(line)} choices={looks && !branch ? allDashes : undefined} busy={busy} change={dash => change(dashPatch(line, dash))}/>
-      <WidthControl label="Épaisseur du trait" value={line.strokeWidth ?? 2.5} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
+      <PatternControl label={t('Style du trait')} value={dashOf(line)} choices={looks && !branch ? allDashes : undefined} busy={busy} change={dash => change(dashPatch(line, dash))}/>
+      <WidthControl label={t('Épaisseur du trait')} value={line.strokeWidth ?? 2.5} busy={busy} change={strokeWidth => change({ strokeWidth })}/>
     </BarGroup>
     <BarGroup>
       <EndControl end="start" value={endOf(line, 'start')} choices={looks && !branch ? allEnds : undefined} busy={busy} change={tip => change(endPatch(line, 'start', tip))}/>
       <EndControl end="finish" value={endOf(line, 'finish')} choices={looks && !branch ? allEnds : undefined} busy={busy} change={tip => change(endPatch(line, 'finish', tip))}/>
       {!branch && (!line.fromId || line.fromId !== line.toId) && <RouteControl value={style.lineRoute} busy={busy} change={lineRoute => change({ lineRoute })}/>}
-      {shapes && !branch && line.handRoute && <BarAction label="Tracé automatique" icon={<Waypoints size={16} aria-hidden="true"/>} busy={busy} run={() => change(automaticRoute(line))}/>}
+      {shapes && !branch && line.handRoute && <BarAction label={t('Tracé automatique')} icon={<Waypoints size={16} aria-hidden="true"/>} busy={busy} run={() => change(automaticRoute(line))}/>}
       {looks && !branch && canChooseBend(line) && <BendControl value={bendOf(line)} busy={busy} change={bend => change({ bend })}/>}
       {labels && line.text && <LabelPlaceControl value={line.labelPosition} busy={busy} change={labelPosition => change({ labelPosition })}/>}
-      {branch?.reset && <BarAction label="Réinitialiser la liaison" icon={<RotateCcw size={16} aria-hidden="true"/>} busy={busy} run={branch.reset}/>}
+      {branch?.reset && <BarAction label={t('Réinitialiser la liaison')} icon={<RotateCcw size={16} aria-hidden="true"/>} busy={busy} run={branch.reset}/>}
     </BarGroup>
   </>;
 }

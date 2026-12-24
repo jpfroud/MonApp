@@ -80,7 +80,7 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const branch = frameContentSelection(scene, [source.id]);
   const allowed = Math.min(maxGroups, Math.floor(maxObjects / branch.length));
   if (count > allowed) {
-    const guidance = plural(allowed, 'Allégez le contenu de la zone avant de le copier.', 'Choisissez au plus {allowed} groupes pour cette zone.', { allowed });
+    const guidance = allowed < 2 ? t('Allégez le contenu de la zone avant de le copier.') : t('Choisissez au plus {allowed} groupes pour cette zone.', { allowed });
     throw new Error(t('La création de groupes accepte au plus {maxObjects} objets, zones comprises. {guidance}', { maxObjects, guidance }));
   }
   const detached = detachExternalLinks(branch, id => indexed.get(id)).map(freedGridArea);

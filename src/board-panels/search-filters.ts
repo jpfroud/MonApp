@@ -130,7 +130,7 @@ export function colorName(value: string) {
   const name = gridColorName(value);
   if (name || !/^#[\da-f]{8}$/u.test(value)) return name ?? value;
   const opacity = Math.round(Number.parseInt(value.slice(7), 16) / 2.55);
-  return opacity ? `${gridColorName(value.slice(0, 7)) ?? value.slice(0, 7)} à ${opacity} %` : t('Transparent');
+  return opacity ? t('{color} à {opacity} %', { color: gridColorName(value.slice(0, 7)) ?? value.slice(0, 7), opacity }) : t('Transparent');
 }
 
 /** Parties colorées à proposer, et couleurs de celle qui est montrée. */

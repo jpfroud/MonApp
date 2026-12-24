@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { parseTableText, type TableRows } from '../table';
 import { followCell, type TableStyle } from '../table-style';
 import { tableLanes } from './table-lanes';
+import { t } from '../i18n/text.ts';
 
 /** `seen` : contenu du tableau à l’appui. Il désigne la carte même si quelqu’un trie ou ajoute une ligne pendant le geste. */
 interface Held { row: number; seen: string | undefined; pointer: number; x: number; y: number; moved: boolean; dx: number; dy: number; over?: string }
@@ -84,7 +85,7 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
         {cards.map(({ row, title, details }) => {
           const taken = held && heldRow === row ? held : undefined;
           return <li key={row}><div className="table-lanes__card" role="group" tabIndex={tab} data-row={row} data-held={taken ? '' : undefined}
-            aria-label={`${title}, ${label}${editable ? '. Flèches gauche et droite pour changer de colonne' : ''}`}
+            aria-label={editable ? t('{title}, {label}. Flèches gauche et droite pour changer de colonne', { title, label }) : `${title}, ${label}`}
             style={taken && { transform: `translate(${taken.dx}px, ${taken.dy}px)` }}
             onPointerDown={editable ? event => {
               event.stopPropagation();
@@ -97,7 +98,7 @@ export default function TableLanes({ text, rows, style, group, editable, scale, 
           </div></li>;
         })}
       </ul>
-      {editable && <button type="button" className="table-lanes__add" tabIndex={tab} aria-label={`Ajouter une ligne dans « ${label} »`} onClick={() => add(value)}><Plus aria-hidden="true"/>Ajouter</button>}
+      {editable && <button type="button" className="table-lanes__add" tabIndex={tab} aria-label={t('Ajouter une ligne dans « {label} »', { label })} onClick={() => add(value)}><Plus aria-hidden="true"/>{t('Ajouter')}</button>}
     </section>)}
   </div>;
 }

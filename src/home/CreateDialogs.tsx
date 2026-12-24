@@ -62,6 +62,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   const place = space || available.some(room => room.id === wanted) ? wanted : '';
   // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
   const missing = Boolean(wanted) && rooms !== null && !place;
+  const copyName = copyOf && t('{name} (copie)', { name: copyOf.name.slice(0, 111) });
   const noun = copyOf ? t('Dupliquer le tableau') : t('Nouveau tableau');
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -76,7 +77,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
     if (attempt.current.wanted !== JSON.stringify(wantedBoard)) attempt.current = { wanted: JSON.stringify(wantedBoard), requestId: crypto.randomUUID() };
     try {
       const { board } = await (copyOf
-        ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { ...(title && { name: title }), spaceId: place || null },
+        ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { name: title || copyName, spaceId: place || null },
           AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
         : template ? createBoardFromTemplate(accountId, template.id, { name: title || template.name, ...(space ? { organizationId: space.id } : place && { spaceId: place }) }).then(board => ({ board }))
         : request<{ board: BoardSummary }>('/boards', 'POST', { ...wantedBoard, requestId: attempt.current.requestId },
@@ -101,7 +102,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   return <Dialog title={noun} icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={create}>
       <label>{t('Nom du tableau')}<input name="name" ref={name} maxLength={120} autoComplete="off" placeholder={template?.name ?? untitledBoard}
-        defaultValue={copyOf ? `${copyOf.name.slice(0, 111)} (copie)` : typed.current} onFocus={copyOf && (event => event.currentTarget.select())}
+        defaultValue={copyOf ? copyName : typed.current} onFocus={copyOf && (event => event.currentTarget.select())}
         onChange={event => { typed.current = event.currentTarget.value; }}/></label>
       {templates && !copyOf && (template ? <div className="create-template"><span>{rich('Modèle : {name}', { name: <strong>{template.name}</strong> })}</span>
         <button type="button" className="text-button" disabled={busy} onClick={() => setChoosing(true)}>{t('Changer')}</button>

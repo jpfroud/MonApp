@@ -2,6 +2,7 @@ import type { SharedTableViewAccess } from './TableSharedView';
 import { requestBoardLocalDataKey } from './board-local-data-key';
 import { localBoardDataKey } from './board-outbox';
 import { tableViewLimit, validSavedTableView, type SavedTableView } from './table-saved-view';
+import { locale, t } from './i18n/text.ts';
 
 type LocalKeyMode = 'account' | 'board';
 export type TableViewContext = {
@@ -177,10 +178,10 @@ export async function openTableViewStorage(scope: TableViewScope, mode: LocalKey
       const readKey = await key();
       const views = await Promise.all(stored.map(async (row, index): Promise<TableViewItem> => {
         const view = await decrypt(lane, row, readKey, access);
-        return view ? { ...view, id: row.id } : { id: row.id, name: `Vue illisible ${index + 1}`, unreadable: true };
+        return view ? { ...view, id: row.id } : { id: row.id, name: t('Vue illisible {number}', { number: index + 1 }), unreadable: true };
       }));
       access.assertCurrent();
-      return views.sort((left, right) => left.name.localeCompare(right.name, 'fr'));
+      return views.sort((left, right) => left.name.localeCompare(right.name, locale));
     },
     async save(view: SavedTableView) {
       access.assertCurrent();

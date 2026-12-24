@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { contentOfArea } from '../../server/grid-area-settle.mjs';
+import { newPlanner } from '../../server/planner.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const area = { id: 'zone', type: 'frame', text: 'Atelier', x: 100, y: 100, w: 400, h: 300, fill: '#bde9e1' };
@@ -41,7 +43,7 @@ const positions = scene => Object.fromEntries(['a', 'b', 'c'].map(id => [id, [fi
 function toGrid(scene, noteIds = ['a', 'b', 'c']) {
   const { x, y, w, h, frameParentId } = find(scene, area.id);
   const expected = { x, y, w, h, parentId: frameParentId ?? null, noteIds: null,
-    notes: scene.objects.filter(object => object.frameParentId === area.id).map(({ id, x, y }) => ({ id, x, y })) };
+    notes: contentOfArea(scene.objects, area.id).map(({ id, x, y }) => ({ id, x, y })) };
   return { id: randomUUID(), draftScope: scene.draftScope, observedRevision: scene.revision, areaId: area.id, expected,
     next: { ...expected, parentId: null, noteIds } };
 }
@@ -132,7 +134,7 @@ test('a layout change refuses stale, locked, and unsupported contents without wr
     ['ordre inconnu', [area, ...notes], command => { command.next.noteIds = ['a', 'b', 'x']; }],
     ['déjà libre', [area, ...notes], command => { command.next.noteIds = null; }],
     ['verrouillé', [area, ...notes.slice(0, 2), { ...notes[2], locked: true }], () => {}, 'object_locked'],
-    ['zone dans la zone', [area, ...notes.slice(0, 2), { ...notes[2], type: 'frame' }], () => {}, 'area_layout_unavailable'],
+    ['planificateur dans la zone', [area, ...notes.slice(0, 2), { ...notes[2], type: 'frame', points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points }], () => {}, 'area_layout_unavailable'],
     ['forme rangée comme un post-it', [area, ...notes.slice(0, 2), { ...notes[2], type: 'rect' }], () => {}],
   ]) {
     await t.test(label, async t => {
@@ -146,6 +148,28 @@ test('a layout change refuses stale, locked, and unsupported contents without wr
       assert.deepEqual((await f.snapshot()).objects, scene.objects);
     });
   }
+});
+
+test('an area holding a mind map and another area becomes a grid, and undo returns them', async t => {
+  const inside = { frameParentId: area.id };
+  const f = await fixture(t, [area, ...notes,
+    { id: 'sujet', type: 'rect', text: 'Sujet', x: 130, y: 300, w: 60, h: 40, mindMapParentId: null, ...inside },
+    { id: 'idee', type: 'rect', text: 'Idée', x: 230, y: 340, w: 60, h: 40, mindMapParentId: 'sujet', ...inside },
+    { id: 'petite', type: 'frame', text: '', x: 300, y: 300, w: 90, h: 90, ...inside },
+    { id: 'dedans', type: 'sticky', text: 'Dedans', x: 310, y: 310, w: 50, h: 50, frameParentId: 'petite' }]);
+  const initial = await f.snapshot();
+  const reply = await f.apply(f.owner, toGrid(initial));
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  const grid = await f.snapshot();
+  const moved = id => [find(grid, id).x - find(initial, id).x, find(grid, id).y - find(initial, id).y];
+  assert.deepEqual(find(grid, area.id).gridArea.noteIds, ['a', 'b', 'c']);
+  assert.deepEqual(moved('idee'), moved('sujet'));
+  assert.deepEqual(moved('dedans'), moved('petite'));
+  assert.equal(find(grid, 'dedans').frameParentId, 'petite');
+  const undone = await f.apply(f.owner, { id: randomUUID(), draftScope: grid.draftScope, ...reply.data.receipt.inverse });
+  assert.equal(undone.status, 200, JSON.stringify(undone.data));
+  const byId = scene => Object.fromEntries(scene.objects.map(object => [object.id, object]));
+  assert.deepEqual(byId(await f.snapshot()), byId(initial));
 });
 
 test('a mixed area becomes a grid with its other objects below, and undo returns them', async t => {
@@ -173,10 +197,10 @@ test('a mixed area becomes a grid with its other objects below, and undo returns
   assert.deepEqual(byId(await f.snapshot()), byId(grid));
 });
 
-test('an area holding another area, a split group or a locked shape stays free', async t => {
+test('an area holding a planner, a split group or a locked shape stays free', async t => {
   const shape = { id: 'forme', type: 'rect', text: '', x: 130, y: 320, w: 80, h: 60, frameParentId: area.id };
   for (const [objects, code] of [
-    [[{ id: 'petite', type: 'frame', text: '', x: 120, y: 320, w: 60, h: 60, frameParentId: area.id }], 'area_layout_unavailable'],
+    [[{ id: 'petite', type: 'frame', text: '', x: 120, y: 320, w: 60, h: 60, frameParentId: area.id, points: newPlanner({ x: 0, y: 0 }, randomUUID).zone.points }], 'area_layout_unavailable'],
     [[{ ...shape, locked: true }], 'object_locked'],
     [[{ ...shape, groupId: 'g' }, { ...shape, id: 'seule', x: 900, frameParentId: undefined, groupId: 'g' }], 'frame_layout_changed'],
   ]) {

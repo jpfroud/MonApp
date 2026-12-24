@@ -1,5 +1,20 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
+const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const waiting = Object.keys(JSON.parse(source('src/i18n/pending.json'))).filter(path => path.startsWith('src/')).map(source).join('\n')
+  .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gmu, '').replace(/\b(?:t|tc|rich)\((?:'[^'\n]*', )?'[^'\n]*'/gu, '');
+const phrases = new Set([...waiting.matchAll(/'([^'\n]+)'|"([^"\n]+)"|>([^<>{}]+)(?=[<{])/gu)].map(([, ...texts]) => texts.find(Boolean).trim().replace(/\s+/gu, ' ')));
+const glued = [...waiting.matchAll(/`([^`$\n]*)\$\{/gu)].map(([, start]) => start).filter(start => start.length > 5);
+/**
+ * Ce qui se lit en français sans attendre une autre tranche : une phrase entière encore écrite en dur dans un fichier de `pending.json`
+ * est mise de côté, et redevient une faute dès que ce fichier quitte la liste.
+ */
+export const overdue = found => found.filter(line => {
+  const text = line.slice(line.indexOf(': ') + 2);
+  const [first, ...rest] = text.split(' ');
+  return !phrases.has(text) && !glued.some(start => text.startsWith(start)) && !(phrases.has(first) && phrases.has(rest.join(' ')));
+});
 export const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const shots = process.env.MONAPP_SHOTS;
 export const shoot = async (page, name) => { if (shots) await page.screenshot({ path: `${shots}/${test.info().project.name}-${page.viewportSize().width}-${name}.png` }); };
@@ -7,7 +22,7 @@ export const shoot = async (page, name) => { if (shots) await page.screenshot({ 
 /** Textes visibles et noms accessibles qui se lisent comme du français, hors du contenu écrit par les personnes (`own`). */
 export async function french(scope, own = []) {
   return scope.evaluate((root, own) => {
-    const words = /[àâçèêëîïôùûœ«»]|\b(le|la|les|un|une|des|du|de|et|ou|pour|dans|avec|votre|vos|vous|ce|cette|mon|mes|aucune?|tableaux?|salons?|espaces?|compte|partager|annuler|fermer|ajouter|choisir|retour|rechercher|nouveau|nouvelle|accueil|zones?|lien|personnes?|hier|voir|droit|droite|gauche|haut|bas|touche|maj|suppr|échap|entrée)\b|\p{L}’(?!(s|t|re|ll|ve|d|m)\b)\p{L}/iu;
+    const words = /[àâçéèêëîïôùûœ«»]|\b(le|la|les|un|une|des|du|de|et|ou|pour|dans|avec|votre|vos|vous|ce|cette|mon|mes|aucune?|tableaux?|salons?|espaces?|compte|partager|annuler|fermer|ajouter|choisir|retour|rechercher|nouveau|nouvelle|accueil|zones?|lien|personnes?|hier|voir|droit|droite|gauche|haut|bas|touche|maj|suppr|échap|entrée|groupes?|indisponible)\b|\p{L}’(?!(s|t|re|ll|ve|d|m)\b)\p{L}/iu;
     const found = new Set();
     const add = (text, from) => {
       let rest = text;
@@ -16,8 +31,8 @@ export async function french(scope, own = []) {
     };
     const shown = element => element.checkVisibility({ visibilityProperty: true, opacityProperty: false });
     for (const element of [root, ...root.querySelectorAll('*')]) {
-      if (!shown(element) || element.closest('[lang="fr"], .monapp-canvas, .canvas-host, script, style')) continue;
-      for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'aria-roledescription', 'aria-valuetext']) if (element.hasAttribute(name)) add(element.getAttribute(name), name);
+      if (!shown(element) || element.closest('[lang="fr"], script, style')) continue;
+      for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'data-tooltip']) if (element.hasAttribute(name)) add(element.getAttribute(name), name);
       for (const node of element.childNodes) if (node.nodeType === Node.TEXT_NODE && node.data.trim()) add(node.data, element.tagName.toLowerCase());
     }
     return [...found];

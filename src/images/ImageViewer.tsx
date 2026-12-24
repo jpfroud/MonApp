@@ -6,6 +6,7 @@ import { onPlacedIcons, sharpSource } from '../icon-library/placed-icons';
 import { movingGif, stillImage } from './gif';
 import { isGifStopped } from './moving-images';
 import './images.css';
+import { t } from '../i18n/text.ts';
 
 /** Agrandir davantage une petite image ne montrerait que ses pixels. Une icône, tracée, remplit l’écran. */
 const largestScale = 3;
@@ -34,15 +35,15 @@ export default function ImageViewer({ image, close, restoreFocus }: { image: Boa
     };
   }, []);
   const caption = imageCaptionHidden(image) ? '' : image.text?.trim();
-  return <dialog ref={dialog} className="image-viewer" aria-label="Image en grand" onCancel={event => { event.preventDefault(); close(); }}
+  return <dialog ref={dialog} className="image-viewer" aria-label={t('Image en grand')} onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => { if (!(event.target instanceof Element && event.target.closest('img,p'))) close(); }}>
-    <img src={source} alt={image.imageAlt || caption || 'Image du tableau'} referrerPolicy="no-referrer" draggable={false}
+    <img src={source} alt={image.imageAlt || caption || t('Image du tableau')} referrerPolicy="no-referrer" draggable={false}
       style={size && { width: `min(100vw - 48px, ${size.width * scale}px, (100vh - ${caption ? 150 : 80}px) * ${size.width / size.height})`, aspectRatio: `${size.width} / ${size.height}` }}
       onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => setSize({ width, height })}/>
     {caption && <p>{caption}</p>}
-    {moves && <button type="button" className="image-viewer__motion" aria-label={paused ? 'Relancer l’animation' : 'Arrêter l’animation'}
-      title={paused ? 'Relancer l’animation' : 'Arrêter l’animation'} onClick={event => { event.stopPropagation(); setPaused(value => !value); }}>
+    {moves && <button type="button" className="image-viewer__motion" aria-label={paused ? t('Relancer l’animation') : t('Arrêter l’animation')}
+      title={paused ? t('Relancer l’animation') : t('Arrêter l’animation')} onClick={event => { event.stopPropagation(); setPaused(value => !value); }}>
       {paused ? <Play size={20} aria-hidden="true"/> : <Pause size={20} aria-hidden="true"/>}</button>}
-    <button type="button" aria-label="Fermer" title="Fermer" onClick={close}><X size={22} aria-hidden="true"/></button>
+    <button type="button" aria-label={t('Fermer')} title={t('Fermer')} onClick={close}><X size={22} aria-hidden="true"/></button>
   </dialog>;
 }

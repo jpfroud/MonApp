@@ -38,6 +38,13 @@ function takesBack(area: BoardObject, object: BoardObject, { x, y }: { x: number
  */
 export function carryAttachments<T extends Change>(changes: readonly T[], read: (id: string) => BoardObject | undefined): T[] {
   const returning = new Map(changes.flatMap(change => change.kind === 'create' ? [[change.object.id, change.object] as const] : []));
+  /** Tenue par une colonne qui part ou revient avec elle : le serveur a lui-même déposé son contenu sous le planificateur. */
+  const inReturningColumn = (area: BoardObject) => {
+    let above = returning.get(area.frameParentId ?? '');
+    for (let depth = 0; above && !isPlannerColumn(above) && depth < 12; depth += 1) above = returning.get(above.frameParentId ?? '');
+    return Boolean(above);
+  };
+  const homes = new Set<T>();
   const followers = new Map<T, BoardObject>();
   const split = new Set<string>();
   for (const change of changes) {
@@ -47,6 +54,10 @@ export function carryAttachments<T extends Change>(changes: readonly T[], read: 
     if (!object || (object.frameParentId ?? null) !== guard.parentId) continue;
     const area = change.patch.frameParentId ? returning.get(change.patch.frameParentId) : undefined;
     if (!area || takesBack(area, object, guard)) followers.set(change, object);
+    else if (!object.locked && !isGridArea(area) && inReturningColumn(area)) {
+      followers.set(change, object);
+      homes.add(change);
+    }
     else if (object.groupId) split.add(object.groupId);
   }
   return changes.flatMap(change => {
@@ -55,6 +66,9 @@ export function carryAttachments<T extends Change>(changes: readonly T[], read: 
     if (!object || object.groupId && split.has(object.groupId)) return [];
     const { x, y } = object;
     const guard = change.expectedFrameLayout;
-    return [x === guard.x && y === guard.y ? change : { ...change, expectedFrameLayout: { ...guard, x, y } }];
+    if (x === guard.x && y === guard.y) return [change];
+    // Il retrouve sa place dans la zone, d’où il n’était pas sorti de lui-même.
+    const patch = homes.has(change) ? { ...change.patch, x: guard.x, y: guard.y } : change.patch;
+    return [{ ...change, patch, expectedFrameLayout: { ...guard, x, y } }];
   });
 }

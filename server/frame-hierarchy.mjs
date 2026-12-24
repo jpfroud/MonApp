@@ -87,6 +87,10 @@ function keepsSize(object, patch) {
   return (patch.w ?? object.w) === object.w && (patch.h ?? object.h) === object.h;
 }
 
+/** Deux déplacements d’un même geste, à l’arrondi près. */
+const sameStep = (from, to, object, patch) => ['x', 'y'].every(axis =>
+  translates(object[axis], patch[axis] ?? object[axis], (to[axis] ?? from[axis]) - from[axis], from[axis]));
+
 function translates(from, to, delta, anchor) {
   const target = from + delta;
   // The delta is recovered from another rounded sum in the same movement.
@@ -142,8 +146,17 @@ export function createFrameHierarchy(db, getObjectRow) {
     return [...members.values()];
   }
 
-  /** Ce que tient une zone en grille, sur un seul niveau. */
-  const gridContents = (boardId, gridId) => gridChildren.all(boardId, gridId).map(({ payload }) => JSON.parse(payload));
+  /** Ce que tient une zone en grille, contenu des zones posées sous ses post-it compris. */
+  function gridContents(boardId, gridId) {
+    const seen = new Set([gridId]);
+    const read = id => gridChildren.all(boardId, id).map(({ payload }) => JSON.parse(payload));
+    const members = read(gridId);
+    for (const { id, type } of members) if (type === 'frame' && !seen.has(id)) {
+      seen.add(id);
+      members.push(...read(id));
+    }
+    return members;
+  }
 
   const gridHoldsOthers = (boardId, gridId) => Boolean(otherChild.get(boardId, gridId));
 
@@ -274,5 +287,5 @@ export function createFrameHierarchy(db, getObjectRow) {
     }
   }
 
-  return { assign, assertCanDelete, gridContents, gridHoldsOthers, parentAreaDescendants, publishedDescendants, requireWholeGroups, validateLeafDrop, validateTranslation };
+  return { assign, assertCanDelete, gridContents, gridHoldsOthers, parentAreaDescendants, publishedDescendants, requireWholeGroups, sameStep, validateLeafDrop, validateTranslation };
 }

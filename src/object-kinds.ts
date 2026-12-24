@@ -5,7 +5,7 @@ import { t, tc } from './i18n/text.ts';
 
 /** Familles d’objets présentées aux personnes : filtre d’une sélection, verrouillage par type. */
 export const objectKindLabels = {
-  sticky: t('Post-it'), text: t('Textes'), shape: t('Formes'), connector: t('Lignes et connecteurs'), mindMap: t('Cartes mentales'), frame: t('Zones'),
+  sticky: tc('pluriel', 'Post-it'), text: t('Textes'), shape: t('Formes'), connector: t('Lignes et connecteurs'), mindMap: t('Cartes mentales'), frame: t('Zones'),
   table: tc('à cases', 'Tableaux'), image: t('Images et icônes'), pen: t('Dessins'), card: t('Cartes'), other: t('Documents et fichiers'),
 } as const;
 export type ObjectKind = keyof typeof objectKindLabels;

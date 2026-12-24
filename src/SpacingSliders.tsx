@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react';
 import { spacingAxes, spacingStep, type SpacingAxis } from './selection-spacing';
 import './spacing-sliders.css';
+import { t } from './i18n/text.ts';
 
 export type SpacingGaps = Partial<Record<SpacingAxis, number>>;
 /** Pas à ajouter à l’écart en place au moment de l’appui ; l’écran peut encore montrer le précédent. */
 type Change = (axis: SpacingAxis, steps: number) => void;
 export type SpacingBoxes = Partial<Record<SpacingAxis, { x: number; y: number; width: number; height: number }>>;
 
-const names = { x: 'Écart entre les colonnes', y: 'Écart entre les rangées' } as const;
+const names = { x: t('Écart entre les colonnes'), y: t('Écart entre les rangées') } as const;
 /** L’écart n’a pas de limite ; un curseur doit pourtant en annoncer une. */
 const usualGap = 100 * spacingStep;
 const steps = new Map([['ArrowRight', 1], ['ArrowUp', 1], ['ArrowLeft', -1], ['ArrowDown', -1], ['PageUp', 5], ['PageDown', -5]]);

@@ -483,7 +483,7 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
     });
   });
   await page.goto('/?board=' + boardId);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(page.locator('#connection-status')).toContainText(/En direct|Live/u);
   await expect.poll(() => views.at(-1)).toMatchObject(view);
   return views;
 }

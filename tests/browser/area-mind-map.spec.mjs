@@ -271,6 +271,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect.poll(nodes).toEqual(first.map(([text, x, y]) => [text, x, y + 100, zone.id]));
       await guest.keyboard.press('Control+z');
       await expect.poll(nodes).toEqual(first.map(([text, x, y]) => [text, x, y, zone.id]));
+      // La page tient la réponse du serveur avant le geste suivant ; à 390 px, ce bouton existe sans se voir.
+      await expect(guest.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true, includeHidden: true })).toBeEnabled();
       // Une branche tirée hors de la zone en sort la carte entière.
       await guest.keyboard.press('Escape');
       await drag([40, -30], [40, 270]);

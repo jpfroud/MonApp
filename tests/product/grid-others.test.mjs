@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { areaLayoutPlan } from '../../src/area-layout.ts';
-import { areaScene, joinAreas, placedMembers, prepareAreaDrag, resolveAreaDrag } from '../../src/frame-layout.ts';
+import { areaScene, createArea, joinAreas, placedMembers, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag } from '../../src/frame-layout.ts';
 import { pendingGridLayout } from '../../src/grid-note-history.ts';
 import { carryGridLines, gridLinesOf } from '../../src/grid-others.ts';
 
@@ -125,4 +125,132 @@ test('a mixed area is ranged only when the server keeps its other objects', () =
   assert.throws(refused([{ ...zone, id: 'z2', frameParentId: 'zone' }]), /autre zone/u);
   assert.throws(refused([text('v', 0, 0, { frameParentId: 'zone', locked: true })]), /Déverrouillez/u);
   assert.throws(refused([text('g', 0, 0, { frameParentId: 'zone', groupId: 'g' }), text('h', 0, 0, { groupId: 'g' })]), /groupe dépasse/u);
+});
+
+const blocks = { gridOthers: true, gridBlocks: true, carryGrids: true };
+const node = (id, x, y, parent, fields) => ({ id, type: 'rect', text: id, x, y, w: 60, h: 40, mindMapParentId: parent, ...fields });
+/** Deux nœuds : 140 × 90 depuis (x, y). */
+const map = (x, y, fields) => [node('sujet', x, y, null, fields), node('idee', x + 80, y + 50, 'sujet', fields)];
+const frame = (id, x, y, w, h, fields) => ({ id, type: 'frame', text: id, x, y, w, h, ...fields });
+
+test('a mind map enters a grid as one block, its branches move inside, and it leaves whole', () => {
+  const { objects, below } = gridWith(2);
+  const free = [...objects, ...map(1000, 0)];
+  const drop = drag(free, ['sujet', 'idee'], -900, 40, blocks);
+  assert.deepEqual([...drop.parents], [['sujet', 'grille'], ['idee', 'grille']]);
+  assert.deepEqual([...drop.places], [['sujet', { x: 100, y: below }], ['idee', { x: 180, y: below + 50 }]]);
+  assert.equal(drag(free, ['sujet', 'idee'], -900, 40).parents.size, 0, 'un serveur plus ancien ne la garde pas');
+  const held = gridWith(2, map(60, 200)).objects;
+  assert.equal(drag(held, ['idee'], 20, 30, blocks).parents.size, 0);
+  // Tirée sur les post-it, la branche s’arrête sous eux ; tirée au loin, elle sort la carte entière.
+  assert.deepEqual([...drag(held, ['idee'], 20, -200, blocks).places], [['idee', { x: 160, y: below }]]);
+  assert.deepEqual([...drag(held, ['idee'], 3000, 0, blocks).parents], [['sujet', null], ['idee', null]]);
+  const added = node('neuf', 220, 300, 'idee');
+  assert.equal(joinAreas(areaScene([...held, added], blocks), [added])[0].frameParentId, 'grille');
+});
+
+test('an area enters a grid with its content, except when it carries a grid itself', () => {
+  const { objects, below } = gridWith(2);
+  const zone = [frame('libre', 1000, 0, 200, 150), text('dedans', 1020, 60, { frameParentId: 'libre' }), text('pose', 1020, 100)];
+  const drop = drag([...objects, ...zone], ['libre'], -950, 20, blocks);
+  assert.deepEqual([...drop.parents], [['pose', 'libre'], ['libre', 'grille']].sort((a, b) => [...drop.parents.keys()].indexOf(a[0]) - [...drop.parents.keys()].indexOf(b[0])));
+  assert.deepEqual(Object.fromEntries(drop.places), { libre: { x: 50, y: below }, dedans: { x: 70, y: below + 60 }, pose: { x: 70, y: below + 100 } });
+  const carrier = [frame('porte', 1000, 0, 250, 200), { ...frame('autre', 1010, 10, 128, 80), gridArea: { version: 1, noteIds: [] } }];
+  assert.equal(drag([...objects, ...carrier], ['porte'], -980, 20, blocks).parents.size, 0);
+  // Dessinée sous les post-it, une zone entre et prend ce qu’elle entoure.
+  const { objects: tall } = gridWith(2, [text('bas', 40, 200)], { h: 600 });
+  const drawn = createArea(areaScene(tall, blocks), frame('neuve', 20, 180, 200, 100));
+  assert.deepEqual([drawn.parentId, [...drawn.parents]], ['grille', [['bas', 'neuve']]]);
+  // Réduite, elle rend à la grille ce qui en sort ; supprimée seule, tout son contenu sauf les post-it.
+  const nested = [...gridWith(2, [frame('libre', 20, 180, 250, 200)], { h: 600 }).objects, text('dedans', 40, 330, { frameParentId: 'libre' }), note('mot', { x: 40, y: 200, frameParentId: 'libre' })];
+  assert.deepEqual([...resizeArea(areaScene(nested, blocks), nested.find(({ id }) => id === 'libre'), frame('libre', 20, 180, 250, 130)).parents], [['dedans', 'grille']]);
+  assert.deepEqual(releaseAreas(nested, new Set(['libre'])).operations.map(({ objectId, patch }) => [objectId, patch.frameParentId]).sort(), [['dedans', 'grille'], ['mot', null]]);
+});
+
+test('undo carries the content of an area kept by a grid', () => {
+  const at = y => [frame('libre', 20, y, 200, 150), note('mot', { x: 40, y: y + 20, w: 60, h: 60, frameParentId: 'libre' })];
+  const scene = (count, y) => { const [area, inside] = at(y); return index([...gridWith(count, [area]).objects, inside]); };
+  const before = scene(3, 300);
+  const lines = gridLinesOf([{ kind: 'update', objectId: 'mot', patch: { x: 90 } }], id => before.get(id));
+  assert.deepEqual([...lines], [['grille', { x: 0, below: 268 }]]);
+  const after = scene(2, 176);
+  const undo = [{ kind: 'update', objectId: 'mot', patch: { x: 30, y: 320 }, expectedFrameLayout: { x: 40, y: 320, parentId: 'libre' } }];
+  assert.deepEqual(carryGridLines(undo, lines, id => after.get(id)), [{ ...undo[0], patch: { x: 30, y: 196 }, expectedFrameLayout: { x: 40, y: 196, parentId: 'libre' } }]);
+});
+
+test('a wide map stays in its grid when one node moves, and its branches keep between the sides', () => {
+  const wide = [node('sujet', 20, 200, null), node('loin', 700, 200, 'sujet')];
+  const { objects } = gridWith(2, wide);
+  assert.equal(drag(objects, ['loin'], 4, 0, blocks).parents.size, 0);
+  assert.equal(placedMembers(areaScene(objects, blocks), new Map([['loin', { y: 230 }]])).parents.size, 0);
+  assert.equal(drag(objects, ['sujet', 'loin'], 5, 0, blocks).parents.size, 2, 'déplacée entière, elle se lit à son milieu');
+  const held = gridWith(2, map(60, 200)).objects;
+  assert.deepEqual([...drag(held, ['idee'], 90, 0, blocks).places], [['idee', { x: 220, y: 250 }]]);
+});
+
+test('an area around a grid carries its content without changing any parent, and a grid never gets under another', () => {
+  const inner = [frame('libre', 20, 180, 200, 150), text('dessus', 40, 200, { w: 60 })];
+  const { objects } = gridWith(2, inner, { h: 400 });
+  const around = [frame('atelier', -100, -100, 900, 900), ...objects];
+  const prepared = prepareAreaDrag(areaScene(around, blocks), ['atelier']);
+  const drop = resolveAreaDrag(prepared.drag, 40, 0);
+  assert.ok(prepared.drag.moving.has('dessus'));
+  assert.equal(drop.parents.has('dessus'), false);
+  // Une zone qui porte une grille n’entre pas dans la zone que tient une autre grille.
+  const { objects: tall } = gridWith(2, [frame('libre', 20, 180, 260, 400)], { h: 700 });
+  const carrier = [frame('porte', 1000, 0, 200, 200), { ...frame('autre', 1010, 10, 128, 80), gridArea: { version: 1, noteIds: [] } }];
+  assert.equal(drag([...tall, ...carrier], ['porte'], -960, 250, blocks).parents.size, 0);
+});
+
+test('what leaves an area kept by a grid goes to the grid, except a locked object and the group of a note', () => {
+  const inside = [text('dedans', 40, 330, { frameParentId: 'libre' }), text('fixe', 40, 330, { frameParentId: 'libre', locked: true }),
+    note('mot', { x: 40, y: 200, w: 40, h: 40, frameParentId: 'libre', groupId: 'g' }), text('ami', 90, 200, { frameParentId: 'libre', groupId: 'g' })];
+  const objects = [...gridWith(2, [frame('libre', 20, 180, 250, 200)], { h: 600 }).objects, ...inside];
+  const scene = areaScene(objects, { ...blocks, lockedContent: true });
+  assert.deepEqual([...resizeArea(scene, objects.find(({ id }) => id === 'libre'), frame('libre', 20, 180, 250, 130)).parents].sort(), [['dedans', 'grille'], ['fixe', null]]);
+  assert.deepEqual([...placedMembers(scene, new Map([['dedans', { y: 390 }]])).parents], [['dedans', 'grille']]);
+  const free = objects.filter(({ id }) => id !== 'fixe');
+  assert.deepEqual(releaseAreas(free, new Set(['libre'])).operations.map(({ objectId, patch }) => [objectId, patch.frameParentId]).sort(), [['ami', null], ['dedans', 'grille'], ['mot', null]]);
+});
+
+test('deeper content keeps its parent on the way, and an area drawn around a grid stays out of another grid', () => {
+  const inner = [frame('libre', 20, 180, 260, 400), frame('fond', 40, 200, 150, 150, { frameParentId: 'libre' }), text('forme', 50, 240, { w: 60, frameParentId: 'libre' })];
+  const { objects } = gridWith(2, inner.slice(0, 1), { h: 700 });
+  const around = [frame('atelier', -100, -100, 1200, 1200), ...objects, ...inner.slice(1)];
+  const prepared = prepareAreaDrag(areaScene(around, blocks), ['atelier']);
+  assert.ok(['fond', 'forme'].every(id => prepared.drag.moving.has(id)));
+  assert.deepEqual([...resolveAreaDrag(prepared.drag, 40, 0).parents], []);
+  const laid = { ...frame('posee', 60, 400, 128, 80), gridArea: { version: 1, noteIds: [] } };
+  const drawn = scene => createArea(areaScene(scene, blocks), frame('neuve', 40, 380, 180, 120)).parentId;
+  assert.deepEqual([drawn([...objects, ...inner.slice(1), laid]), drawn([...around, laid]), drawn(around)], [null, 'atelier', 'libre']);
+});
+
+test('a wide map aligned as a whole leaves its grid', () => {
+  const { objects } = gridWith(2, [node('sujet', 20, 200, null), node('loin', 700, 200, 'sujet')]);
+  assert.deepEqual([...placedMembers(areaScene(objects, blocks), new Map([['sujet', { y: 3000 }], ['loin', { y: 3000 }]])).parents], [['sujet', null], ['loin', null]]);
+});
+
+test('the order of the selection never pulls an object out of a grid that moves', () => {
+  const inner = [frame('libre', 20, 180, 260, 400), text('dessus', 50, 240, { w: 60, frameParentId: 'grille' })];
+  const { objects } = gridWith(2, inner, { h: 700 });
+  const around = [frame('atelier', -100, -100, 1200, 1200), ...objects];
+  for (const ids of [['atelier'], ['atelier', 'libre'], ['libre', 'atelier']]) {
+    const { drag } = prepareAreaDrag(areaScene(around, blocks), ids);
+    assert.deepEqual([[...drag.picked.keys()].filter(id => id !== 'grille'), [...resolveAreaDrag(drag, 40, 0).parents]], [[], []], ids.join());
+  }
+  // Un premier nœud resté sans zone ne fait pas oublier la grille des autres.
+  const map = [node('sujet', 50, 240, null, { w: 60 }), node('idee', 150, 240, 'sujet', { w: 60 })];
+  const mapped = [around[0], ...gridWith(2, [inner[0], ...map], { h: 700 }).objects].map(object => {
+    if (object.id !== 'sujet') return object;
+    const { frameParentId, ...free } = object;
+    return free;
+  });
+  assert.deepEqual([...prepareAreaDrag(areaScene(mapped, blocks), ['atelier']).drag.picked.keys()].filter(id => id !== 'grille'), []);
+});
+
+test('an area drawn where a grid is leaving ignores it', () => {
+  const { objects } = gridWith(2, [frame('libre', 20, 180, 260, 400)], { h: 700 });
+  const laid = { ...frame('posee', 60, 400, 128, 80), gridArea: { version: 1, noteIds: [] } };
+  const drawn = moving => createArea(areaScene([...objects, laid], blocks), frame('neuve', 40, 380, 180, 120), [], moving).parentId;
+  assert.deepEqual([drawn(), drawn(new Set(['posee']))], [null, 'libre']);
 });

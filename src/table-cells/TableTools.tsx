@@ -8,6 +8,7 @@ import { layoutTable, writeTableStyle, type TableCell } from '../table-style';
 import { hiddenRuns, showTableLines } from '../table-view';
 import type { TableCellsControl } from './table-cells-model';
 import './table-tools.css';
+import { t } from '../i18n/text.ts';
 
 export interface HoveredCell extends TableCell { id: string }
 export interface TableToolsHandle { hover: (cell: HoveredCell | null) => void }
@@ -147,7 +148,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
         control.change(null);
         const count = [rows.length, columns];
         void control.edit(tableId, (current, now) => now.length === count[0] && now[0].length === count[1] && moveTableLine(current, axis, index, to)
-          || 'Le tableau vient de changer. Réessayez.');
+          || t('Le tableau vient de changer. Réessayez.'));
       }
       return;
     }
@@ -161,7 +162,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     const held = painted.current;
     painted.current = null;
     void Promise.resolve(control.edit(tableId, (_, now) => now.length === change.sizes!.rows.length && now[0].length === change.sizes!.columns.length
-      ? change : 'Le tableau vient de changer. Réessayez.')).finally(() => preview(null, held));
+      ? change : t('Le tableau vient de changer. Réessayez.'))).finally(() => preview(null, held));
   }
 
   /** Un clic choisit la ligne ou la colonne ; un second, ou le clic droit, ouvre ses commandes. */
@@ -176,7 +177,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   function insert(axis: TableAxis, index: number) {
     select(table!.id);
     control.change(null);
-    void control.edit(table!.id, current => tableAxisFull(current, axis) ? 'Ce tableau a atteint sa taille maximale.' : insertTableLine(current, axis, index));
+    void control.edit(table!.id, current => tableAxisFull(current, axis) ? t('Ce tableau a atteint sa taille maximale.') : insertTableLine(current, axis, index));
   }
   /** Parties d’un trait intérieur que n’interrompt aucune fusion. */
   function runs(axis: TableAxis, line: number) {
@@ -214,26 +215,26 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   const reveals = !control.views ? [] : masks.map(({ axis, ranks }) => {
     const Icon = axis === 'column' ? ChevronsLeftRight : ChevronsUpDown;
     const name = (rank: number) => axis === 'column' ? letter(rank) : String(rank + 1), [first] = ranks, last = ranks[ranks.length - 1];
-    const label = axis === 'column' ? ranks.length > 1 ? `Afficher les colonnes ${name(first)} à ${name(last)}` : `Afficher la colonne ${name(first)}`
-      : ranks.length > 1 ? `Afficher les lignes ${name(first)} à ${name(last)}` : `Afficher la ligne ${name(first)}`;
+    const label = axis === 'column' ? ranks.length > 1 ? t('Afficher les colonnes {first} à {last}', { first: name(first), last: name(last) }) : t('Afficher la colonne {name}', { name: name(first) })
+      : ranks.length > 1 ? t('Afficher les lignes {first} à {last}', { first: name(first), last: name(last) }) : t('Afficher la ligne {name}', { name: name(first) });
     return <button type="button" key={`mask-${axis}${first}`} className="table-tools__add" data-axis={axis} data-hidden tabIndex={-1} style={place({ '--at': (axis === 'column' ? xs : ys)[first] })}
       title={label} aria-label={label} onClick={() => {
         select(table.id);
         control.change(null);
         const { points } = table;
-        void control.edit(table.id, current => JSON.stringify(current.points) === JSON.stringify(points) ? showTableLines(current, axis, ranks) : 'Le tableau vient de changer. Réessayez.');
+        void control.edit(table.id, current => JSON.stringify(current.points) === JSON.stringify(points) ? showTableLines(current, axis, ranks) : t('Le tableau vient de changer. Réessayez.'));
       }}><Icon aria-hidden="true"/></button>;
   });
   const adders = (['column', 'row'] as const).filter(axis => !tableAxisFull(table, axis)).flatMap(axis => {
     const count = axis === 'column' ? columns : rows.length, at = axis === 'column' ? xs : ys;
     const near = cell && (axis === 'column' ? cell.column : cell.row);
-    const name = axis === 'column' ? 'une colonne' : 'une ligne';
     return [
       ...(near === undefined || large < 24 ? [] : [near, near + 1].filter(line => line > 0 && line < count && !masks.some(mask => mask.axis === axis && Math.abs(at[mask.ranks[0]] - at[line]) * scale < 20)).map(line =>
         <button type="button" key={`${axis}${line}`} className="table-tools__add" data-axis={axis} tabIndex={-1} style={place({ '--at': beside(at[line], axis) })}
-          aria-label={`Insérer ${name} entre ${axis === 'column' ? `${letter(line - 1)} et ${letter(line)}` : `${line} et ${line + 1}`}`} onClick={() => insert(axis, line)}><Plus aria-hidden="true"/></button>)),
+          aria-label={axis === 'column' ? t('Insérer une colonne entre {before} et {after}', { before: letter(line - 1), after: letter(line) })
+            : t('Insérer une ligne entre {before} et {after}', { before: line, after: line + 1 })} onClick={() => insert(axis, line)}><Plus aria-hidden="true"/></button>)),
       <button type="button" key={`${axis}-end`} className="table-tools__add" data-axis={axis} data-end tabIndex={-1} style={place({ '--w': shown.w, '--h': shown.h })}
-        aria-label={axis === 'column' ? 'Ajouter une colonne à droite' : 'Ajouter une ligne en bas'} onClick={() => insert(axis, count)}><Plus aria-hidden="true"/></button>,
+        aria-label={axis === 'column' ? t('Ajouter une colonne à droite') : t('Ajouter une ligne en bas')} onClick={() => insert(axis, count)}><Plus aria-hidden="true"/></button>,
     ];
   });
   const grips = !cell || large < 24 ? [] : (['column', 'row'] as const).map(axis => {
@@ -243,7 +244,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     const Icon = axis === 'column' ? GripHorizontal : GripVertical;
     return <button type="button" key={axis} className="table-tools__grip" data-axis={axis} tabIndex={-1} style={place({ '--at': beside((at[index] + at[index + 1]) / 2, axis) })}
       aria-pressed={selection?.id === table.id && selection.axis === axis && (axis === 'column' ? selection.anchor.column : selection.anchor.row) === index}
-      aria-label={axis === 'column' ? `Colonne ${letter(index)}` : `Ligne ${index + 1}`} onPointerDown={event => start(event, { kind: 'move', axis, index })} {...gestures}
+      aria-label={axis === 'column' ? t('Colonne {letter}', { letter: letter(index) }) : t('Ligne {number}', { number: index + 1 })} onPointerDown={event => start(event, { kind: 'move', axis, index })} {...gestures}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (!drag) { choose(axis, index); menu?.(table.id, event.currentTarget); } }}><Icon aria-hidden="true"/></button>;
   });
   const pulled = drag?.kind === 'size' && drag.change ? drag.pull : undefined;

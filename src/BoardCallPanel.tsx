@@ -76,7 +76,7 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
 
   return <figure className="board-call-tile" data-screen={screen || undefined}>
     <div ref={cameraTile} className="board-call-media">
-      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={screen ? t('Écran de {name}', { name }) : t('Vidéo de {name}', { name })}/>
+      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={local ? screen ? t('Écran de Vous') : t('Vidéo de Vous') : screen ? t('Écran de {name}', { name }) : t('Vidéo de {name}', { name })}/>
       {!hasVideo && <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase(locale) ?? '•'}</span>}
     </div>
     {!local && <audio ref={audio} />}
@@ -456,7 +456,7 @@ export default function BoardCallPanel({ status, canStart, connected, privateRou
       {!mediaReady && <p className="board-call-notice" role="status">{t('Connexion à l’appel…')}</p>}
       {groupCall && media.display === 'pending' && <p className="board-call-notice" role="status">{t('Préparation du partage d’écran…')}</p>}
       <div className="board-call-tiles">
-        <CallTile name="Vous" stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
+        <CallTile name={t('Vous')} stream={media.localMedia} local hasVideo={media.camera || media.display === 'sharing'}
           screen={media.display === 'sharing'} label={media.display === 'sharing' ? t('Écran partagé') : host ? t('Hôte') : undefined}/>
         {media.peers.map(peer => {
           const screen = groupCall ? peer.hasScreen : roster.screenPeerId === peer.peerId;

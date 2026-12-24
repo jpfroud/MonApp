@@ -1,4 +1,5 @@
 import type { BoardObject, BoardView, Point } from './model';
+import { locale } from './i18n/text.ts';
 
 type ShapeBox = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type Surface = { width: number; height: number };
@@ -23,7 +24,7 @@ export function shapeDimensionHint(shape: ShapeBox, view: BoardView, surface: Su
   const below = bottom + edge;
   const maxY = surface.height - height - edge;
   const y = below <= maxY ? below : top - height - edge;
-  const format = numberFormat ??= new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, useGrouping: false });
+  const format = numberFormat ??= new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false });
   return {
     text: format.format(shape.w) + ' × ' + format.format(shape.h),
     x: Math.max(inset, Math.min(surface.width - inset, x)),

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { settleGridArea } from '../../server/grid-area-settle.mjs';
 import { newPlanner } from '../../server/planner.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { firstIcon } from '../support/icons.mjs';
-import { accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
+import { pick, accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
 
 const frame = (x, y, extra = {}) => ({ id: randomUUID(), type: 'frame', x, y, w: 640, h: 400, text: 'Zone', ...extra });
 const shape = (x, y, extra = {}) => ({ id: randomUUID(), type: 'rect', x, y, w: 200, h: 120, text: '', ...extra });
@@ -337,7 +338,8 @@ test('typed columns and formatted cells survive whatever a guest does to their t
 
 test('a guest cannot rename, move or resize a planner or its columns', async t => {
   const { zone, columns: [column] } = newPlanner({ x: 0, y: 0 }, randomUUID);
-  const { guest, refused, scene, member, update, current } = await stage(t, [sticky(3000, 0)]);
+  const around = frame(zone.x - 200, zone.y - 200, { w: zone.w + 400, h: zone.h + 400 });
+  const { guest, refused, scene, member, update, current } = await stage(t, [sticky(3000, 0), around]);
   const { gridArea, ...frameOnly } = column;
   await member('/scene-placements', 'POST', { id: randomUUID(), draftScope: (await scene()).draftScope, action: 'place',
     scene: { objects: [zone, frameOnly], gridAreas: [{ objectId: column.id, noteIds: [] }] } });
@@ -345,4 +347,58 @@ test('a guest cannot rename, move or resize a planner or its columns', async t =
     const operation = await update(await current(object.id), patch);
     await refused(() => guest.edit([operation]), 'grid_area_managed', JSON.stringify(patch));
   }
+  const together = await Promise.all([around, zone, column].map(async ({ id }) => { const object = await current(id); return update(object, { x: object.x + 30 }); }));
+  await refused(() => guest.edit(together), 'grid_area_managed', 'planificateur dans une zone');
+});
+
+test('a grid moves for a guest only with the free area around it, whole and in step', async t => {
+  const { guest, refused, scene, member, update, current, server, owner, boardId } = await stage(t, [sticky(3000, 0)]);
+  const area = (id, x, y, w, h, rest) => ({ id, type: 'frame', text: id, x, y, w, h, ...rest });
+  const [around, grid, held] = [area('autour', 100.1, 100.2, 900, 900), area('grille', 100.1, 100.2, 412, 500), area('tenue', 130, 330, 260, 200, { frameParentId: 'grille' })];
+  const notes = [0, 1].map(rank => sticky(120 + rank * 124, 120, { w: 100, h: 100, frameParentId: 'grille' }));
+  const inner = sticky(150, 380, { w: 100, h: 100, frameParentId: 'tenue' });
+  const members = [held, ...notes, inner];
+  const { patch, moves } = settleGridArea({ ...grid, gridArea: { version: 1, noteIds: notes.map(({ id }) => id) } }, members, new Map());
+  Object.assign(grid, pick(patch ?? {}, ['w', 'h']));
+  for (const { id, x, y } of moves) Object.assign(members.find(object => object.id === id), { x, y });
+  await member('/scene-placements', 'POST', { id: randomUUID(), draftScope: (await scene()).draftScope, action: 'place',
+    scene: { objects: [around, grid, held, ...notes, inner], gridAreas: [{ objectId: 'grille', noteIds: notes.map(({ id }) => id) }] } });
+  const all = [around, grid, held, ...notes, inner];
+  const places = async () => Promise.all(all.map(async ({ id }) => pick(await current(id), ['x', 'y', 'w', 'h', 'frameParentId'])));
+  const before = await places();
+  const slide = async (objects, dx = 40, dy = 25) => Promise.all(objects.map(async ({ id }) => {
+    const object = await current(id);
+    return update(object, { x: object.x + dx, y: object.y + dy });
+  }));
+
+  for (const [reason, objects, code] of [['grille seule', all.slice(1), 'grid_area_managed'], ['post-it seul', [notes[0]], 'grid_area_managed'],
+    ['zone et post-it sans la grille', [around, ...notes], 'grid_area_managed'], ['post-it oublié', all.filter(object => object !== notes[1]), 'frame_move_incomplete'],
+    ['contenu profond oublié', all.slice(0, -1), 'frame_move_incomplete']]) {
+    const operations = await slide(objects);
+    await refused(() => guest.edit(operations), code, reason);
+  }
+  const uneven = [...await slide([around], 41), ...await slide(all.slice(1))];
+  await refused(() => guest.edit(uneven), 'grid_area_managed', 'deux pas différents');
+  const still = [...await slide([around, grid], 0, 0), ...await slide([notes[0]])];
+  await refused(() => guest.edit(still), 'grid_area_managed', 'post-it bougé dans une grille immobile');
+  const [first, ...others] = await slide(all);
+  const resized = await update(await current('grille'), { x: 140, y: 125, w: 700 });
+  await refused(() => guest.edit([first, resized, ...others.slice(1)]), 'grid_area_managed', 'grille élargie en route');
+  assert.deepEqual(await places(), before);
+
+  // Un post-it verrouillé retient tout le geste.
+  const live = await server.member(owner, boardId);
+  for (const id of [notes[1].id, inner.id]) {
+    await live.write(id, { locked: true });
+    await refused(() => guest.edit([first, ...others]), 'object_locked', 'contenu verrouillé');
+    await live.write(id, { locked: false });
+  }
+  // Même proposé dehors, un objet garde la zone que tient la grille.
+  const moved = await accepted(guest.edit([first, ...others].map(operation => operation.objectId === inner.id ? { ...operation, frameParentId: null } : operation)));
+  const after = before.map(place => ({ ...place, x: place.x + 40, y: place.y + 25 }));
+  assert.deepEqual(await places(), after);
+  const undone = await accepted(guest.history('undo', moved.history.undo));
+  assert.deepEqual(await places(), before);
+  await accepted(guest.history('redo', undone.history.redo));
+  assert.deepEqual(await places(), after);
 });

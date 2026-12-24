@@ -60,6 +60,8 @@ test('a card is an ordinary object, recognised by the site of its own link', () 
   assert.equal(readLinkCard({ ...card, text: 'Une page' }), undefined);
   assert.equal(relinkedCardText(readLinkCard(card), 'https://autre.example/suite', origin), 'Suite\nautre.example');
   assert.equal(relinkedCardText({ href: 'https://exemple.fr/', title: 'Mon titre' }, 'https://autre.example/suite', origin), 'Mon titre\nautre.example');
+  // Une carte vers un tableau a pu naître dans une autre langue.
+  for (const title of ['Tableau Canevif', 'Canevif board']) assert.equal(relinkedCardText({ href: `${origin}/?board=a1`, title }, 'https://autre.example/suite', origin), 'Suite\nautre.example');
 });
 
 test('several addresses offer cards first; mixed lines keep the previous choices', () => {

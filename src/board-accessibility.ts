@@ -7,6 +7,7 @@ import type { BoardObject } from './model';
 import { shownShape } from './figure-shapes.ts';
 import { shapeTextAreas } from './shape-geometry.ts';
 import { stickyTagBadge } from './sticky-tag-badge.ts';
+import { t } from './i18n/text.ts';
 
 export type BoardAccessibilityKind = 'image-alt' | 'frame-title' | 'text-contrast';
 export interface BoardAccessibilityFinding {
@@ -41,7 +42,7 @@ function visibleText(value: string | undefined): value is string {
 }
 
 function textLabel(text: string) {
-  const firstLine = text.split('\n').find(visibleText)?.trim() ?? 'Texte';
+  const firstLine = text.split('\n').find(visibleText)?.trim() ?? t('Texte');
   const snippet = firstLine.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '');
   return firstLine.length > 80 ? `${snippet}…` : snippet;
 }
@@ -68,6 +69,7 @@ function cellKeys(box: Box) {
 // Linked content has its own access lease. Inspect only the canonical board, and
 // treat each neutral placeholder as potentially painting a projected frame title.
 function linkedPlaceholder(object: BoardObject) {
+  // hors traduction : texte écrit tel quel par le serveur
   return object.type === 'rect' && object.text === 'Copie liée' && object.fill === '#e6e2f2' && object.stroke === '#7157a6';
 }
 
@@ -182,8 +184,8 @@ export function inspectBoardAccessibility(objects: readonly BoardObject[], backg
   const appearance = boardBackgrounds[background];
   for (const [order, object] of ordered.entries()) {
     const objectId = object.id;
-    if (object.type === 'image' && object.imageAlt == null) report.findings.push({ kind: 'image-alt', objectId, label: 'Image sans description' });
-    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: 'Zone sans titre' });
+    if (object.type === 'image' && object.imageAlt == null) report.findings.push({ kind: 'image-alt', objectId, label: t('Image sans description') });
+    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: t('Zone sans titre') });
     if (!visibleText(object.text)) continue;
     const check = textContrast(object, appearance, grid, hasMindMap, isCovered, order);
     if (!check) report.unmeasuredText++;

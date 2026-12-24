@@ -1,16 +1,17 @@
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 export const wireframeKinds = Object.freeze({
-  desktop: 'Écran d’ordinateur',
-  tablet: 'Écran de tablette',
-  phone: 'Écran de téléphone',
-  button: 'Bouton',
-  field: 'Champ de saisie',
-  checkbox: 'Case à cocher',
-  interactiveCheckbox: 'Case à cocher interactive',
-  radio: 'Bouton radio',
-  tabs: 'Onglets',
-  navigation: 'Navigation',
+  desktop: t('Écran d’ordinateur'),
+  tablet: t('Écran de tablette'),
+  phone: t('Écran de téléphone'),
+  button: t('Bouton'),
+  field: t('Champ de saisie'),
+  checkbox: t('Case à cocher'),
+  interactiveCheckbox: t('Case à cocher interactive'),
+  radio: t('Bouton radio'),
+  tabs: t('Onglets'),
+  navigation: t('Navigation'),
 });
 
 export type WireframeKind = keyof typeof wireframeKinds;
@@ -44,16 +45,16 @@ function choice(type: 'rect' | 'ellipse', text: string): Part[] {
 }
 
 const components: Record<WireframeKind, readonly Part[]> = {
-  desktop: [screen('Bureau', 1280, 720)],
-  tablet: [screen('Tablette', 768, 1024)],
-  phone: [screen('Téléphone', 390, 844)],
-  button: [control('Continuer', 0, 168, true)],
-  field: [{ ...control('Saisir du texte', 0, 248), textAlign: 'left' }],
-  checkbox: choice('rect', 'Case à cocher'),
-  interactiveCheckbox: [{ ...control('Case à cocher', 0, 208), prototypeControl: 'checkbox' }],
+  desktop: [screen(t('Bureau'), 1280, 720)],
+  tablet: [screen(t('Tablette'), 768, 1024)],
+  phone: [screen(t('Téléphone'), 390, 844)],
+  button: [control(t('Continuer'), 0, 168, true)],
+  field: [{ ...control(t('Saisir du texte'), 0, 248), textAlign: 'left' }],
+  checkbox: choice('rect', t('Case à cocher')),
+  interactiveCheckbox: [{ ...control(t('Case à cocher'), 0, 208), prototypeControl: 'checkbox' }],
   radio: choice('ellipse', 'Option'),
-  tabs: [control('Général', 0, 104, true), control('Détails', 112, 104), control('Historique', 224, 104)],
-  navigation: [control('Accueil', 0, 112, true), control('Activité', 124, 112), control('Profil', 248, 112)],
+  tabs: [control(t('Général'), 0, 104, true), control(t('Détails'), 112, 104), control(t('Historique'), 224, 104)],
+  navigation: [control(t('Accueil'), 0, 112, true), control(t('Activité'), 124, 112), control(t('Profil'), 248, 112)],
 };
 
 /** Composants dont chaque élément est permis. */
@@ -63,7 +64,7 @@ export function availableWireframes(allows: (part: Part) => boolean) {
 
 export function wireframeObjects(kind: WireframeKind, center: Point,
   { parentFrameId, id = () => crypto.randomUUID() }: { parentFrameId?: string | null; id?: () => string } = {}) {
-  if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) throw new Error('Position de la maquette invalide.');
+  if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) throw new Error(t('Position de la maquette invalide.'));
   const parts = components[kind];
   const w = Math.max(...parts.map(part => part.x + part.w));
   const h = Math.max(...parts.map(part => part.y + part.h));
@@ -72,7 +73,7 @@ export function wireframeObjects(kind: WireframeKind, center: Point,
   const usedIds = new Set(parentFrameId ? [parentFrameId] : []);
   function nextId() {
     const value = id();
-    if (usedIds.has(value)) throw new Error('Identifiant de la maquette déjà utilisé.');
+    if (usedIds.has(value)) throw new Error(t('Identifiant de la maquette déjà utilisé.'));
     usedIds.add(value);
     return value;
   }

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { t } from './i18n/text.ts';
 
 export type NoteEditor = { objectId: string; badge?: true } & (
   { kind: 'anonymous' | 'unknown' } | { kind: 'member' | 'visitor'; key: string; name: string });
@@ -6,8 +7,8 @@ export type NoteEditorSnapshot = { revision: number; editors: NoteEditor[]; nati
 type EditorState = NoteEditorSnapshot & { scope: string; outdated?: boolean };
 
 export function noteEditorName(editor: NoteEditor | undefined) {
-  if (!editor || editor.kind === 'unknown') return 'Attribution indisponible';
-  return 'name' in editor ? editor.name : 'Anonyme';
+  if (!editor || editor.kind === 'unknown') return t('Attribution indisponible');
+  return 'name' in editor ? editor.name : t('Anonyme');
 }
 
 /** Attente avant de relire après des échecs : 2 s, puis le double, jusqu’à 30 s. */
@@ -54,13 +55,13 @@ export function useNoteLastEditors(scope: string | undefined,
       const attempted = required;
       const request = requested;
       try {
-        if (!authorized()) throw new Error('Attribution suspendue.');
+        if (!authorized()) throw new Error(t('Attribution suspendue.'));
         const started = performance.now();
         const result = await load(AbortSignal.any([lifetime.signal, AbortSignal.timeout(8_000)]));
         duration = performance.now() - started;
         if (lifetime.signal.aborted) return;
         if (!authorized() || !Number.isSafeInteger(result.revision) || !Array.isArray(result.editors) || result.revision < attempted) {
-          throw new Error('Attribution inutilisable.');
+          throw new Error(t('Attribution inutilisable.'));
         }
         failures = 0;
         // Sur un tableau qui change sans cesse, une réponse déjà dépassée vaut mieux qu’aucune : la suivante la remplace.

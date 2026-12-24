@@ -52,7 +52,14 @@ Aucune liste de types admis : une zone libre prend tout ce qu’elle entoure en 
 | Copie liée à un autre tableau | Sa place se règle à part ; elle n’a jamais de zone. |
 | Plus de 600 objets, plus de 12 zones emboîtées | Limites du serveur ; la page le dit. |
 
-**Zone en grille.** Elle range les post-it et garde sous eux tous les autres types, sauf une zone et une carte mentale : la grille replace elle-même son contenu, ce qui déferait la carte. Une carte lâchée sur une grille reste sur le tableau et ne la suit pas. Un trait posé sur les post-it les annote et reste libre. Pour emporter grille et carte ensemble, les poser dans une zone libre.
+**Zone en grille.** Même règle : tout y entre. Elle range les post-it et garde le reste dessous. Une carte mentale y compte pour un seul bloc, ses nœuds gardant leur disposition ; une zone libre y vient avec tout son contenu. Quand une rangée de post-it s’ajoute ou part, chaque bloc glisse entier. Un post-it peut passer de la grille à cette zone et revenir. Exceptions :
+
+| Exception | Raison |
+|---|---|
+| Une autre grille, un planificateur, une zone libre qui en porte une | Une grille n’a jamais de zone parente : posée dans une autre, elle ne suivrait pas son rangement. Pour les réunir, les poser dans une zone libre. |
+| Grille posée après coup sur une zone que tient une autre grille | Elle se voit au-dessus, mais reste sur le tableau et ne suit pas. |
+| Trait posé sur les post-it | Il les annote et reste libre. |
+| Objet plus large que la grille | Il reste sur le tableau ; la page le dit. |
 
 ## Décisions prises en autonomie
 
@@ -63,9 +70,15 @@ Aucune liste de types admis : une zone libre prend tout ce qu’elle entoure en 
 
 - **Une carte dont un nœud est resté sans zone** (zone verrouillée ou pleine, nœud qui dépasse chez un visiteur) appartient quand même à la zone des autres. Le nœud la rejoint au premier geste qui le permet.
 - **Une carte répartie entre deux zones**, possible sur un ancien tableau, le reste : chaque zone emporte et supprime ses nœuds, pas ceux de l’autre.
+- **Dans une grille, une branche se glisse seule**, sous les post-it et entre les côtés. La carte entière n’en sort que si son milieu en sort. Autre option : ranger les nœuds un par un, ce qui déferait la carte.
+- **Une carte devenue plus large que sa grille y reste** quand un de ses nœuds bouge. Autre option : élargir la grille, ce qui déplacerait ses post-it.
+- **Un post-it glissé dans une zone que tient la grille** garde sa place par rapport à cette zone, même si elle remonte dans le même geste.
+- **« Zone seule » sur une zone que tient une grille** rend ses objets à la grille, mais ses post-it, et les groupes où il y en a, au tableau : l’ordre de la grille ne change que par un geste sur elle.
+- **Un visiteur n’ajoute pas de nœud à une carte que tient une grille.** Il n’y déplace déjà rien ; le nœud resterait en arrière quand la carte glisse.
+- **Un visiteur emporte une grille avec la zone libre qui la contient**, et de cette façon seulement : même pas, contenu entier, rien d’autre ne change. Il peut donc tracer une zone autour d’une grille puis déplacer le tout, comme un membre. Autre option : laisser la grille sur place, ce qui contredit la règle du propriétaire. Retour en arrière : ne plus annoncer `areaGrids` dans `server/visitor-links.mjs`.
 - **« Supprimer la zone et son contenu » supprime la carte entière**, même un nœud qui dépasse. Une annulation la rend.
 
-Retour en arrière : rétablir la condition sur `mindMapParentId` dans `areaScene`.
+Retour en arrière : rétablir la condition sur `mindMapParentId` dans `areaScene`. Pour la grille seule, ne plus annoncer `gridAreaBlocks` dans `server/live.mjs` : la page reprend l’ancienne règle, et ce qui est déjà dans une grille y reste. Revenir à une version antérieure du serveur est autre chose : lu dans le code et non essayé, il refuserait ensuite les gestes sur une zone ou une carte rangée dans une grille.
 
 ## Résultat
 
@@ -73,4 +86,16 @@ Relecture indépendante : aucun point bloquant, quatre importants sur les cartes
 
 **Contrôles**, 24 décembre 2026. Dix-sept parcours sur chaque moteur, membres et visiteurs, 1440 et 390 px : Chromium 144 essais, aucun échec ; Firefox un échec, WebKit sept, machine surchargée. Rejoués au calme, tous passent, sauf un pixel que l’essai lisait mal sur l’écran à densité double de WebKit, corrigé. Suite produit : les 19 fichiers qui dépassaient leur délai sous la même charge passent un à un. Après la fusion du lot 68 : types, construction, 72 essais produit et six parcours sous Chromium ; `area-mind-map` sous WebKit. La suite produit entière n’a pas été rejouée après cette fusion.
 
-**Limites.** Un nœud resté sans zone et qui dépasse se voit encore quand l’étape de sa zone est masquée, comme tout objet à cheval. Pour un visiteur, limité à 200 objets par geste, une carte plus grande n’a pas été essayée.
+**Zone en grille, carte mentale et zone libre**, même jour. Relecture indépendante en deux tours : deux points bloquants et sept importants, puis un important et trois mineurs ; tous corrigés, presque tous avec un essai. Contrôles :
+
+- Suite produit entière : 3 544 essais passés, 67 ignorés, un échec. `one-person-load` a dépassé un délai de 5 s ; rejoué seul il passe, à la même vitesse avec et sans ce changement.
+- Chromium, 64 parcours : 292 passés, un échec. Firefox, 21 parcours : 117, aucun échec. WebKit, les mêmes : 115 passés, deux échecs, dont la mesure de fluidité d’une zone de 600 objets, machine chargée. Les trois échecs passent rejoués. Celui de Chromium venait d’un essai qui n’attendait pas la réponse du serveur : corrigé, puis trois tours sans échec sur les trois moteurs.
+- Après la dernière fusion (lot 69) : types, textes, construction, essais produit voisins et quatre parcours sur trois moteurs. Le reste n’a pas été rejoué depuis.
+
+**Grille emportée par un visiteur, et suites de la relecture**, même jour. Les quatre dernières corrections ont été relues : deux défauts importants (geste refusé selon l’ordre de la sélection ; annulation d’une colonne supprimée avec la zone qu’elle tient) et trois mineurs, corrigés. Relecture de sécurité du droit visiteur : aucun contournement trouvé à l’enregistrement ; un défaut important sur l’aperçu en direct, corrigé, et cinq mineurs, dont un reste, déjà admis sous TM-073. Contrôles :
+
+- Suite produit entière : 3 571 passés, 67 ignorés, un échec, encore le délai de `one-person-load`, qui passe rejoué seul.
+- Chromium, 22 fichiers dont tous ceux des visiteurs : 185 passés. Firefox, 9 fichiers : 73 passés. WebKit, les mêmes : 72 passés, un échec, encore la fluidité de 600 objets, qui passe seule.
+- Après la dernière fusion : types, textes, construction, 362 essais produit voisins et trois parcours sur trois moteurs.
+
+**Limites.** Un visiteur ne déplace toujours pas une zone libre qui entoure un planificateur, et son geste s’arrête à 200 objets, grille comprise. L’aperçu en direct d’une zone ne vérifie pas son contenu : une requête fabriquée peut montrer un instant un déplacement que l’enregistrement refuse, sans rien écrire. Un objet remis depuis la corbeille reprend son ancienne place, même si la zone de la grille a glissé depuis. Sans essai propre : le déplacement d’une zone par ses valeurs X et Y vers une grille, et le refus d’un nœud ajouté par un visiteur. Un nœud resté sans zone et qui dépasse se voit encore quand l’étape de sa zone est masquée, comme tout objet à cheval. Pour un visiteur, limité à 200 objets par geste, une carte plus grande n’a pas été essayée.

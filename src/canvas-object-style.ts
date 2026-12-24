@@ -4,6 +4,7 @@ import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { frameTitleInside } from '../server/frame-appearance.mjs';
 import { frameLevels } from '../server/frame-paint-order.mjs';
 import { fitsShapeText, fittedShapeTextSize, shapeTextSize } from './shape-text-size.ts';
+import { t } from './i18n/text.ts';
 
 export const canvasInk = '#29263d';
 
@@ -14,16 +15,16 @@ export const memberShapeStyle = { ...creationShapeStyle, strokeWidth: 2, textAli
 
 /** Couleurs franches pour tracer, relier et écrire. */
 export const inkSwatches = [
-  { value: '#33404b', label: 'Ardoise' }, { value: '#7b8794', label: 'Gris moyen' }, { value: '#ffffff', label: 'Blanc' },
-  { value: '#d9413b', label: 'Rouge' }, { value: '#ee7a2f', label: 'Orange' }, { value: '#f2b61f', label: 'Or' },
-  { value: '#2f9e5b', label: 'Vert' }, { value: '#139a9a', label: 'Sarcelle' }, { value: '#2f66e8', label: 'Bleu roi' },
-  { value: '#7b52d3', label: 'Violet' }, { value: '#d6478f', label: 'Fuchsia' }, { value: '#8a5a3c', label: 'Brun' },
+  { value: '#33404b', label: t('Ardoise') }, { value: '#7b8794', label: t('Gris moyen') }, { value: '#ffffff', label: t('Blanc') },
+  { value: '#d9413b', label: t('Rouge') }, { value: '#ee7a2f', label: t('Orange') }, { value: '#f2b61f', label: t('Or') },
+  { value: '#2f9e5b', label: t('Vert') }, { value: '#139a9a', label: t('Sarcelle') }, { value: '#2f66e8', label: t('Bleu roi') },
+  { value: '#7b52d3', label: t('Violet') }, { value: '#d6478f', label: t('Fuchsia') }, { value: '#8a5a3c', label: t('Brun') },
 ];
 
 /** Texte neuf, dans la proportion de Mural : un titre de 60 et un paragraphe de 48 pour un post-it de 168, le nôtre en fait 160. */
 export const newTexts = {
-  heading: { text: 'Titre', fontSize: 57, fontWeight: 'bold' },
-  paragraph: { text: 'Paragraphe', fontSize: 46 },
+  heading: { text: t('Titre'), fontSize: 57, fontWeight: 'bold' },
+  paragraph: { text: t('Paragraphe'), fontSize: 46 },
 } as const;
 const newTextWidth = 500;
 /** Largeur d’un texte neuf. Sur un petit écran, `view` la borne : ce que l’on écrit reste visible. */
@@ -202,13 +203,30 @@ export function canonicalFillColor(value: string) {
 
 /**
  * Ordre de peinture : les zones d’abord, chacune après celles qui la contiennent ou l’entourent, puis le reste par calque. Une grille
- * vient après toutes les zones libres ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
+ * vient après les zones libres, puis celles qu’elle tient sous ses post-it ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
  * qui l’entoure.
  */
 export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
   const levels = frameLevels(objects.filter(object => object.type === 'frame'));
   const level = (id: string) => levels.get(id) ?? 0;
+  const areas = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object] as const] : []));
+  const tiers = new Map<string, number>();
+  // Libre : 0 ; grille : 1 ; zone que tient une grille : un rang de plus qu’elle, et la grille posée dessus un rang de plus encore.
+  function tier(area: T): number {
+    const known = tiers.get(area.id);
+    if (known !== undefined) return known;
+    tiers.set(area.id, area.gridArea ? 1 : 0);
+    const parent = area.frameParentId ? areas.get(area.frameParentId) : undefined;
+    let rank = area.gridArea ? 1 : parent ? parent.gridArea ? tier(parent) + 1 : tier(parent) : 0;
+    if (area.gridArea) for (const other of kept) {
+      if (other !== area && other.w * other.h > area.w * area.h && other.x <= area.x && other.y <= area.y && other.x + other.w >= area.x + area.w && other.y + other.h >= area.y + area.h) rank = Math.max(rank, tier(other) + 1);
+    }
+    tiers.set(area.id, rank);
+    return rank;
+  }
+  const kept = [...areas.values()].filter(area => !area.gridArea && area.frameParentId && areas.get(area.frameParentId)?.gridArea);
+  for (const area of areas.values()) tier(area);
   return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
-    || (a.type === 'frame' && b.type === 'frame' ? Number(Boolean(a.gridArea)) - Number(Boolean(b.gridArea)) || level(a.id) - level(b.id) : 0)
+    || (a.type === 'frame' && b.type === 'frame' ? tiers.get(a.id)! - tiers.get(b.id)! || level(a.id) - level(b.id) : 0)
     || (a.layer ?? 0) - (b.layer ?? 0));
 }

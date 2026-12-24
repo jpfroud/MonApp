@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { maximumTextSize, minimumTextSize } from '../../server/text-size.mjs';
 import { BarAction, ChoiceList, PanelSurface, useObjectBar, useWhenReady, type BarChoice } from './ObjectBar';
+import { t } from '../i18n/text.ts';
 
 export const fontSizes = [8, 16, 24, 36, 48, 60, 72, 96, 128, 160, 192, 256];
 export const minimumFontSize = minimumTextSize;
@@ -20,10 +21,10 @@ export function steppedFontSize(size: number, direction: 1 | -1, maximum = maxim
     : [...fontSizes].reverse().find(step => step < size - 0.05) ?? minimumFontSize;
 }
 
-const autoLabel = 'Ajuster automatiquement la taille du texte';
+const autoLabel = t('Ajuster automatiquement la taille du texte');
 
 /** Taille du texte : − , valeur ou liste, +. Une valeur vide suit la place disponible. */
-export default function FontSizeControl({ id = 'font-size', label, value, shown, mixed = false, auto = false, busy, name = 'texte', maximum = maximumFontSize, change, step }: {
+export default function FontSizeControl({ id = 'font-size', label, value, shown, mixed = false, auto = false, busy, title = false, maximum = maximumFontSize, change, step }: {
   id?: string;
   label: string;
   /** Taille commune choisie ; absente en ajustement automatique ou si les objets diffèrent. */
@@ -36,7 +37,8 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   /** Absent si la taille s’applique sans attendre les enregistrements en cours. */
   busy?: boolean;
   /** Ce que règle la commande : le texte ou le titre d’une zone. */
-  name?: string;
+  /** La taille est celle d’un titre, et non d’un texte. */
+  title?: boolean;
   maximum?: number;
   change: (size: number | null) => void;
   /** Paliers propres à chaque objet d’une sélection. */
@@ -72,19 +74,19 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   }
 
   const choices: BarChoice[] = [
-    ...(auto ? [{ label: autoLabel, text: 'Auto', checked: automatic, run: () => { apply(null); bar.leave(); } }] : []),
+    ...(auto ? [{ label: autoLabel, text: t('Auto'), checked: automatic, run: () => { apply(null); bar.leave(); } }] : []),
     ...fontSizes.filter(option => option <= maximum).map(option => ({ label: `${option}`, checked: value === option, group: 'sizes',
       run: () => { apply(option); bar.leave(); } })),
   ];
 
-  return <div className="object-bar__size" role="group" aria-label={`Taille du ${name}`}>
-    <BarAction label={`Réduire la taille du ${name}`} icon={<Minus size={15} aria-hidden="true"/>}
+  return <div className="object-bar__size" role="group" aria-label={title ? t('Taille du titre') : t('Taille du texte')}>
+    <BarAction label={title ? t('Réduire la taille du titre') : t('Réduire la taille du texte')} icon={<Minus size={15} aria-hidden="true"/>}
       disabled={!step && (size === undefined || size <= minimumFontSize)} run={() => advance(-1)}/>
     <input ref={field} type="number" className="object-bar__size-field" min={minimumFontSize} max={maximum} step={1} inputMode="numeric"
-      aria-label={label} title="Choisir une taille ou en saisir une, puis Entrée"
-      aria-description={mixed ? 'Plusieurs tailles sont sélectionnées.' : undefined}
+      aria-label={label} title={t('Choisir une taille ou en saisir une, puis Entrée')}
+      aria-description={mixed ? t('Plusieurs tailles sont sélectionnées.') : undefined}
       aria-controls={expanded ? panelId : undefined} value={draft ?? (value === undefined ? '' : Math.round(value * 10) / 10)}
-      placeholder={mixed ? '–' : automatic ? 'Auto' : shown === undefined ? '' : `${Math.round(shown)}`}
+      placeholder={mixed ? '–' : automatic ? t('Auto') : shown === undefined ? '' : `${Math.round(shown)}`}
       onChange={event => setDraft(event.currentTarget.value)}
       onClick={event => {
         event.currentTarget.select();
@@ -108,9 +110,9 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
         apply(input.valueAsNumber);
         done();
       }}/>
-    <BarAction label={`Augmenter la taille du ${name}`} icon={<Plus size={15} aria-hidden="true"/>}
+    <BarAction label={title ? t('Augmenter la taille du titre') : t('Augmenter la taille du texte')} icon={<Plus size={15} aria-hidden="true"/>}
       disabled={!step && (size === undefined || size >= maximum)} run={() => advance(1)}/>
-    {expanded && <PanelSurface id={panelId} role="menu" trigger={field} label={`Tailles du ${name}`} className="object-bar__menu object-bar__sizes"
+    {expanded && <PanelSurface id={panelId} role="menu" trigger={field} label={title ? t('Tailles du titre') : t('Tailles du texte')} className="object-bar__menu object-bar__sizes"
       onKeyDown={event => {
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
         const index = items.findIndex(item => item === document.activeElement);

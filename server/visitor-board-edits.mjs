@@ -189,7 +189,7 @@ export function isVisitorEditable(object) {
 
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
-  areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, coverGuard, requireCovered }) {
+  areaAround, areaHolds, managedByGrid, gridAreaManaged, plannerManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, withGridPermits, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
@@ -340,8 +340,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
     if (plannerManaged(boardId, operation)) throw gridAreaManaged();
-    const write = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
-      captureForRecovery: false, coverGuard: session.curtain, ...options });
+    const { carried, ...writeOptions } = options;
+    const store = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
+      captureForRecovery: false, coverGuard: session.curtain, ...writeOptions });
+    const write = () => carried ? withGridPermits(boardId, [objectId], store) : store();
     try {
       if (format !== undefined) {
         boardRichText.withPermit(boardId, objectId, () => {
@@ -386,24 +388,50 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       : { ...written, operation: { ...written.operation, visitorFormat: boardRichText.read(boardId, object.id, revision) ?? null } };
   }
 
-  function update(session, revision, id, object, createdRevision, patch, proposal) {
+  /**
+   * Grilles que ce geste emporte avec la zone libre où elles sont posées, et leur contenu : tout glisse du même pas, rien d’autre ne change.
+   * Seule façon pour un visiteur de déplacer une grille. `requireWholeAreas` a déjà vérifié que chaque zone part entière.
+   */
+  function carriedGrids(updates) {
+    // Annulé, un bord commun peut dépasser d’un reste d’arrondi.
+    const slack = 1e-6;
+    const slides = ({ patch }) => Object.keys(patch).length > 0 && Object.keys(patch).every(field => field === 'x' || field === 'y');
+    const step = ({ object, patch }) => ({ x: (patch.x ?? object.x) - object.x, y: (patch.y ?? object.y) - object.y });
+    const frames = updates.filter(entry => entry.object.type === 'frame' && slides(entry));
+    const carried = new Set();
+    for (const { object: grid, patch } of frames) {
+      if (!grid.gridArea) continue;
+      const { x, y } = step({ object: grid, patch });
+      if ((x || y) && frames.some(({ object: area, ...entry }) => !area.gridArea && area.x <= grid.x + slack && area.y <= grid.y + slack
+        && area.x + area.w >= grid.x + grid.w - slack && area.y + area.h >= grid.y + grid.h - slack && frameHierarchy.sameStep(area, entry.patch, grid, patch))) carried.add(grid.id);
+    }
+    // Une zone d’abord, puis ce qu’elle tient, à tout niveau : chacun garde son rattachement.
+    for (let known = 0; carried.size > known;) {
+      known = carried.size;
+      for (const { object, ...entry } of updates) if (carried.has(object.frameParentId) && slides(entry)) carried.add(object.id);
+    }
+    return carried;
+  }
+
+  function update(session, revision, id, object, createdRevision, patch, proposal, carriedIds) {
     const { id: boardId } = session;
     const moves = visitorGeometryFields.some(field => has(patch, field));
-    if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
+    const carried = Boolean(carriedIds?.has(object.id));
+    if (moves && !carried && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     if (has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw tableCellsHeld();
     const next = { ...object, ...patch };
     const placed = moves || lineTypes.has(object.type) && ['points', 'bend', 'handRoute', 'lineRoute'].some(field => has(patch, field));
     if (placed && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;
-    const area = (moves || proposal !== undefined) && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal) : parent;
+    const area = (moves || proposal !== undefined) && !carried && !managedByGrid(boardId, object) ? followedArea(boardId, object, next, proposal) : parent;
     const applied = area === parent ? patch : { ...patch, frameParentId: area };
     const operation = { id, kind: 'update', objectId: object.id, patch: applied,
       ...(has(patch, 'text') && object.type === 'table' && { expectedText: object.text ?? null }),
       ...(has(patch, 'imageAlt') && { expectedImageAlt: object.imageAlt ?? null }),
       ...(area !== parent && { expectedFrameLayout: { x: object.x, y: object.y, parentId: parent } }) };
     const before = Object.fromEntries(Object.keys(applied).map(field => [field, object[field] ?? null]));
-    return commit(session, revision, operation, createdRevision, before, object.type === 'frame' ? { validatedFrameBatch: true } : undefined);
+    return commit(session, revision, operation, createdRevision, before, { ...(object.type === 'frame' && { validatedFrameBatch: true }), ...(carried && { carried }) });
   }
 
   const labelState = (object, canonical) => ({ text: object.text ?? null, format: projectEditableLabelFormat(canonical, textFormats) });
@@ -508,7 +536,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       }
       return { ...operation, object };
     });
-    requireWholeAreas(boardId, plan.filter(({ kind }) => kind === 'update'));
+    const updates = plan.filter(({ kind }) => kind === 'update');
+    requireWholeAreas(boardId, updates);
+    const carried = carriedGrids(updates);
     requireRoom(boardId, operations);
     const groups = new Map();
     for (const { kind, object } of plan) if (kind === 'create' && object.groupId) groups.set(object.groupId, (groups.get(object.groupId) ?? 0) + 1);
@@ -520,7 +550,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
       if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
-      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId);
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId, carried);
       if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);
@@ -551,7 +581,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   }
 
   /** Annule ou rétablit une seule écriture. Un objet modifié depuis par quelqu’un d’autre n’est jamais écrasé. */
-  function revertOne(session, revision, id, kind, step, { recoveryRoom, copies }) {
+  function revertOne(session, revision, id, kind, step, { recoveryRoom, copies, carried }) {
     const { id: boardId } = session;
     const { objectId, generation: createdRevision, operation: source, before } = step;
     if (source.kind === 'delete') {
@@ -580,7 +610,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const [expected, patch, area] = kind === 'undo' ? [written, previous, leftArea] : [previous, written, enteredArea];
     if (Object.entries(expected).some(([field, value]) => !holds(object, field, value))
       || has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw historyConflict();
-    return update(session, revision, id, object, createdRevision, patch, area);
+    return update(session, revision, id, object, createdRevision, patch, area, carried);
   }
 
   const movesOnly = ({ operation }) => operation.kind === 'update' && !operation.visitorText;
@@ -588,10 +618,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
 
   function revert(session, { id, kind }, steps) {
     const { id: boardId } = session;
-    requireWholeAreas(boardId, steps.filter(movesOnly).map(({ objectId, generation: createdRevision, operation, before }) => {
+    const updates = steps.filter(movesOnly).map(({ objectId, generation: createdRevision, operation, before }) => {
       const { frameParentId, ...patch } = kind === 'undo' ? before : operation.patch;
       return { objectId, object: target(boardId, objectId, createdRevision), patch };
-    }));
+    });
+    requireWholeAreas(boardId, updates);
+    const carried = carriedGrids(updates);
     // Un geste commence par les zones ; le défaire à l’envers les laisserait sortir de leur contenu : ses déplacements gardent leur ordre.
     const moves = steps.filter(movesOnly).sort((a, b) => a.originalRevision - b.originalRevision);
     const order = steps.map(step => movesOnly(step) ? moves.shift() : step);
@@ -605,7 +637,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
         requireUnused(boardId, removed);
         unused = true;
       }
-      return { step, written: revertOne(guarded, session.revision + index + 1, visitorEditOperationId(id, index), kind, step, { recoveryRoom, copies }) };
+      return { step, written: revertOne(guarded, session.revision + index + 1, visitorEditOperationId(id, index), kind, step, { recoveryRoom, copies, carried }) };
     })), entries => entries.map(({ written }) => written));
     requireRecoverable(boardId, written.map(entry => entry.written));
     return written;

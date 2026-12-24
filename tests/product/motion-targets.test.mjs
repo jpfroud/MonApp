@@ -6,7 +6,7 @@ import { createMotionTargets } from '../../server/motion-targets.mjs';
 const photo = 'x'.repeat(750_000);
 
 /** Une base réduite aux tables lues, où l’on compte les objets relus en entier. */
-function fixture(t, { url = photo, count = 20, covered = () => false, visitorMoves = () => true } = {}) {
+function fixture(t, { url = photo, count = 20, covered = () => false, visitorMoves = () => true, visitorCarried } = {}) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(`CREATE TABLE boards (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
@@ -26,7 +26,7 @@ function fixture(t, { url = photo, count = 20, covered = () => false, visitorMov
       all: (...values) => { queries += 1; const rows = statement.all(...values); reads += rows.filter(({ payload }) => payload?.length > 1000).length; return rows; },
     };
   } };
-  const targets = createMotionTargets(counted, { privateRoundActive: () => false, linkedCopy: () => false, visitorMoves,
+  const targets = createMotionTargets(counted, { privateRoundActive: () => false, linkedCopy: () => false, visitorMoves, visitorCarried,
     curtain: () => (id, read) => { const object = read(id); return !object || covered(object); } });
   return { db, ids, shows: (stream, time) => targets('b', stream.ids)(stream, time), pass: (streams, time) => { const shows = targets('b', streams.flatMap(({ ids: moved }) => moved)); return streams.map(stream => shows(stream, time)); },
     queries: () => { const past = queries; queries = 0; return past; }, reads: () => { const past = reads; reads = 0; return past; },
@@ -97,4 +97,14 @@ test('trente gestes simultanés se contrôlent en deux lectures, et chacun garde
   f.queries();
   assert.deepEqual(f.pass(streams, 100).flatMap((shown, index) => shown ? [] : [index]), [7, 9, 11]);
   assert.equal(f.queries(), 2, 'la révision, puis les objets encore libres');
+});
+
+test('la grille d’un visiteur se montre en mouvement avec la zone qui l’emporte, jamais seule', t => {
+  const f = fixture(t, { count: 3, url: '', visitorCarried: (_, object) => Boolean(object.gridArea || object.frameParentId) });
+  f.write('n0', { type: 'frame', w: 100, h: 100 });
+  f.write('n1', { type: 'frame', w: 50, h: 50, gridArea: { version: 1, noteIds: ['n2'] } });
+  f.write('n2', { type: 'sticky', frameParentId: 'n1' });
+  const shown = (ids, kind = 'at') => f.shows({ ids, kind, visitor: true }, 0);
+  assert.deepEqual([shown(['n0', 'n1', 'n2']), shown(['n1', 'n2']), shown(['n0', 'n2']), shown(['n2'])], [true, false, false, false]);
+  assert.deepEqual(['places', 'scale', 'turn', undefined].map(kind => f.shows({ ids: f.ids, kind, visitor: true }, 0)), [false, false, false, false]);
 });
