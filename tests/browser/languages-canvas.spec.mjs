@@ -6,7 +6,7 @@ import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, item } from './area-board-support.mjs';
 import { english, fits, shoot } from './languages-support.mjs';
-import { withoutGuides } from './support.mjs';
+import { createBoardByApi, registerByApi, withoutGuides } from './support.mjs';
 
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const catalogue = JSON.parse(readFileSync(new URL('../../src/i18n/en/canvas.json', import.meta.url), 'utf8'));
@@ -138,4 +138,20 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await page.keyboard.press('Escape');
     await menus(page, board, { x: 420, y: 290 }, 'empty');
   });
+});
+
+test('a copy left without a name is named in the language of the person', async ({ page }) => {
+  await english(page);
+  await registerByApi(page, 'Ana Stone');
+  await createBoardByApi(page, 'Roadmap');
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Actions .*Roadmap|Roadmap.* actions$/u }).first().click();
+  await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
+  const copy = page.getByRole('dialog', { name: 'Duplicate board', exact: true });
+  await expect(copy.getByLabel('Board name')).toHaveValue('Roadmap (copy)');
+  await copy.getByLabel('Board name').fill('');
+  await copy.getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await expect(copy).toHaveCount(0);
+  const { boards } = await (await page.request.get('/api/boards')).json();
+  expect(boards.map(({ name }) => name).sort()).toEqual(['Roadmap', 'Roadmap (copy)']);
 });
