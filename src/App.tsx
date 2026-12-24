@@ -90,7 +90,7 @@ import { shapeCreation, shapeFields, shapeLook, shownShape } from './figure-shap
 import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, endPatch, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './object-bar/line-choices';
 import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
-import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText } from './typing/typed-keys';
+import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -6123,7 +6123,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const receiveFocusRequest = useCallback(({ userId, name, mode }: { userId: string; name: string; mode?: 'ask' | 'gather' }) => {
     if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current || followingRef.current?.userId === userId) return;
     const participant = { userId, name };
-    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !isBoardCanvasSurface(document.activeElement);
+    const editing = writesInField(document.activeElement);
     if (mode === 'ask' || editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
       setFocusOffer(participant);
     } else changeFollowing(participant);
@@ -12566,6 +12566,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { selectedIds } = selectionContext.current;
     if (!asked || !commands.size || asked.target !== selectedIds.join()) return content;
     const grouped = new Set(selectionWithGroups(projectObjects(sync), selectedIds).map(({ id }) => id));
+    if (grouped.size < 2) return content;
     return content.map(object => grouped.has(object.id) ? { ...object, groupId: asked.groupId } : object);
   }, [commands, sync]);
 

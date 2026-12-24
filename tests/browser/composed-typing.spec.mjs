@@ -89,6 +89,86 @@ for (const [name, leave, expected] of ways.slice(0, 2)) {
   });
 }
 
+/** Saisie composée jouée dans la page : elle seule enchaîne deux fins et débuts dans la même tâche, sous les trois moteurs. */
+const compose = (page, steps) => next(page).evaluate((input, played) => {
+  for (const [type, value] of played) {
+    if (type === 'compositionend') input.value = value;
+    input.dispatchEvent(new CompositionEvent(type, { bubbles: true, data: value }));
+  }
+}, steps);
+
+for (const [name, leave, expected] of ways) {
+  test(`${name} : deux syllabes coréennes sans pause arrivent, même si la réponse tombe entre elles`, async ({ page }) => {
+    const { network, at, texts } = await open(page);
+    network.hold();
+    await leave(page, at);
+    await expect(next(page)).toBeFocused();
+    await compose(page, [['compositionstart', ''], ['compositionend', '가'], ['compositionstart', '']]);
+    network.resume();
+    await expect.poll(texts).toHaveLength(expected.length);
+    await page.waitForTimeout(150);
+    await compose(page, [['compositionend', '가나']]);
+    await expect(editor(page)).toHaveValue(expected.find(text => text.includes('fêté')).replace('être 😀 fêté', '가나'));
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(expected.map(text => text.replace('être 😀 fêté', '가나')));
+    await expect(returned(page)).toHaveCount(0);
+  });
+}
+
+test('une touche collée à la fin d’un accent, réponse déjà arrivée, va dans la saisie qui s’ouvre', async ({ page }) => {
+  const { network, texts } = await open(page);
+  network.hold();
+  await page.keyboard.press('Tab');
+  await expect(next(page)).toBeFocused();
+  await compose(page, [['compositionstart', '']]);
+  network.resume();
+  await expect.poll(texts).toHaveLength(3);
+  await page.waitForTimeout(150);
+  // Un essai ne peut pas laisser le navigateur écrire la lettre lui-même : elle doit seulement rester permise, dans le bon champ.
+  const outcome = await next(page).evaluate(input => {
+    input.value = 'ê';
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'ê' }));
+    const allowed = input.dispatchEvent(new KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true }));
+    return [allowed, document.activeElement.dataset.testid, document.activeElement.value];
+  });
+  expect(outcome).toEqual([true, 'canvas-text-editor', 'ê']);
+  await page.keyboard.type('tre');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Un', 'Deux', 'être']);
+});
+
+test('Tab puis Ctrl+V avant la réponse : le texte collé suit la frappe, lignes comprises', async ({ page }) => {
+  const { network, texts } = await open(page);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText('Un\nlong');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  network.hold();
+  await page.keyboard.press('Tab');
+  await expect(next(page)).toBeFocused();
+  await page.keyboard.type('x');
+  await page.keyboard.press('Control+v');
+  await page.keyboard.type('y');
+  network.resume();
+  await expect(editor(page)).toHaveValue('xUn\nlongy');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Un\nlong', 'Deux', 'xUn\nlongy']);
+});
+
+test('petit écran : toucher « Post-it » avant la réponse rend la frappe destinée à une autre note', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { network, at, texts } = await open(page);
+  network.hold();
+  await page.mouse.click(...at(140, 64));
+  await expect(next(page)).toBeFocused();
+  await page.keyboard.type('note');
+  // Safari ne donne pas le curseur au bouton touché : seul l’appui compte.
+  await page.getByRole('button', { name: 'Post-it (N)', exact: true }).evaluate(button => button.click());
+  await expect(returned(page).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('note');
+  network.resume();
+  await expect.poll(async () => (await texts()).slice(0, 2)).toEqual(['Un', 'Deux']);
+});
+
 test('le serveur ne répond plus : le texte composé est rendu, sans note fantôme', async ({ page }) => {
   const { network, texts } = await open(page);
   network.hold();

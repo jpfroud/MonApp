@@ -130,7 +130,7 @@ import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
-import { restingField } from './typing/typed-keys';
+import { awaitingField, restingField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
@@ -7549,6 +7549,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  /** Collé pendant que le texte précédent s’enregistre : il suit la frappe, sans mise en forme. */
+  function pasteNextText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    if (!typing.follows()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const plain = event.clipboardData.getData('text/plain');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    if (safe) document.execCommand('insertText', false, safe);
+    if (safe !== plain) current.current.onInteractionError?.(maskedInvitationNotice);
+  }
+
   function transferEditorTextStyle(action: 'copy' | 'apply') {
     const active = editing.current;
     const textarea = editor.current;
@@ -11131,8 +11142,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
-      {typing.awaiting && <textarea ref={nextField} className="monapp-canvas__editor" {...{ [restingField]: true }} tabIndex={-1} data-testid="canvas-next-field"
-        aria-label="Texte suivant" maxLength={8192} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
+      {typing.awaiting && <textarea ref={nextField} className="monapp-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
+        aria-label="Texte suivant" maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
         {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}

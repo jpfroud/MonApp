@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, plainAhead, restingField, startsComposition, typedAhead } from './typed-keys';
+import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, plainAhead, receivedText, restingField, startsComposition, typedAhead, writtenLine } from './typed-keys';
 
 /** Au-delà, une lettre encore enfoncée est un geste. macOS ne répète pas une lettre tenue dans un champ de texte. */
 const holdDelay = 500;
@@ -44,6 +44,9 @@ type TypingControl = {
   afterSave: (open: () => boolean) => void;
 };
 const idle: TypingControl = { composing: () => false, follows: () => false, await: () => undefined, rest: () => undefined, write: () => false, release: () => undefined, afterSave: () => undefined };
+
+const pastes = ({ key, altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) => !altKey
+  && ((ctrlKey || metaKey) && key.toLowerCase() === 'v' || shiftKey && key === 'Insert');
 
 function copyKey(event: KeyboardEvent, type = event.type) {
   const { key, code, location, altKey, ctrlKey, metaKey, shiftKey } = event;
@@ -146,7 +149,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     /** Le texte composé, dicté ou choisi dans un sélecteur est entier : il suit les touches déjà gardées. */
     const collect = () => {
       const input = latest.current.nextField.current;
-      const text = input?.value;
+      const text = input && receivedText(input.value);
       const { from = latest.current.edited()?.id, to = landingTarget() } = composed ?? {};
       composed = undefined;
       if (!input || !text) return;
@@ -154,6 +157,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       // Rien n’est choisi : comme sur le canevas, ce texte ne va nulle part.
       if (from && to !== null) hold(from, to, (startedAhead(from, to)?.text ?? '') + text);
       else if (from && ahead?.from === from) hold(from, ahead.to, (ahead.text ?? '') + text);
+      else if (!from) latest.current.refuse(plainAhead(text));
     };
     const landingTarget = () => followsField ? undefined : latest.current.next();
     /** Garde la touche pour la saisie suivante ; faux si c’est une commande. */
@@ -188,7 +192,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       const end = marker ? marker.length - 1 : text.search(/[\t\v\n\x1b]/u);
       const now = end < 0 ? text : text.slice(0, end);
       // La saisie garde ainsi sa mise en forme, et « Annuler » efface ce texte d’un coup.
-      if (now) document.execCommand('insertText', false, now);
+      if (now) document.execCommand('insertText', false, now.replaceAll(writtenLine, '\n'));
       if (end < 0) return;
       const code = replayedKeys.get(text[end]);
       const replayed = new KeyboardEvent('keydown', { key: code === 'Space' ? ' ' : code, code, shiftKey: text[end] === '\v',
@@ -240,6 +244,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     };
     const afterSave = (openNext: () => boolean) => {
       const edited = latest.current.edited();
+      if (ahead?.text) lose();
       if (edited?.saving) ahead = { from: edited.id, open: openNext };
       else if (edited) latest.current.refuse();
     };
@@ -327,7 +332,9 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       handBack();
     }, listener);
     window.addEventListener('compositionstart', event => {
-      if (inNext(event.target)) composed = { from: latest.current.edited()?.id, to: landingTarget() };
+      if (!inNext(event.target)) return;
+      // Deux saisies qui se suivent sans pause arrivent ensemble : la première dit encore d’où elles partent.
+      composed = composed ? { from: composed.from, to: composed.to } : { from: latest.current.edited()?.id, to: landingTarget() };
     }, listener);
     window.addEventListener('compositionend', event => {
       const ending = composed;
@@ -372,8 +379,22 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (event.defaultPrevented) return;
       if (inNext(event.target)) {
         event.stopImmediatePropagation();
-        if (startsComposition(event) || event.isComposing) return;
-        if (composed?.ended) { collect(); release(); }
+        // Safari envoie l’Entrée qui valide une composition après sa fin, avec ce seul code.
+        if (startsComposition(event) || event.isComposing || event.keyCode === 229) return;
+        if (composed?.ended) {
+          collect();
+          release();
+          const opened = edited();
+          if (opened && !opened.saving && document.activeElement === field.current) {
+            // La réponse était arrivée : cette touche est la première de la saisie qui vient de s’ouvrir.
+            const typed = copyKey(event);
+            copies.add(typed);
+            if (!field.current?.dispatchEvent(typed)) event.preventDefault();
+            return;
+          }
+        }
+        // Le collage arrive dans le champ d’attente, comme une dictée.
+        if (followsField && pastes(event)) return;
         if (keep(event, landingTarget()) || isModifierKey(event) && followsField) return;
         // Une commande : au tableau si le curseur en vient, sinon au champ qui s’enregistre.
         if (!followsField && !isModifierKey(event)) focusCanvas();
