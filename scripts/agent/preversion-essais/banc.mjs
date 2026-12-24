@@ -62,12 +62,16 @@ export const expectSame = (label, left, right) => {
 };
 
 // La première personne possède le tableau ; les autres le rejoignent comme éditeurs, par un lien d'invitation chacune.
+// « archive » remplace « objects » par une copie JSON complète, qui sait dire quelles zones sont des grilles.
+// « pages » donne à chaque personne sa langue ou sa taille d'écran.
 // « secure » sert le tableau en HTTPS, ce qu'exigent les liens visiteurs ; « env » ajoute des réglages du serveur, « options » des capacités annoncées par la liaison en direct.
-export async function bench({ first, out, names, objects, env = {}, options = {}, secure = false }, scenario) {
+export async function bench({ first, out, names, objects, archive, env = {}, options = {}, secure = false, pages = [] }, scenario) {
   const tag = `canevif-retour-${randomUUID().slice(0, 8)}`;
+  // CANEVIF_ADRESSE désigne un Canevif déjà en marche, par exemple sur PostgreSQL : le banc ne démarre alors aucun conteneur.
+  const running = process.env.CANEVIF_ADRESSE;
   const port = await freePort();
-  const front = secure ? await secureFront(port) : null;
-  const base = front ? `https://127.0.0.1:${front.address().port}` : `http://127.0.0.1:${port}`;
+  const front = secure && !running ? await secureFront(port) : null;
+  const base = running ?? (front ? `https://127.0.0.1:${front.address().port}` : `http://127.0.0.1:${port}`);
   const people = [];
   let serving = false;
   mkdirSync(out, { recursive: true });
@@ -91,6 +95,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
       '--mount', `type=volume,source=${tag},target=/var/lib/monapp`, image, ...command);
   };
   const serve = async (image, changed = {}) => {
+    if (running) return;
     await stop();
     docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
       '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
@@ -104,16 +109,17 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
     const { stdout, stderr } = spawnSync('docker', ['logs', '--tail', '20', tag], { encoding: 'utf8' });
     throw new Error(`Serveur muet : ${(stdout + stderr).trim()}`);
   };
-  const call = async (who, method, path, data) => {
-    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id, Origin: base }, ...(data !== undefined && { data }) });
+  const call = async (who, method, path, data, more = {}) => {
+    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id, Origin: base, ...more }, ...(data !== undefined && { data }) });
     const text = await response.text();
     try { return { status: response.status(), body: JSON.parse(text) }; } catch { return { status: response.status(), body: text.slice(0, 200) }; }
   };
 
   try {
     await serve(first);
-    for (const name of names) {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR', baseURL: base, ignoreHTTPSErrors: secure, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const contextFor = settings => browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR', baseURL: base, ignoreHTTPSErrors: secure, serviceWorkers: 'block', reducedMotion: 'reduce', ...settings });
+    for (const [index, name] of names.entries()) {
+      const context = await contextFor(pages[index]);
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -122,7 +128,7 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
       await page.goto('/api/health');
     }
     const [owner, ...members] = people;
-    const imported = await call(owner, 'POST', '/api/boards/import', { name: 'Essai de retour', objects });
+    const imported = await call(owner, 'POST', '/api/boards/import', archive ?? { name: 'Essai de retour', objects }, archive && { 'X-MonApp-Native-Archive-Cell-Formats': '1' });
     if (imported.status !== 201) throw new Error(`Import refusé : ${answer(imported)}`);
     const { id } = imported.body.board;
     const path = `/api/boards/${id}`;
@@ -149,6 +155,8 @@ export async function bench({ first, out, names, objects, env = {}, options = {}
     const read = async (who = owner) => (await call(who, 'GET', path)).body;
 
     await scenario({
+      // Une page sans compte, pour un visiteur.
+      visit: async settings => (await contextFor(settings)).newPage(),
       people, path, serve, maintain, call, read, live,
       // Arrêt imprévu, au milieu d’un travail : « serve » remet ensuite le serveur en route sur le même volume.
       kill: signal => docker('kill', '--signal', signal, tag),

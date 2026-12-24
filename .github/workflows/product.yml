@@ -29,7 +29,7 @@ jobs:
   unit-integration:
     runs-on: ubuntu-24.04
     # Keep time for the coverage report and the realtime smoke test after the product suite.
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,7 +181,8 @@ jobs:
   e2e:
     needs: [build]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 30 }}
+    # Un travail coupé perd ses derniers essais : la plus longue partie dure 20 minutes sous Chromium, 30 sous Firefox.
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 45 }}
     strategy:
       fail-fast: false
       matrix:

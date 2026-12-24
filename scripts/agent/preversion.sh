@@ -55,6 +55,8 @@ cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,rend
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
 # Un commit d’avant le lot 68 n’a pas l’IA.
 if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs docs/operations/ia-installation.md "$package"; fi
+# Un commit d’avant le lot 44 n’a que SQLite.
+if [ -f openshift/render-postgres.mjs ]; then cp --parents compose.postgres.yaml openshift/render-postgres.mjs openshift/postgres/* docs/operations/postgresql.md "$package"; fi
 cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
 cd "$package"
 find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
