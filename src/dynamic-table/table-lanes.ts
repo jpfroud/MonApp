@@ -12,7 +12,7 @@ export function tableLanes(rows: TableRows, style: TableStyle, group: number): L
   const { columns } = style.dynamic!;
   const masked = hiddenRanks(style.hidden?.rows, rows.length), maskedColumns = hiddenRanks(style.hidden?.columns, rows[0].length);
   const choices = columnChoices(rows, group, columns[group]?.list), lead = leadColumn(style, rows[0].length);
-  const card = (row: number): LaneCard => ({ row, title: rows[row][lead].trim() || t('Sans titre'),
+  const card = (row: number): LaneCard => ({ row, title: rows[row][lead].trim() || tc('carte', 'Sans titre'),
     details: rows[row].flatMap((cell, column) => column !== lead && column !== group && !maskedColumns.has(column) && cell.trim()
       ? [columns[column]?.kind === 'check' ? cell === checkedCell ? rows[0][column] || tc('case cochée', 'Fait') : '' : cell.trim()] : []).filter(Boolean) });
   return ['', ...choices].map(value => ({ value, label: value || t('Sans choix'),
