@@ -1,4 +1,5 @@
 import type { VisitorNoteComment, VisitorNoteCommentPage } from './visitor-board-api';
+import { t } from './i18n/text.ts';
 
 type CommentRead = { kind: 'refresh'; cursor: null } | { kind: 'older' | 'bridge'; cursor: string };
 
@@ -32,9 +33,9 @@ export function visitorCommentPages() {
   }
 
   function complete(read: CommentRead, page: VisitorNoteCommentPage) {
-    if (pending !== read) throw new Error('Unexpected comment page');
+    if (pending !== read) throw new Error('Unexpected comment page'); // hors traduction : erreur interne, jamais affichée
     if (page.nextCursor !== null && (page.nextCursor === read.cursor || page.comments.length === 0 || bridge?.cursors.has(page.nextCursor))) {
-      throw new Error('Comment cursor did not advance');
+      throw new Error('Comment cursor did not advance'); // hors traduction : erreur interne, jamais affichée
     }
     pending = undefined;
 

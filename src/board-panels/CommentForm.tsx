@@ -3,6 +3,7 @@ import CommentMentionField from '../CommentMentionField';
 import type { Member } from '../model';
 import { unconfirmed, type CommentDraft } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
+import { t } from '../i18n/text.ts';
 
 const nothing: CommentDraft = { text: '', mentions: [] };
 
@@ -51,7 +52,7 @@ export default function CommentForm({ name, comments, label, placeholder, member
     const valid = mentions.filter(mark => mark.userId ? available.has(mark.userId) : allowBoard);
     if (valid.length !== mentions.length) {
       change({ text, mentions: valid });
-      setError('Les destinataires d’une mention ont changé. Relisez le commentaire avant de l’envoyer.');
+      setError(t('Les destinataires d’une mention ont changé. Relisez le commentaire avant de l’envoyer.'));
       return;
     }
     setSent(draft);
@@ -61,9 +62,9 @@ export default function CommentForm({ name, comments, label, placeholder, member
       const { activeElement } = document;
       if (activeElement === document.body || form.current?.contains(activeElement)) field()?.focus({ preventScroll: true });
     } catch (failure) {
-      const reason = failure instanceof Error ? failure.message : 'Le commentaire n’a pas pu être envoyé.';
+      const reason = failure instanceof Error ? failure.message : t('Le commentaire n’a pas pu être envoyé.');
       if (form.current && drafts.get(name)?.text === text) setError(reason);
-      else notify(`${reason} Le texte est gardé en brouillon.`);
+      else notify(t('{reason} Le texte est gardé en brouillon.', { reason }));
     } finally { setSent(undefined); }
   }
 
@@ -80,7 +81,7 @@ export default function CommentForm({ name, comments, label, placeholder, member
       onChange={(next, marks) => change({ text: next, mentions: marks })}/>
     <div className="comment-form__actions">
       {hint && <span>{hint}</span>}
-      <button className="button button-primary" disabled={!text.trim() || Boolean(sent)}>Envoyer</button>
+      <button className="button button-primary" disabled={!text.trim() || Boolean(sent)}>{t('Envoyer')}</button>
     </div>
     {problem && <p className="form-error" role="alert">{problem}</p>}
   </form>;

@@ -28,7 +28,7 @@ const digest = text => createHash('sha256').update(text).digest('hex');
 export class SqliteOnly extends Error { constructor(reason) { super(`Propre à SQLite : ${reason}`); this.code = 'CANEVIF_SQLITE_ONLY'; } }
 
 let line;
-async function openLine() {
+function openLine() {
   const { port1, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
   const worker = new Worker(new URL('./worker.mjs', import.meta.url), { workerData: { port: port2, flag, host }, transferList: [port2], execArgv: [], stdout: false });
@@ -49,7 +49,7 @@ function call(operation, input, statement) {
 }
 /** Fait partir une instruction sans attendre sa réponse : la fin d’une transaction qui n’a rien écrit. */
 function tell(operation, input) { line.port.postMessage({ operation, ...input, silent: true }); }
-line = await openLine();
+line = openLine(); // Sans await de premier niveau : V8 tombe si un fil annexe est arrêté pendant qu’il charge un tel module.
 /** CANEVIF_ONE_BY_ONE=1 rend le pont d’avant : une instruction par aller-retour, pour comparer. */
 const grouping = !process.env.CANEVIF_ONE_BY_ONE;
 

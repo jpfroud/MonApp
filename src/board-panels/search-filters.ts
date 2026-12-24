@@ -12,6 +12,7 @@ import { stickyTagKey } from '../sticky-tags';
 import { parseTableText } from '../table';
 import { noteEditorName, type NoteEditorSnapshot } from '../use-note-last-editors';
 import { foldSearch } from './fold-search';
+import { locale, t } from '../i18n/text.ts';
 
 /** Dernier auteur déjà nommé par le serveur ; `person` distingue une personne d’un auteur anonyme ou inconnu. */
 export type ObjectEditor = { key: string; name: string; person: boolean };
@@ -129,7 +130,7 @@ export function colorName(value: string) {
   const name = gridColorName(value);
   if (name || !/^#[\da-f]{8}$/u.test(value)) return name ?? value;
   const opacity = Math.round(Number.parseInt(value.slice(7), 16) / 2.55);
-  return opacity ? `${gridColorName(value.slice(0, 7)) ?? value.slice(0, 7)} à ${opacity} %` : 'Transparent';
+  return opacity ? `${gridColorName(value.slice(0, 7)) ?? value.slice(0, 7)} à ${opacity} %` : t('Transparent');
 }
 
 /** Parties colorées à proposer, et couleurs de celle qui est montrée. */
@@ -146,7 +147,7 @@ export function colorChoices(scene: SearchScene, { kind, colorPart, color }: Pic
   }) };
 }
 
-const collator = new Intl.Collator('fr', { numeric: true });
+const collator = new Intl.Collator(locale, { numeric: true });
 
 /** L’étiquette choisie garde les majuscules sous lesquelles elle l’a été. */
 export function tagChoices(scene: SearchScene, { kind, tag }: Pick<BoardSearch, 'kind' | 'tag'>): Choice[] {

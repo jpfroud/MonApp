@@ -12,6 +12,7 @@ import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
 import { emojiPreview } from './quick-place';
 import ToolPanel from './ToolPanel';
+import { loadWords } from '../i18n/language.ts';
 import { t } from '../i18n/text.ts';
 
 /** `plain` : l’émoji sans sa teinte, tel que les récents le gardent. */
@@ -54,7 +55,7 @@ export default function ImagesPanel({ objects, accountId, choose, take, drop, pl
   const [EmojiBrowser, setEmojiBrowser] = useState<typeof EmojiBrowserType | null>();
   useEffect(() => {
     let active = true;
-    void import('../emoji/EmojiBrowser').then(module => { if (active) setEmojiBrowser(() => module.default); },
+    void loadWords('emojis').then(() => import('../emoji/EmojiBrowser')).then(module => { if (active) setEmojiBrowser(() => module.default); },
       () => { if (active) setEmojiBrowser(null); });
     return () => { active = false; };
   }, []);

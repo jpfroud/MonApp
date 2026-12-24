@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 alarm-clock|Réveil|alarme, heure, matin, minuteur, horloge, rappel
 alarm-clock-check|Réveil avec coche|valider, alarme activée, à l’heure

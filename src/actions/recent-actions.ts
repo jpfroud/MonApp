@@ -36,8 +36,13 @@ export function recentActions(items: readonly ActionItem[], accountId: string): 
 }
 
 export function rememberAction({ item: { label }, amount }: OfferedAction, accountId: string) {
-  const names = frenchSources(label);
-  const same = (other: Used) => other.label === label || (other.names ?? [other.label]).some(name => names.includes(name));
-  const used = [{ label, names, amount }, ...read(accountId).filter(other => !same(other))].slice(0, kept);
+  const sources = frenchSources(label);
+  const namesOf = (other: Used) => other.names ?? [other.label];
+  const same = (other: Used) => other.label === label || namesOf(other).some(name => sources.includes(name));
+  const before = read(accountId);
+  // « Group » traduit « Groupe » et « Grouper » : ce qui était déjà retenu dit lequel des deux.
+  const known = before.filter(same).flatMap(namesOf);
+  const told = sources.filter(name => known.includes(name));
+  const used = [{ label, names: told.length ? told : sources, amount }, ...before.filter(other => !same(other))].slice(0, kept);
   try { window.localStorage.setItem(key(accountId), JSON.stringify(used)); } catch { /* Sans stockage, la liste de départ reste. */ }
 }

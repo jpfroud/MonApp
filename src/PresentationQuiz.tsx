@@ -4,6 +4,7 @@ import { ActivityResults, OpenActivity, StartActivity, activityResponseExpired, 
 import { getApiError, type BoardObject } from './model';
 import ActivityAudienceControls from './ActivityAudienceControls';
 import './workshop.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 interface Score { rank: number; pseudonym: string; points: number }
 interface ScorePage { entries: Score[]; nextAfter: number | null; mine: Score | null }
@@ -53,19 +54,19 @@ async function request(path: string, accountId: string, signal: AbortSignal, bod
     cache: 'no-store', credentials: 'same-origin', redirect: 'error',
     ...(body && { method: 'POST', body: JSON.stringify(body) }) });
   const value: unknown = await response.json().catch(() => null);
-  if (!response.ok || !value) throw new QuizRequestError(response.status, getApiError(value, 'Le classement est indisponible.'));
+  if (!response.ok || !value) throw new QuizRequestError(response.status, getApiError(value, t('Le classement est indisponible.')));
   return value;
 }
 
 const denied = (error: unknown) => error instanceof QuizRequestError && [401, 403, 404].includes(error.status);
-const numberFormat = new Intl.NumberFormat('fr-FR');
+const numberFormat = new Intl.NumberFormat(locale);
 
 function audienceRankingSnapshot(value: unknown): AudienceRanking {
-  if (typeof value !== 'object' || value === null) throw new Error('Le classement des invités est indisponible.');
+  if (typeof value !== 'object' || value === null) throw new Error(t('Le classement des invités est indisponible.'));
   const { state, invitationId, canBind, canPublish, reason } = value as Partial<AudienceRanking>;
   if ((state !== 'unbound' && state !== 'bound' && state !== 'published' && state !== 'unavailable')
     || typeof canBind !== 'boolean' || typeof canPublish !== 'boolean') {
-    throw new Error('Le classement des invités est indisponible.');
+    throw new Error(t('Le classement des invités est indisponible.'));
   }
   return {
     state, canBind, canPublish,
@@ -75,15 +76,15 @@ function audienceRankingSnapshot(value: unknown): AudienceRanking {
 }
 
 function audienceRankingMessage(ranking: AudienceRanking) {
-  if (ranking.state === 'published') return 'Le classement des invités est publié.';
+  if (ranking.state === 'published') return t('Le classement des invités est publié.');
   switch (ranking.reason) {
-    case 'invitation_unavailable': return 'Aucune invitation valide pour ce classement.';
-    case 'cohort_closed': return 'L’invitation liée est fermée.';
-    case 'round_unavailable': return 'Le classement des invités est indisponible pour cette zone.';
-    case 'rounds_open': return 'Fermez toutes les manches avant de publier le classement des invités.';
-    case 'fixed_only': return 'Le classement des invités est disponible pour les manches au barème fixe.';
-    default: return ranking.state === 'bound' ? 'L’invitation est liée à ce classement.'
-      : ranking.state === 'unavailable' ? 'Le classement des invités est indisponible.' : '';
+    case 'invitation_unavailable': return t('Aucune invitation valide pour ce classement.');
+    case 'cohort_closed': return t('L’invitation liée est fermée.');
+    case 'round_unavailable': return t('Le classement des invités est indisponible pour cette zone.');
+    case 'rounds_open': return t('Fermez toutes les manches avant de publier le classement des invités.');
+    case 'fixed_only': return t('Le classement des invités est disponible pour les manches au barème fixe.');
+    default: return ranking.state === 'bound' ? t('L’invitation est liée à ce classement.')
+      : ranking.state === 'unavailable' ? t('Le classement des invités est indisponible.') : '';
   }
 }
 
@@ -172,7 +173,7 @@ function AudienceRankingControls({ path, accountId, runId, atFinal, accepting, m
     } catch (failure) {
       if (current.abort.signal.aborted) return;
       if (denied(failure)) applyRanking(undefined);
-      setActionError(failure instanceof Error ? failure.message : 'Le classement des invités est indisponible.');
+      setActionError(failure instanceof Error ? failure.message : t('Le classement des invités est indisponible.'));
     } finally {
       current.writing = false;
       if (!current.abort.signal.aborted) {
@@ -183,14 +184,14 @@ function AudienceRankingControls({ path, accountId, runId, atFinal, accepting, m
   }
 
   const status = ranking ? audienceRankingMessage(ranking)
-    : readFailed ? 'Le classement des invités est indisponible.' : 'Chargement du classement des invités…';
+    : readFailed ? t('Le classement des invités est indisponible.') : t('Chargement du classement des invités…');
   return <section className="presentation-quiz-audience" aria-labelledby={titleId}>
-    <h3 id={titleId} ref={title} tabIndex={-1}>Classement des invités</h3>
+    <h3 id={titleId} ref={title} tabIndex={-1}>{t('Classement des invités')}</h3>
     {status && <p className="workshop-muted" role="status">{status}</p>}
     {actionError && <p className="workshop-error" role="alert">{actionError}</p>}
     {command && <button type="button" ref={actionButton} className="button button-secondary"
       aria-disabled={busy || memberBusy} onClick={() => void submit(command)}>
-      {command.action === 'bind' ? 'Lier l’invitation en cours' : 'Publier le classement des invités'}
+      {command.action === 'bind' ? t('Lier l’invitation en cours') : t('Publier le classement des invités')}
     </button>}
   </section>;
 }
@@ -211,10 +212,10 @@ function QuizEnrollment({ available, expired, busy, join }: {
   }, [available, expired]);
   if (!available && !(expired && focused)) return null;
   return <div className="presentation-quiz-consent">
-    {!expired && <p>Pour figurer au classement sous un pseudonyme, inscrivez-vous avant votre première réponse. Vous pouvez aussi répondre sans vous inscrire.</p>}
+    {!expired && <p>{t('Pour figurer au classement sous un pseudonyme, inscrivez-vous avant votre première réponse. Vous pouvez aussi répondre sans vous inscrire.')}</p>}
     <button type="button" className="button button-secondary" aria-disabled={busy || expired || !available}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      onClick={event => { if (available && !busy && !expired) join(event.currentTarget); }}>Participer au classement</button>
+      onClick={event => { if (available && !busy && !expired) join(event.currentTarget); }}>{t('Participer au classement')}</button>
   </div>;
 }
 
@@ -228,12 +229,12 @@ function Configure({ frames, titles, busy, save, cancel }: { frames: BoardObject
   const attempt = useRef<{ id: string; key: string } | null>(null);
   const { named, labels } = useMemo(() => {
     const named = frames.map((frame, position) => {
-      const label = titles?.get(frame.id) ?? (frame.text?.trim().replace(/\s+/gu, ' ') || `Zone ${position + 1}`);
-      return { id: frame.id, label, search: label.toLocaleLowerCase('fr-FR') };
+      const label = titles?.get(frame.id) ?? (frame.text?.trim().replace(/\s+/gu, ' ') || t('Zone {number}', { number: position + 1 }));
+      return { id: frame.id, label, search: label.toLocaleLowerCase(locale) };
     });
     return { named, labels: new Map(named.map(frame => [frame.id, frame.label])) };
   }, [frames, titles]);
-  const term = filter.trim().toLocaleLowerCase('fr-FR');
+  const term = filter.trim().toLocaleLowerCase(locale);
   const matched = named.filter(frame => frame.search.includes(term));
   const visible = matched.slice(0, 100);
   const candidates = visible.filter(frame => !picked.includes(frame.id) && frame.id !== finalFrame);
@@ -250,28 +251,28 @@ function Configure({ frames, titles, busy, save, cancel }: { frames: BoardObject
   }
   return <form className="activity-form presentation-quiz-form" onSubmit={submit}>
     <fieldset disabled={busy}>
-      <p className="workshop-muted">Choisissez de 2 à 20 zones pour les quiz et une zone distincte pour les résultats.</p>
-      <label>Rechercher une zone<input type="search" value={filter} onChange={event => setFilter(event.currentTarget.value)}/></label>
-      {matched.length > visible.length && <p className="workshop-muted">Affinez la recherche pour trouver les autres zones.</p>}
-      <label>Zone à ajouter<select value={proposed} onChange={event => setChoice(event.currentTarget.value)}>
-        <option value="">Sélectionner une zone de quiz</option>
+      <p className="workshop-muted">{t('Choisissez de 2 à 20 zones pour les quiz et une zone distincte pour les résultats.')}</p>
+      <label>{t('Rechercher une zone')}<input type="search" value={filter} onChange={event => setFilter(event.currentTarget.value)}/></label>
+      {matched.length > visible.length && <p className="workshop-muted">{t('Affinez la recherche pour trouver les autres zones.')}</p>}
+      <label>{t('Zone à ajouter')}<select value={proposed} onChange={event => setChoice(event.currentTarget.value)}>
+        <option value="">{t('Sélectionner une zone de quiz')}</option>
         {candidates.map(frame => <option value={frame.id} key={frame.id}>{frame.label}</option>)}
       </select></label>
       <button className="button button-secondary" type="button" disabled={!proposed || picked.length >= 20}
-        onClick={() => { setPicked(current => [...current, proposed]); setChoice(''); }}>Ajouter la zone de quiz</button>
+        onClick={() => { setPicked(current => [...current, proposed]); setChoice(''); }}>{t('Ajouter la zone de quiz')}</button>
       {picked.length > 0 && <ul className="presentation-quiz-picked">{picked.map(id => <li key={id}>
-        <span>{labels.get(id) ?? 'Zone indisponible'}</span>
-        <button className="workshop-text-button" type="button" aria-label={`Retirer ${labels.get(id) ?? 'cette zone'}`}
-          onClick={() => setPicked(current => current.filter(value => value !== id))}>Retirer</button>
+        <span>{labels.get(id) ?? t('Zone indisponible')}</span>
+        <button className="workshop-text-button" type="button" aria-label={t('Retirer {name}', { name: labels.get(id) ?? t('cette zone') })}
+          onClick={() => setPicked(current => current.filter(value => value !== id))}>{t('Retirer')}</button>
       </li>)}</ul>}
-      <label>Zone des résultats<select value={finalFrame} onChange={event => setFinal(event.currentTarget.value)}>
-        <option value="">Sélectionner la zone finale</option>
-        {finalFrame && !finalChoices.some(frame => frame.id === finalFrame) && <option value={finalFrame}>{labels.get(finalFrame) ?? 'Zone indisponible'}</option>}
+      <label>{t('Zone des résultats')}<select value={finalFrame} onChange={event => setFinal(event.currentTarget.value)}>
+        <option value="">{t('Sélectionner la zone finale')}</option>
+        {finalFrame && !finalChoices.some(frame => frame.id === finalFrame) && <option value={finalFrame}>{labels.get(finalFrame) ?? t('Zone indisponible')}</option>}
         {finalChoices.map(frame => <option value={frame.id} key={frame.id}>{frame.label}</option>)}
       </select></label>
       <div className="activity-actions">
-        <button className="button button-secondary" type="button" onClick={cancel}>Annuler</button>
-        <button className="button button-primary" type="submit" disabled={!valid}>Préparer le classement</button>
+        <button className="button button-secondary" type="button" onClick={cancel}>{t('Annuler')}</button>
+        <button className="button button-primary" type="submit" disabled={!valid}>{t('Préparer le classement')}</button>
       </div>
     </fieldset>
   </form>;
@@ -401,7 +402,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     } catch (failure) {
       if (current.abort.signal.aborted) return false;
       if (denied(failure)) { setSnapshot(undefined); setSavedPage(undefined); }
-      setError(failure instanceof Error ? failure.message : 'Le classement est indisponible.');
+      setError(failure instanceof Error ? failure.message : t('Le classement est indisponible.'));
       return false;
     } finally {
       current.writing = false;
@@ -437,12 +438,12 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     try {
       const value = await request(`${path}&run=${encodeURIComponent(run.id)}&after=${next}`, accountId, current.abort.signal) as Snapshot;
       if (current.abort.signal.aborted) return;
-      if (value.run?.id !== run.id || value.frame?.kind !== 'results' || !value.frame.results) throw new Error('Ce classement a changé.');
+      if (value.run?.id !== run.id || value.frame?.kind !== 'results' || !value.frame.results) throw new Error(t('Ce classement a changé.'));
       setSavedPage({ run: run.id, page: value.frame.results, cursors: history });
     } catch (failure) {
       if (current.abort.signal.aborted) return;
       if (denied(failure)) { setSnapshot(undefined); setSavedPage(undefined); }
-      setError(failure instanceof Error ? failure.message : 'Le classement est indisponible.');
+      setError(failure instanceof Error ? failure.message : t('Le classement est indisponible.'));
     } finally {
       current.writing = false;
       if (!current.abort.signal.aborted) { setBusy(false); current.refresh(); }
@@ -453,34 +454,34 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
   if (!moderator && !frame) return null;
   const canConfigure = moderator && run?.status !== 'draft' && rootFrames.length >= 3;
   return <div className="presentation-quiz" onKeyDown={event => { if (event.key === 'Escape' && show) { event.preventDefault(); event.stopPropagation(); close(); } }}>
-    {show && <section className="presentation-quiz-panel" id={panelId} ref={panel} tabIndex={-1} aria-label="Quiz de la présentation">
-      <header className="presentation-quiz-header"><h2>{recentlyPublished ? 'Classement des quiz' : 'Quiz de la présentation'}</h2>
-        <button type="button" className="workshop-text-button" onClick={close}>Fermer</button></header>
+    {show && <section className="presentation-quiz-panel" id={panelId} ref={panel} tabIndex={-1} aria-label={t('Quiz de la présentation')}>
+      <header className="presentation-quiz-header"><h2>{recentlyPublished ? t('Classement des quiz') : t('Quiz de la présentation')}</h2>
+        <button type="button" className="workshop-text-button" onClick={close}>{t('Fermer')}</button></header>
       {error && <p role="alert" className="workshop-error">{error}</p>}
-      {!snapshot && !error && <p role="status" className="workshop-muted">Chargement du classement…</p>}
-      {moderator && run?.status === 'draft' && <p className="workshop-muted" role="status">{run.closed} manche{run.closed !== 1 ? 's' : ''} clôturée{run.closed !== 1 ? 's' : ''} sur {run.total}.</p>}
+      {!snapshot && !error && <p role="status" className="workshop-muted">{t('Chargement du classement…')}</p>}
+      {moderator && run?.status === 'draft' && <p className="workshop-muted" role="status">{plural(run.closed ?? 0, '1 manche clôturée sur {total}.', '{closed} manches clôturées sur {total}.', { closed: run.closed ?? 0, total: run.total ?? 0 })}</p>}
       {canConfigure && snapshot && (configuring ? <Configure frames={rootFrames} titles={titles} busy={busy} cancel={() => { setConfiguring(false); panel.current?.focus({ preventScroll: true }); }}
         save={async command => { const changed = await mutate(command); if (changed) { setConfiguring(false); panel.current?.focus({ preventScroll: true }); } return changed; }}/>
-        : <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfiguring(true)}>Nouveau classement de quiz</button>)}
-      {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois zones racines.</p>}
+        : <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfiguring(true)}>{t('Nouveau classement de quiz')}</button>)}
+      {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">{t('La présentation doit inclure au moins trois zones racines.')}</p>}
       {run?.status === 'draft' && frame?.kind === 'round' && frame.status === 'pending'
         && (moderator ? opening ? <StartActivity quizOnly busy={busy} cancel={finishOpening} finish={finishOpening}
           write={(activity, quizOptions) => mutate({ action: 'open', id: run.id, activity, ...quizOptions })}/>
-          : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>Ouvrir le quiz de cette zone</button>
-          : <p className="workshop-muted">En attente de l’ouverture du quiz.</p>)}
-      {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">La manche de cette zone est indisponible.</p>}
+          : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>{t('Ouvrir le quiz de cette zone')}</button>
+          : <p className="workshop-muted">{t('En attente de l’ouverture du quiz.')}</p>)}
+      {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">{t('La manche de cette zone est indisponible.')}</p>}
       {frame?.kind === 'round' && frame.status === 'open' && run &&
         <OpenActivity key={frame.activity.id} activity={frame.activity} facilitator={moderator} busy={busy} write={command => mutate(command, true)}
           renderBeforeAnswer={expired => frame.consent === 'joined'
-            ? <p className="workshop-muted">Vous participez au classement sous un pseudonyme.</p>
+            ? <p className="workshop-muted">{t('Vous participez au classement sous un pseudonyme.')}</p>
             : <QuizEnrollment available={frame.consent === 'available'} expired={expired} busy={busy} join={control => {
               if (!activityResponseExpired(frame.activity)) void join(run.id, control);
             }}/>}/>}
       {frame?.kind === 'round' && frame.status === 'closed' && frame.activity.results && <ActivityResults activity={frame.activity} results={frame.activity.results}/>}
       {frame?.kind === 'results' && !frame.results && run && <>
-        <p className="workshop-muted">Le classement sera visible après sa publication.</p>
+        <p className="workshop-muted">{t('Le classement sera visible après sa publication.')}</p>
         {moderator && <button type="button" className="button button-primary" disabled={busy || run.closed !== run.total}
-          onClick={() => void mutate({ action: 'publish', id: run.id })}>Publier le classement</button>}
+          onClick={() => void mutate({ action: 'publish', id: run.id })}>{t('Publier le classement')}</button>}
       </>}
       {canShowAudienceRanking && <>
         <ActivityAudienceControls boardId={boardId} accountId={accountId} organization={audienceOrganization}
@@ -489,25 +490,25 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
           path={audiencePath} accountId={accountId} runId={run.id}
           accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>
       </>}
-      {scores && <section aria-label="Résultats affichés">
-        {scores.mine && <p className="presentation-quiz-own"><strong>Votre résultat</strong> {scores.mine.pseudonym}, rang {scores.mine.rank}, {numberFormat.format(scores.mine.points)} points.</p>}
+      {scores && <section aria-label={t('Résultats affichés')}>
+        {scores.mine && <p className="presentation-quiz-own"><strong>{t('Votre résultat')}</strong> {t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: scores.mine.pseudonym, rank: scores.mine.rank, points: numberFormat.format(scores.mine.points) })}</p>}
         {scores.entries.length ? <table className="presentation-quiz-results">
-          <thead><tr><th scope="col">Rang</th><th scope="col">Pseudonyme</th><th scope="col">Points</th></tr></thead>
+          <thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Pseudonyme')}</th><th scope="col">{t('Points')}</th></tr></thead>
           <tbody>{scores.entries.map(entry => <tr key={entry.pseudonym}>
             <td>{entry.rank}</td><td>{entry.pseudonym}</td><td>{numberFormat.format(entry.points)}</td></tr>)}</tbody>
-        </table> : <p className="workshop-muted">Aucun participant au classement.</p>}
+        </table> : <p className="workshop-muted">{t('Aucun participant au classement.')}</p>}
         <div className="activity-actions">
-          {selectedPage && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void movePage('previous')}>Page précédente</button>}
-          {scores.nextAfter != null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void movePage('next')}>Page suivante</button>}
+          {selectedPage && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void movePage('previous')}>{t('Page précédente')}</button>}
+          {scores.nextAfter != null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void movePage('next')}>{t('Page suivante')}</button>}
         </div>
       </section>}
       {moderator && run?.status === 'draft' && (abandoning ? <div className="activity-actions">
-        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>Annuler</button>
+        <button type="button" className="button button-secondary" onClick={() => setAbandoning(false)}>{t('Annuler')}</button>
         <button type="button" className="button button-secondary" disabled={busy}
-          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Abandonner le classement</button>
-      </div> : <button className="workshop-text-button" type="button" disabled={busy} onClick={() => setAbandoning(true)}>Abandonner ce classement</button>)}
+          onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>{t('Abandonner le classement')}</button>
+      </div> : <button className="workshop-text-button" type="button" disabled={busy} onClick={() => setAbandoning(true)}>{t('Abandonner ce classement')}</button>)}
     </section>}
     {(show || !onClose) && <button ref={trigger} type="button" className="presentation-quiz-toggle" aria-expanded={show} aria-controls={show ? panelId : undefined}
-      onClick={() => { if (show) close(); else { wantsFocus.current = true; setExpanded(true); } }}>Quiz de la présentation</button>}
+      onClick={() => { if (show) close(); else { wantsFocus.current = true; setExpanded(true); } }}>{t('Quiz de la présentation')}</button>}
   </div>;
 }

@@ -1,4 +1,5 @@
 import { getApiError, type BoardObject } from '../model';
+import { t } from '../i18n/text.ts';
 
 export type PrivateNoteStyle = { w: number; h: number; color: string; round: boolean };
 export type PrivateObjectType = 'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'pen' | 'image' | 'table';
@@ -58,8 +59,8 @@ export async function requestPrivateMode(boardId: string, accountId: string, sig
   });
   const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects' | 'contents'>
     & { notes: (Omit<PrivateNote, keyof PrivateNoteStyle | 'object'> & { style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } })[]; objects?: boolean; contents?: boolean; outlines?: PrivateOutline[] }) | null;
-  if (!response.ok) throw new PrivateRequestError(response.status, getApiError(data, 'L’action n’a pas pu être effectuée.'), (data as { code?: string } | null)?.code);
-  if (!data?.permissions || !Array.isArray(data.notes)) throw new Error('Réponse du mode privé indisponible.');
+  if (!response.ok) throw new PrivateRequestError(response.status, getApiError(data, t('L’action n’a pas pu être effectuée.')), (data as { code?: string } | null)?.code);
+  if (!data?.permissions || !Array.isArray(data.notes)) throw new Error(t('Réponse du mode privé indisponible.'));
   // Un serveur plus ancien ne décrit ni style ni contours.
   return { ...data, outlines: data.outlines ?? [], objects: Boolean(data.objects), contents: Boolean(data.contents), notes: data.notes.map(({ style, object, ...note }) => {
     if (!object) return { ...plainStyle, ...style, ...note };
@@ -73,6 +74,6 @@ export async function requestPrivateContent(boardId: string, accountId: string, 
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop/${encodeURIComponent(noteId)}`, {
     credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), headers: { 'X-MonApp-Account': accountId } });
   const data = await response.json().catch(() => null) as { content: string; object: PrivateObject } | null;
-  if (!response.ok || !data?.object) throw new PrivateRequestError(response.status, getApiError(data, 'Ce contenu privé n’a pas pu être relu.'), (data as { code?: string } | null)?.code);
+  if (!response.ok || !data?.object) throw new PrivateRequestError(response.status, getApiError(data, t('Ce contenu privé n’a pas pu être relu.')), (data as { code?: string } | null)?.code);
   return data;
 }

@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 alarm-smoke|Détecteur de fumée|incendie, alarme, sécurité, monoxyde de carbone, prévention
 tb-auth-2fa|Double authentification|deux facteurs, connexion, code de vérification, sécurité, identification

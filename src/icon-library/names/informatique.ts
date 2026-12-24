@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 tb-access-point|Point d’accès Wi-Fi|borne sans fil, routeur, réseau, internet, signal
 tb-affiliate|Réseau d’affiliation|partenaires, parrainage, connexions, nœuds, relations, réseau

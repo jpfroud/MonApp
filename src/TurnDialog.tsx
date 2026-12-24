@@ -3,6 +3,7 @@ import { Dialog } from './ui';
 import type { BoardObject } from './model';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { canTurn, roundedAngle, turnedSelection, type TurnedPlace } from './turn-selection';
+import { t } from './i18n/text.ts';
 
 const isLine = ({ type }: BoardObject) => type === 'line' || type === 'arrow' || type === 'connector';
 
@@ -13,10 +14,10 @@ export function turnableObjects(objects: readonly BoardObject[]) {
 }
 
 export function turnLabel(objects: readonly BoardObject[]) {
-  if (objects.length > 1) return 'Rotation de la sélection';
+  if (objects.length > 1) return t('Rotation de la sélection');
   const [{ type }] = objects;
-  return type === 'image' ? 'Rotation de l’image' : type === 'sticky' ? 'Rotation du post-it' : type === 'text' ? 'Rotation du texte'
-    : type === 'pen' ? 'Rotation du trait' : 'Rotation de la forme';
+  return type === 'image' ? t('Rotation de l’image') : type === 'sticky' ? t('Rotation du post-it') : type === 'text' ? t('Rotation du texte')
+    : type === 'pen' ? t('Rotation du trait') : t('Rotation de la forme');
 }
 
 /** Le même geste que la poignée, au clavier. Un objet seul reçoit son angle ; un croquis ou un groupe tourne de la valeur donnée. */
@@ -38,12 +39,12 @@ export function TurnDialog({ objects, apply, close }: {
   }
   return <Dialog title={turnLabel(objects)} icon="redo" initialFocus={input} onClose={close}>
     <form className="stack-form" onSubmit={save}>
-      <label>{alone ? 'Angle en degrés' : 'Tourner de, en degrés'}
+      <label>{alone ? t('Angle en degrés') : t('Tourner de, en degrés')}
         <input ref={input} type="number" min={-180} max={180} step="any" required defaultValue={base}/>
       </label>
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary">Appliquer</button>
+        <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary">{t('Appliquer')}</button>
       </div>
     </form>
   </Dialog>;

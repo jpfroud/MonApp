@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Activity } from './Activities';
 import { getApiError } from './model';
 import './activity-history.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 interface ActivityHistoryProps {
   boardId: string;
@@ -24,10 +25,10 @@ type HistoryContent = { kind: 'page'; page: HistoryPage } | { kind: 'detail'; ac
 interface HistoryLoad { url: string; content?: HistoryContent; busy: boolean; error?: string }
 
 const pageLimit = 20;
-const unavailable = 'L’historique est momentanément indisponible.';
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const unavailable = t('L’historique est momentanément indisponible.');
+const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 const kinds: Record<Activity['kind'], string> = {
-  scale: 'Échelle', text: 'Texte libre', words: 'Nuage de mots', rank: 'Classement', matrix: 'Matrice', quiz: 'Quiz', poll: 'Sondage',
+  scale: t('Échelle'), text: t('Texte libre'), words: t('Nuage de mots'), rank: t('Classement'), matrix: t('Matrice'), quiz: t('Quiz'), poll: t('Sondage'),
 };
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 
@@ -182,19 +183,19 @@ function HistoryPanel({ boardId, accountId, renderActivity, onClose, panelId }: 
     else onClose();
   }}>
     <header className="activity-history-header">
-      <h4 id={`${panelId}-title`} ref={heading} tabIndex={-1}>{selection ? 'Détail de l’activité' : 'Activités clôturées'}</h4>
-      <button className="workshop-text-button" type="button" onClick={onClose}>Fermer l’historique</button>
+      <h4 id={`${panelId}-title`} ref={heading} tabIndex={-1}>{selection ? t('Détail de l’activité') : t('Activités clôturées')}</h4>
+      <button className="workshop-text-button" type="button" onClick={onClose}>{t('Fermer l’historique')}</button>
     </header>
-    {selection && <button className="workshop-text-button activity-history-back" type="button" onClick={back}>Retour à la liste</button>}
+    {selection && <button className="workshop-text-button activity-history-back" type="button" onClick={back}>{t('Retour à la liste')}</button>}
     {denied && <div className="workshop-sync-error">
-      <p role="alert">L’historique de ce tableau n’est plus accessible.</p>
-      <button className="workshop-text-button" type="button" onClick={retry}>Réessayer</button>
+      <p role="alert">{t('L’historique de ce tableau n’est plus accessible.')}</p>
+      <button className="workshop-text-button" type="button" onClick={retry}>{t('Réessayer')}</button>
     </div>}
     {current?.error && <div className="workshop-sync-error">
       <p role="alert">{current.error}</p>
-      <button className="workshop-text-button" type="button" onClick={retry}>Réessayer</button>
+      <button className="workshop-text-button" type="button" onClick={retry}>{t('Réessayer')}</button>
     </div>}
-    {busy && !current?.content && <p className="workshop-muted" role="status">{selection ? 'Chargement de l’activité…' : 'Chargement de l’historique…'}</p>}
+    {busy && !current?.content && <p className="workshop-muted" role="status">{selection ? t('Chargement de l’activité…') : t('Chargement de l’historique…')}</p>}
     {page && (page.entries.length ? <ul className="activity-history-list">
       {page.entries.map(entry => {
         const promptId = `${panelId}-${entry.id}-prompt`;
@@ -206,18 +207,18 @@ function HistoryPanel({ boardId, accountId, renderActivity, onClose, panelId }: 
             onClick={() => setSelection(entry.id)}>
             <span id={promptId} className="activity-history-prompt">{entry.prompt}</span>
             <span id={summaryId} className="activity-history-meta">
-              {kinds[entry.kind]} · <time dateTime={closedAt.toISOString()}>{dateFormat.format(closedAt)}</time> · {entry.responseCount} {entry.responseCount === 1 ? 'réponse' : 'réponses'}
+              {kinds[entry.kind]} · <time dateTime={closedAt.toISOString()}>{dateFormat.format(closedAt)}</time> · {plural(entry.responseCount, '1 réponse', '{count} réponses', { count: entry.responseCount })}
             </span>
           </button>
         </li>;
       })}
-    </ul> : <p className="workshop-muted">Aucune activité clôturée.</p>)}
-    {!denied && !selection && (pages.length > 1 || canGoOlder) && <nav className="activity-history-pages" aria-label="Pages de l’historique">
-      {pages.length > 1 && <button className="workshop-text-button" type="button" onClick={() => setPages(previous => previous.slice(0, -1))}>Activités plus récentes</button>}
+    </ul> : <p className="workshop-muted">{t('Aucune activité clôturée.')}</p>)}
+    {!denied && !selection && (pages.length > 1 || canGoOlder) && <nav className="activity-history-pages" aria-label={t('Pages de l’historique')}>
+      {pages.length > 1 && <button className="workshop-text-button" type="button" onClick={() => setPages(previous => previous.slice(0, -1))}>{t('Activités plus récentes')}</button>}
       {canGoOlder && <button className="workshop-text-button" type="button" disabled={busy} onClick={() => {
         const next = page?.nextBefore;
         if (next) setPages(previous => previous.includes(next) ? previous : [...previous, next]);
-      }}>Activités plus anciennes</button>}
+      }}>{t('Activités plus anciennes')}</button>}
     </nav>}
     {activity && renderActivity(activity)}
   </section>;
@@ -235,7 +236,7 @@ function ActivityHistoryDisclosure(props: ActivityHistoryProps) {
 
   return <div className="activity-history">
     <button ref={trigger} className="button button-secondary workshop-button" type="button" aria-expanded={open}
-      aria-controls={open ? panelId : undefined} onClick={() => { if (open) close(); else setOpen(true); }}>Historique des activités</button>
+      aria-controls={open ? panelId : undefined} onClick={() => { if (open) close(); else setOpen(true); }}>{t('Historique des activités')}</button>
     {open && <HistoryPanel {...props} onClose={close} panelId={panelId}/>}
   </div>;
 }

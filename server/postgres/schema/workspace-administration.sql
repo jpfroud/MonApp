@@ -25,28 +25,32 @@ ALTER TABLE organization_color_palettes ADD FOREIGN KEY (organization_id) REFERE
 CREATE FUNCTION organization_suspension_bars_membership_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM organization_member_suspensions AS s WHERE ((s.organization_id = NEW.organization_id) AND (s.user_id = NEW.user_id))) THEN PERFORM * FROM (SELECT cv_raise('monapp_member_suspended')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM organization_member_suspensions AS s WHERE ((s.organization_id = NEW.organization_id) AND (s.user_id = NEW.user_id))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_member_suspended')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER organization_suspension_bars_membership BEFORE INSERT ON organization_members FOR EACH ROW EXECUTE FUNCTION organization_suspension_bars_membership_fn();
 CREATE FUNCTION organization_suspension_bars_boards_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM organization_boards AS l INNER JOIN organization_member_suspensions AS s ON ((s.organization_id = l.organization_id) AND (s.user_id = NEW.user_id)) WHERE (l.board_id = NEW.board_id)) THEN PERFORM * FROM (SELECT cv_raise('monapp_member_suspended')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM organization_boards AS l INNER JOIN organization_member_suspensions AS s ON ((s.organization_id = l.organization_id) AND (s.user_id = NEW.user_id)) WHERE (l.board_id = NEW.board_id)) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_member_suspended')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER organization_suspension_bars_boards BEFORE INSERT ON board_members FOR EACH ROW EXECUTE FUNCTION organization_suspension_bars_boards_fn();
 CREATE FUNCTION organization_guest_never_administers_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF EXISTS (SELECT 1 FROM organization_guests AS g WHERE ((g.organization_id = NEW.organization_id) AND (g.user_id = NEW.user_id))) THEN PERFORM * FROM (SELECT cv_raise('monapp_guest_administrator')) AS controle; END IF;
+  IF EXISTS (SELECT 1 FROM organization_guests AS g WHERE ((g.organization_id = NEW.organization_id) AND (g.user_id = NEW.user_id))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_guest_administrator')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER organization_guest_never_administers BEFORE INSERT ON organization_admins FOR EACH ROW EXECUTE FUNCTION organization_guest_never_administers_fn();
 CREATE FUNCTION organization_administrator_never_guest_fn() RETURNS trigger LANGUAGE plpgsql AS $canevif$
 #variable_conflict use_column
 BEGIN
-  IF (EXISTS (SELECT 1 FROM organization_admins AS a WHERE ((a.organization_id = NEW.organization_id) AND (a.user_id = NEW.user_id))) OR EXISTS (SELECT 1 FROM organization_members AS m WHERE (((m.organization_id = NEW.organization_id) AND (m.user_id = NEW.user_id)) AND (m.role <> 'member')))) THEN PERFORM * FROM (SELECT cv_raise('monapp_guest_administrator')) AS controle; END IF;
+  IF (EXISTS (SELECT 1 FROM organization_admins AS a WHERE ((a.organization_id = NEW.organization_id) AND (a.user_id = NEW.user_id))) OR EXISTS (SELECT 1 FROM organization_members AS m WHERE (((m.organization_id = NEW.organization_id) AND (m.user_id = NEW.user_id)) AND (m.role <> 'member')))) THEN
+  PERFORM * FROM (SELECT cv_raise('monapp_guest_administrator')) AS controle; END IF;
   RETURN NEW;
 END $canevif$;
 CREATE TRIGGER organization_administrator_never_guest BEFORE INSERT ON organization_guests FOR EACH ROW EXECUTE FUNCTION organization_administrator_never_guest_fn();

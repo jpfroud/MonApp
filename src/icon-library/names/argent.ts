@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 armenian-dram|Dram arménien|monnaie, devise, arménie, paiement, argent
 azerbaijani-manat|Manat azerbaïdjanais|monnaie, devise, azerbaïdjan, paiement, argent

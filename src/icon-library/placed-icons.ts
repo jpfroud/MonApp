@@ -73,7 +73,7 @@ async function trace(asked: readonly Drawing[]) {
       const missing = new Set(named.flatMap(({ id }) => id && !tracings.has(id) ? [id] : []));
       if (missing.size) {
         const response = await fetch('/api/icons?ids=' + [...missing].sort().join(','), { redirect: 'error', signal: AbortSignal.timeout(20_000) });
-        if (!response.ok) throw new Error('Tracés d’icônes indisponibles.');
+        if (!response.ok) throw new Error('Tracés d’icônes indisponibles.'); // hors traduction : jamais affiché.
         const { paths } = await response.json() as { paths: Record<string, unknown> };
         for (const id of missing) {
           const d = Object.hasOwn(paths, id) ? paths[id] : undefined;

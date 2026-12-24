@@ -1,4 +1,5 @@
 // identifiant|nom|synonymes. `tb-` : dessin de Tabler, sinon de Lucide.
+// hors traduction : les autres langues ont leurs noms dans src/i18n/<langue>/words/icons.json.
 export default `
 arrow-big-down|Grosse flèche vers le bas|descendre, sud, baisse, direction, en dessous
 arrow-big-down-dash|Grosse flèche basse avec trait|descendre, télécharger, baisse rapide, direction, sud

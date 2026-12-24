@@ -2,15 +2,16 @@ import { Bold, Italic, List, ListOrdered, Underline } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { boldMark, instructionBlocks, instructionContent, italicMark, underlineMark, type InstructionContent, type InstructionPiece } from './instruction-text';
 import './instruction-editor.css';
+import { t } from '../i18n/text.ts';
 
 const styles = [
-  { command: 'bold', label: 'Gras', key: 'b', Icon: Bold },
-  { command: 'italic', label: 'Italique', key: 'i', Icon: Italic },
-  { command: 'underline', label: 'Souligné', key: 'u', Icon: Underline },
+  { command: 'bold', label: t('Gras'), key: 'b', Icon: Bold },
+  { command: 'italic', label: t('Italique'), key: 'i', Icon: Italic },
+  { command: 'underline', label: t('Souligné'), key: 'u', Icon: Underline },
 ];
 const lists = [
-  { command: 'insertUnorderedList', label: 'Liste à puces', Icon: List },
-  { command: 'insertOrderedList', label: 'Liste numérotée', Icon: ListOrdered },
+  { command: 'insertUnorderedList', label: t('Liste à puces'), Icon: List },
+  { command: 'insertOrderedList', label: t('Liste numérotée'), Icon: ListOrdered },
 ];
 
 const markOf: Record<string, number> = { B: boldMark, STRONG: boldMark, I: italicMark, EM: italicMark, U: underlineMark };
@@ -131,11 +132,11 @@ export default function InstructionEditor({ field, label, describedBy, content, 
   }
 
   const button = ({ command, label: name, Icon }: { command: string; label: string; Icon: typeof Bold }, shortcut?: string) =>
-    <button key={command} type="button" aria-label={name} title={shortcut ? `${name} (Ctrl+${shortcut.toUpperCase()})` : name} aria-pressed={active.has(command)}
+    <button key={command} type="button" aria-label={name} title={shortcut ? t('{name} (Ctrl+{key})', { name, key: shortcut.toUpperCase() }) : name} aria-pressed={active.has(command)}
       onPointerDown={event => event.preventDefault()} onMouseDown={event => event.preventDefault()} onClick={() => run(command)}><Icon size={16} aria-hidden="true"/></button>;
 
   return <div className="instruction-editor">
-    {editable && <div className="instruction-editor__bar" role="group" aria-label="Mise en forme de la consigne">
+    {editable && <div className="instruction-editor__bar" role="group" aria-label={t('Mise en forme de la consigne')}>
       {formats && styles.map(style => button(style, style.key))}
       {lists.map(list => button(list))}
     </div>}
