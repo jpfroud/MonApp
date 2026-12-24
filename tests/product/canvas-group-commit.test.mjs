@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createStore } from '../../server/store.mjs';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = { id: 'sticky-group-fixture', type: 'sticky', text: 'Origine', x: 0, y: 0, w: 150, h: 130 };
@@ -31,6 +32,7 @@ async function storeFixture(t) {
     boardId, userId: author.userId, sessionHash: author.sessionHash, scope: draftScope, operation,
   });
   return {
+    store: () => store,
     actor, boardId, owner, peer, snapshot, forActor,
     batch: requests => store.commitCanvasOperations(requests),
     grant: (user, role) => {
@@ -272,4 +274,93 @@ test('timer coalesces committed edits and a new peer only receives revisions aft
   const persisted = new DatabaseSync(database.path, { readOnly: true });
   try { assert.equal(persisted.prepare('SELECT revision FROM boards WHERE id = ?').get(boardId).revision, 6); }
   finally { persisted.close(); }
+});
+
+test('an object that cannot be grouped stops the batch without writing it or what follows', async t => {
+  const f = await storeFixture(t);
+  const scope = f.snapshot().draftScope;
+  f.store().applyOperation(f.boardId, f.owner.userId, { id: 'create-shape', kind: 'create', object: { ...note, id: 'shape', type: 'rect' } }, scope);
+  const results = f.batch([
+    f.forActor(f.owner, update('before-shape', { x: 5 })),
+    f.forActor(f.owner, { ...update('move-shape', { x: 6 }), objectId: 'shape' }),
+    f.forActor(f.owner, update('after-shape', { x: 7 })),
+  ]);
+  assert.deepEqual(results.map(({ value }) => value), [{ duplicate: false, revision: 3 }, { alone: true }, { alone: true }]);
+  assert.equal(f.snapshot().revision, 3);
+  assert.deepEqual(f.snapshot().objects.map(({ id, x }) => [id, x]).sort(), [['shape', 0], [note.id, 5]]);
+  const viewer = f.actor('Lecteur');
+  f.grant(viewer, 'viewer');
+  const refused = f.batch([f.forActor(viewer, { ...update('viewer-shape', { x: 9 }), objectId: 'shape' })])[0];
+  assert.equal(refused.error.code, 'forbidden', 'Access is refused before the object says anything.');
+});
+
+test('a room keeps the order of mixed edits, answers each one and learns which objects go alone', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { groupCanvasWrites: true });
+  const connections = [];
+  t.after(async () => {
+    await Promise.all(connections.map(connection => connection.close()));
+    await app.close();
+    await database.close();
+  });
+  const owner = await account(app.url, 'Propriétaire');
+  const created = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Ordre mêlé' } });
+  const boardId = created.data.board.id;
+  for (let index = 0; index < 24; index++) connections.push(connectBoard(app.url, boardId, owner.cookie));
+  const [{ draftScope }] = await Promise.all(connections.map(connection => connection.next(message => message.type === 'snapshot')));
+  const [sender] = connections;
+  const commits = [], errors = [];
+  sender.socket.on('message', raw => {
+    const message = JSON.parse(raw.toString());
+    if (message.type === 'op') commits.push([message.op.id, message.revision]);
+    if (message.type === 'ops') commits.push(...message.operations.map(entry => [entry.op.id, entry.revision]));
+    if (message.type === 'error') errors.push([message.opId, message.code]);
+  });
+  const send = op => sender.send({ type: 'op', op, draftScope });
+  send(create);
+  send({ id: 'create-shape', kind: 'create', object: { ...note, id: 'shape', type: 'rect' } });
+  for (const round of ['a', 'b']) {
+    send(update(`${round}-note`, { x: 5 }));
+    send({ ...update(`${round}-shape`, { x: 6 }), objectId: 'shape' });
+    send({ ...update(`${round}-gone`, { x: 7 }), objectId: 'gone' });
+    send(update(`${round}-last`, { y: 8 }));
+  }
+  const last = message => message.type === 'op' && message.op.id === 'b-last' || message.type === 'ops' && message.operations.some(entry => entry.op.id === 'b-last');
+  await sender.next(last);
+  assert.deepEqual(commits, ['create-fixture-note', 'create-shape', 'a-note', 'a-shape', 'a-last', 'b-note', 'b-shape', 'b-last'].map((id, index) => [id, index + 1]));
+  assert.deepEqual(errors.map(([id]) => id), ['a-gone', 'b-gone']);
+  assert.equal(errors[0][1], errors[1][1]);
+});
+
+test('an earlier page is judged on a table as the waiting edits leave it', { timeout: 15_000 }, async t => {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { groupCanvasWrites: true });
+  const connections = [];
+  t.after(async () => {
+    await Promise.all(connections.map(connection => connection.close()));
+    await app.close();
+    await database.close();
+  });
+  const owner = await account(app.url, 'Propriétaire');
+  const created = await request(app.url, '/api/boards', { method: 'POST', cookie: owner.cookie, body: { name: 'Grand tableau' } });
+  for (let index = 0; index < 24; index++) connections.push(connectBoard(app.url, created.data.board.id, owner.cookie, index ? [] : [['largeTables', '1']]));
+  const [{ draftScope }] = await Promise.all(connections.map(connection => connection.next(message => message.type === 'snapshot')));
+  const [recent, earlier] = connections;
+  const text = cell => serializeTableText(Array.from({ length: 20 }, () => Array.from({ length: 8 }, () => cell)));
+  const table = { id: 'grille', type: 'table', x: 0, y: 0, w: 1000, h: 1000, text: text('a') };
+  const write = (connection, id, value) => connection.send({ type: 'op', draftScope, op: { ...update(id, { text: value }, { expectedText: table.text }), objectId: table.id } });
+  recent.send({ type: 'op', draftScope, op: { id: 'create-table', kind: 'create', object: table } });
+  await earlier.next(message => message.op?.id === 'create-table');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    write(recent, 'grows', text('b'.repeat(60)));
+    const pong = once(recent.socket, 'pong');
+    recent.socket.ping();
+    await pong;
+    write(earlier, 'overwrites', text('c'));
+    const refusal = await earlier.next(message => message.type === 'error' && message.opId === 'overwrites');
+    assert.equal(refusal.code, 'page_outdated', refusal.message);
+  } finally { t.mock.timers.reset(); }
+  const { data } = await request(app.url, `/api/boards/${created.data.board.id}`, { cookie: owner.cookie });
+  assert.equal(data.objects.find(({ id }) => id === table.id).text, text('b'.repeat(60)));
 });

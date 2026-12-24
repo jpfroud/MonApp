@@ -100,6 +100,8 @@ export function createObjectMotions() {
   const shown = () => [...streams.values()].filter(({ published }) => published);
 
   return {
+    /** Les objets que le prochain `flush` peut contrôler : un geste en pause ne fait rien lire. */
+    objectIds: time => [...streams].flatMap(([owner, { ids, published, expiresAt }]) => expiresAt > time && (published || !(pauses.get(owner) > time)) ? ids : []),
     get idle() { return !streams.size && !ended.size && !pauses.size; },
     /** `owner` désigne la personne, `source` son onglet ou sa liaison. */
     update(owner, source, input, time) {

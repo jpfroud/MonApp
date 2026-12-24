@@ -51,7 +51,7 @@ class Pipeline {
     this.current = { rows: [], count: 0 };
   }
   handleEmptyQuery() { this.results.push(this.current); }
-  handleError(error) { this.failed = true; this.connection.off('parseComplete', this.count_); for (const name of this.fresh.slice(this.accepted)) this.named.delete(name); this.done(error); }
+  handleError(error) { this.failed = true; this.connection.off('parseComplete', this.count_); for (const name of this.fresh.slice(this.accepted)) this.named.delete(name); this.done(Object.assign(error, { rank: this.results.length })); }
   handleReadyForQuery() { this.connection.off('parseComplete', this.count_); if (!this.failed) this.done(null, this.results); }
 }
 
@@ -61,7 +61,7 @@ const pipeline = (connection, steps) => new Promise((resolve, reject) => {
 });
 
 async function connect(database, settings = '') {
-  const client = new pg.Client({ host, user: 'canevif', database, options: `-c client_min_messages=error ${settings}` });
+  const client = new pg.Client({ host, user: 'canevif', database, options: `-c client_min_messages=error -c plan_cache_mode=force_generic_plan ${settings}` });
   const connection = { client, named: new Set() };
   client.on('error', error => connection.lost?.(error));
   await client.connect();
@@ -116,13 +116,18 @@ const operations = {
   async drop({ name }) { await (await administrator()).query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); },
 };
 
-port.on('message', async ({ operation, ...input }) => {
+/** CANEVIF_TEST_DELAY : millisecondes ajoutées à chaque réponse attendue, pour imiter le réseau. */
+const delay = Number(process.env.CANEVIF_TEST_DELAY ?? 0);
+port.on('message', async ({ operation, silent, ...input }) => {
   let answer;
+  if (silent) { operations[operation](input).catch(() => {}); return; }
+  const until = performance.now() + delay;
   try { answer = { value: await operations[operation](input) }; }
   catch (error) {
-    const { code, message, detail, table, column, constraint, where } = error;
-    answer = { error: { code, message, detail, table, column, constraint, where } };
+    const { code, message, detail, table, column, constraint, where, rank } = error;
+    answer = { error: { code, message, detail, table, column, constraint, where, rank } };
   }
+  while (performance.now() < until) await new Promise(setImmediate); // Une minuterie arrondirait à plus d’une milliseconde.
   port.postMessage(answer);
   Atomics.store(flag, 0, 1);
   Atomics.notify(flag, 0);

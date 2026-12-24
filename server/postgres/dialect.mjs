@@ -209,7 +209,10 @@ class Translator {
   }
   and() {
     let left = this.not();
-    while (this.take('and')) left = { sql: `(${this.truth(left)} AND ${this.truth(this.not())})`, kind: 'bool' };
+    while (this.take('and')) {
+      const [before, after] = [this.truth(left), this.truth(this.not())];
+      left = { sql: `(${before} AND ${after})`, kind: 'bool', terms: [...left.terms ?? [before], after] };
+    }
     return left;
   }
   not() {
@@ -958,8 +961,8 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     const known = this.schema.tables.get(table.toLowerCase()) ?? this.fail('table inconnue');
     this.rows = new Map(['new', 'old'].map(row => [row, { alias: row, columns: known }]));
     this.scope = new Map(this.rows);
-    const conditions = [...temporary ? [this.temporary(trigger)] : [], ...this.take('when') ? [this.condition()] : []];
-    const when = conditions.length ? conditions.join(' AND ') : undefined;
+    const conditions = [...temporary ? [this.temporary(trigger)] : [], ];
+    if (this.take('when')) { const when = this.expression(); conditions.push(...when.terms ?? [this.truth(when)]); }
     this.need('begin');
     const body = [];
     while (!this.take('end')) {
@@ -972,8 +975,9 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     this.rows = undefined;
     const target = short(`${temporary ? 'temp_' : ''}${trigger}`);
     const routine = name(short(`${target}_fn`));
+    // Un IF par condition : « NULL AND … » calcule la suite dans PostgreSQL, alors que SQLite s’arrête là.
     const steps = body.join('\n  ');
-    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\nBEGIN\n  ${when ? `IF ${when} THEN\n  ${steps}\n  END IF;` : steps}\n`
+    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\nBEGIN\n  ${conditions.map(one => `IF ${one} THEN `).join('')}${steps}${' END IF;'.repeat(conditions.length)}\n`
       + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$`,
     `CREATE TRIGGER ${name(target)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`];
     if (!exists) return definition.join(';\n');

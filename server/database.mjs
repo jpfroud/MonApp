@@ -32,7 +32,19 @@ export function rollbackTransaction(db) {
   if (db.isTransaction) db.exec('ROLLBACK');
 }
 
+/**
+ * Une base distante groupe les allers-retours d’un même appel du stockage (server/postgres/) : elle reçoit le nom et les arguments
+ * de chaque méthode. Sous SQLite, l’objet revient tel quel et rien ne s’ajoute à un appel.
+ */
+export function announcedTo(db, api) {
+  return db.announced ? db.announced(api) : api;
+}
+
 export function runTransaction(db, work, mode = 'IMMEDIATE') {
+  return db.transact ? db.transact(work, mode, () => transactPlainly(db, work, mode)) : transactPlainly(db, work, mode);
+}
+
+function transactPlainly(db, work, mode) {
   beginTransaction(db, mode);
   try {
     const result = work();

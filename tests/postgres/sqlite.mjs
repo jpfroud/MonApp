@@ -12,6 +12,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { Schema, tokenize, translate } from '../../server/postgres/dialect.mjs';
+import { Footprints } from '../../server/postgres/footprint.mjs';
+import { announced } from '../../server/postgres/foresight.mjs';
+import { RoundTrips } from '../../server/postgres/round-trips.mjs';
 
 const native = process.getBuiltinModule('node:sqlite');
 export const { constants } = native;
@@ -46,7 +49,7 @@ function translated(error, statement) {
   if (code === '40001') return sqliteError(517, 'database is locked');
   if (code === '25006') return sqliteError(8);
   const failure = sqliteError(1, `PostgreSQL ${code ?? ''} : ${message}${detail ? ` (${detail})` : ''}\n    ${where ?? ''}\n    ${statement?.slice(0, 1500) ?? ''}`);
-  failure.postgres = code;
+  failure.postgres = code ?? 'liaison perdue';
   return failure;
 }
 
@@ -67,10 +70,14 @@ function call(operation, input, statement) {
   // Le réveil de l’appel précédent peut arriver en retard : seul le drapeau dit que cette réponse est là.
   while (!Atomics.load(flag, 0)) if (Atomics.wait(flag, 0, 0, 120_000) === 'timed-out') throw new Error(`Le pont ne répond plus : ${operation} ${statement ?? ''}`);
   const { value, error } = receiveMessageOnPort(port).message;
-  if (error) throw translated(error, statement);
+  if (error) throw Object.assign(translated(error, statement), { rank: error.rank });
   return value;
 }
+/** Fait partir une instruction sans attendre sa réponse : la fin d’une transaction qui n’a rien écrit. */
+function tell(operation, input) { line.port.postMessage({ operation, ...input, silent: true }); }
 line = await openLine();
+/** CANEVIF_ONE_BY_ONE=1 rend le pont d’avant : une instruction par aller-retour, pour comparer. */
+const grouping = !process.env.CANEVIF_ONE_BY_ONE;
 
 const transactionWords = new Set(['begin', 'commit', 'end', 'rollback', 'savepoint', 'release']);
 /** Sépare les instructions, numérote les paramètres comme SQLite et dit de quoi il s’agit. */
@@ -174,6 +181,8 @@ function stateOf(hash, shadow) {
   }
   return state;
 }
+
+const footprints = new Map(); // Par schéma, déclencheurs temporaires compris.
 
 const guard = name => `position(${`',${name},'`} in coalesce(current_setting('cv.temps', true), '')) > 0`;
 const live = new Set();
@@ -579,9 +588,24 @@ export class DatabaseSync {
   }
 
   /** Une instruction, quelle qu’elle soit ; rend les lignes en tableaux, les genres et le nombre de changements. */
-  #execute(statement, args = []) {
+  #execute(statement, args = [], later = false) {
     this.#ready();
     const { type, sql } = statement;
+    const layer = this.#layer;
+    if (layer?.active) {
+      if (type === 'transaction') { this.#mark_(statement); return { rows: [], changes: 0 }; }
+      const free = type === 'pragma' && ['schema_version', 'user_version', 'table_info', 'foreign_keys', 'query_only'].includes(statement.tokens[1].low) && statement.tokens.length === 2;
+      if (free) return { objects: this.#pragma(statement), changes: 0 };
+      if (type === 'schema') return { objects: this.#shadow.prepare(sql).all(...args), changes: 0 };
+      if (!['read', 'write'].includes(type) || /\btotal_changes\(\)|\bpragma_data_version\b/iu.test(sql)) layer.give();
+      if (type === 'write' && (this.#readOnly || this.#queryOnly)) throw sqliteError(8);
+      const step = { sql, args, compiled: this.#compile(statement, args) };
+      if (type === 'read') return layer.read(step);
+      if (!later) return layer.writeAndRead(step);
+      const result = layer.write(step);
+      return { rows: [], get changes() { return result().changes; } };
+    }
+    if (layer?.reading && ['transaction', 'ddl'].includes(type)) layer.written();
     if (type === 'transaction') { this.#control(statement.words.map(word => word?.replace(/^"|"$/gu, ''))); return { rows: [], changes: 0 }; }
     if (!this.#transaction) this.#refresh();
     if (type === 'pragma') return { objects: this.#pragma(statement), changes: 0 };
@@ -602,6 +626,15 @@ export class DatabaseSync {
       this.#materialize();
     }
     if (type === 'write' && (this.#readOnly || this.#queryOnly)) throw sqliteError(8);
+    const compiled = this.#compile(statement, args);
+    if (layer?.reading && type === 'read') return layer.read({ sql, args, compiled });
+    if (type === 'write' && layer?.reading) layer.written();
+    const { rows, count } = this.#steps([compiled], type === 'write');
+    if (type === 'write') this.#changes += count;
+    return { rows, columns: compiled.columns, changes: type === 'write' ? count : 0 };
+  }
+  #compile(statement, args) {
+    const { sql } = statement;
     const { values, kinds } = bound(statement, args);
     const key = `${sql}\0${JSON.stringify(kinds)}`;
     let translation = this.#state.cache.get(key);
@@ -613,10 +646,108 @@ export class DatabaseSync {
     const { text, parameters, columns } = translation;
     if (!this.#names.has(text)) this.#names.set(text, `s${this.#names.size}`);
     const sent = parameters.map(item => { const value = values.get(item); return ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : String(value); });
-    const { rows, count } = this.#steps([{ name: this.#names.get(text), text, values: sent }], type === 'write');
-    if (type === 'write') this.#changes += count;
-    return { rows, columns, changes: type === 'write' ? count : 0 };
+    return { name: this.#names.get(text), text, values: sent, columns, write: statement.type === 'write' };
   }
+
+  // Allers-retours groupés (server/postgres/round-trips.mjs) : le même fil, les mêmes requêtes, plusieurs par envoi.
+  #layer = grouping ? new RoundTrips({
+    exclusive: true, // pg_advisory_xact_lock(1) part avec BEGIN ; une transaction de lecture garde son instantané.
+    ending: ({ rank, last }) => rank !== undefined && rank === last,
+    refused: ({ code, postgres = '42000' }) => code === 'ERR_SQLITE_ERROR' && /^(?!08|57|58|XX)(?=.*\d)[0-9A-Z]{5}$/u.test(postgres),
+    send: (steps, about) => this.#sendTogether(steps, about),
+    leave: steps => { if (this.#begun) tell('script', { id: this.#id, text: steps.map(step => step.text).join(';') }); this.#begun = false; },
+    ended: done => {
+      this.#shadow.exec(done ? 'COMMIT' : 'ROLLBACK');
+      if (!done) this.#restore(this.#marks[0]);
+      else if (this.#writer) this.#own++;
+      this.#transaction = this.#locked = this.#writer = false;
+      this.#marks = [];
+    },
+    size: ({ rows }) => rows.length,
+    rows: ({ sql }, { rows, columns }, limit) => {
+      const names = this.#columnNames(sql);
+      return rows.slice(0, limit).map(row => Object.fromEntries(names.map((name, index) => [name, columns?.[index]?.kind === 'json' ? decodeJson(row[index]) : row[index]])));
+    },
+    step: (sql, args) => { const [statement] = statementsOf(sql); return { sql, args, compiled: this.#compile(statement, args) }; },
+    footprints: () => {
+      const key = this.#hash + this.#temps.join();
+      if (!footprints.has(key)) footprints.set(key, new Footprints([...this.#shadow.prepare(catalog).all(), ...this.#temps.map(({ name, sql }) => ({ type: 'trigger', name, tbl_name: /\bON\s+(?:main\.)?(\w+)/iu.exec(sql)[1], sql }))]));
+      return footprints.get(key);
+    },
+  }) : undefined;
+  #begun = false;
+  #columnNames(sql) {
+    const { cache } = this.#state;
+    const key = `noms\0${sql}`;
+    if (!cache.has(key)) cache.set(key, this.#shadow.prepare(sql).columns().map(column => column.name));
+    return cache.get(key);
+  }
+  #sendTogether(steps, about) {
+    const alone = about.alone && Boolean(steps.at(-1).compiled) && this.#transaction;
+    const sent = [];
+    const places = steps.map(step => {
+      if (step.kind === 'open') { sent.push({ text: step.text }); if (step.locks) sent.push({ name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' }); this.#begun = true; }
+      else if (step.text) sent.push({ text: step.text });
+      else {
+        if (this.#clock && !sent.some(item => item.name === 'cv_clock')) sent.push({ name: 'cv_clock', text: "SELECT set_config('cv.clock', $1, false)", values: [String(this.#clock('subsec'))] });
+        if (step.compiled.write && !this.#writer) { sent.push({ name: 'cv_lock', text: 'SELECT pg_advisory_xact_lock(1)' }, { name: 'cv_write', text: 'UPDATE cv_meta SET writes = writes + 1' }); this.#writer = true; }
+        // Seule une instruction partie sans autre peut être refusée sans perdre la transaction.
+        if (alone) sent.push({ name: 'cv_save', text: 'SAVEPOINT cv_i' });
+        sent.push(step.compiled);
+      }
+      return sent.length - 1;
+    });
+    if (alone) sent.push({ name: 'cv_release', text: 'RELEASE cv_i' });
+    let results;
+    try { results = call('run', { id: this.#id, steps: sent.map(({ name, text, values }) => ({ name, text, values })) }, steps.at(-1).sql); }
+    catch (error) {
+      if (steps.at(-1).kind === 'close') error.last = sent.length - 1;
+      if (alone) try { call('script', { id: this.#id, text: 'ROLLBACK TO cv_i; RELEASE cv_i' }); } catch { /* BEGIN ou le verrou a été refusé : il ne reste qu’à annuler. */ }
+      throw error;
+    }
+    if (steps.at(-1).kind === 'close') this.#begun = false;
+    return steps.map((step, index) => {
+      const { rows, count } = results[places[index]];
+      const write = step.compiled?.write;
+      if (write) this.#changes += count;
+      return { rows, columns: step.compiled?.columns, changes: write ? count : 0 };
+    });
+  }
+  /** Points de reprise d’une transaction groupée ; l’ombre les suit aussitôt. */
+  #mark_({ words }) {
+    const [first] = words;
+    const back = first === 'rollback' && words.includes('to');
+    if (first !== 'savepoint' && first !== 'release' && !back) this.#layer.give();
+    const name = words.filter(word => word && !['release', 'rollback', 'to', 'savepoint', 'transaction'].includes(word))[0];
+    if (first === 'savepoint') {
+      this.#shadow.exec(`SAVEPOINT ${name}`);
+      this.#marks.push(this.#mark(name));
+      this.#layer.savepoint(name, { kind: 'mark', text: `SAVEPOINT sp_${name}` });
+      return;
+    }
+    const at = this.#marks.findLastIndex((mark, index) => index && mark.name === name);
+    if (at < 0) throw sqliteError(1, `no such savepoint: ${name}`);
+    this.#shadow.exec(`${back ? 'ROLLBACK TO' : 'RELEASE'} ${name}`);
+    this.#marks.length = back ? at + 1 : at;
+    if (back) this.#layer.rollbackTo(name, { kind: 'mark', text: `ROLLBACK TO sp_${name}` });
+    else this.#layer.release(name, { kind: 'mark', text: `RELEASE sp_${name}` });
+  }
+  transact(work, mode, plain) {
+    this.#ready();
+    if (!this.#layer || this.#virgin || this.#transaction) return plain();
+    this.#refresh();
+    const locks = /^(?:immediate|exclusive)$/iu.test(mode);
+    this.#marks = [this.#mark('', mode.toLowerCase())];
+    this.#transaction = true;
+    this.#locked = locks;
+    this.#begun = false;
+    this.#shadow.exec('BEGIN');
+    return this.#layer.transact(work, {
+      begin: { kind: 'open', locks, text: locks ? 'BEGIN' : 'BEGIN ISOLATION LEVEL REPEATABLE READ' }, commit: { text: 'COMMIT' }, rollback: { text: 'ROLLBACK' }, plain,
+    });
+  }
+  announced(api) { return this.#layer ? announced(api, (name, args, work) => this.#virgin || !this.#open ? work() : this.#layer.call(name, args, work)) : api; }
+
   /** Base encore vide : une écriture sans effet s’oublie, une écriture toujours identique entre dans le modèle, toute autre passe à PostgreSQL. */
   #rehearse({ sql, tokens, count }, args) {
     const steady = args.length === count && args.every(value => Number.isSafeInteger(value) || typeof value === 'string' && /_migrations\b/u.test(sql))
@@ -643,7 +774,7 @@ export class DatabaseSync {
     if (this.#virgin && statements.length > 1 && statements.every(item => item.type === 'ddl' && item.words[0] === 'create' && !item.words.includes('temp'))) return this.#define({ sql: String(sql), words: ['create'] });
     for (const statement of statements) {
       if (['read', 'write'].includes(statement.type) && !/^(?:insert into library_search_fts)/iu.test(statement.sql)) this.#check(statement.sql);
-      this.#execute(statement);
+      this.#execute(statement, [], true);
     }
   }
   #check(sql) {
@@ -660,7 +791,7 @@ export class DatabaseSync {
     this.#ready();
     const checked = this.#check(sql);
     const [statement] = statementsOf(sql);
-    const execute = args => this.#execute(statement, args);
+    const execute = (args, later) => this.#execute(statement, args, later);
     return new StatementSync(checked.columns().map(column => column.name), execute, sql, checked);
   }
 
@@ -698,7 +829,10 @@ class StatementSync {
   get(...args) { return this.#rows(args)[0]; }
   all(...args) { return this.#rows(args); }
   iterate(...args) { return this.#rows(args).values(); }
-  run(...args) { return { lastInsertRowid: 0, changes: this.#execute(args).changes }; }
+  run(...args) {
+    const result = this.#execute(args, true);
+    return { lastInsertRowid: 0, get changes() { return result.changes; } };
+  }
   columns() { return this.#checked.columns(); }
   setReturnArrays(value) { this.#arrays = value; }
   setAllowBareNamedParameters() {}

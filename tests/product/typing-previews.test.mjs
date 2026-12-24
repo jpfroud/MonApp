@@ -407,9 +407,9 @@ test('sixty guests writing in one large table reread it once, and a lock still a
     INSERT INTO board_objects VALUES ('b', 'grille', 1, '{"type":"table"}', 0);`);
   let reads = 0;
   let writes = true;
-  const targets = createTypingTargets(db, { privateRoundActive: () => false, linkedCopy: () => false, curtain: () => undefined, visitorWrites: () => { reads++; return writes; } });
+  const targets = createTypingTargets(db, { privateRoundActive: () => false, linkedCopies: () => false, linkedCopy: () => false, curtain: () => undefined, visitorWrites: () => { reads++; return writes; } });
   const guests = Array.from({ length: 60 }, (_, row) => ({ objectId: 'grille', cell: { row, column: 0 }, client: { visitor: true } }));
-  const shown = () => { const shows = targets('b'); return guests.filter(guest => shows(guest)).length; };
+  const shown = () => { const shows = targets('b', guests.map(({ objectId }) => objectId)); return guests.filter(guest => shows(guest)).length; };
   for (let round = 0; round < 5; round++) assert.equal(shown(), 60);
   assert.equal(reads, 1);
   // Un tableau qui change sans arrêt ne le fait pas relire à chaque envoi.

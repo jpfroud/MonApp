@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { openDatabase, openScratchDatabase, runTransaction } from './database.mjs';
+import { announcedTo, openDatabase, openScratchDatabase, runTransaction } from './database.mjs';
 import { accountColorPaletteSchema, installAccountColorPaletteTable } from './account-color-palette-schema.mjs';
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
@@ -12,7 +12,7 @@ import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigge
 import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
   stickyReactionIncarnationsCurrent } from './sticky-reaction-counter-schema.mjs';
 import { stickyReactionCompensationObjects, stickyReactionCompensationSchema, stickyReactionCompensationSchemaIncrement,
-  stickyReactionCompensationConsistent } from './sticky-reaction-compensation-schema.mjs';
+  discardEndedStickyReactionReceipts, stickyReactionCompensationConsistent } from './sticky-reaction-compensation-schema.mjs';
 import { createVisitorComments } from './visitor-comments.mjs';
 import { createWorkshopTools, hasWorkshopMixedTypes, initializeWorkshopTools, isWorkshopCopySource,
   isWorkshopMixedCopySource, workshopToolRestriction } from './workshop-tools.mjs';
@@ -1107,6 +1107,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
     });
     if (rolling) db.exec('PRAGMA query_only = OFF');
+    // Une base servie jusqu’ici ne se refuse pas : les reçus sans objet partent, le reste ne change pas.
+    if (reactionCompensationGeneration !== undefined) transaction(() => discardEndedStickyReactionReceipts(db));
     db.exec(objectHoldGuard);
   } catch (error) {
     db.close();
@@ -1124,6 +1126,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       LEFT JOIN board_automatic_classifications automatic ON automatic.board_id = l.board_id AND automatic.organization_id = l.organization_id
       LEFT JOIN board_favorites f ON f.board_id = m.board_id AND f.user_id = m.user_id
       WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
+  const boardColumns = db.prepare('PRAGMA table_info(boards)').all().map(({ name }) => name).filter(name => name !== 'revision' && name !== 'updated_at');
   const statement = Object.fromEntries(Object.entries({
     userByEmail: 'SELECT * FROM users WHERE email = ?',
     userById: 'SELECT * FROM users WHERE id = ?',
@@ -1171,6 +1174,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardByUser: `SELECT b.*, m.role, s.draft_scope, l.organization_id, l.space_id FROM boards b ${boardMemberJoins}
       LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
       WHERE b.id = ? AND m.user_id = ? AND ${activeBoardAccess}`,
+    /** Même lecture sans la révision ni sa date, seules à changer entre les gestes d’un envoi groupé. */
+    boardRightsByUser: `SELECT ${boardColumns.map(column => `b.${column}`).join(', ')}, m.role, s.draft_scope, l.organization_id, l.space_id FROM boards b ${boardMemberJoins}
+      LEFT JOIN board_draft_scopes s ON s.board_id = m.board_id AND s.user_id = m.user_id
+      WHERE b.id = ? AND m.user_id = ? AND ${activeBoardAccess}`,
+    boardRevision: 'SELECT revision FROM boards WHERE id = ?',
     linkedCopySourcesByUser: `SELECT b.id, b.owner_id, b.revision, m.role, l.organization_id
       FROM json_each(?) source CROSS JOIN boards b ON b.id = source.value ${boardMemberJoins}
       WHERE m.user_id = ? AND ${activeBoardAccess}`,
@@ -1179,7 +1187,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       VALUES (?, '', ?, ?, ?, ?, 2)`,
     activateStagedBoard: `UPDATE boards SET name = ?, created_at = ?, updated_at = ?, archived = 0
       WHERE id = ? AND owner_id = ? AND archived = 2 AND revision = 0`,
-    mindMapParent: "SELECT json_extract(payload, '$.mindMapParentId') AS parentId FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0",
+    mindMapLineage: `WITH RECURSIVE lineage(id, parentId, depth) AS (
+      SELECT id, json_extract(payload, '$.mindMapParentId'), 1 FROM board_objects WHERE board_id = :boardId AND id = :id AND deleted = 0
+      UNION ALL SELECT parent.id, json_extract(parent.payload, '$.mindMapParentId'), depth + 1 FROM lineage
+        JOIN board_objects parent ON parent.board_id = :boardId AND parent.id = lineage.parentId AND parent.deleted = 0
+      WHERE depth < 256) SELECT id, parentId FROM lineage`,
     readBoardImport: 'SELECT board_id, request_digest FROM board_import_requests WHERE user_id = ? AND request_id = ?',
     recordBoardImport: 'INSERT INTO board_import_requests (user_id, request_id, request_digest, board_id) VALUES (?, ?, ?, ?)',
     readBoardBatchImport: 'SELECT board_ids, request_digest FROM board_batch_import_requests WHERE user_id = ? AND request_id = ?',
@@ -1354,8 +1366,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function transaction(work, mode) {
     flushCanvasWritesBeforeTransaction?.();
-    objectThreads?.begin();
+    // Tout ce que ce travail tient en mémoire repart de zéro ici : une base distante peut le jouer deux fois.
     const result = runTransaction(db, () => {
+      objectThreads?.begin();
       checkRollingVersion?.();
       plannerWrites?.begin();
       const done = work();
@@ -1509,8 +1522,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return requireOrganizationSso(organizationId, userId, principal);
   }
 
-  function requireBoard(boardId, userId, permits = () => true) {
-    const board = access(boardId, userId);
+  function requireBoard(boardId, userId, permits = () => true, find = access) {
+    const board = find(boardId, userId);
     if (!board) throw missingBoard();
     if (!permits(board.role)) throw forbidden();
     return board;
@@ -1604,8 +1617,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
 
-  function requireWriteBoard(boardId, userId, scope) {
-    const board = requireBoard(boardId, userId, canEdit);
+  function requireWriteBoard(boardId, userId, scope, find) {
+    const board = requireBoard(boardId, userId, canEdit, find);
     if (scope !== board.draft_scope) {
       throw new RequestError(403, 'write_scope_changed', 'Les droits d’édition ont changé. Rouvrez le tableau.');
     }
@@ -1699,8 +1712,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return { payload, previous };
   }
 
-  function requireWriteBoardWithSso(boardId, userId, scope, principal) {
-    const board = requireWriteBoard(boardId, userId, scope);
+  function requireWriteBoardWithSso(boardId, userId, scope, principal, find) {
+    const board = requireWriteBoard(boardId, userId, scope, find);
     requireOrganizationSso(board.organization_id, userId, principal);
     return board;
   }
@@ -1979,6 +1992,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || addedSketch(object, removed)) throw textPrivateWorkshop();
   }
 
+  /** Remonte une carte mentale ; la branche se lit d’un coup. `known` sert à tout un lot qui ne fait que créer : aucun parent n’y change. */
+  function mindMapParents(boardId, known = new Map()) {
+    return id => {
+      if (!known.has(id)) for (const row of statement.mindMapLineage.all({ boardId, id })) known.set(row.id, row.parentId);
+      return known.get(id) ?? null;
+    };
+  }
+
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, colorFill = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
@@ -1986,7 +2007,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, richCellEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
-    stickyContentReset = false,
+    stickyContentReset = false, recoveryRoom, mindMapLinks,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -2040,7 +2061,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       validateMindMapCreation(object, (parentId) => {
         const parent = statement.objectById.get(boardId, parentId);
         return parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
-      }, { parentOf: id => statement.mindMapParent.get(boardId, id)?.parentId, restored: returnsToParent(boardId, object, previous) });
+      }, { parentOf: mindMapParents(boardId, mindMapLinks), restored: returnsToParent(boardId, object, previous) });
       const stored = assignment === undefined ? object : stripCardAssignee(object);
       coverGuard?.watch(null, stored);
       if (previous) {
@@ -2065,6 +2086,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       } else {
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
+      boardRichText.settled(boardId, stored, revision);
       plannerWrites.watch(boardId, object.id, undefined, stored);
       if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
       if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) librarySearch.setObject(boardId, stored);
@@ -2134,7 +2156,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, id);
           return row && !row.deleted ? { object: JSON.parse(row.payload), createdRevision: row.created_revision } : undefined;
         },
-        parentOf: id => statement.mindMapParent.get(boardId, id)?.parentId ?? null,
+        parentOf: mindMapParents(boardId),
         requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
         isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
         privateRound: privateWorkshop.isActive(boardId),
@@ -2230,7 +2252,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
-          deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
+          deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0, recoveryRoom);
         }
         if (format) {
           boardRichText.withPermit(boardId, object.id, () => {
@@ -2411,6 +2433,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           curtain?.watch(object, next, noteFormatChanged === true);
           if (current.stored) next.locked = true;
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          boardRichText.settled(boardId, next, current.created_revision);
           plannerWrites.watch(boardId, object.id, object, next);
           objectThreads.displace(boardId, object, next);
           if (coverGuard === undefined) curtain?.check();
@@ -3687,7 +3710,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, auditActorId = userId, details, presentationSequence, background,
-    copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
+    copyAttachmentsFrom, classificationSourceId, columnLayouts, richTextFormats, richCellFormats,
     gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
@@ -3704,7 +3727,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       boardAttachments.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
       attachmentTranscripts.copyActive(copyAttachmentsFrom, board.id, userId, attachmentIds);
     }
-    const searchObjects = bulkSearchIndex ? [] : null;
+    const searchObjects = [];
     let restoredCellFormats = 0;
     for (const [index, source] of objects.entries()) {
       const portable = stripCardAssignee(source);
@@ -3720,15 +3743,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const cellFormat = richCellFormats?.get(object.id);
       writeTableCellSidecars(board.id, object, generation, columnLayouts?.get(object.id), cellFormat);
       const format = richTextFormats?.get(object.id);
-      if (format) boardRichText.write(board.id, object.id, generation, format);
-      if (cellFormat) restoredCellFormats++;
-      if (searchableImportedObject(object)) {
-        if (searchObjects) searchObjects.push(object);
-        else librarySearch.setObject(board.id, object);
+      if (format) {
+        boardRichText.settled(board.id, object, generation, true);
+        boardRichText.write(board.id, object.id, generation, format);
       }
+      if (cellFormat) restoredCellFormats++;
+      if (searchableImportedObject(object)) searchObjects.push(object);
     }
     if (richCellFormats && restoredCellFormats !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
-    if (searchObjects?.length) librarySearch.addNewObjects(board.id, searchObjects);
+    if (searchObjects.length) librarySearch.addNewObjects(board.id, searchObjects);
     boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, auditActorId, { role: 'owner', ...(auditActorId !== userId && { subjectId: userId }) });
@@ -3773,7 +3796,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const boards = inputs.map(({ name, objects }) => {
         const payloads = normalizeMindMapArchive(objects).map(object => JSON.stringify(object));
-        return boardWithObjects(userId, name, payloads, { placement, auditType: 'board.created', bulkSearchIndex: true, allowMissingBranches: false });
+        return boardWithObjects(userId, name, payloads, { placement, auditType: 'board.created', allowMissingBranches: false });
       });
       if (placement) requireOrganizationSso(placement.organizationId, userId, principal);
       statement.recordBoardBatchImport.run(userId, requestId, digest, JSON.stringify(boards.map(board => board.id)));
@@ -4067,6 +4090,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       JOIN board_objects object ON object.board_id = reaction.board_id AND object.id = reaction.object_id
         AND object.created_revision = reaction.created_revision AND object.deleted = 0
     ))`);
+  const copiedStep = db.prepare('SELECT 1 FROM board_synced_copies WHERE source_board_id = ? AND source_object_id = ? AND source_generation = ? LIMIT 1');
   const linkedStep = db.prepare(`SELECT 1 FROM board_synced_copies c JOIN board_objects target
     ON target.board_id = c.board_id AND target.id = c.id
     AND target.created_revision = c.revision AND target.deleted = 0
@@ -5637,7 +5661,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     labelOf: boardClassification.label, recordEvent: organizationAudit.record,
     labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
   });
-  const liveTargets = { privateRoundActive: privateWorkshop.isActive, curtain: createCurtainReader(db, presentationOutline.curtain),
+  const liveTargets = { privateRoundActive: privateWorkshop.isActive, linkedCopies: boardId => boardSyncedCopies.has(boardId), curtain: createCurtainReader(db, presentationOutline.curtain),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) };
   // Les gestes des visiteurs se préparent plus bas : cette règle ne se lit qu’à l’envoi.
   const typingTargets = createTypingTargets(db, { ...liveTargets, visitorWrites: (...place) => visitorEdits.writesText(...place) });
@@ -5705,7 +5729,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
     hasComments: visitorComments.has,
     isReferenced: (boardId, ids) => [clusterComment, clusterLocalSyncedCopies].some(kept => kept.get(boardId, JSON.stringify(ids))),
-    isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
+    isLinkedStep: (boardId, objectId, generation) => Boolean(copiedStep.get(boardId, objectId, generation) && linkedStep.get(boardId, objectId, generation)),
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
     areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
@@ -5806,10 +5830,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return Boolean(kept) && JSON.parse(kept.payload).mindMapParentId === object.mindMapParentId;
   }
 
-  function canGroupCanvasOperation(boardId, operation) {
+  /** Ce que l’écriture seule permet de dire, sans lire son objet. */
+  function mayGroupCanvasOperation(operation) {
     if (operation.kind !== 'update' || Object.keys(operation).some(key => !groupedOperationFields.has(key))) return false;
     const fields = Object.keys(operation.patch);
-    if (!fields.length || fields.some(key => !groupedPatchFields.has(key))) return false;
+    return fields.length > 0 && fields.every(key => groupedPatchFields.has(key));
+  }
+
+  function canGroupCanvasOperation(boardId, operation) {
+    if (!mayGroupCanvasOperation(operation)) return false;
     const row = statement.objectById.get(boardId, operation.objectId);
     if (!row || row.deleted) return false;
     const object = JSON.parse(row.payload);
@@ -6712,6 +6741,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const areaMembers = areaBatch ? new Map() : undefined;
       const coverGuard = operations.some(({ kind }) => kind !== 'create') ? presentationOutline.coverGuard(boardId, userId) : null;
+      const recoveryRoom = operations.every(({ kind }) => kind === 'delete') ? {} : undefined;
+      const mindMapLinks = operations.every(({ kind }) => kind === 'create') ? new Map() : undefined;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
         if (textGenerations?.has(operation.id)) {
@@ -6730,7 +6761,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireUnlocked: true, colorFill: Boolean(colorBatch), followsArea: Boolean(followers?.has(operation.objectId)), validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
-          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard,
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard, recoveryRoom, mindMapLinks,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
         const objectId = operation.object?.id ?? operation.objectId;
@@ -6900,7 +6931,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const relink = sourceId ? boardCopyLinks(sourceId, id, origin) : value => value;
       const scene = portableScene(stored);
       const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
-        id, placement, auditType: 'board.created', background, bulkSearchIndex: true, allowMissingBranches: false,
+        id, placement, auditType: 'board.created', background, allowMissingBranches: false,
         gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
         columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
         richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
@@ -6985,7 +7016,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
   });
 
-  return {
+  return announcedTo(db, {
     isDatabaseReady() {
       try {
         return runTransaction(db, () => {
@@ -7327,8 +7358,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
       finish(job, analysis) {
         let changed = null;
-        discoverySchedule.finish(job, analysis, (result, snapshot) => { changed = applyScheduledClassification(job, result, snapshot); });
-        return changed;
+        const done = discoverySchedule.finish(job, analysis, (result, snapshot) => { changed = applyScheduledClassification(job, result, snapshot); });
+        return done ? changed : null;
       },
       fail: discoverySchedule.fail,
     },
@@ -8691,6 +8722,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { members: members(boardId, userId, 'owner'), notificationRecipients: notified ? [member.id] : [] };
       });
     },
+    mayGroupCanvasOperation,
     canGroupCanvasOperation,
     /** Une modification dont la suite range les colonnes d’un planificateur et ce qu’elles contiennent. */
     movesPlanner: (boardId, operation) => plannerWrites.concerns(boardId, operation),
@@ -8698,16 +8730,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
     commitCanvasOperations(requests) {
       if (requests.length < 1 || requests.length > 32) throw new RangeError('1–32 canvas operations expected');
-      return transaction(() => independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal }) => () => {
-        requireCurrentSession(userId, sessionHash, Date.now());
-        if (organizationSsoGate && (principal?.accountId !== userId || principal?.sessionHash !== sessionHash)) {
-          throw new RequestError(403, 'organization_sso_required',
-            'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
-        }
-        const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
-        if (!canGroupCanvasOperation(boardId, operation)) throw invalid('La note ne peut plus recevoir cette écriture groupée.');
-        return applyOperationWithinTransaction(board, userId, operation, scope);
-      })));
+      return transaction(() => {
+        // Chaque geste vérifie toujours sa session, son accès et son étendue. L’heure et la révision, communes à l’envoi, ne se relisent pas.
+        const time = Date.now();
+        const revisions = new Map();
+        // Un objet qui n’accepte pas l’envoi groupé l’arrête : ce geste et les suivants reviennent sans avoir rien écrit.
+        let stopped = false;
+        const find = (boardId, userId) => {
+          const board = statement.boardRightsByUser.get(boardId, userId);
+          if (!board) return null;
+          if (!revisions.has(boardId)) revisions.set(boardId, statement.boardRevision.get(boardId).revision);
+          return { ...board, revision: revisions.get(boardId) };
+        };
+        return independentWrites(requests.map(({ boardId, userId, sessionHash, operation, scope, principal }) => () => {
+          if (stopped) return { alone: true };
+          requireCurrentSession(userId, sessionHash, time);
+          if (organizationSsoGate && (principal?.accountId !== userId || principal?.sessionHash !== sessionHash)) {
+            throw new RequestError(403, 'organization_sso_required',
+              'Vérifiez votre identité d’organisation pour accéder à cette ressource.');
+          }
+          const board = requireWriteBoardWithSso(boardId, userId, scope, principal, find);
+          if (!canGroupCanvasOperation(boardId, operation)) {
+            stopped = true;
+            return { alone: true };
+          }
+          const result = applyOperationWithinTransaction(board, userId, operation, scope);
+          if (!result.duplicate && !result.rejection) revisions.set(boardId, result.settled?.at(-1)?.revision ?? result.revision);
+          return result;
+        }));
+      });
     },
     /** Une de ces écritures rend-elle à une forme sa taille de texte automatique ? */
     resetsShapeTextSize(boardId, operations) {
@@ -9404,10 +9455,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (stickyReactionCompensationAvailable()) createStickyReactionCompensation(db, { now: archiveNow }).prune();
       });
     },
-    createComment(boardId, userId, { text, objectId, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {
+    createComment(boardId, userId, { text, objectId: askedPlace, parentId, mentions = [], mentionBoard = false, requestId }, principal, presentation) {
       return transaction(() => {
         if (presentation) requireCurrentSession(userId, presentation.sessionHash, Date.now());
         const board = requireBoardWithSso(boardId, userId, canComment, principal);
+        let objectId = askedPlace;
         let id;
         if (presentation) {
           const { state, frame } = presentation.currentContext();
@@ -9530,5 +9582,5 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           replies: thread.filter(({ id }) => id !== commentId).map(({ id }) => commentSummary(statement.commentById.get(id, boardId))) };
       });
     },
-  };
+  });
 }

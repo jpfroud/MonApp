@@ -18,13 +18,18 @@ function fixture(t, { url = photo, count = 20, covered = () => false, visitorMov
   const insert = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES ('b', ?, ?, 1)`);
   for (const id of ids) insert.run(id, JSON.stringify({ id, type: 'image', x: 0, y: 0, w: 10, h: 10, url }));
   let reads = 0;
+  let queries = 0;
   const counted = { prepare(sql) {
     const statement = db.prepare(sql);
-    return { get: (...values) => { if (sql.startsWith('SELECT payload')) reads += 1; return statement.get(...values); } };
+    return {
+      get: (...values) => { queries += 1; if (sql.startsWith('SELECT payload')) reads += 1; return statement.get(...values); },
+      all: (...values) => { queries += 1; const rows = statement.all(...values); reads += rows.filter(({ payload }) => payload?.length > 1000).length; return rows; },
+    };
   } };
   const targets = createMotionTargets(counted, { privateRoundActive: () => false, linkedCopy: () => false, visitorMoves,
     curtain: () => (id, read) => { const object = read(id); return !object || covered(object); } });
-  return { db, ids, shows: (stream, time) => targets('b')(stream, time), reads: () => { const past = reads; reads = 0; return past; },
+  return { db, ids, shows: (stream, time) => targets('b', stream.ids)(stream, time), pass: (streams, time) => { const shows = targets('b', streams.flatMap(({ ids: moved }) => moved)); return streams.map(stream => shows(stream, time)); },
+    queries: () => { const past = queries; queries = 0; return past; }, reads: () => { const past = reads; reads = 0; return past; },
     write(id, fields) {
       const { payload } = db.prepare(`SELECT payload FROM board_objects WHERE id = ?`).get(id);
       db.prepare('UPDATE board_objects SET payload = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(payload), ...fields }), id);
@@ -82,4 +87,14 @@ test('un verrou posé ou une étape recouvrante arrêtent un geste léger au plu
   assert.equal(f.shows({ ids: f.ids }, 510), false, 'glissé sous une étape masquée, il disparaît aussitôt');
   f.db.exec(`UPDATE board_objects SET deleted = 1 WHERE id = 'n6'`);
   assert.equal(f.shows({ ids: ['n6'] }, 760), false, 'une suppression se voit tout de suite');
+});
+
+test('trente gestes simultanés se contrôlent en deux lectures, et chacun garde sa réponse', t => {
+  const f = fixture(t, { url: '', count: 230 });
+  const streams = Array.from({ length: 30 }, (_, index) => ({ ids: index ? [f.ids[index]] : f.ids.slice(30) }));
+  f.pass(streams, 0);
+  f.db.exec("INSERT INTO board_facilitator_locks VALUES ('b', 'n7'); UPDATE board_objects SET deleted = 1 WHERE id = 'n9'; INSERT INTO board_objects VALUES ('b', ':hold:n11', '{\"generation\":1,\"token\":\"t\"}', 0, 1)");
+  f.queries();
+  assert.deepEqual(f.pass(streams, 100).flatMap((shown, index) => shown ? [] : [index]), [7, 9, 11]);
+  assert.equal(f.queries(), 2, 'la révision, puis les objets encore libres');
 });

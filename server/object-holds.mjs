@@ -9,11 +9,11 @@ import { createHash } from 'node:crypto';
  */
 export const holdRow = ':hold:';
 
-/** Même condition que la lecture ci-dessous, pour une requête qui a déjà l’objet sous `object`. Noms internes, jamais une entrée. */
+/** Le verrou tient encore l’objet, dans une requête qui a déjà celui-ci sous `object`. Noms internes, jamais une entrée. */
+const holdsObject = object => `hold.deleted = 1 AND json_extract(hold.payload, '$.generation') = ${object}.created_revision
+      AND json_type(hold.payload, '$.removed') IS NULL AND json_extract(${object}.payload, '$.locked') = 1`;
 export const heldObjectSql = object => `EXISTS (SELECT 1 FROM board_objects AS hold
-    WHERE hold.board_id = ${object}.board_id AND hold.id = '${holdRow}' || ${object}.id AND hold.deleted = 1
-      AND json_extract(hold.payload, '$.generation') = ${object}.created_revision AND json_type(hold.payload, '$.removed') IS NULL
-      AND json_extract(${object}.payload, '$.locked') = 1)`;
+    WHERE hold.board_id = ${object}.board_id AND hold.id = '${holdRow}' || ${object}.id AND ${holdsObject(object)})`;
 
 /** Tous les verrous d’un tableau : l’objet et sa création. Pour qui lit tous les objets, car chercher un verrou à la fois relit les images voisines. */
 export const boardHoldsSql = `SELECT substr(id, ${holdRow.length + 1}) AS id, json_extract(payload, '$.generation') AS generation FROM board_objects
@@ -22,6 +22,11 @@ export const boardHoldsSql = `SELECT substr(id, ${holdRow.length + 1}) AS id, js
 /** Même ligne cherchée par sa seule clé, sans relire l’objet : pour ce qui se montre en direct et revient à chaque envoi. */
 export const holdAtSql = `EXISTS (SELECT 1 FROM board_objects AS hold WHERE hold.board_id = :boardId AND hold.id = '${holdRow}' || :id
     AND hold.deleted = 1 AND json_extract(hold.payload, '$.generation') = :generation AND json_type(hold.payload, '$.removed') IS NULL)`;
+
+/** La même recherche pour plusieurs objets à la fois, donnés en `:wanted` : `[{ id, generation }]`. */
+export const wantedObjectsSql = "(SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.generation') AS generation FROM json_each(:wanted)) AS wanted";
+export const lockedObjectSql = `(EXISTS (SELECT 1 FROM board_facilitator_locks AS lock WHERE lock.board_id = :boardId AND lock.object_id = wanted.id)
+    OR ${holdAtSql.replace(/:(id|generation)\b/gu, 'wanted.$1')})`;
 
 /**
  * Filet propre à cette connexion, sans trace dans le fichier : aucune écriture ne change ni n’efface un objet retenu, quel que soit son chemin.
@@ -42,15 +47,15 @@ export function contentDigest(payload) {
 
 export function createObjectHolds(db) {
   const select = db.prepare(`SELECT json_extract(hold.payload, '$.generation') AS created_revision, json_extract(hold.payload, '$.token') AS token
-    FROM board_objects AS object JOIN board_objects AS hold ON hold.board_id = object.board_id AND hold.id = '${holdRow}' || object.id
-    WHERE object.board_id = ? AND object.id = ? AND object.deleted = 0 AND ${heldObjectSql('object')}`);
+    FROM board_objects AS object JOIN board_objects AS hold ON hold.board_id = object.board_id
+    WHERE hold.id = ? AND object.board_id = ? AND object.id = ? AND object.deleted = 0 AND ${holdsObject('object')}`);
   const read = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 1');
   const save = db.prepare(`INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1)
     ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload`);
   const remove = db.prepare(`DELETE FROM board_objects WHERE board_id = ? AND id = ? AND id >= '${holdRow}' AND id < ':hold;'`);
 
   return {
-    get: (boardId, objectId) => select.get(boardId, objectId),
+    get: (boardId, objectId) => select.get(holdRow + objectId, boardId, objectId),
     place(boardId, objectId, generation, token) {
       save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token }));
     },
