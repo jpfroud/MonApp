@@ -85,6 +85,15 @@ export function plannersOf(frames) {
   return zones.map(zone => ({ zone, columns: held.get(zone.id).sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : 1)) }));
 }
 
+/** Colonnes tenues par un planificateur : il se présente d’un bloc, elles n’en sont pas des étapes. Une colonne restée seule en est une. */
+export function heldColumns(frames) {
+  return new Set(frames.some(isPlanner) ? plannersOf(frames).flatMap(({ columns }) => columns.map(({ id }) => id)) : []);
+}
+
+/** Ce que `heldColumns` lit d’une zone, depuis la base. */
+export const plannerColumnFields = `${['x', 'y', 'w', 'h', 'points', 'gridArea', 'frameTitleHidden', 'text', 'fontSize'].map(field => `json_extract(payload, '$.${field}') AS ${field}`).join(', ')}`;
+export const plannerFrame = row => ({ ...row, type: 'frame', points: row.points ? JSON.parse(row.points) : undefined, gridArea: row.gridArea ? JSON.parse(row.gridArea) : undefined });
+
 /** Ordre des colonnes quand une seule vient de bouger : elle prend le rang le plus proche, les autres gardent le leur. */
 function ranked(zone, columns, movedId, width) {
   const moved = columns.find(({ id }) => id === movedId);

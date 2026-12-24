@@ -6,6 +6,7 @@ import { prepareActiveHighlights, versionHighlights } from './board-text-highlig
 import { prepareActiveTableTextFormatRows } from './board-rich-table-cells.mjs';
 import { prepareActiveTableFields } from './board-table-fields.mjs';
 import { tableFieldLayoutWithoutFormulas, tableFormulaDefinitions } from './table-field-data.mjs';
+import { plannerColumnFields, plannerFrame } from './planner.mjs';
 import { frameRootFrames } from './frame-hierarchy.mjs';
 import { authoritativeOrder } from './presentation-sequence.mjs';
 import { timelineMilestoneBodyLimit } from './timeline-milestones.mjs';
@@ -132,7 +133,7 @@ export function sameAutomaticVersionClaim(current, expected) {
 }
 
 function presentationSnapshot(frames, manifest, background, objectCount) {
-  const roots = frameRootFrames(frames);
+  const roots = frameRootFrames(frames.map(plannerFrame)).map(({ id, generation }) => ({ id, generation }));
   const frameIds = authoritativeOrder(roots, manifest).filter(frame => !frame.omitted).map(frame => frame.id);
   return captureVersionPresentation({ frameIds, background }, objectCount);
 }
@@ -155,7 +156,7 @@ function createVersionSceneReader(db) {
 export function createBoardVersionReader(db) {
   const anchor = prepareBoardVersionAnchor(db);
   const readScene = createVersionSceneReader(db);
-  const frames = db.prepare(`SELECT id, 'frame' AS type, created_revision AS generation, json_extract(payload, '$.frameParentId') AS frameParentId
+  const frames = db.prepare(`SELECT id, 'frame' AS type, created_revision AS generation, json_extract(payload, '$.frameParentId') AS frameParentId, ${plannerColumnFields}
     FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame' ORDER BY created_revision, id`);
   const sequence = db.prepare('SELECT frames FROM board_presentation_sequences WHERE board_id = ?');
   const appearance = db.prepare('SELECT background FROM board_appearance WHERE board_id = ?');

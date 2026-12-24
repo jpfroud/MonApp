@@ -233,3 +233,33 @@ test('dans une colonne, une carte lâchée sous une autre vient après elle, mê
   await drag(page, { x: columns[1].x + 100, y: columns[1].y + 100 }, { x: columns[0].x + 85, y: columns[0].y + 150 });
   await expect.poll(held).toEqual([['Une', 'Deux'], [], []]);
 });
+
+test('la barre d’une carte laisse voir le titre de sa colonne et la place de la carte suivante ; le planificateur se présente en une étape', async ({ page }) => {
+  const id = await openBoard(page, [sticky('Une carte', 1000, 100)]);
+  await place(page, id);
+  await expect.poll(async () => (await read(page, id)).columns).toBe(3);
+  const card = (await read(page, id)).objects.find(({ text }) => text === 'Une carte');
+  const [first] = (await read(page, id)).planner.columns;
+  await drag(page, centre(card), { x: first.x + 100, y: first.y + 100 });
+  await expect.poll(async () => (await read(page, id)).held[0].length).toBe(1);
+  await page.keyboard.press('Escape');
+  const { byId, planner } = await read(page, id);
+  const held = byId.get(card.id);
+  const target = await at(page, { x: held.x + held.w / 2, y: held.y + held.h - 12 });
+  await page.mouse.click(target.x, target.y);
+  const bar = page.locator('.canvas-selection-toolbar, [data-positioned]').filter({ has: button(page, 'Couleur du post-it') }).first();
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  const next = await at(page, { x: held.x, y: held.y + held.h + 24 });
+  const top = await at(page, held);
+  const title = await at(page, planner.zone);
+  expect(box.y >= next.y + held.h || box.y + box.height <= next.y, 'la place suivante reste libre').toBe(true);
+  expect(box.y >= top.y || box.y + box.height <= title.y, 'les titres restent libres').toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-barre.png' });
+
+  await page.keyboard.press('Escape');
+  await button(page, 'Présenter').first().click();
+  await expect(page.locator('.is-presenting')).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '-etape.png' });
+  await expect(page.getByText(/1 ?\/ ?1/u).first()).toBeVisible();
+});

@@ -16,6 +16,7 @@ import { roundedSticky, stickyBorderEnabled, stickyBorderInk } from './sticky-ap
 import { frameContentSelection } from './frame-layout.ts';
 import { isMindMapNode } from './mind-map.ts';
 import type { BoardObject } from './model';
+import { isPlanner } from '../server/planner.mjs';
 import { orderedPresentationFrames, type PresentationSequence } from './presentation-sequence.ts';
 
 const forbiddenXmlText = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u;
@@ -184,6 +185,8 @@ export function buildEditablePowerPointScene(
     };
     if (label !== title) refuse('son titre est trop long ou contient un caractère incompatible.');
     verifyObject(frame, linkedCopyIds, refuse);
+    // Ses colonnes ne lui sont pas rattachées : la diapositive serait vide.
+    if (isPlanner(frame)) refuse('un planificateur exige un export de présentation en image.');
     if (frame.fill !== undefined && normalizedColor(frame.fill, refuse) !== '#ffffff') {
       refuse('son arrière-plan n’est pas blanc.');
     }
