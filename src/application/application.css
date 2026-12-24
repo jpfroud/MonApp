@@ -15,3 +15,7 @@
 .application-list .button { min-height: 36px; padding: 5px 14px; font-size: 13.5px; }
 .application-memberships { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
 .application-panel { border-color: var(--accent-strong); }
+.application-ai-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.application-ai-steps li { display: grid; gap: 2px; padding: 8px 12px; border-inline-start: 4px solid #1d9a5b; background: #f4f7fa; border-radius: 4px; overflow-wrap: anywhere; }
+.application-ai-steps li[data-state='warning'] { border-color: #b3740b; }
+.application-ai-steps li[data-state='error'] { border-color: #a2343c; }

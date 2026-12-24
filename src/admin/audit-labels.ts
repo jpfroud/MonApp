@@ -29,6 +29,7 @@ export const auditLabels: Record<string, string> = {
   'organization.visitor_sso.allowed': 'Visiteurs autorisés malgré la connexion obligatoire',
   'organization.visitor_sso.closed': 'Visiteurs refusés sous connexion obligatoire',
   'organization.visitor_duration.changed': 'Durée maximale des liens visiteurs modifiée',
+  'organization.ai_policy.changed': 'Réglage de l’IA modifié',
   'organization.file_policy.changed': 'Fichiers ouverts aux invités modifiés',
   'organization.color_palette.changed': 'Couleurs de l’espace modifiées',
   'board.activity_audience.issued': 'Invitation à une activité ouverte',

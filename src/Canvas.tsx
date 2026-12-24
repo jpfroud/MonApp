@@ -100,6 +100,8 @@ import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloa
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
+import { drawAiMark } from './ai/ai-mark';
+import { isAiObject } from '../server/ai/object-mark.mjs';
 import { drawLastEditorBadges, type LastEditorBadge } from './last-editor-badge';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -3281,6 +3283,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const lastEditor = placed.type !== 'sticky' && placed.opacity !== 0 && editingId !== placed.id && current.current.noteEditorLabels?.get(placed.id);
         if (lastEditor) editorBadges.push({ name: lastEditor, alpha, ...lastEditorPlace(object, objects) });
         context.globalAlpha = alpha;
+          if (placed.opacity !== 0 && isAiObject(placed.id)) drawAiMark(context, placed, camera.zoom);
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
         if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {

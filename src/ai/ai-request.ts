@@ -1,0 +1,82 @@
+/** Ce que l’installation propose, lu avec le tableau. Absent : aucune trace d’IA dans la page. */
+export type AiOffer = { features: readonly string[]; /** Nom lisible de l’IA qui répond à chaque fonction. */ labels?: Readonly<Record<string, string>> };
+export type AiSelectionFeature = 'summary' | 'themes' | 'tone';
+export type AiPassage = { kind: 'paragraph' | 'point'; text: string; sources: string[] };
+export type AiGroup = { title: string; ids: string[] };
+export type AiAnswer = {
+  passages?: AiPassage[]; groups?: AiGroup[]; rest?: string[];
+  /** Objets choisis mais pas envoyés, textes raccourcis, réponse arrêtée avant la fin. */
+  skipped?: number; shortened?: number; cut?: boolean;
+};
+
+export const aiUnreachable = 'L’IA ne répond pas pour l’instant. Rien n’a changé sur le tableau.';
+/** Le serveur écrit au moins une ligne toutes les dix secondes : au-delà, la liaison est coupée. */
+const silence = 35_000;
+
+export class AiError extends Error {}
+
+/** Envoie une demande et rend la proposition. `onText` reçoit tout le texte déjà écrit, à chaque avancée. */
+export async function askAi({ boardId, accountId, draftScope, feature, objectIds, options, signal, onText }: {
+  boardId: string; accountId: string; draftScope: string; feature: string; objectIds: readonly string[]; options?: object;
+  signal: AbortSignal; onText: (text: string) => void;
+}): Promise<AiAnswer> {
+  const quiet = new AbortController();
+  let timer = window.setTimeout(() => quiet.abort(), silence);
+  const heard = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => quiet.abort(), silence);
+  };
+  let answer: AiAnswer | undefined;
+  const read = (line: string) => {
+    if (!line) return;
+    const event = JSON.parse(line) as { type: string; text?: string; result?: AiAnswer; message?: string };
+    if (event.type === 'text' && event.text) onText(event.text);
+    else if (event.type === 'error') throw new AiError(event.message ?? aiUnreachable);
+    else if (event.type === 'done') answer = event.result;
+  };
+  try {
+    const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/ai/${feature}`, {
+      method: 'POST', credentials: 'same-origin', signal: AbortSignal.any([signal, quiet.signal]),
+      headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
+      body: JSON.stringify({ draftScope, objectIds, ...(options && { options }) }),
+    });
+    if (!response.ok || !response.body) {
+      const refusal = await response.json().catch(() => undefined) as { message?: string; error?: string } | undefined;
+      throw new AiError(refusal?.message ?? refusal?.error ?? aiUnreachable);
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let kept = '';
+    for (let step = await reader.read(); !step.done; step = await reader.read()) {
+      heard();
+      const lines = (kept + step.value).split('\n');
+      kept = lines.pop() ?? '';
+      lines.forEach(read);
+    }
+    read(kept);
+    if (!answer) throw new AiError(aiUnreachable);
+    return answer;
+  } catch (error) {
+    if (signal.aborted || error instanceof AiError) throw error;
+    throw new AiError(aiUnreachable);
+  } finally {
+    window.clearTimeout(timer);
+    // Une erreur au milieu de la réponse libère aussi la liaison.
+    quiet.abort();
+  }
+}
+
+const noticeKey = (accountId: string) => `monapp:ai-notice:${accountId}`;
+function noticesRead(accountId: string): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(noticeKey(accountId)) ?? '[]');
+    return Array.isArray(kept) ? kept.filter(label => typeof label === 'string') : [];
+  } catch { return []; }
+}
+/** L’avis se lit une fois par personne, et de nouveau pour une IA que l’exploitation nomme autrement. */
+export const aiNoticeRead = (accountId: string, label = '') => noticesRead(accountId).includes(label);
+export function rememberAiNotice(accountId: string, label = '') {
+  try { localStorage.setItem(noticeKey(accountId), JSON.stringify([...new Set([...noticesRead(accountId), label])].slice(-20))); } catch { /* Sans mémoire locale, l’avis revient à la prochaine ouverture. */ }
+}
+
+/** Le résumé tel qu’il se pose et se copie. */
+export const summaryText = (passages: readonly AiPassage[]) => passages.map(({ kind, text }) => kind === 'point' ? `• ${text}` : text).join('\n');

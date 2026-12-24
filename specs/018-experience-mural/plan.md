@@ -52,7 +52,7 @@ Une préversion est publiée dès que les tranches 1 et 2 sont cohérentes, puis
 
 ## Hors périmètre
 
-Modèles, IA générative, qualification longue de charge à 120 éditeurs (après la recette du responsable), activation de V2, V13 et du style de branche.
+Modèles, qualification longue de charge à 120 éditeurs (après la recette du responsable), activation de V2, V13 et du style de branche.
 
 ## Existant réutilisé
 

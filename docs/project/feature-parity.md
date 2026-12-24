@@ -36,7 +36,7 @@ La recette de parité d’usage comprend aussi deux critères demandés le 15 d�
 | Partage et espaces | Invitations, accès général, visiteurs, salons, modèles | Courriels ; accès de tout compte et administration à plusieurs livrés éteints |
 | Ateliers et présentation | Minuteur, vote, mode privé, plan, présentation commune, activités | Sessions à grand public livrées éteintes |
 | Documents et données | Documents, tableaux, cartes, Kanban, chronologie, exports | Aperçu des fichiers Word, Excel et PowerPoint |
-| IA et automatisation | Résumé par extraits et regroupement par mots, sans IA | Tout ce qui demande un fournisseur |
+| IA et automatisation | Avec le LLM de l’organisation : résumer, regrouper par thème ou par ton. Sans IA : résumé par extraits et regroupement par mots | Réécrire, traduire, générer, compte rendu ([lot 68](../../specs/018-experience-mural/lots/68-ia.md)) |
 | Interopérabilité | Imports, exports, lecture par API | Intégrations et catalogue d’apps : non prioritaires, décision du propriétaire |
 | Administration | Membres, groupes, connexion d’entreprise, annuaire, journal, classification | Suppression définitive d’un compte ou d’un tableau ; essai avec un vrai fournisseur d’identité |
 | Exploitation | Une instance, base SQLite, mesurée avec 45 000 comptes inventés | PostgreSQL et plusieurs pods : [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md), après la recette |

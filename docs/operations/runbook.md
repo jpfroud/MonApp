@@ -266,6 +266,10 @@ Dès la première attribution par groupe, choisir pour le retour arrière un paq
 
 Le propriétaire de l’organisation peut attribuer jusqu’à 20 groupes à un espace privé, sous **Accès à l’espace par groupe**. Avant de revenir à un paquet qui comprend les groupes de tableau mais précède ceux d’espace, retirer les attributions d’espace avec le paquet actuel. Vérifier les accès effectifs sur les tableaux concernés et contrôler que `SELECT count(*) FROM space_group_grants` donne zéro avant de démarrer le paquet antérieur. Le banc sur une base isolée a conservé une modification acquittée, les droits directs et les droits par groupe de tableau après le retrait. [Retour arrière des groupes d’espace](../../.local/recette-retour-droits-espace-be2e70bc.json)
 
+## IA
+
+Absente sans réglage. Branchement, vérification, limites et coupure : [Brancher une IA](ia-installation.md). En cas de panne, lancer `node server/ai/check.mjs` dans le conteneur ; les tableaux ne dépendent pas de l’IA.
+
 ## Classification des tableaux
 
 Le propriétaire d’organisation prépare et publie le catalogue depuis **Classification des tableaux**. Après activation, choisir un paquet de secours compatible avec les versions du catalogue, les niveaux des tableaux et l’export d’audit étendu. Un paquet précédent peut ouvrir les tableaux sans afficher les niveaux et créer des tableaux sans leur appliquer le défaut. La recette de reprise vérifie la publication, les droits des membres, le statut non publié d’un brouillon et le CSV avec les motifs avant de rouvrir les écritures. Le paramètre `details=classification` active les cinq colonnes supplémentaires de l’export.

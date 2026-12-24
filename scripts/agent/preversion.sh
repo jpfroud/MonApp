@@ -53,6 +53,8 @@ cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,rend
   server/organization-sso-proof.mjs docs/operations/{rolling,sso-installation,runbook}.md \
   specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
   specs/015-contribution-visiteur/history-v13-transition.md "$package"
+# Un commit d’avant le lot 68 n’a pas l’IA.
+if [ -f openshift/render-ai.mjs ]; then cp --parents compose.ai.yaml openshift/render-ai.mjs server/ai/config.mjs docs/operations/ia-installation.md "$package"; fi
 cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
 cd "$package"
 find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
