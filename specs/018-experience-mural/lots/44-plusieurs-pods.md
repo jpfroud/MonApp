@@ -387,7 +387,15 @@ C1 tenait déjà le but sur cette machine : les 163 à 523 ms relevés en C1 ven
 
 **Le planificateur de 454 objets est un essai** : 40 déplacements partent d’un coup ; trois au plus passent avant la création d’un tableau, deux avant une note du tableau voisin. Un déplacement prend encore 310 à 460 ms, surtout du calcul de Node.
 
-**Preuves.** Postes : 22 essais, plus 17 de liaison, protection et reprise. Suites complètes et parcours navigateur : en cours au moment de cet enregistrement.
+**Preuves.**
+
+- `desks.test.mjs`, 22 essais ; liaison, protection et reprise, 17 essais.
+- Suite SQLite : 3 600 réussis, 67 ignorés ; `rolling-handover` a dépassé ses 30 s pendant que d’autres essais tournaient, puis passé deux fois seul, en 19,3 s contre 19,2 s avant ce lot.
+- Produit sur le vrai service, postes compris : 394 réussis, 15 ignorés, les deux échecs de `recovery` étant propres au fichier SQLite.
+- Huit parcours sous trois moteurs (commentaires, votes, planificateur, lots, réactions, minuteur, zones) : 134 réussis sur 135 ; un scénario de `canvas-comment-threads` a dépassé son délai sous WebKit, puis passé deux fois seul.
+- Suite entière sur PostgreSQL par le pont : 3 611 réussis, 67 ignorés, 35 écarts connus et `one-person-load`, déjà dans la liste `slow`.
+
+**Contrôle PostgreSQL rouge sur C1** (`organization-suspensions`, « database is locked ») : ni la charge seule, ni C1, mais le pont d’essai. Après un refus, le serveur envoie son `ROLLBACK` sans en attendre la réponse ; la connexion propre à l’essai n’attendait qu’1 ms un verrou en train de se rendre. Reproduit une fois sur 24 sous charge ; après correction (250 ms, dans le pont seulement), 60 rejeux sans échec. Rien n’a été ajouté aux écarts acceptés.
 
 **Limites.**
 
