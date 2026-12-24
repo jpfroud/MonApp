@@ -1,3 +1,4 @@
+import { t } from '../i18n/text.ts';
 import type { BoardObject, Point } from '../model';
 
 export const createManyLimit = 100;
@@ -11,7 +12,7 @@ export function placeInGrid(objects: readonly BoardObject[], center: Point, room
   const cell = { w: Math.max(...objects.map(({ w }) => w)) + gap, h: Math.max(...objects.map(({ h }) => h)) + gap };
   const w = columns * cell.w - gap;
   const h = rows * cell.h - gap;
-  if (room && (w > room.w || h > room.h)) throw new Error('Il n’y a pas assez de place ici pour autant d’objets. Demandez-en moins.');
+  if (room && (w > room.w || h > room.h)) throw new Error(t('Il n’y a pas assez de place ici pour autant d’objets. Demandez-en moins.'));
   let x = Math.round(center.x - w / 2);
   let y = Math.round(center.y - h / 2);
   if (room) {
