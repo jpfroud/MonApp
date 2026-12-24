@@ -594,7 +594,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup <fichier nouveau> --legacy-drained --rollback-ready
 ```
 
-**Conséquence de cette commande : le retour se complique vers `63cd282` ou une version d’avant.** Elle refuse alors de démarrer en mode roulant ; elle ne démarre qu’en mode classique, et ferme ces liens. `c2e490e` et `7d206f3` démarrent dans les deux modes. `7fd81ed` n’a pas été essayée ainsi. Préparation et retour : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
+**Conséquence de cette commande : le retour se complique vers `63cd282` ou une version d’avant.** Elle refuse alors de démarrer en mode roulant ; elle ne démarre qu’en mode classique, et ferme ces liens. `c2e490e`, `7d206f3` et `7fd81ed` démarrent dans les deux modes. Préparation et retour : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
 
 Ce parcours a été joué en entier avec l’image de ce paquet, face à un fournisseur d’identité imité. Qui tient le lien entre alors sans passer par la connexion d’entreprise, sur ce seul tableau.
 
@@ -624,7 +624,7 @@ Pour installer la seconde, arrêter l’instance et sauvegarder la base (étape 
 
 Si un démarrage annonce un contrat abîmé, arrêter l’instance, sauvegarder, lancer `node server/manage-accounts.mjs administrator --repair`, puis redémarrer. Une table perdue demande une sauvegarde saine.
 
-**Le retour se complique ici aussi, vers `63cd282` ou une version d’avant.** Elle démarre en mode classique : la page disparaît, les suspensions et les limites des liens tiennent, mais chacun peut de nouveau créer un espace. En mode roulant, elle refuse de démarrer. `c2e490e` et `7d206f3` démarrent dans les deux modes. [Détail](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-generale.md).
+**Le retour se complique ici aussi, vers `63cd282` ou une version d’avant.** Elle démarre en mode classique : la page disparaît, les suspensions et les limites des liens tiennent, mais chacun peut de nouveau créer un espace. En mode roulant, elle refuse de démarrer. `c2e490e`, `7d206f3` et `7fd81ed` démarrent dans les deux modes. [Détail](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-generale.md).
 
 ## Défauts connus
 
@@ -731,7 +731,7 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `c2e4
 | Icône ou émoji recadré | Une image ordinaire : cadrage et couleur gardés, un peu floue de près, sans bouton de couleur | Net de nouveau, avec sa couleur et **Image entière**. Recadré de nouveau là-bas, il reste une image |
 | Tableau créé depuis un modèle neuf | Des objets ordinaires, tous modifiables | Rien ne change |
 | Endroit où l’on avait quitté un tableau | Le tableau s’ouvre à sa vue de départ | Chacun retrouve sa vue, s’il ne s’est pas déconnecté |
-| Modèle publié dans une catégorie neuve, comme **Agile** | Il reste dans la liste et sert encore | Il retrouve sa catégorie |
+| Modèle publié dans une catégorie neuve, comme **Agile** | Avec `7fd81ed` ou plus récent, il reste dans la liste et sert encore. Plus ancien : absent | Il retrouve sa catégorie |
 | Réaction posée sur un post-it | Gardée, mais cachée sous 55 % d’échelle | Visible de nouveau |
 | Menu **Vote** sans animer, **Présenter** d’un visiteur | Absents | Ils reviennent |
 
