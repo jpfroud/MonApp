@@ -187,12 +187,14 @@ CREATE FUNCTION cv_strict_integer(value text, label text) RETURNS bigint LANGUAG
     RETURN found::bigint;
   END $$;
 
--- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Deux écrivains de la même table passent l’un après l’autre jusqu’à la fin de leur transaction.
+-- INTEGER PRIMARY KEY : le plus grand rang plus un, sans trou après une annulation. Deux écrivains passent l’un après l’autre jusqu’à la fin de leur
+-- transaction, sous un verrou commun à toutes les tables et aux totaux du service (cv_tally) : deux verrous pris dans un ordre différent se bloqueraient.
 CREATE TABLE sqlite_sequence (name text PRIMARY KEY, seq bigint NOT NULL);
+CREATE FUNCTION cv_tally() RETURNS void LANGUAGE sql AS $$ SELECT pg_advisory_xact_lock(5, 0) $$;
 CREATE FUNCTION cv_next_id(owner text, label text, counted boolean) RETURNS bigint LANGUAGE plpgsql VOLATILE AS $$
   DECLARE found bigint;
   BEGIN
-    PERFORM pg_advisory_xact_lock(5, hashtext(owner));
+    PERFORM public.cv_tally();
     EXECUTE format('SELECT coalesce(max(%I), 0) + 1 FROM %I', label, owner) INTO found;
     IF counted THEN
       INSERT INTO sqlite_sequence AS known (name, seq) VALUES (owner, found) ON CONFLICT (name) DO UPDATE SET seq = greatest(known.seq + 1, excluded.seq) RETURNING seq INTO found;
@@ -204,6 +206,7 @@ CREATE FUNCTION cv_next_id(owner text, label text, counted boolean) RETURNS bigi
 CREATE FUNCTION cv_counted() RETURNS trigger LANGUAGE plpgsql AS $$
   DECLARE used bigint;
   BEGIN
+    PERFORM public.cv_tally();
     EXECUTE format('SELECT ($1).%I', TG_ARGV[0]) INTO used USING NEW;
     INSERT INTO sqlite_sequence AS known (name, seq) VALUES (TG_TABLE_NAME, used) ON CONFLICT (name) DO UPDATE SET seq = excluded.seq WHERE known.seq < excluded.seq;
     RETURN NULL;

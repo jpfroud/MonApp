@@ -30,12 +30,66 @@ export const openingRequest = client => Object.fromEntries(opened.map(name => [n
  * L’arrivée d’une personne, lue d’un trait : sa session, son accès, le tableau et ses suppléments. Rien ne s’y écrit entre deux lectures
  * (board-desks.mjs). `known` : révision dont le fil principal garde déjà les objets.
  */
-export function readOpening(store, boardId, { userId, sessionHash, principal, request, known }) {
+function readOpening(store, boardId, { userId, sessionHash, principal, request, known }, extrasFor) {
   if (store.sessionInfo(sessionHash)?.user.id !== userId) return { ended: true };
   const { snapshot, ssoLease } = store.organizationSsoActive ? store.liveAdmission(boardId, principal)
     : { snapshot: store.snapshot(boardId, userId, { includeWorkshopTimer: true }) };
-  const extras = openingExtras(store, boardId, request, snapshot);
+  const extras = extrasFor(request, snapshot);
   const animator = store.canFacilitate(boardId, userId);
   const { objects, ...metadata } = snapshot;
   return { snapshot: metadata, scene: known === snapshot.revision ? undefined : encodeLiveScene(objects), extras, ssoLease, animator };
+}
+
+/**
+ * Des arrivées simultanées. Session, accès et contenu se lisent pour chacun ; ce qui ne dépend que des objets et de ce que la page sait
+ * lire ne se lit qu’une fois, et les objets encodés ne voyagent qu’une fois. Un refus ne retient pas les autres.
+ */
+export function readOpenings(store, boardId, asks) {
+  const shared = new Map(); // Objets lus → ce que la page sait lire → suppléments.
+  const extrasFor = (request, snapshot) => {
+    const kinds = shared.get(snapshot.objects) ?? new Map();
+    shared.set(snapshot.objects, kinds);
+    const kind = JSON.stringify(request);
+    if (!kinds.has(kind)) kinds.set(kind, openingExtras(store, boardId, request, snapshot));
+    return kinds.get(kind);
+  };
+  let sent;
+  return asks.map(ask => {
+    try {
+      const value = readOpening(store, boardId, { ...ask, known: sent ?? ask.known }, extrasFor);
+      if (value.scene !== undefined) sent = value.snapshot.revision;
+      return { ok: true, value };
+    } catch (error) { return { ok: false, error }; }
+  });
+}
+
+/** Au plus autant d’arrivées dans un travail : assez pour une réunion qui commence, sans garder un poste longtemps. */
+const together = 8;
+/** `open(boardId, ask, done)` : `ask` rend la demande au départ du travail, ou lève un refus ; `done(error, opened)` reçoit la réponse. */
+export function createOpenings(desks) {
+  const waiting = new Map();
+  return function open(boardId, ask, done) {
+    const line = waiting.get(boardId) ?? [];
+    waiting.set(boardId, line);
+    line.push({ ask, done });
+    const taken = [];
+    const depart = () => {
+      const asks = [];
+      while (line.length && asks.length < together) {
+        const entry = line.shift();
+        try { asks.push(entry.ask()); taken.push(entry); } catch (error) { entry.done(error); }
+      }
+      if (!line.length && waiting.get(boardId) === line) waiting.delete(boardId);
+      if (!asks.length) throw new URIError('empty'); // Un travail parti plus tôt a tout pris.
+      return [asks];
+    };
+    desks.run(boardId, 'openings', depart, (error, outcomes) => {
+      const scene = outcomes?.find(({ value }) => value?.scene !== undefined)?.value.scene;
+      for (const [index, entry] of taken.entries()) {
+        const outcome = outcomes?.[index];
+        if (error || !outcome.ok) entry.done(error ?? outcome.error);
+        else entry.done(undefined, { ...outcome.value, scene: outcome.value.scene ?? scene });
+      }
+    }, 'read');
+  };
 }

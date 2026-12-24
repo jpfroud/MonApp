@@ -233,6 +233,36 @@ test('une session fermée hors du service pendant que l’écriture attend son t
   assert.ok(first);
 });
 
+test('deux tableaux qui suppriment et rétablissent à la fois ne se bloquent jamais', { timeout: 90_000 }, async t => {
+  const f = await workshop(t);
+  const boards = await Promise.all([f.board(), f.board()]);
+  const writers = await Promise.all(boards.map((id, rank) => f.join(rank ? f.editor : f.owner, id)));
+  const notes = Array.from({ length: 125 }, (_, index) => note(`Idée ${index}`));
+  // Le premier garde déjà cent copies : chaque suppression en retire une avant d’écrire la sienne ; le second n’en retire aucune.
+  const objects = JSON.stringify(notes).replaceAll("'", "''");
+  await query(f.base, `BEGIN; SET LOCAL session_replication_role = replica;
+    INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) SELECT b, value ->> 'id', value::text, 0, 0 FROM json_array_elements('${objects}'), unnest(ARRAY['${boards.join("','")}']) AS b;
+    SET LOCAL session_replication_role = origin;
+    INSERT INTO board_object_preimages (board_id, object_id, delete_revision, expires_at, byte_count, payload)
+      SELECT board_id, id, -row_number() OVER (), ${Date.now() + 1_200_000}, 2, '{}' FROM (SELECT board_id, id FROM board_objects WHERE board_id = '${boards[0]}' ORDER BY id LIMIT 100) AS kept; COMMIT`);
+  const kept = new Set((await query(f.base, 'SELECT object_id AS id FROM board_object_preimages')).map(({ id }) => id));
+  const rest = notes.filter(({ id }) => !kept.has(id));
+  await Promise.all(writers.map(async writer => {
+    for (const { id } of rest) {
+      const answer = await writer.answered(writer.write({ kind: 'delete', objectId: id }));
+      assert.equal(answer.code, undefined);
+      const added = await writer.answered(writer.write({ kind: 'create', object: note('Après') }));
+      assert.equal(added.code, undefined);
+    }
+  }));
+  await query(f.base, 'SELECT pg_stat_force_next_flush()');
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const [{ deadlocks }] = await query('postgres', 'SELECT deadlocks::int AS deadlocks FROM pg_stat_database WHERE datname = $1', [f.base]);
+  assert.equal(deadlocks, 0);
+  const [{ held, counted }] = await query(f.base, 'SELECT (SELECT count(*) FROM board_object_preimages)::int AS held, (SELECT item_count FROM board_object_recovery_totals)::int AS counted');
+  assert.equal(counted, held);
+});
+
 test('un planificateur de 453 objets déplacé en rafale ne retient ni une création de tableau, ni un autre tableau', { timeout: 180_000 }, async t => {
   const f = await workshop(t);
   const [id, other] = [await f.board(), await f.board()];

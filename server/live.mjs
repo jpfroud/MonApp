@@ -15,7 +15,7 @@ import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
-import { copiesTables, openingExtras, openingRequest } from './live-opening.mjs';
+import { copiesTables, createOpenings, openingExtras, openingRequest } from './live-opening.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
@@ -181,6 +181,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const connectedUsers = new Map();
   /** Ouvertures en cours de lecture, par compte. */
   const opening = new Map();
+  const openBoard = createOpenings(desks);
   let closing = false;
   const encodeSnapshot = createLiveSnapshotEncoder();
   const organizationSsoActive = store.organizationSsoActive === true;
@@ -2191,8 +2192,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     desks.run(client.boardId, 'command', depart, (failure, result) => {
       room.alone--;
       client.apart--;
+      // La page est partie et une autre a rouvert le tableau entre-temps : cette écriture se publie à ceux qui y sont.
+      if (client.closed) client.room = rooms.get(client.boardId) ?? client.room;
       // Un objet rétabli ou déplacé peut ramener une étape masquée.
-      room.uncovered = false;
+      client.room.uncovered = false;
       try {
         if (failure) throw failure;
         publish(result);
@@ -2443,9 +2446,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const asked = () => {
       if (closing || socket.destroyed) throw new URIError('closed'); // Refus sans suite : plus personne n’écoute.
       known = scenes.get(boardId);
-      return [{ userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision }];
+      return { userId: session.user.id, sessionHash: session.hash, principal: ssoPrincipal, request: openingRequest(client), known: known?.revision };
     };
-    desks.run(boardId, 'opening', asked, (error, opened) => {
+    openBoard(boardId, asked, (error, opened) => {
       if (opening.get(accountId) > 1) opening.set(accountId, opening.get(accountId) - 1);
       else opening.delete(accountId);
       if (error) return refuseUpgrade(socket, error);
@@ -2460,7 +2463,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (scenes.size > 4) scenes.delete(scenes.keys().next().value);
       }
       wss.handleUpgrade(request, socket, head, websocket => admit(client, websocket, opened));
-    }, 'read');
+    });
   }
 
   /** Les ouvertures en cours tiennent déjà leur place : en lancer cent à la fois n’en fait pas lire plus. */

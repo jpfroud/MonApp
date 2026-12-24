@@ -1,6 +1,6 @@
 /** Ce qu’un poste sait faire (board-desks.mjs), le même travail dans un autre fil ou sur place, et le passage des erreurs d’un fil à l’autre. */
 import { databaseLinkLost, databaseTaken } from './database.mjs';
-import { readOpening } from './live-opening.mjs';
+import { readOpenings } from './live-opening.mjs';
 import { Phrase } from './phrase.mjs';
 import { RequestError } from './validation.mjs';
 
@@ -47,7 +47,7 @@ export const deskWork = {
   }))),
   typing: (store, boardId, streams) => store.typingVerdicts(boardId, streams),
   motions: (store, boardId, streams) => store.motionVerdicts(boardId, streams),
-  opening: readOpening,
+  openings: readOpenings,
 };
 
 const plainPhrase = value => value instanceof Phrase
@@ -68,8 +68,8 @@ export function receivedError({ refusal, spoken, fields, message, name, code, er
   return Object.assign(new Error(message), { name, code, ...(errcode !== undefined && { errcode }) });
 }
 
-/** Les réponses d’un envoi groupé, gestes ou bulletins, portent leurs refus : { ok, value: { rejection } } ou { ok, error }. */
-const outcomes = (name, value, convert) => !['group', 'ballots'].includes(name) || !value ? value : value.map(outcome => (outcome.ok
+/** Les réponses d’un envoi groupé, gestes, bulletins ou arrivées, portent leurs refus : { ok, value: { rejection } } ou { ok, error }. */
+const outcomes = (name, value, convert) => !['group', 'ballots', 'openings'].includes(name) || !value ? value : value.map(outcome => (outcome.ok
   ? outcome.value?.rejection ? { ...outcome, value: { ...outcome.value, rejection: convert(outcome.value.rejection) } } : outcome
   : { ...outcome, error: convert(outcome.error) }));
 /** Un commentaire changé entre-temps revient avec son état et le refus à dire. */

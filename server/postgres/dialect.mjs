@@ -101,6 +101,8 @@ const numberArguments = new Set(['sum', 'avg', 'abs', 'round', 'char', 'randombl
  */
 const restrictedTools = 'NOT EXISTS (SELECT 1 FROM board_workshop_tools AS t WHERE t.board_id = NEW.board_id AND t.active = 1)';
 const mentionsArea = row => `${row}.payload ~ 'gridArea|frameParentId|\\\\u'`;
+/** Un total pour tout le service se tient sous le verrou des rangs (cv_tally), pris avant sa ligne. */
+const tallied = new Set(['board_object_preimages_added', 'board_object_preimages_removed']);
 const idle = {
   board_workshop_tools_guard: restrictedTools,
   board_workshop_shape_tools_guard: restrictedTools,
@@ -1044,7 +1046,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     const routine = name(short(`${target}_fn`));
     // Un IF par condition : « NULL AND … » calcule la suite dans PostgreSQL, alors que SQLite s’arrête là.
     const { declared, lines } = cachedJson([...conditions.map(one => `IF ${one} THEN`), ...body]);
-    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\n${declared}BEGIN\n  ${idle[trigger] ? `IF ${idle[trigger]} THEN RETURN NEW; END IF;\n  ` : ''}${lines.join('\n  ')}${' END IF;'.repeat(conditions.length)}\n`
+    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\n${declared}BEGIN\n  ${tallied.has(trigger) ? 'PERFORM cv_tally();\n  ' : ''}${idle[trigger] ? `IF ${idle[trigger]} THEN RETURN NEW; END IF;\n  ` : ''}${lines.join('\n  ')}${' END IF;'.repeat(conditions.length)}\n`
       + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$`,
     `CREATE TRIGGER ${name(target)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`];
     if (!exists) return definition.join(';\n');
