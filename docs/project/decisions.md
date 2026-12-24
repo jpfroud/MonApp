@@ -373,7 +373,7 @@ Reportées des fiches des lots 18 à 55, et du lot 12, le 23 décembre 2026. **A
 | A-31.13 | La mise en forme d’une cellule tient dans `points`, à des adresses qu’une version plus ancienne ignore (`src/table-cell-format.ts`) | Le texte enrichi des cellules, qui vise des mots, demande un accès de plus et ne suit pas une cellule vide |
 | A-31.14 | Sans cellule choisie, un réglage vaut pour tout le tableau et efface le même réglage porté par des cellules : ce qu’on demande se voit partout | — |
 | A-31.15 | Une cellule fusionnée prend l’aspect de sa première cellule, comme les fonds | — |
-| A-31.16 | La copie d’un tableau, ou d’un groupe de tableaux, se pose à droite ; dessous quand le bord du tableau blanc l’empêche ; à 28 px vers l’intérieur en dernier recours. Une copie qui tombe hors de sa zone n’en fait plus partie | — |
+| A-31.16 | La copie d’un tableau, ou d’un groupe de tableaux, se pose à droite ; dessous quand le bord du tableau blanc l’empêche ; à 24 px vers l’intérieur en dernier recours. Une copie qui tombe hors de sa zone n’en fait plus partie | — |
 | A-31.17 | Un coin tiré s’arrête au texte et retient alors les tailles de chaque rang ; tant que tout tient, il n’enregistre que le cadre, comme avant. « Taille automatique » arrêtée laisse couper | — |
 | A-31.18 | Colonnes typées : contenu et aspect partent ensemble si le serveur annonce `tableLookEdits`, sinon en deux écritures comme avant. Schéma SQLite inchangé | — |
 | A-31.19 | Annuler ou rétablir est refusé, avec un message, si quelqu’un a changé depuis les fonds, tailles ou mises en forme du tableau : ils s’écrivent d’un bloc | Comparer aussi au serveur, qui demanderait un champ de plus |
