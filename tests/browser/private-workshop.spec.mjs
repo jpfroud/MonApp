@@ -895,7 +895,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await owner.page.route(url, async route => {
       const sent = action(route);
       if (sent === 'read') return late.refused ? route.continue() : route.fulfill({ json: before });
-      if (sent === 'save-note') await closing;
+      if (sent === 'save-note') { late.sent = true; await closing; }
       const response = await route.fetch();
       if (sent === 'close') late.closed = true; else late.refused = response.status();
       await (sent === 'close' ? closing : refusing);
@@ -907,6 +907,7 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await owner.page.keyboard.press('n');
     await owner.page.mouse.click(700, 560);
     await expect(mine(owner.page)).toHaveCount(1);
+    await expect.poll(() => late.sent).toBe(true);
     late.close();
     await expect.poll(() => late.refused).toBe(409);
     await expect(mine(owner.page)).toHaveCount(0);

@@ -121,8 +121,14 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     await button(ownerProperties, 'Lever le verrou d’animation').click();
     await button(ownerProperties, 'Confirmer le déverrouillage').click();
     await expect.poll(async () => (await (await owner.request.get(path)).json()).objects.find(item => item.id === visible.id).locked).toBe(false);
-    await expect(ownerProperties.getByRole('button', { name: 'Verrouiller pour l’animation', exact: true })).toHaveCount(0);
     await expect(properties.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toHaveCount(0);
+    // Une nouvelle protection passe par le verrou étendu : l’ancien contrat, en retrait seul, ne reçoit plus rien.
+    await button(ownerProperties, 'Verrouiller pour l’animation').click();
+    await button(ownerProperties, 'Confirmer le verrouillage').click();
+    await expect(ownerProperties.getByText('Verrou d’animation actif.', { exact: true })).toBeVisible();
+    await expect(properties.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
+    using db = new DatabaseSync(app.database.path);
+    expect(db.prepare('SELECT count(*) AS claims FROM board_facilitator_locks').get().claims).toBe(0);
   } finally { await editorContext.close(); await ownerContext.close(); await app.close(); }
 });
 

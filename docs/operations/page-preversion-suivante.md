@@ -34,6 +34,7 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 - **Frappe** : accents, dictée et émojis commencés pendant un enregistrement ne se perdent plus.
 - **Images** : SVG net jusqu’à 400 %, PNG jusqu’à 14 000 pixels sous Chrome et Edge selon la mémoire du poste.
 - **Salons** : favoris et description. **Réglages avancés** du partage en trois onglets.
+- **Longues séances** : la page ne ralentit plus avec le temps, et révéler beaucoup d’images ne fige plus le tableau.
 - **Coupure de réseau** : dite aussitôt, reprise dès le retour.
 
 ## Changements depuis 63cd282

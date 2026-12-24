@@ -409,6 +409,8 @@ Il n’est pas utile de les signaler.
 - **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
 - **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
 - **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
+- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Tout révéler**, rien ne se perd ni ne se double.
+- **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
 - **Grande image recadrée** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
 - **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
 - **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend toujours tard.
@@ -429,7 +431,7 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-**Corrigé depuis `7fd81ed`** : l’image ou le tableau ajouté pendant une manche, perdu si l’onglet se fermait ; le vote annoncé en retard ; le texte coupé dans une forme ; la liaison qui traversait une forme ; la phrase d’un visiteur invisible après une manche ; la deuxième coche dans le menu des espaces.
+**Corrigé depuis `7fd81ed`** : la page qui ralentissait au fil d’une longue séance ; le tableau figé plusieurs secondes quand on révélait beaucoup d’images ; l’image ou le tableau ajouté pendant une manche, perdu si l’onglet se fermait ; le vote annoncé en retard ; le texte coupé dans une forme ; la liaison qui traversait une forme ; la phrase d’un visiteur invisible après une manche ; la deuxième coche dans le menu des espaces.
 
 **Corrigé depuis `63cd282`** : pendant un mode privé, le texte d’une grille liée, des sous-titres d’une vidéo et d’une zone préparée que l’on révèle ne se voit plus avant la fin de la manche.
 
@@ -481,6 +483,7 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `7fd8
 | Verrou réservé aux animateurs, sur une image, un tableau, une zone, un rectangle, un trait, une carte ou un document | Verrou ordinaire : **tout éditeur peut le lever** | Il retrouve son niveau s’il n’a pas été levé. Levé là-bas, l’objet reste libre |
 | Même verrou sur un post-it, un texte ou une ellipse | Il tient | Il tient |
 | Image ou tableau privé, manche laissée ouverte | Post-it vide chez son auteur, contour chez les autres. Le contenu ne se montre à personne | Le contenu revient à son auteur, puis se révèle |
+| Image ou tableau privé, texte écrit là-bas dans le post-it vide qui le remplace | Un post-it ordinaire, toujours privé | Le texte reste, **l’image ou le tableau est perdu** |
 | Image ou tableau privé, manche terminée là-bas | Post-it vide, publié ainsi | **Contenu perdu.** Les post-it vides restent |
 | Trait coudé façonné | Tracé ordinaire | Le tracé façonné revient, même si un objet relié a bougé |
 | Salon décrit ou favori | Ni description, ni étoile | Tout revient |

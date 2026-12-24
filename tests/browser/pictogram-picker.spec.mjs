@@ -46,8 +46,8 @@ async function drag(page, label, drop) {
 test('recherche, clavier, clic et annulations successives de la couleur', async ({ page }) => {
   const { scene } = await open(page);
   await show(page);
-  // Le panneau défile au lieu de tourner des pages.
-  await palette(page).locator('summary').filter({ hasText: 'Personnes et gestes' }).click();
+  // Le panneau défile au lieu de tourner des pages. Une catégorie se remplit quand on approche de son titre.
+  await palette(page).getByRole('heading', { name: /^Personnes et gestes/u }).scrollIntoViewIfNeeded();
   const choices = palette(page).getByRole('group', { name: 'Personnes et gestes' }).getByRole('button');
   await choices.last().scrollIntoViewIfNeeded();
   await expect(button(palette(page), 'Ampoule')).not.toBeInViewport();

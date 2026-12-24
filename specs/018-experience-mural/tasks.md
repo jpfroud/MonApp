@@ -40,7 +40,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [60 Recette du tableau](lots/60-recette-tableau.md) | T75 | 59 | `medium` | livré, suite au 64 |
 | [61 Recette à plusieurs](lots/61-recette-a-plusieurs.md) | T76 | 59 | `medium` | livré |
 | [62 Derniers écarts connus](lots/62-derniers-ecarts.md) | T77 | 59 | `medium` | livré |
-| [63 Tenue en charge et Firefox](lots/63-tenue-en-charge.md) | T78 | 59 | `medium` | en cours |
+| [63 Tenue en charge et Firefox](lots/63-tenue-en-charge.md) | T78 | 59 | `medium` | livré |
 | [64 Frappe et finitions](lots/64-frappe-et-finitions.md) | T79 | 60 | `medium` | livré |
 | [65 Invitation après connexion](lots/65-invitation-apres-connexion.md) | T80 | 61 | `medium` | livré |
 | [66 Dernières lignes du relevé](lots/66-dernieres-lignes-du-releve.md) | T81 | 64 | `medium` | livré, reste thèmes des textes et dernier éditeur |

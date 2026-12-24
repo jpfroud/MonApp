@@ -48,8 +48,8 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 4.1 | **Animer**, **Minuteur**, **5 min**, **Démarrer le minuteur**. | Le décompte s’affiche en haut, chez vous et chez Lou. |
-| 4.2 | **Animer**, **Mode privé**, **Lancer le mode privé**. Avec Lou, validez le message et posez un post-it. | Vous ne voyez pas ce que Lou écrit. |
-| 4.3 | **Tout révéler**, puis **Révéler**. | Le post-it de Lou paraît, sans son nom. |
+| 4.2 | **Animer**, **Mode privé**, **Lancer le mode privé**. Avec Lou, validez le message, posez un post-it et collez une image. | Vous ne voyez ni l’un ni l’autre. |
+| 4.3 | **Tout révéler**, puis **Révéler**. | Le post-it et l’image de Lou paraissent, sans son nom. |
 | 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Votez avec Lou en cliquant des post-it. | Chaque vote laisse une marque. L’autre ne voit pas votre choix. |
 | 4.5 | **Terminer**, puis confirmez. | Les résultats classés, sans nom. À un ou deux votants, un message prévient que le total peut trahir un choix. |
 
@@ -88,7 +88,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 
 ## À décider par vous
 
-Rien n’a été accepté ni activé à votre place. Les 579 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
+Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choix faits en route sont dans le [registre des décisions](../project/decisions.md#décisions-prises-en-autonomie-dans-les-lots) ; ne figurent ici que ceux qui changent votre usage ou votre risque. « Conseil » est l’avis de l’agent, pas une décision.
 
 ### Options livrées éteintes
 
@@ -100,7 +100,6 @@ Rien n’a été accepté ni activé à votre place. Les 579 petits choix faits 
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
 | Inscription par mot de passe | Allumée d’origine ; on peut la fermer | À fermer quand la connexion d’entreprise fonctionne. | Fermer à ce moment-là |
 | Vider un post-it avec ses réactions | Aujourd’hui, « Vider le contenu » garde les réactions. Cette option les retire aussi, et `Ctrl+Z` les rend. | Change la base. [Fiche](../../specs/001-tableau-collaboratif/sticky-clear.md) | Attendre |
-| Verrou de l’animateur étendu aux rectangles | Bloquer aussi les rectangles | Change la base. | Attendre |
 | Style des branches d’une carte mentale | Couleur, trait et épaisseur par branche | Change la base. | Attendre |
 | Visiteurs : étiquettes, bordure et forme d’un post-it | Plus de réglages pour un visiteur | Change l’historique des visiteurs. | Attendre |
 | Appels, partage d’écran, enregistrement, transcription | Se parler depuis le tableau | Demande un serveur d’appel à part, jamais essayé en réel. | Attendre |
@@ -147,6 +146,9 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 8. **Administration générale : qui voit les adresses ?** Les personnes désignées lisent l’adresse de tous les comptes. Est-ce acceptable ?
 9. **Administration générale : prendre un espace.** Une personne désignée peut suspendre un propriétaire, puis confier son espace à un complice. Le journal le montre, rien ne l’empêche.
 10. **Administration générale : sept jours** entre la suspension d’un propriétaire et le moment où son espace peut être confié. Est-ce le bon délai ?
+11. **Export PowerPoint modifiable : les étapes masquées y figurent.** Seul un membre qui a le droit d’exporter peut le faire, et il reçoit déjà ce contenu avec le tableau. Le PDF par zones, lui, les retire. Faut-il les retirer aussi du PowerPoint ? **Nouveau.**
+12. **Post-it au verrou réservé aux animateurs : réagir reste possible** à tous ceux qui modifient. Est-ce voulu ? **Nouveau.**
+13. **Objet verrouillé supprimé par un animateur** : un membre qui modifie peut le récupérer pendant 30 minutes ; il revient verrouillé. Est-ce voulu ? **Nouveau.**
 
 ### Risques à accepter
 
@@ -171,7 +173,7 @@ Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une mach
 - un vrai **téléphone**, une tablette ou un stylet ;
 - le vrai **Safari** et un clavier de Mac ;
 - un **lecteur d’écran** : seules des vérifications automatiques ont été faites ;
-- **120 personnes** ensemble sur un tableau, ni un usage de plusieurs jours ;
+- **120 vraies personnes** ensemble sur un tableau : des robots ont tenu cette séance une heure, sur une machine d’essai ; ni un usage de plusieurs jours ;
 - des **milliers de vrais comptes** : une base inventée a été mesurée, pas la vôtre ;
 - le vrai **Mural** : la comparaison vient de sa documentation, et l’import n’a jamais lu un vrai export ;
 - votre **connexion d’entreprise** et votre annuaire ;
