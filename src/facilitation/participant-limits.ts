@@ -4,9 +4,10 @@ import { boardDocumentPreview } from '../board-document-preview';
 import type { ExternalBoardPaste, ExternalPasteKind } from '../external-board-paste';
 import type { BoardObject, BoardOperation, Tool } from '../model';
 import { parseTableText } from '../table';
+import { t } from '../i18n/text.ts';
 
 export type HiddenTools = readonly ParticipantToolId[];
-export const workshopToolUnavailable = 'L’animateur a retiré cet outil pendant l’atelier.';
+export const workshopToolUnavailable = t('L’animateur a retiré cet outil pendant l’atelier.');
 /** Aucun outil retiré : liste unique, pour qu’un rendu sans changement reste reconnu. */
 export const noHiddenTool: HiddenTools = [];
 
@@ -32,7 +33,7 @@ const pastedTypes: Record<ExternalPasteKind, BoardObject['type']> = { 'link-card
 /** Une forme de collage dont l’outil est retiré garde sa place et dit pourquoi, comme celles que le texte dépasse. */
 export function offeredPaste(hidden: HiddenTools, plan: ExternalBoardPaste): ExternalBoardPaste {
   const allowed = ({ kind }: { kind: ExternalPasteKind }) => creationAllowed(hidden, { type: pastedTypes[kind] });
-  const removed = plan.modes.filter(mode => !allowed(mode)).map(({ kind }) => ({ kind, reason: 'Outil retiré par l’animateur' }));
+  const removed = plan.modes.filter(mode => !allowed(mode)).map(({ kind }) => ({ kind, reason: t('Outil retiré par l’animateur') }));
   return removed.length ? { ...plan, modes: plan.modes.filter(allowed), refused: [...plan.refused, ...removed] } : plan;
 }
 

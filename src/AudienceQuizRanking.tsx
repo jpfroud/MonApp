@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AudienceHttpError, audienceRequest, audienceSessionHeader } from './activity-audience';
 import './audience-quiz-ranking.css';
+import { locale, t } from './i18n/text.ts';
 
 type Clock = { monotonic: number; wall: number };
 type RankingLine = { pseudonym: string; rank: number; points: number };
@@ -12,8 +13,8 @@ type Page = { cursor: string | null; number: number };
 
 const firstPage: Page = { cursor: null, number: 1 };
 const path = '/api/audience/quiz-ranking';
-const failure = 'Impossible de consulter le classement pour le moment.';
-const pointsFormat = new Intl.NumberFormat('fr-FR');
+const failure = t('Impossible de consulter le classement pour le moment.');
+const pointsFormat = new Intl.NumberFormat(locale);
 const maxLifetime = 60 * 60 * 1000;
 const clock = (): Clock => ({ monotonic: performance.now(), wall: Date.now() });
 
@@ -155,7 +156,7 @@ export default function AudienceQuizRanking({ scope, deadline, collecting }: { s
         page = firstPage;
         setRanking(null);
         const consentClosed = action === 'consent' && error instanceof AudienceHttpError && error.status === 409;
-        setProblem(consentClosed ? 'L’inscription a été refusée. Le quiz reste accessible.' : failure);
+        setProblem(consentClosed ? t('L’inscription a été refusée. Le quiz reste accessible.') : failure);
       } finally {
         if (pending === request) {
           pending = null;
@@ -197,38 +198,38 @@ export default function AudienceQuizRanking({ scope, deadline, collecting }: { s
   const projection = ranking?.projection;
   return <section className="workshop-card audience-quiz-ranking" aria-labelledby={id}>
     <header className="workshop-card-heading">
-      <h2 id={id} ref={heading} tabIndex={-1}>Classement du quiz</h2>
+      <h2 id={id} ref={heading} tabIndex={-1}>{t('Classement du quiz')}</h2>
     </header>
     {problem && <div className="workshop-sync-error">
       <p role="status">{problem}</p>
-      <button className="workshop-text-button" type="button" onClick={() => controls.current?.refresh()}>Réessayer</button>
+      <button className="workshop-text-button" type="button" onClick={() => controls.current?.refresh()}>{t('Réessayer')}</button>
     </div>}
     {projection?.state === 'consent-available' && <>
-      <p>Après publication, les invités inscrits pourront voir votre pseudonyme, votre rang et votre score. Vous pouvez répondre au quiz avec ou sans inscription.</p>
+      <p>{t('Après publication, les invités inscrits pourront voir votre pseudonyme, votre rang et votre score. Vous pouvez répondre au quiz avec ou sans inscription.')}</p>
       <button type="button" className="button button-secondary" disabled={busy} onClick={() => controls.current?.consent()}>
-        {busy ? 'Inscription en cours…' : 'Participer au classement'}
+        {busy ? t('Inscription en cours…') : t('Participer au classement')}
       </button>
     </>}
-    {projection?.state === 'consent-locked' && <p className="workshop-muted">Les inscriptions au classement sont closes.</p>}
-    {projection?.state === 'joined' && <p role="status">Inscription confirmée. Votre résultat sera disponible après publication.</p>}
+    {projection?.state === 'consent-locked' && <p className="workshop-muted">{t('Les inscriptions au classement sont closes.')}</p>}
+    {projection?.state === 'joined' && <p role="status">{t('Inscription confirmée. Votre résultat sera disponible après publication.')}</p>}
     {projection?.state === 'published' && ranking && <>
       <p className="audience-ranking-mine">
-        <strong>Votre résultat</strong> {projection.mine
-          ? <>{projection.mine.pseudonym}, rang {projection.mine.rank}, {pointsFormat.format(projection.mine.points)} points.</>
-          : 'Vous n’avez pas de rang pour ce quiz.'}
+        <strong>{t('Votre résultat')}</strong> {projection.mine
+          ? <>{t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: projection.mine.pseudonym, rank: projection.mine.rank, points: pointsFormat.format(projection.mine.points) })}</>
+          : t('Vous n’avez pas de rang pour ce quiz.')}
       </p>
       {projection.entries.length ? <table>
-        <caption>Résultats publiés · page {ranking.page.number}</caption>
-        <thead><tr><th scope="col">Rang</th><th scope="col">Pseudonyme</th><th scope="col">Points</th></tr></thead>
+        <caption>{t('Résultats publiés · page {number}', { number: ranking.page.number })}</caption>
+        <thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Pseudonyme')}</th><th scope="col">{t('Points')}</th></tr></thead>
         <tbody>{projection.entries.map(entry => <tr key={entry.pseudonym}>
           <td>{entry.rank}</td><th scope="row">{entry.pseudonym}</th><td>{pointsFormat.format(entry.points)}</td>
         </tr>)}</tbody>
-      </table> : <p>Aucun participant classé.</p>}
-      {(ranking.page.number > 1 || projection.nextCursor) && <nav className="audience-ranking-pages" aria-label="Pagination du classement">
+      </table> : <p>{t('Aucun participant classé.')}</p>}
+      {(ranking.page.number > 1 || projection.nextCursor) && <nav className="audience-ranking-pages" aria-label={t('Pagination du classement')}>
         {ranking.page.number > 1 && <button type="button" className="button button-secondary" disabled={busy}
-          onClick={() => controls.current?.go(firstPage)}>Première page</button>}
+          onClick={() => controls.current?.go(firstPage)}>{t('Première page')}</button>}
         {projection.nextCursor && <button type="button" className="button button-secondary" disabled={busy}
-          onClick={() => controls.current?.go({ cursor: projection.nextCursor, number: ranking.page.number + 1 })}>Page suivante</button>}
+          onClick={() => controls.current?.go({ cursor: projection.nextCursor, number: ranking.page.number + 1 })}>{t('Page suivante')}</button>}
       </nav>}
     </>}
   </section>;

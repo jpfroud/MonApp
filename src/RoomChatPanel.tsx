@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import './room-chat.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 interface RoomChatMessage {
   id: string;
@@ -46,14 +47,14 @@ interface RoomChatProps {
 }
 
 const messageLength = 1000;
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
 
 function statusOf(error: unknown): number | undefined {
   if (error instanceof Error && 'status' in error && typeof error.status === 'number') return error.status;
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : 'La discussion est momentanément indisponible.';
+  return error instanceof Error ? error.message : t('La discussion est momentanément indisponible.');
 }
 
 export default function RoomChatPanel({ boardId, userId, canPost, connected, privateWorkshop, draft, refresh, request, onRead }: RoomChatProps) {
@@ -141,7 +142,8 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
         });
         if (!replace && collected.length) {
           const latest = collected[collected.length - 1];
-          setAnnouncement(`${collected.length === 1 ? 'Nouveau message' : `${collected.length} nouveaux messages`} · dernier envoi de ${latest.authorName}, ${dateFormat.format(new Date(latest.createdAt))}.`);
+          setAnnouncement(plural(collected.length, 'Nouveau message · dernier envoi de {name}, {date}.', '{count} nouveaux messages · dernier envoi de {name}, {date}.',
+        { count: collected.length, name: latest.authorName, date: dateFormat.format(new Date(latest.createdAt)) }));
         }
         onRead();
       } catch (error) {
@@ -229,7 +231,7 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
       if (controller.signal.aborted || blocked.current) return;
       const status = statusOf(error);
       if (status === 410) discard();
-      setSendError(status === undefined || status >= 500 ? 'Envoi à confirmer. Réessayez pour vérifier le même message.' : messageOf(error));
+      setSendError(status === undefined || status >= 500 ? t('Envoi à confirmer. Réessayez pour vérifier le même message.') : messageOf(error));
       schedule.current();
     } finally {
       sendInProgress.current = false;
@@ -238,17 +240,17 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
   }
 
   return <div className="room-chat">
-    {privateWorkshop && !denied && <p className="room-chat-scope">Les messages de la discussion restent visibles par les membres du tableau pendant la réflexion privée.</p>}
-    {!connected && !denied && <p className="room-chat-scope" role="status">Connexion au tableau en cours. Les envois reprendront après reconnexion.</p>}
-    {readError && <div className="room-chat-problem"><p role="alert">{readError}</p>{!denied && <button type="button" className="text-button" onClick={() => schedule.current()}>Actualiser</button>}</div>}
+    {privateWorkshop && !denied && <p className="room-chat-scope">{t('Les messages de la discussion restent visibles par les membres du tableau pendant la réflexion privée.')}</p>}
+    {!connected && !denied && <p className="room-chat-scope" role="status">{t('Connexion au tableau en cours. Les envois reprendront après reconnexion.')}</p>}
+    {readError && <div className="room-chat-problem"><p role="alert">{readError}</p>{!denied && <button type="button" className="text-button" onClick={() => schedule.current()}>{t('Actualiser')}</button>}</div>}
     {!denied && <div className="room-chat-history" ref={view} onScroll={event => {
       const element = event.currentTarget;
       setAtEnd(element.scrollHeight - element.clientHeight - element.scrollTop < 28);
     }}>
-      {conversation?.nextBefore != null && <button type="button" className="text-button room-chat-earlier" onClick={() => void loadEarlier()} disabled={loadingEarlier}>Messages précédents</button>}
-      <div role="log" aria-label="Messages de la discussion" aria-live="off">
-        {conversation?.messages.length === 0 && <p className="panel-empty">Aucun message pour le moment.</p>}
-        {!conversation && !readError && <p className="panel-empty" role="status">Chargement des messages…</p>}
+      {conversation?.nextBefore != null && <button type="button" className="text-button room-chat-earlier" onClick={() => void loadEarlier()} disabled={loadingEarlier}>{t('Messages précédents')}</button>}
+      <div role="log" aria-label={t('Messages de la discussion')} aria-live="off">
+        {conversation?.messages.length === 0 && <p className="panel-empty">{t('Aucun message pour le moment.')}</p>}
+        {!conversation && !readError && <p className="panel-empty" role="status">{t('Chargement des messages…')}</p>}
         {!!conversation?.messages.length && <ol className="room-chat-messages">{conversation.messages.map(message => <li className="room-chat-message" data-own={message.userId === userId} key={message.cursor}>
           <div><strong>{message.authorName}</strong><time dateTime={message.createdAt}>{dateFormat.format(new Date(message.createdAt))}</time></div>
           <p>{message.text}</p>
@@ -256,17 +258,17 @@ export default function RoomChatPanel({ boardId, userId, canPost, connected, pri
       </div>
     </div>}
     <p className="sr-only" role="status">{announcement}</p>
-    {!atEnd && !denied && <button type="button" className="text-button room-chat-latest" onClick={scrollToEnd}>Derniers messages</button>}
+    {!atEnd && !denied && <button type="button" className="text-button room-chat-latest" onClick={scrollToEnd}>{t('Derniers messages')}</button>}
     {canPost && conversation?.canWrite && !denied && <form className="comment-compose room-chat-compose" onSubmit={send}>
-      <label className="sr-only" htmlFor="room-chat-text">Message</label>
-      <textarea id="room-chat-text" value={text} placeholder="Écrire un message…" maxLength={messageLength} rows={2} readOnly={sending} onChange={event => {
+      <label className="sr-only" htmlFor="room-chat-text">{t('Message')}</label>
+      <textarea id="room-chat-text" value={text} placeholder={t('Écrire un message…')} maxLength={messageLength} rows={2} readOnly={sending} onChange={event => {
         const value = event.currentTarget.value;
         draft.current = { text: value, id: null };
         setText(value);
         setSendError('');
       }}/>
       {sendError && <p className="form-error" role="alert">{sendError}</p>}
-      <div className="comment-compose-actions"><button type="submit" className="button button-primary" disabled={!connected || sending || !text.trim()}>{sending ? 'Envoi…' : 'Envoyer'}</button></div>
+      <div className="comment-compose-actions"><button type="submit" className="button button-primary" disabled={!connected || sending || !text.trim()}>{sending ? t('Envoi…') : t('Envoyer')}</button></div>
     </form>}
   </div>;
 }

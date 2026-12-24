@@ -2,6 +2,7 @@ import { useEffect, useRef, type Ref, type RefObject } from 'react';
 import { SmilePlus } from 'lucide-react';
 import { useHoverTarget, type HoverHandle } from './use-hover-target';
 import './sticky-note-reactions.css';
+import { t } from './i18n/text.ts';
 
 type Point = { x: number; y: number };
 /** Coin du post-it, en pixels du canevas. */
@@ -33,7 +34,7 @@ export default function NoteReactionButton({ surface, read, corner, openId, open
   }, [close, openId, target]);
   useEffect(() => { if (!openId) leave(); }, [leave, openId]);
   if (!target) return null;
-  return <button type="button" className="note-reaction-button" aria-label="Réagir au post-it" title="Réagir au post-it" tabIndex={-1} aria-expanded={expanded}
+  return <button type="button" className="note-reaction-button" aria-label={t('Réagir au post-it')} title={t('Réagir au post-it')} tabIndex={-1} aria-expanded={expanded}
     style={{ width: size, height: size, transform: `translate(${Math.round(target.x - size / 2)}px, ${Math.round(target.y - size / 2)}px)` }}
     onPointerLeave={event => { if (!openId && event.relatedTarget !== surface.current) leave(); }}
     onClick={event => { if (expanded) close(); else open(target.id, event.currentTarget); }}><SmilePlus size={16} aria-hidden="true"/></button>;

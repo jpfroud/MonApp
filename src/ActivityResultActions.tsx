@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { getApiError } from './model';
 import './activity-result-actions.css';
+import { t } from './i18n/text.ts';
 
 interface Props {
   boardId: string;
@@ -19,10 +20,10 @@ type Receipt = { objectIds: string[]; firstRevision: number; lastRevision: numbe
 type Feedback = { kind: 'error' | 'status'; text: string };
 
 const actions = [
-  ['table', 'Ajouter les résultats en grilles'],
-  ['notes', 'Ajouter les résultats en notes'],
+  ['table', t('Ajouter les résultats en grilles')],
+  ['notes', t('Ajouter les résultats en notes')],
 ] as const;
-const pendingReceipt = 'L’ajout n’a pas pu être confirmé. Réessayez pour vérifier la même demande.';
+const pendingReceipt = t('L’ajout n’a pas pu être confirmé. Réessayez pour vérifier la même demande.');
 const accessDenied = new Set([401, 403, 404, 410]);
 const retryable = new Set([408, 425, 429]);
 const attemptKey = (activityId: string, format: Format) => `${activityId}:${format}`;
@@ -80,7 +81,7 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
       const { x, y } = getCenter();
       if (!Number.isFinite(x) || !Number.isFinite(y)) {
         setFormat(null);
-        setFeedback({ kind: 'error', text: 'La vue du tableau est indisponible. Réessayez.' });
+        setFeedback({ kind: 'error', text: t('La vue du tableau est indisponible. Réessayez.') });
         return;
       }
       attempt = { format, x, y, requestId: crypto.randomUUID(), draftScope };
@@ -113,7 +114,7 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
           setDenied(true);
         } else attemptCache.delete(key);
         setFormat(null);
-        setFeedback({ kind: 'error', text: getApiError(data, 'Les résultats n’ont pas pu être ajoutés au tableau.') });
+        setFeedback({ kind: 'error', text: getApiError(data, t('Les résultats n’ont pas pu être ajoutés au tableau.')) });
         return;
       }
       const receipt = readReceipt(data);
@@ -124,7 +125,7 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
       inserted = receipt.objectIds;
       attemptCache.delete(key);
       setFormat(null);
-      setFeedback({ kind: 'status', text: 'Résultats ajoutés au tableau.' });
+      setFeedback({ kind: 'status', text: t('Résultats ajoutés au tableau.') });
     } catch {
       if (canAccept()) setFeedback({ kind: 'error', text: pendingReceipt });
     } finally {
@@ -136,7 +137,7 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
     if (inserted) onInserted(inserted);
   }
 
-  return <div ref={panel} className="activity-result-actions" role="group" aria-label="Publication des résultats" tabIndex={-1}>
+  return <div ref={panel} className="activity-result-actions" role="group" aria-label={t('Publication des résultats')} tabIndex={-1}>
     <div className="activity-result-action-buttons">
       {actions.map(([kind, label]) => <button key={kind} type="button" className="button button-secondary"
         disabled={!canWrite || busy || format !== null} onClick={event => {
@@ -146,19 +147,19 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
         }}>{label}</button>)}
     </div>
     {format && <div className="activity-result-confirmation" role="group" aria-labelledby={confirmationId}>
-      <p id={confirmationId}>Toutes les personnes qui ont accès au tableau pourront voir ces résultats agrégés.</p>
+      <p id={confirmationId}>{t('Toutes les personnes qui ont accès au tableau pourront voir ces résultats agrégés.')}</p>
       {retry && !busy && !feedback && <p>{pendingReceipt}</p>}
       <div className="activity-result-action-buttons">
         <button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={() => {
           setFormat(null);
           setFeedback(null);
-        }}>Annuler</button>
+        }}>{t('Annuler')}</button>
         <button ref={confirm} type="button" className="button button-primary" disabled={!canWrite || busy} onClick={() => void publish()}>
-          {busy ? 'Ajout en cours…' : retry ? 'Réessayer l’ajout' : 'Confirmer l’ajout'}
+          {busy ? t('Ajout en cours…') : retry ? t('Réessayer l’ajout') : t('Confirmer l’ajout')}
         </button>
       </div>
     </div>}
-    {busy && <p role="status">Ajout des résultats au tableau…</p>}
+    {busy && <p role="status">{t('Ajout des résultats au tableau…')}</p>}
     {feedback && <p className={feedback.kind === 'error' ? 'form-error' : undefined}
       role={feedback.kind === 'error' ? 'alert' : 'status'}>{feedback.text}</p>}
   </div>;

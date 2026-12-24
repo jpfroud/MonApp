@@ -4,6 +4,7 @@ import { waitsForRound } from './held-images';
 import type { BoardObject, Point } from '../model';
 import { parseTableText } from '../table';
 import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateObjectType } from './private-mode-api';
+import { t } from '../i18n/text.ts';
 
 /** Outils dont le résultat naît privé pendant une manche. */
 export const privateTools: ReadonlySet<string> = new Set(['sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'highlight', 'image', 'table']);
@@ -30,16 +31,17 @@ export const isPrivateTable = (note: PrivateNote) => note.object?.type === 'tabl
 
 export function privateKind(note: PrivateNote): string {
   switch (note.object?.type) {
-    case undefined: return 'post-it privé';
-    case 'text': return 'texte privé';
-    case 'pen': return 'dessin privé';
-    case 'line': case 'arrow': return 'trait privé';
-    case 'image': return 'image privée';
-    case 'table': return 'tableau privé';
-    default: return 'forme privée';
+    case undefined: return t('post-it privé');
+    case 'text': return t('texte privé');
+    case 'pen': return t('dessin privé');
+    case 'line': case 'arrow': return t('trait privé');
+    case 'image': return t('image privée');
+    case 'table': return t('tableau privé');
+    default: return t('forme privée');
   }
 }
-export const privateName = (note: PrivateNote) => `${note.object?.type === 'rect' || note.object?.type === 'ellipse' ? 'Ma' : 'Mon'} ${privateKind(note)}`;
+export const privateName = (note: PrivateNote) => note.object?.type === 'rect' || note.object?.type === 'ellipse'
+  ? t('Ma {kind}', { kind: privateKind(note) }) : t('Mon {kind}', { kind: privateKind(note) });
 
 /** Ce que l’objet dit : son texte, la description d’une image ou les cases remplies d’un tableau. */
 export function privateWords({ text, object }: PrivateNote): string {

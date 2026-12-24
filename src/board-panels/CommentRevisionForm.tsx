@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import type { Comment } from '../model';
 import { heldRevision, refusal } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
+import { t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 /** Modification ou suppression de son propre message, à la place de son texte. */
 export default function CommentRevisionForm({ comment, mode, comments: { drafts, request, accept, notify }, close }: {
@@ -38,14 +40,14 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
     if (element instanceof HTMLTextAreaElement) element.setSelectionRange(element.value.length, element.value.length);
     return () => {
       // Un enregistrement en cours va à son terme, et `commit` dit s’il échoue.
-      if (mode === 'edit' && !pending.current && drafts.get(name)) notify('Modification gardée en brouillon : elle revient avec « Modifier ».');
+      if (mode === 'edit' && !pending.current && drafts.get(name)) notify(t('Modification gardée en brouillon : elle revient avec « Modifier ».'));
     };
   }, []);
 
   useEffect(() => {
     const element = form.current;
     function hold() {
-      setError('Enregistrez ou annulez d’abord votre modification.');
+      setError(t('Enregistrez ou annulez d’abord votre modification.'));
       element?.scrollIntoView({ block: 'nearest' });
       // Au doigt, le champ ouvrirait le clavier de l’écran.
       if (!window.matchMedia('(pointer: coarse)').matches) field.current?.focus({ preventScroll: true });
@@ -79,11 +81,11 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
         const latest = (failure.details as { comment?: Comment } | null)?.comment;
         if (latest?.id === comment.id && latest.boardId === comment.boardId) accept(latest);
       }
-      const reason = refusal(failure) ?? 'Le serveur n’a pas confirmé. Réessayez.';
+      const reason = refusal(failure) ?? t('Le serveur n’a pas confirmé. Réessayez.');
       if (form.current) setError(reason);
       else if (mode === 'delete') notify(reason);
       // Sans brouillon, la liaison en direct a déjà montré le texte enregistré.
-      else if (drafts.get(name)) notify(`${reason} Votre modification est gardée en brouillon.`);
+      else if (drafts.get(name)) notify(t('{reason} Votre modification est gardée en brouillon.', { reason }));
     } finally {
       pending.current = false;
       setBusy(false);
@@ -107,16 +109,16 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
   return <form ref={form} className="comment-revision-form" data-unsaved={unsaved && !busy || undefined} onSubmit={commit} onKeyDown={keyDown}>
     {mode === 'edit' && changed && <p>{comment.text}</p>}
     {mode === 'edit'
-      ? <label>Modifier le commentaire<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" aria-describedby={error ? problem : undefined}
+      ? <label>{t('Modifier le commentaire')}<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" aria-describedby={error ? problem : undefined}
         onChange={event => { setText(event.currentTarget.value); setError(''); }}/></label>
-      : <p>Supprimer ce commentaire ?</p>}
-    {changed && <p className="form-error" role="status">Ce commentaire a changé. Relisez le texte actuel. <button className="text-button" type="button" disabled={busy}
-      onClick={() => { setOriginal(comment.text); setError(''); }}>Reprendre après relecture</button></p>}
+      : <p>{t('Supprimer ce commentaire ?')}</p>}
+    {changed && <p className="form-error" role="status">{rich('Ce commentaire a changé. Relisez le texte actuel. <link>Reprendre après relecture</link>', { link: text => <button className="text-button" type="button" disabled={busy}
+      onClick={() => { setOriginal(comment.text); setError(''); }}>{text}</button> })}</p>}
     {error && <p id={problem} className="form-error" role="alert">{error}</p>}
     <div className="button-row">
-      <button ref={cancel} className="button button-secondary" type="button" disabled={busy} onClick={leave}>Annuler</button>
+      <button ref={cancel} className="button button-secondary" type="button" disabled={busy} onClick={leave}>{t('Annuler')}</button>
       <button className={`button ${mode === 'delete' ? 'button-danger' : 'button-primary'}`} type="submit" disabled={busy || changed || mode === 'edit' && !text.trim()}
-        aria-label={mode === 'delete' ? 'Supprimer le commentaire' : 'Enregistrer le commentaire'}>{mode === 'delete' ? 'Supprimer' : 'Enregistrer'}</button>
+        aria-label={mode === 'delete' ? t('Supprimer le commentaire') : t('Enregistrer le commentaire')}>{mode === 'delete' ? t('Supprimer') : t('Enregistrer')}</button>
     </div>
   </form>;
 }

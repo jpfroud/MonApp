@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { Icon, IconButton, type IconName } from '../ui';
+import { t } from '../i18n/text.ts';
 
 const hasTypedText = (target: EventTarget) => target instanceof HTMLTextAreaElement && target.value !== ''
   || target instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(target.type) && target.value !== '';
@@ -30,7 +31,7 @@ export default function BoardPanel({ title, icon, heading, closeButton, blockSho
     onKeyDown={closeOnEscape && leave}>
     <div className="panel-header">
       <div><Icon name={icon} size={16}/><h2 ref={heading} tabIndex={heading ? -1 : undefined}>{title}</h2></div>
-      <IconButton icon="close" label="Fermer le volet" ref={closeButton} onClick={close}/>
+      <IconButton icon="close" label={t('Fermer le volet')} ref={closeButton} onClick={close}/>
     </div>
     {children}
   </aside>;

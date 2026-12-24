@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestVoting, VotingRequestError, type VisitorVotingResults, type VotingAccess, type VotingAction, type VotingState } from './voting-api';
+import { t } from '../i18n/text.ts';
 
 type Session = {
   abort: AbortController;
@@ -226,7 +227,7 @@ export function useVoting(access: VotingAccess | null) {
         ballot.unanswered = lastSent;
         ballot.failures = (ballot.failures ?? 0) + 1;
         ballot.retryAt = Date.now() + Math.min(15_000, 1_000 * 2 ** (ballot.failures - 1));
-        setError('Connexion interrompue. Vos votes partiront dès son retour.');
+        setError(t('Connexion interrompue. Vos votes partiront dès son retour.'));
       } else {
         // Refusé : le bulletin du serveur fait foi, la prochaine lecture le remet à l’écran.
         draft.current = null;
@@ -241,7 +242,7 @@ export function useVoting(access: VotingAccess | null) {
     if (!round || joinedId !== round.id) return;
     const ballot = draft.current ??= { roundId: round.id, votes: round.mine.votes, version: round.mine.version, sending: false };
     if (!remove && ballot.votes.length >= round.votes) {
-      setError('Vous avez utilisé tous vos votes. Retirez-en un pour changer d’avis.');
+      setError(t('Vous avez utilisé tous vos votes. Retirez-en un pour changer d’avis.'));
       return;
     }
     const votes = remove ? withoutLast(ballot.votes, objectId) : [...ballot.votes, objectId];
@@ -260,7 +261,7 @@ export function useVoting(access: VotingAccess | null) {
     const id = state?.active?.id;
     if (!id || joinedId !== id || refusedIn.current === id) return;
     refusedIn.current = id;
-    setError('Cet objet ne fait pas partie du vote.');
+    setError(t('Cet objet ne fait pas partie du vote.'));
   }
 
   async function perform(action: Exclude<VotingAction, { action: 'vote' }>) {
@@ -280,7 +281,7 @@ export function useVoting(access: VotingAccess | null) {
       return true;
     } catch (failure) {
       if (starting && !visible()) setJoinedId(undefined);
-      setError(failure instanceof VotingRequestError ? failure.message : 'Action interrompue. Réessayez.');
+      setError(failure instanceof VotingRequestError ? failure.message : t('Action interrompue. Réessayez.'));
       return false;
     } finally { setBusy(false); }
   }

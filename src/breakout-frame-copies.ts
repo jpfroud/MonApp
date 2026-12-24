@@ -3,6 +3,7 @@ import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import { frameContentSelection } from './frame-layout.ts';
 import { freedGridArea } from './grid-area.ts';
 import type { BoardObject, Point } from './model';
+import { plural, t } from './i18n/text.ts';
 
 type Extents = { left: number; top: number; right: number; bottom: number };
 
@@ -54,12 +55,12 @@ function groupGrid(scene: Extents, contents: Extents, count: number) {
       x: site.x + index % columns * (width + copyGap), y: site.y + Math.floor(index / columns) * (height + copyGap),
     }));
   }
-  throw new Error('Les copies dépasseraient les limites du tableau. Réduisez le nombre de groupes ou rapprochez les objets du centre.');
+  throw new Error(t('Les copies dépasseraient les limites du tableau. Réduisez le nombre de groupes ou rapprochez les objets du centre.'));
 }
 
 function groupTitle(title: string | undefined, number: number) {
-  const suffix = ` · Groupe ${number}`;
-  const source = title?.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim() || 'Zone';
+  const suffix = ` · ${t('Groupe {number}', { number })}`;
+  const source = title?.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim() || t('Zone');
   return source.slice(0, maxTitleLength - suffix.length).replace(/[\ud800-\udbff]$/u, '').trimEnd() + suffix;
 }
 
@@ -68,23 +69,23 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats']; tables?: ClipboardScene['tables'];
 } {
   if (!Number.isInteger(count) || count < 2 || count > maxGroups) {
-    throw new Error(`Choisissez entre 2 et ${maxGroups} groupes.`);
+    throw new Error(t('Choisissez entre 2 et {maxGroups} groupes.', { maxGroups }));
   }
   const indexed = new Map(scene.map(object => [object.id, object]));
   const source = indexed.get(sourceId);
   if (source?.type !== 'frame' || source.frameParentId != null) {
-    throw new Error('Sélectionnez une zone principale du tableau pour créer les groupes.');
+    throw new Error(t('Sélectionnez une zone principale du tableau pour créer les groupes.'));
   }
 
   const branch = frameContentSelection(scene, [source.id]);
   const allowed = Math.min(maxGroups, Math.floor(maxObjects / branch.length));
   if (count > allowed) {
-    const guidance = allowed < 2 ? 'Allégez le contenu de la zone avant de le copier.' : `Choisissez au plus ${allowed} groupes pour cette zone.`;
-    throw new Error(`La création de groupes accepte au plus ${maxObjects} objets, zones comprises. ${guidance}`);
+    const guidance = plural(allowed, 'Allégez le contenu de la zone avant de le copier.', 'Choisissez au plus {allowed} groupes pour cette zone.', { allowed });
+    throw new Error(t('La création de groupes accepte au plus {maxObjects} objets, zones comprises. {guidance}', { maxObjects, guidance }));
   }
   const detached = detachExternalLinks(branch, id => indexed.get(id)).map(freedGridArea);
   if (detached.some(object => object.w > dimensionLimit || object.h > dimensionLimit)) {
-    throw new Error('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues de la zone.');
+    throw new Error(t('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues de la zone.'));
   }
   const raw = extents(detached);
   const footprint = extents(detached, new Map(detached.map(object => [object.id, object])));

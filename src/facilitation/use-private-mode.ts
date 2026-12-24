@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { asObject, isWritable } from './private-object';
 import type { BoardObject, Point } from '../model';
 import { holdsContent, PrivateRequestError, privateNoteLimits, requestPrivateContent, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateObject, type PrivateState } from './private-mode-api';
+import { t } from '../i18n/text.ts';
 
 /** Image ou tableau dont la page n’a encore que l’empreinte, juste après un rechargement. */
 const awaitsContent = (note: PrivateNote) => holdsContent(note) && !note.object?.url && note.object?.text === undefined;
-const contentAwaited = 'Ce contenu se charge encore. Réessayez dans un instant.';
+const contentAwaited = t('Ce contenu se charge encore. Réessayez dans un instant.');
 
 /** Post-it et texte s’ouvrent à la saisie dès leur pose, comme sur le tableau. */
 export const opensEmpty = (note: PrivateNote) => !note.text && (!note.object || note.object.type === 'text');
@@ -416,21 +417,21 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   /** Pose des notes, toutes ou aucune. Dès l’annonce de la manche : elles partent quand cette page l’a lue. */
   const add = useCallback((created: readonly PrivateNote[]) => {
     const { round, permissions } = work.current.state ?? {};
-    if (round ? !permissions?.canSubmit : !roundOpen.current) { setError('Le mode privé se prépare. Réessayez dans un instant.'); return false; }
+    if (round ? !permissions?.canSubmit : !roundOpen.current) { setError(t('Le mode privé se prépare. Réessayez dans un instant.')); return false; }
     if (latest.current.length + created.length > privateNoteLimits.perPerson) {
-      setError(`Chacun peut poser ${privateNoteLimits.perPerson} objets pendant le mode privé.`);
+      setError(t('Chacun peut poser {perPerson} objets pendant le mode privé.', { perPerson: privateNoteLimits.perPerson }));
       return false;
     }
     if (created.some(note => note.text.length > privateNoteLimits.text)) {
-      setError('Un objet privé contient 1 000 caractères au plus.');
+      setError(t('Un objet privé contient 1 000 caractères au plus.'));
       return false;
     }
     if (work.current.state && !work.current.state.objects && created.some(note => note.object)) {
-      setError('Cette version du serveur ne garde privés que les post-it.');
+      setError(t('Cette version du serveur ne garde privés que les post-it.'));
       return false;
     }
     if (work.current.state && !work.current.state.contents && created.some(holdsContent)) {
-      setError('Cette version du serveur ne garde pas les images ni les tableaux en privé.');
+      setError(t('Cette version du serveur ne garde pas les images ni les tableaux en privé.'));
       return false;
     }
     if (created.some(awaitsContent)) { setError(contentAwaited); return false; }
@@ -547,7 +548,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
         while (current.drafts.size > current.refused.size && !current.stale && performance.now() < limit) await new Promise(resolve => window.setTimeout(resolve, 60));
         if (current.drafts.size && !current.abort.signal.aborted) {
           const refusal = [...current.refused.values()].at(-1);
-          setError(refusal ? `${refusal} Retirez le dernier objet posé, puis réessayez.` : 'Un objet n’est pas encore enregistré. Réessayez dans un instant.');
+          setError(refusal ? t('{refusal} Retirez le dernier objet posé, puis réessayez.', { refusal }) : t('Un objet n’est pas encore enregistré. Réessayez dans un instant.'));
           return false;
         }
       }
@@ -559,7 +560,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
     } catch (failure) {
       // Le démarrage ou la fin peut relancer la lecture avant la réponse : l’état relu fait foi.
       if (current.abort.signal.aborted || failure instanceof DOMException && failure.name === 'AbortError') return true;
-      setError(failure instanceof PrivateRequestError ? failure.message : 'Le serveur n’a pas répondu. Vérifiez l’état du mode privé.');
+      setError(failure instanceof PrivateRequestError ? failure.message : t('Le serveur n’a pas répondu. Vérifiez l’état du mode privé.'));
       return false;
     } finally {
       setBusy(false);
@@ -571,9 +572,9 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision, 
   const hasUnsaved = useCallback(() => work.current.drafts.size > 0 || work.current.waiting.length > 0 || givenBack.current.texts.length > 0, []);
   const leaveNotice = useCallback(() => {
     const { drafts, waiting, offline } = work.current;
-    if (!drafts.size && !waiting.length) return 'Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.';
-    return offline ? 'Un objet privé n’est pas encore enregistré. Attendez le retour de la connexion avant de quitter le tableau.'
-      : 'Un objet privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.';
+    if (!drafts.size && !waiting.length) return t('Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.');
+    return offline ? t('Un objet privé n’est pas encore enregistré. Attendez le retour de la connexion avant de quitter le tableau.')
+      : t('Un objet privé n’est pas encore enregistré. Attendez un instant, ou retirez-le, avant de quitter le tableau.');
   }, []);
   const select = useCallback((id: string | undefined, edit = false) => {
     setSelectedId(id);

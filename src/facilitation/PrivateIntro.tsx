@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { VenetianMask } from 'lucide-react';
 import { useTypingPause } from './use-typing-pause';
+import { t } from '../i18n/text.ts';
 
 const settleDelay = 700;
 
@@ -22,11 +23,11 @@ export default function PrivateIntro({ anonymous, done }: { anonymous: boolean; 
   return <dialog ref={dialog} tabIndex={-1} className="voting-invitation" aria-labelledby="private-intro-title" aria-describedby="private-intro-text"
     onCancel={event => { event.preventDefault(); done(); }} onKeyDown={event => event.stopPropagation()}>
     <VenetianMask size={28} aria-hidden="true"/>
-    <h2 id="private-intro-title">Mode privé</h2>
+    <h2 id="private-intro-title">{t('Mode privé')}</h2>
     <div id="private-intro-text">
-      <p>Posez vos post-it, textes, formes, traits, images et tableaux : personne d’autre ne les voit avant la fin.</p>
-      <p className="field-hint">Ce qui était déjà là reste commun. {anonymous ? 'Les auteurs ne seront pas affichés.' : 'Le nom de chaque auteur sera affiché.'}</p>
+      <p>{t('Posez vos post-it, textes, formes, traits, images et tableaux : personne d’autre ne les voit avant la fin.')}</p>
+      <p className="field-hint">{t('Ce qui était déjà là reste commun.')}{' '}{anonymous ? t('Les auteurs ne seront pas affichés.') : t('Le nom de chaque auteur sera affiché.')}</p>
     </div>
-    <div className="voting-invitation__actions"><button type="button" className="button button-primary" onClick={done}>J’ai compris</button></div>
+    <div className="voting-invitation__actions"><button type="button" className="button button-primary" onClick={done}>{t('J’ai compris')}</button></div>
   </dialog>;
 }
