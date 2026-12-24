@@ -893,8 +893,6 @@ export interface CanvasProps {
   awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
-  /** Pendant une présentation, les cadenas des objets verrouillés ne se dessinent pas. */
-  hideLocks?: boolean;
   /** Personnes qui animent : une étoile accompagne leur curseur. */
   animators?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;

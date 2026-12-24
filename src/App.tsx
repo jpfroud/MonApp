@@ -19972,6 +19972,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const selectedReactionSummary = selectedReactionCounts ? selectedReactionCounts.map(({ kind, count }) =>
     `${reactionChoices.find(choice => choice.kind === kind)?.label ?? ''} ${count}`).join(', ') : '';
   const toolbarReactionNote = stickyReactionConnection && focusToolbarNote && focusToolbarNote.opacity !== 0
+    // Verrouillé, la barre se réduit au cadenas : les réactions restent au clic droit et au survol.
+    && !(focusToolbarNote.locked && canEdit)
     && !linkedCopyIds.has(focusToolbarNote.id) && (canComment || selectedReactionSummary) ? focusToolbarNote : undefined;
   const toolbarReactionSource = confirmedProjectedObject(sync, toolbarReactionNote);
   const cropToolbarImage = canCropImage(selected, true) ? selected : undefined;
@@ -20593,7 +20595,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         run={() => { if (placeableTarget) startNotePlacement(placeableTarget); }}/>}
       {lock}
     </BarGroup>;
-    const content = selectedIds.length > 1 ? <>
+    const content = selectedIds.length > 1 ? allLocked ? null : <>
       {arrangementControls()}
       {formatGroup && (canFormatStickySelection ? noteGroupControls(formatGroup) : canFormatMindMapSelection ? nodeGroupControls() : mixedGroupControls(formatGroup))}
     </> : toolbarNote && !toolbarNote.locked ? stickyControls(toolbarNote)
@@ -21519,7 +21521,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setToolPanel(null);
         }}>
         <Canvas objects={drawnObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
+          searchMatchIds={voteFocus ?? searchMatchIds} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
           onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
           tableCells={tableCells} dynamicTables={dynamicTables} connectorCells={sync.connectorCells}
           selectAllIncludesLocked

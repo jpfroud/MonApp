@@ -45,7 +45,7 @@ Une ligne blanche au-dessus de la sélection, la même pendant la saisie. Bouton
 - **Image** : recadrer, légende, lien. La légende s’édite aussi par clic droit.
 - **Nœud de carte mentale** : disposition horizontale ou verticale.
 - **Plusieurs objets** : déplacer · verrou · filtrer par type · ranger ▾ (ligne, colonne, grille, par type) · aligner ▾ · A− · A+ · format · alignement · bordure · couleur · étiquettes · changer de type · taille.
-- **Verrouillé** : le cadenas seul, et un cadenas en bas à droite de l’objet. Deux niveaux : animateurs seulement (Ctrl+Maj+S), tout membre (Ctrl+Maj+L).
+- **Verrouillé** : au repos, rien ne le distingue. Choisi, il garde son filet, sans poignée, et porte un cadenas blanc sur un carré noir à cheval sur son coin inférieur droit ; la barre se réduit au cadenas et à l’IA. Un cadre de sélection posé sur des objets verrouillés les prend. Deux niveaux : animateurs seulement (Ctrl+Maj+S), tout membre (Ctrl+Maj+L).
 - **Palette** : 8 colonnes, transparent, gris, pastels, moyens, foncés ; « Vos couleurs » avec + (nom, HEX, carré, teinte, opacité), clic droit pour modifier ou supprimer.
 - **Étiquettes** : icône, texte de 25 caractères, couleur ; 20 par post-it, 200 par mural.
 

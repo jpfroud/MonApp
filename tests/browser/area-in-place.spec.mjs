@@ -75,6 +75,39 @@ test.describe('sur un écran large', () => {
     await expect.poll(parents).toEqual(before);
   });
 
+  test('Maj ou Ctrl+clic sur le bord d’un tableau de cellules l’ajoute à la sélection, puis le retire', async ({ page }) => {
+    const notes = ['Un', 'Deux'].map((text, rank) => item('sticky', text, -400 + rank * 160, -100, 120, 120));
+    const table = item('table', 'canevif-table-v1\n[["Tâche","Date"],["Dessiner",""]]', 0, -100, 240, 160);
+    const board = await areaBoard(page, { objects: [...notes, table] }, view);
+    const several = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('button', { name: 'Filtrer par type', exact: true });
+    const chosen = async () => {
+      await several.click();
+      const names = await page.getByRole('menuitem').allTextContents();
+      await page.keyboard.press('Escape');
+      return names;
+    };
+    for (const key of ['Shift', 'Control']) for (const place of [{ x: 240, y: -40 }, { x: 120, y: -100 }]) {
+      await board.select({ x: -340, y: -40 }, { x: -180, y: -40 });
+      await expect(several).toHaveCount(0);
+      const at = await board.point(place);
+      // Les traits à tirer paraissent sous la souris : l’appui tombe sur eux, plus sur le canevas.
+      await page.mouse.move(...at);
+      await expect.poll(() => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, at)).toContain('table-tools__');
+      await page.keyboard.down(key);
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect(several).toBeVisible();
+      expect(await chosen()).toEqual(['Post-it (2)', 'Tableau (1)']);
+      await page.mouse.move(...at);
+      await expect.poll(() => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, at)).toContain('table-tools__');
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up(key);
+      await expect(several).toHaveCount(0);
+      await expect(button(page, 'Ranger la sélection')).toBeVisible();
+    }
+  });
+
   test('« Ajouter à › Zone » reste dans la zone de l’objet tant que le titre y tient, et dit quand elle en sort', async ({ page }) => {
     const host = item('frame', 'Hôte', -500, -300, 640, 520, newFrameStyle);
     const near = item('sticky', 'Près du bord', -488, -224, 120, 120, { frameParentId: host.id });

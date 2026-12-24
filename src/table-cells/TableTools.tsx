@@ -31,7 +31,8 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   zoom: () => number;
   writable: (table: BoardObject) => boolean;
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
-  select: (id: string) => void;
+  /** Avec `add`, le tableau s’ajoute à la sélection ou la quitte, comme au clic sur l’objet. */
+  select: (id: string, add?: boolean) => void;
   /** Ouvre le menu du tableau sous une poignée, sa ligne ou sa colonne déjà choisie. */
   menu?: (id: string, button: HTMLElement) => void;
   /** Clic droit sur un trait, un bord ou un bouton : le menu que le tableau ouvre à cet endroit. */
@@ -138,9 +139,13 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     setDrag(null);
     const { id: tableId } = table!;
     if (event.type !== 'pointerup') return release();
+    const add = event.shiftKey || event.ctrlKey || event.metaKey;
     if (drag.kind === 'move') {
       const { axis, index, to } = drag;
-      if (!drag.moved) {
+      if (!drag.moved && add && selectedIds.some(id => id !== tableId)) {
+        select(tableId, true);
+        control.change(null);
+      } else if (!drag.moved) {
         const again = selection?.id === tableId && selection.axis === axis && (axis === 'row' ? selection.anchor.row : selection.anchor.column) === index;
         choose(axis, index);
         if (again) menu?.(tableId, event.currentTarget);
@@ -154,7 +159,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     }
     if (!drag.moved || !drag.change) {
       release();
-      select(tableId);
+      select(tableId, add);
       control.change(null);
       return;
     }

@@ -135,3 +135,36 @@ Au-delà de 120 post-it, une page relit au plus une fois par seconde pendant une
 **Essais changés parce que le comportement voulu change** : `note-reaction-hover` (nom et place du bouton, palette dessous) et la limite de 120 dans `tests/product/sticky-reactions.test.mjs`. Essai permanent ajouté : `tests/browser/reaction-pills.spec.mjs`.
 
 **Joué le 24 décembre 2026.** `reaction-pills`, `note-reaction-hover` et `sticky-reactions` passent sur les trois moteurs, 21 essais chacun. Côté produit, `sticky-*` : 145 passés, 10 ignorés ; trois de ces fichiers joués aussi sur PostgreSQL, sans échec, avant le relèvement de la taille maximale du message. Écrans regardés de 31 à 100 %. Relecture indépendante : aucun défaut bloquant ; ses cinq points importants et le redessin partiel sont corrigés.
+
+## Retour 3 · Le cadenas toujours visible
+
+Ses mots : « Voici le comportement d'un mural quand on verrouille des tickets ou des objets. Il faut faire pareil. Actuellement, sur l'application, l'icône de verrouillage est toujours visible et peut gêner. »
+
+| Mural, d’après sa vidéo | Canevif avant | Maintenant |
+|---|---|---|
+| Au repos, rien | cadenas gris sur chaque objet, voulu par le lot 40 | rien, pour les membres comme pour les visiteurs |
+| Choisi : filet et cadenas blanc sur un carré noir arrondi, à cheval sur le coin | cadenas rond, décalé du coin | carré arrondi, sur le coin ; au bout du trait pour une ligne |
+| Le cadre de sélection prend les objets verrouillés, cadenas visibles pendant le tracé | le cadre les laissait | il les prend s’il ne touche aucun objet libre ; filets et cadenas paraissent au fur et à mesure |
+| Barre réduite au cadenas et à l’IA | cadenas et réactions, ou rangement | cadenas, choix du niveau et IA |
+| Le cadenas de la barre libère tout | pareil | inchangé |
+| Espacement : trait court et pointillé d’un objet à l’autre | long trait plein | pareil que Mural |
+
+**Ce qui ne change pas.** Les deux niveaux de verrou et les droits. Tirer un objet verrouillé dit « Cet objet est verrouillé. » et propose de le déverrouiller. Le lecteur d’écran entend « Actions de la note verrouillée » et « Déverrouiller… ». `Ctrl+A` laisse toujours les objets verrouillés, `Ctrl+Maj+A` les prend.
+
+**Décisions prises en autonomie**
+
+- **Cadre mêlé** : si le cadre touche des objets libres, il laisse les verrouillés ; `Ctrl+Maj`+glisser prend tout, comme avant. Sinon, entourer des post-it posés sur un décor verrouillé prendrait le décor, et la sélection perdrait rangement, poignées et étiquettes. La vidéo ne montre qu’un cadre sur des objets tous verrouillés. À confirmer par le propriétaire.
+- **Vidéo ou document verrouillé** : la barre garde aussi l’ouverture du fichier.
+- **Les réactions d’un post-it verrouillé** passent de la barre au clic droit, rubrique Informations. Elles restent au survol.
+- **Un visiteur** ne prend au cadre que ce qu’il peut modifier, comme avant : pour lui, tout le reste compte comme verrouillé, et la barre disparaîtrait.
+- **De loin**, le cadenas d’un objet choisi rapetisse pour le laisser voir.
+
+**À reprendre par qui tient le guide de préversion**, hors de ce lot : ses lignes 72 et 498 annoncent encore un cadenas visible au repos.
+
+**Essais changés parce que le comportement voulu change** : `locked-objects` (le cadenas gris au repos devient l’absence de cadenas), `canvas-selection-spacing` (aspect du repère).
+
+## Défaut · Maj+clic sur un tableau gardait le tableau seul
+
+**Cause.** Au survol, des traits à tirer se posent sur le bord d’un tableau de cellules. Un clic sur eux choisissait le tableau seul, sans regarder `Maj` ni `Ctrl`. `area-in-place:44` clique sur ce bord : selon la vitesse, l’appui tombait sur le tableau ou sur le trait. Le défaut touchait tous les navigateurs.
+
+**Correction** (`src/table-cells/TableTools.tsx`) : `Maj` ou `Ctrl`+clic y ajoute ou retire le tableau. Un essai permanent d’`area-in-place` attend que le trait soit sous la souris avant de cliquer.
