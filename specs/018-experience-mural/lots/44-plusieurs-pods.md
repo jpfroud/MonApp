@@ -310,6 +310,7 @@ Déplacer un planificateur de 453 objets passe ainsi de 2,5 s à 0,6 s d’écri
 - `prepare-organization-sso.mjs`, `backup.mjs` et le mode roulant ne travaillent que sur SQLite et le disent. La connexion d’organisation **obligatoire** se prépare donc avant la reprise, pas sur une base PostgreSQL déjà en service.
 - Un objet JSON dont seul l’ordre des clés change passe pour inchangé dans un déclencheur ; SQLite y voyait un changement.
 - Aucune sauvegarde n’est planifiée : fréquence, durée et lieu reviennent au propriétaire.
+- Suites : PostgreSQL, 3 486 essais, 3 391 réussis, 57 ignorés, 35 écarts attendus et un gros lot trop lent, connu ; plus deux fichiers tombés dans V8 par la faute du pont, corrigé et rejoués verts, et un fichier coupé à 180 s. SQLite, 3 612 essais, 3 544 réussis, 67 ignorés ; un échec, un nettoyage périodique compté dans un geste, corrigé dans l’essai et rejoué vert. Aucune des deux n’a été rejouée entière après les corrections de la relecture ; la CI s’en charge.
 - CI : la suite entière tourne sur PostgreSQL à chaque changement du serveur, mais n’est pas encore obligatoire.
 
 ## Relecture
