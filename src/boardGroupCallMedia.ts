@@ -28,8 +28,8 @@ const displayTimeoutMessage = t('Le partage d’écran a expiré. Réessayez.');
 const displayBusyMessage = t('Un autre participant utilise déjà le partage d’écran.');
 
 const inputSettings = {
-  microphone: { source: Track.Source.Microphone, label: t('le microphone') },
-  camera: { source: Track.Source.Camera, label: t('la caméra') },
+  microphone: { source: Track.Source.Microphone, refused: t('Autorisation refusée pour le microphone.'), failed: t('Impossible d’activer le microphone.') },
+  camera: { source: Track.Source.Camera, refused: t('Autorisation refusée pour la caméra.'), failed: t('Impossible d’activer la caméra.') },
 } as const;
 
 function mediaStream(current: MediaStream | undefined, tracks: MediaStreamTrack[]) {
@@ -199,7 +199,7 @@ export function createBoardGroupCallMedia(options: Options): BoardCallMedia & { 
     } catch (error) {
       if (candidate) void unpublish(candidate);
       if (current()) options.onError(error instanceof DOMException && error.name === 'NotAllowedError'
-        ? t('Autorisation refusée pour {label}.', { label: settings.label }) : t('Impossible d’activer {label}.', { label: settings.label }));
+        ? settings.refused : settings.failed);
       return false;
     } finally {
       if (pendingTracks[source] === candidate) delete pendingTracks[source];
