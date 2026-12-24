@@ -29,12 +29,19 @@ const ready = [];
 let turn = 0;
 const target = () => ready[turn++ % ready.length];
 
+// Pourquoi le relais n'a pas eu de réponse : le code de l'erreur, et si la connexion avait déjà servi à une autre demande.
+const faults = [];
+
 const front = createTlsServer({ key: readFileSync(join(folder, 'server.key')), cert: readFileSync(join(folder, 'server.pem')) }, (incoming, outgoing) => {
-  const relay = request({ host: '127.0.0.1', port: target(), method: incoming.method, path: incoming.url, headers: incoming.headers }, answered => {
+  const port = target();
+  const relay = request({ host: '127.0.0.1', port, method: incoming.method, path: incoming.url, headers: incoming.headers }, answered => {
     outgoing.writeHead(answered.statusCode, answered.headers);
     answered.pipe(outgoing);
   });
-  relay.on('error', () => { if (outgoing.headersSent) outgoing.destroy(); else outgoing.writeHead(502).end(); });
+  relay.on('error', ({ code }) => {
+    faults.push({ at: performance.now(), chemin: incoming.url, code, connexion_reprise: relay.reusedSocket, serveur_retire: !ready.includes(port) });
+    if (outgoing.headersSent) outgoing.destroy(); else outgoing.writeHead(502).end();
+  });
   incoming.pipe(relay);
 });
 front.on('upgrade', (incoming, socket, head) => {
@@ -81,12 +88,18 @@ async function start(image, name, rolling = '1') {
 }
 
 // Écrit une fois tous les 200 ms, une modification à la fois ; renvoie la même tant qu'elle n'est pas confirmée.
+// Une modification déjà enregistrée avant la coupure est confirmée par « ack », comme pour la page.
 function writer(person, id, object) {
   const state = { cuts: [], confirmed: 0, slowest: 0, stopped: false, text: '', refusals: [] };
   let lost = 0;
   let pending = null;
+  // Ce qui reste sans réponse, et ce que la liaison a dit depuis : de quoi expliquer une personne arrêtée.
+  const heard = [];
+  state.waiting = () => pending && { texte: pending.op.patch.text, depuis_ms: Math.round(performance.now() - pending.since), liaison: link?.readyState, entendu: heard.slice(-12) };
+  let link;
   const open = () => {
     const socket = new WebSocket(`${origin.replace('https', 'wss')}/api/boards/${id}/live?account=${person.id}&workshopTools=1&workshopShapeTools=1&participantTools=1`, { ...agent, headers: { Cookie: person.cookie, Origin: origin } });
+    link = socket;
     let scope;
     const push = () => {
       if (state.stopped && !pending) return socket.close();
@@ -95,21 +108,23 @@ function writer(person, id, object) {
     };
     socket.on('message', data => {
       const message = JSON.parse(data);
+      heard.push(`${message.type}${message.message ? ` ${message.message}` : ''}`);
       if (message.type === 'snapshot') {
         if (lost) { state.cuts.push(Math.round(performance.now() - lost)); lost = 0; }
         scope = message.draftScope;
         return push();
       }
       if (message.type === 'error') state.refusals.push(message.message);
-      if (!pending || ![message, ...(message.operations ?? [])].some(item => item.op?.id === pending.op.id || item.operationId === pending.op.id)) return;
+      if (!pending || ![message, ...(message.operations ?? [])].some(item => [item.op?.id, item.operationId, item.opId].includes(pending.op.id))) return;
       state.slowest = Math.max(state.slowest, Math.round(performance.now() - pending.since));
       state.confirmed += 1;
       state.text = pending.op.patch.text;
       pending = null;
       setTimeout(push, 200);
     });
-    socket.on('error', () => {});
-    socket.on('close', () => {
+    socket.on('error', error => heard.push(`erreur ${error.message}`));
+    socket.on('close', code => {
+      heard.push(`fermée ${code}`);
       if (state.stopped && !pending) { state.done = true; return; }
       lost ||= performance.now();
       setTimeout(open, 250);
@@ -172,7 +187,7 @@ try {
   for (let tries = 0; tries < 80 && !writers.every(({ done }) => done); tries += 1) await delay(100);
   const kept = (await as(people[0], `/api/boards/${board.id}`)).body.objects;
   const complete = writers.every(({ text, done, confirmed }) => done && confirmed > 0 && kept.some(object => object.text === text));
-  console.log(JSON.stringify({ sonde: probes, ecriture: writers.map(({ cuts, confirmed, slowest, refusals }) => ({ coupures_ms: cuts, confirmees: confirmed, plus_lente_ms: slowest, refus: refusals })), textes_gardes: complete, arret_ms: stopped, code_arret: exit }, null, 1));
+  console.log(JSON.stringify({ sonde: probes, relais: faults.map(({ at, ...fault }) => ({ at: Math.round(at - began), arret_a: Math.round(stopping - began), ...fault })), ecriture: writers.map(({ cuts, confirmed, slowest, refusals, text, done, waiting }) => ({ fini: Boolean(done), dernier_texte: text, dernier_garde: kept.some(object => object.text === text), en_attente: waiting(), coupures_ms: cuts, confirmees: confirmed, plus_lente_ms: slowest, refus: refusals })), textes_gardes: complete, arret_ms: stopped, code_arret: exit }, null, 1));
   if (!complete || exit !== '0') process.exitCode = 1;
 } finally {
   for (const name of ['avant', 'apres']) remove('rm', '--force', `${tag}-${name}`);

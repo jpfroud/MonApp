@@ -8,6 +8,63 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Septième préversion : `c2e490e9`, 24 décembre 2026
+
+**Tout est prêt sauf un accord.** La passe de ce commit est rouge pour deux mots de passe inventés, restés dans l’historique. Tant que le propriétaire n’a pas répondu, le bouton propose toujours la sixième. La session n’a rien publié.
+
+**Où est l’image.** [Passe 51602200317](https://github.com/jpfroud/MonApp/actions/runs/51602200317), artefact 17773868089, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:095ae3281c505c93a9526c40c2a54aee0da988dbefc4b5d949aeffa4c8ae3b57`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `c0af0de1`** : lot 67 (grilles, visiteurs), lot 69 (anglais ouvert), lot 44 étape B1 (PostgreSQL en option), clavier de Safari. Pas l’étape C1 du lot 44.
+
+**Textes prêts, à côté des actuels** : `guide-preversion-suivante.md`, `page-preversion-suivante.md` et `controles-preversion-suivante.md`, dans `docs/operations`. Ceux de la sixième restent en place tant que la septième attend.
+
+### Contrôles de `c2e490e9`
+
+- *Passe complète* `51601129923` : à compléter à la fin de la passe.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Retours* : 103 essais sur sept versions, 99 conformes. Les quatre autres sont attendus : `retour-consignes` et `retour-verrous … terminee`, au départ de `7d206f30` et de `c0af0de1`, supposent une version qui ignore ces contenus. Après `21e63d8a`, une grille dont on a supprimé un post-it reste bloquée jusqu’à la suppression d’un autre : déjà dans le guide, et l’essai le vérifie maintenant.
+- *Bascules* : 74 remplacements, 21 996 demandes, **un refus**, coupure de la liaison en direct de 406 ms au plus.
+- *Cause du refus, établie*, et sans doute celle de la sixième : `drain()` (`server/rolling.mjs`) ferme les connexions au repos de l’ancien serveur. Une demande que le relais envoie au même instant sur l’une d’elles reçoit `ECONNRESET`, donc 502. Pour le lot 44 : répondre `Connection: close` pendant un court délai avant de fermer.
+- *Fausse alerte de l’essai* : un rédacteur semblait arrêté après deux bascules vers `7fd81eda`. Le serveur confirme une modification déjà enregistrée par `ack`, que `bascule-mesuree.mjs` ne lisait pas. Corrigé ; 24 mesures sur 24 ensuite.
+- *Deux langues*, *PostgreSQL*, *guide* : `deux-langues.mjs` aux deux largeurs ; `check-compose-postgres.sh` 6 sur 6 ; `postgres.mjs` ; `guide.sh` pour sept départs ; `guide-windows.mjs` avec trois blocs PostgreSQL. Tous réussis.
+- *Visiteurs* : `visiteur-modele` et `visiteur-sso` réussis.
+- *Non rejoués* : `deux-images.mjs` (dépôt privé, hors de portée de la session), les 120 personnes, les cinq personnes sur trois moteurs, un vrai modèle d’IA.
+
+### Relecture de sécurité, `c0af0de1` à `c2e490e9`
+
+Par un agent : **aucun défaut bloquant ni important**. Une partie des changements, surtout des traductions, n’a été que survolée. La relecture humaine reste à faire. Les huit mineurs sont laissés :
+
+| Défaut mineur | À reprendre par |
+|---|---|
+| Reprise vers PostgreSQL sans délai côté client | Lot 44 |
+| Une maintenance faite pendant une coupure de la base n’est pas vue à la reconnexion | Lot 44 |
+| Le contrôle de forme du schéma, au démarrage, est incomplet | Lot 44 |
+| Un compte de service qui hérite de `REPLICATION` est accepté | Lot 44 |
+| Reprise SQLite interrompue au moment du `COMMIT` : l’issue n’est pas dite | Lot 44 |
+| Après 32 s d’attente, le message peut accuser à tort un autre Canevif | Lot 44 |
+| Le jeton d’un visiteur reste dans l’état de l’onglet si le rechargement échoue | Lot 69 |
+| La suite PostgreSQL peut être évitée par une proposition venue d’une copie du dépôt | Lot 44 |
+
+### Exception à faire décider : détection de secrets
+
+Rien n’est ajouté à `.gitleaksignore` ni au registre sans l’accord écrit du propriétaire. Texte prêt :
+
+> **EXC-04** · détection de secrets. Deux alertes `generic-api-key`, et elles seules :
+> `bbb4eeb30cb4e57c347df46e0d0439bd4c9f07e2:scripts/check-compose-postgres.sh:generic-api-key:15` et
+> `ac7798b3fe1ee13ea99ad99506db884ee8090222:tests/product/langues.test.mjs:generic-api-key:151`.
+> **Motif** : mots de passe inventés, écrits en dur dans deux essais, pour des bases créées puis effacées par ces essais. Ils n’ouvrent rien. Le code courant tire désormais les siens au sort, mais l’historique partagé ne se réécrit pas.
+> **Limites** : tout le reste de l’historique reste contrôlé et bloquant. `scripts/agent/secrets.sh` se lance avant chaque push.
+> **Responsable** : équipe de développement. **Approbateur** : *à remplir par le propriétaire*. **Expiration** : 24 mars 2027.
+
+### Décisions prises pour `c2e490e9`
+
+| Choix | Raison | Retour arrière |
+|---|---|---|
+| `PREVERSION_SUIVANTE` dans `preversion.yml` | Construire la suivante sans toucher à celle que le bouton propose | Retirer la variable |
+| Refus rare à la bascule laissé tel quel | Une demande sur 21 996 ; changer `server/` aurait demandé un autre commit et tous les essais | Corriger dans le lot 44, refaire une préversion |
+| PostgreSQL présenté comme un essai à part, sur une base vide | Plus lent, retour impossible, aucun cluster essayé | Étoffer le guide après l’étape C |
+| Limites de temps de la CI relevées : essais du serveur de 15 à 25 minutes, Chromium et Firefox de 30 à 45 | Deux travaux ont été coupés sans aucun échec, l’un avant l’essai de charge, l’autre à trois essais de la fin | Remettre 15 et 30 |
+
 ## Sixième préversion : `c0af0de1`, 24 décembre 2026
 
 **Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7d206f30`.
@@ -206,10 +263,10 @@ Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs
 
 ## Préversion suivante : marche à suivre
 
-Modèle à suivre : la préversion `7d206f30`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+Modèle à suivre : la préversion `c2e490e9`, plus haut. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
 
 1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
-2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_COMMIT` (`.github/workflows/preversion.yml`) et pousser. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
+2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_SUIVANTE` (`.github/workflows/preversion.yml`) et pousser : la préversion que le bouton propose ne change pas. À l’étape 7, donner la même valeur à `PREVERSION_COMMIT` ; rien ne se reconstruit. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
 3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre toutes les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
 4. **Jouer les essais.** Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
 
@@ -230,19 +287,26 @@ Modèle à suivre : la préversion `7d206f30`, plus haut. La préparer a pris un
    for cas in terminee ouverte; do
      node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
    done
+   node scripts/agent/preversion-essais/retour-grille.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
+   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 1440 390
+   node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 390 1440
+   scripts/check-compose-postgres.sh <nouvelle image>
+   node scripts/agent/preversion-essais/postgres.mjs <nouvelle image> <dossier de preversion.sh>/paquet <captures>
+   node scripts/agent/preversion-essais/visiteur-modele.mjs <nouvelle image> openshift/monapp-template.json <captures>
+   node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> <ancienne image>
    node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
-   Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
+   Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien` et les bascules échouent. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
 
-   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda` et `7d206f30` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda`, `7d206f30` et `c0af0de1` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
-6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
+6. **Écrire le guide suivant** dans `docs/operations/guide-preversion-suivante.md`, à partir de `guide-preversion.md`, qu’il remplace à l’étape 7 : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Écrire de même `controles-preversion-suivante.md` et `page-preversion-suivante.md`.
 7. **Pousser le guide, les contrôles, la page et la ligne EXC-02 ensemble**, puis prévenir le propriétaire : il appuie sur [son bouton](../../../docs/operations/bouton-preversion.md), qui reprend l’image de l’étape 2 et met la page en ligne. Le bouton s’arrête si la page, les passes citées ou l’empreinte ne sont pas celles de `PREVERSION_COMMIT`. Il ne peut pas voir si le guide parle d’une autre version : ne pas y écrire la suivante avant la mise en ligne. Aucune session n’appuie, et GitHub refuse aux sessions de créer une page (403) : ne pas chercher à le contourner.
 
-**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, jusqu’au 24 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, `e45dd7c` : artefact 17633703753, tous deux jusqu’au 23 mars 2027. `63cd2828` : artefact de la passe `51311676884`, même durée. `7fd81eda` : artefact 17686093175, même durée. `7d206f30` : artefact 17734022668, `c0af0de1` : artefact 17759192397, `c2e490e9` : artefact 17773868089, tous trois jusqu’au 24 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
 
 **Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
 
