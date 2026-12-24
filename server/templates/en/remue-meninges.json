@@ -1,0 +1,28 @@
+{
+ "name": "Brainstorm",
+ "description": "Many ideas in little time, grouped by theme, then three to take forward.",
+ "keywords": "brainstorming ideation creativity affinity clustering vote",
+ "texts": {
+  "1": "1",
+  "2": "2",
+  "3": "3",
+  "4": "4",
+  "Remue-méninges": "Brainstorm",
+  "Une question claire, le plus d’idées possible, aucun jugement avant la fin.": "One clear question, as many ideas as possible, no judging until the end.",
+  "Écrivez la question avec l’équipe.": "Write the question with the team.",
+  "Huit minutes en silence, une idée par post-it.": "Eight minutes in silence, one idea per note.",
+  "Glissez les idées proches dans un même thème.": "Drag similar ideas into the same theme.",
+  "Votez, puis gardez trois pistes.": "Vote, then keep three ideas.",
+  "Comment pourrions-nous… pour… ?": "How might we… for…?",
+  "Toutes les idées": "All ideas",
+  "Une idée par post-it": "One idea per note",
+  "Même la plus folle": "Even the wildest one",
+  "Thème 1": "Theme 1",
+  "Thème 2": "Theme 2",
+  "Thème 3": "Theme 3",
+  "Nos trois pistes": "Our three picks",
+  "L’idée, et pourquoi elle nous plaît": "The idea, and why we like it",
+  "Qui l’essaie, et avec qui": "Who tries it, and with whom",
+  "Le plus petit essai possible": "The smallest possible test"
+ }
+}

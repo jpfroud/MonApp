@@ -1,0 +1,28 @@
+{
+ "name": "Risk register",
+ "description": "Spot what could get in the way of the project, rank it, then decide on a response.",
+ "keywords": "risks likelihood impact mitigation severity assessment",
+ "texts": {
+  "Registre des risques": "Risk register",
+  "Un post-it par risque, posé selon sa probabilité et sa gravité. Reportez à droite ceux des cases orange et rouges.": "One note per risk, placed by likelihood and severity. Copy those in orange and red cells to the right.",
+  "Où se situe chaque risque ?": "Where does each risk sit?",
+  "Gravité": "Severity",
+  "Peu probable": "Unlikely",
+  "Possible": "Possible",
+  "Probable": "Likely",
+  "Forte": "High",
+  "Moyenne": "Medium",
+  "Faible": "Low",
+  "Un risque : si…, alors…": "A risk: if…, then…",
+  "Relisez cette carte à chaque comité.": "Review this map at every steering meeting.",
+  "Risque": "Risk",
+  "Notre parade": "Our response",
+  "Suivi par": "Follow-up",
+  "État": "Status",
+  "Retard d’un fournisseur": "Late supplier",
+  "Fixer un point toutes les deux semaines": "Set a check-in every two weeks",
+  "Ouvert": "Open",
+  "Absence d’une personne clé": "A key person is away",
+  "Former un second": "Train a backup"
+ }
+}

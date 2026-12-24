@@ -3,16 +3,21 @@
  "version": 3,
  "name": "Bilan d’équipe",
  "description": "Quatre questions pour revenir sur une période de travail et choisir un seul essai pour la suite.",
- "category": "meetings",
+ "category": "reviewing",
+ "also": [
+  "meetings",
+  "agile"
+ ],
+ "keywords": "rétrospective rétro amélioration continue",
  "scene": {
   "objects": [
    {
     "id": "f6ad0269-04ad-59ef-b276-2db526bc45c3",
     "type": "text",
     "x": 0,
-    "y": -150,
+    "y": -160,
     "w": 1240,
-    "h": 60,
+    "h": 72,
     "text": "Bilan d’équipe",
     "fontSize": 48,
     "fontWeight": "bold",

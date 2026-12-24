@@ -1,4 +1,6 @@
+import { attachNativeGridAreas } from '../../server/board-native-grid-areas.mjs';
 import { boardTagColors } from '../../server/board-tag-rules.mjs';
+import { shownFrame } from '../../server/frame-appearance.mjs';
 import { sceneBounds } from '../../server/shape-rotation.mjs';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
@@ -124,15 +126,17 @@ export function knownDrawing(accountId: string, id: string) {
 
 /** L’image d’un contenu, et la marge laissée autour de lui ; sans image si son dessin échoue. */
 export async function drawScene(scene: LibraryScene) {
-  const { x, y, w, h } = sceneBounds(scene.objects);
+  // Une zone en grille garde une bande de titre au-dessus de sa place.
+  const objects = attachNativeGridAreas(scene.objects, scene.gridAreas ?? []);
+  const { x, y, w, h } = sceneBounds(objects.map(shownFrame));
   // Place des ombres et des traits de bord ; le titre d’une zone s’écrit au-dessus d’elle.
-  const margin = scene.objects.some(object => object.type === 'frame' && object.text && object.y < y + 12) ? 28 : 14;
+  const margin = objects.some(object => object.type === 'frame' && object.text && object.y < y + 12) ? 28 : 14;
   const area = { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
   const scale = Math.min(480 / area.w, 360 / area.h, 2);
   let picture: Blob | null = null;
   try {
     const { renderRichBoardSvg } = await import('../board-svg');
-    const svg = await renderRichBoardSvg(scene.objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []),
+    const svg = await renderRichBoardSvg(objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []),
       textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }

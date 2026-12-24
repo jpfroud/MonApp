@@ -4,15 +4,19 @@
  "name": "Des idées à l’essai",
  "description": "Une question, des idées en nombre, puis le plus petit essai à lancer cette semaine.",
  "category": "ideas",
+ "also": [
+  "design-thinking"
+ ],
+ "keywords": "expérimentation prototype test hypothèse brainstorming",
  "scene": {
   "objects": [
    {
     "id": "441c4f6e-cbe2-5af2-8c5c-76429e6fdbc4",
     "type": "text",
     "x": 0,
-    "y": -150,
+    "y": -160,
     "w": 1880,
-    "h": 60,
+    "h": 72,
     "text": "Des idées à l’essai",
     "fontSize": 48,
     "fontWeight": "bold",
@@ -183,7 +187,7 @@
     "y": 0,
     "w": 440,
     "h": 580,
-    "text": "3. À essayer cette semaine",
+    "text": "3. À essayer",
     "fill": "#f1faf2",
     "shape": "rectangle",
     "fontSize": 28,
@@ -229,6 +233,7 @@
    {
     "id": "614c3776-7a93-575e-9e9c-51c7b71cd271",
     "type": "connector",
+    "lineAnchors": "outline",
     "x": 440,
     "y": 290,
     "w": 120,
@@ -251,6 +256,7 @@
    {
     "id": "d6870832-6896-58ea-9a7c-168736aa8508",
     "type": "connector",
+    "lineAnchors": "outline",
     "x": 1320,
     "y": 290,
     "w": 120,
