@@ -76,7 +76,7 @@ function CallTile({ name, stream, local, hasVideo, hasAudio, screen, label, outp
 
   return <figure className="board-call-tile" data-screen={screen || undefined}>
     <div ref={cameraTile} className="board-call-media">
-      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={screen ? t('Écran de {name}', { name }) : t('Vidéo de {name}', { name })}/>
+      <video ref={video} autoPlay playsInline muted hidden={!hasVideo} aria-label={local ? screen ? t('Écran de Vous') : t('Vidéo de Vous') : screen ? t('Écran de {name}', { name }) : t('Vidéo de {name}', { name })}/>
       {!hasVideo && <span aria-hidden="true">{Array.from(name.trim())[0]?.toLocaleUpperCase(locale) ?? '•'}</span>}
     </div>
     {!local && <audio ref={audio} />}

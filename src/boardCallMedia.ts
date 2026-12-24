@@ -106,17 +106,44 @@ type PeerLink = {
 const iceLimit = 48;
 const pendingLimit = 96;
 const displayGrantTimeout = 10_000;
-const sourceName = { microphone: t('le microphone'), camera: t('la caméra'), display: t('le partage d’écran') };
 const inputSources = ['microphone', 'camera'] as const;
 const deviceKinds = { microphone: 'audioinput', camera: 'videoinput', output: 'audiooutput' } as const;
 const deviceNames = { microphone: t('Microphone'), camera: t('Caméra'), output: t('Sortie audio') };
 
+const captureFailures = {
+  microphone: {
+    refused: t('Autorisation refusée ou annulée pour le microphone.'),
+    missing: t('Aucun appareil disponible pour le microphone.'),
+    failed: t('Impossible d’activer le microphone.'),
+    unsent: t('Impossible de transmettre le microphone.'),
+    gone: t('Le périphérique choisi pour le microphone est indisponible.'),
+    unchanged: t('Impossible de changer le périphérique pour le microphone.'),
+    unsupported: t('Le navigateur ne permet pas d’activer le microphone ici.'),
+  },
+  camera: {
+    refused: t('Autorisation refusée ou annulée pour la caméra.'),
+    missing: t('Aucun appareil disponible pour la caméra.'),
+    failed: t('Impossible d’activer la caméra.'),
+    unsent: t('Impossible de transmettre la caméra.'),
+    gone: t('Le périphérique choisi pour la caméra est indisponible.'),
+    unchanged: t('Impossible de changer le périphérique pour la caméra.'),
+    unsupported: t('Le navigateur ne permet pas d’activer la caméra ici.'),
+  },
+  display: {
+    refused: t('Autorisation refusée ou annulée pour le partage d’écran.'),
+    missing: t('Aucun appareil disponible pour le partage d’écran.'),
+    failed: t('Impossible d’activer le partage d’écran.'),
+    unsent: t('Impossible de transmettre le partage d’écran.'),
+  },
+};
+
 function captureError(source: Source, error: unknown) {
+  const { refused, missing, failed } = captureFailures[source];
   if (error instanceof DOMException) {
-    if (error.name === 'NotAllowedError') return t('Autorisation refusée ou annulée pour {sourceName}.', { sourceName: sourceName[source] });
-    if (error.name === 'NotFoundError') return t('Aucun appareil disponible pour {sourceName}.', { sourceName: sourceName[source] });
+    if (error.name === 'NotAllowedError') return refused;
+    if (error.name === 'NotFoundError') return missing;
   }
-  return t('Impossible d’activer {sourceName}.', { sourceName: sourceName[source] });
+  return failed;
 }
 
 function matchesMediaSlots(sdp: string) {
@@ -269,7 +296,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       if (link.closed || disposed || source !== outputSource(kind) || track !== (tracks[source] ?? null)) return;
       if (!track) throw error;
       endSource(source, true);
-      options.onError(t('Impossible de transmettre {sourceName}.', { sourceName: sourceName[source] }));
+      options.onError(captureFailures[source].unsent);
     }
   }
 
@@ -303,7 +330,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       if (selected[source] && !hidden && !devices[source].some(device => device.id === selected[source])) {
         selected[source] = '';
         endSource(source);
-        options.onError(t('Le périphérique choisi pour {sourceName} est indisponible.', { sourceName: sourceName[source] }));
+        options.onError(captureFailures[source].gone);
       }
     }
     publish();
@@ -506,7 +533,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
         publish();
       } else {
         track.stop();
-        if (isCurrent()) options.onError(t('Impossible de changer le périphérique pour {sourceName}.', { sourceName: sourceName[source] }));
+        if (isCurrent()) options.onError(captureFailures[source].unchanged);
       }
     } finally { decide(); }
     await Promise.all(jobs.map(job => job.done));
@@ -517,7 +544,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
   async function captureDevice(source: CallInput, id: string, previous?: MediaStreamTrack) {
     if (pendingDevices.has(source) || (source === 'camera' && display !== 'off')) return false;
     if (!mediaSupported() || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-      options.onError(t('Le navigateur ne permet pas d’activer {sourceName} ici.', { sourceName: sourceName[source] }));
+      options.onError(captureFailures[source].unsupported);
       return false;
     }
     const request = ++requests[source];

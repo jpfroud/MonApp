@@ -308,18 +308,18 @@ function distinct(labels: string[]) {
   return !keys.includes('') && new Set(keys).size === labels.length;
 }
 
-function ActivityLabels({ legend, item, add, labels, limit, change, remove }: {
-  legend: string; item: string; add: string; labels: string[]; limit: number;
+function ActivityLabels({ legend, name, removeName, add, labels, limit, change, remove }: {
+  legend: string; name: (number: number) => string; removeName: (number: number) => string; add: string; labels: string[]; limit: number;
   change: (labels: string[]) => void; remove?: (index: number) => void;
 }) {
   return <fieldset className="activity-options">
     <legend>{legend}</legend>
     {labels.map((label, index) => <div className="activity-option" key={index}>
-      <label>{item} {index + 1}<input required maxLength={80} value={label} onChange={event => {
+      <label>{name(index + 1)}<input required maxLength={80} value={label} onChange={event => {
         const value = event.currentTarget.value;
         change(labels.map((entry, position) => position === index ? value : entry));
       }}/></label>
-      {labels.length > 2 && <button className="workshop-text-button" type="button" aria-label={t('Retirer {item} {number}', { item: item.toLocaleLowerCase(locale), number: index + 1 })}
+      {labels.length > 2 && <button className="workshop-text-button" type="button" aria-label={removeName(index + 1)}
         onClick={() => { remove?.(index); change(labels.filter((_, position) => index !== position)); }}>{t('Retirer')}</button>}
     </div>)}
     <button className="workshop-text-button" type="button" disabled={labels.length >= limit} onClick={() => change([...labels, ''])}>{add}</button>
@@ -404,7 +404,7 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
         </select></label>
       </>}
       {(kind === 'rank' || kind === 'quiz') && <ActivityLabels legend={kind === 'rank' ? t('Options du classement') : t('Réponses proposées')}
-        item={t('Option')} add={t('Ajouter une option')} labels={options} limit={8} change={setOptions} remove={index => {
+        name={number => t('Option {number}', { number })} removeName={number => t('Retirer option {number}', { number })} add={t('Ajouter une option')} labels={options} limit={8} change={setOptions} remove={index => {
           setCorrectOption(current => current === index + 1 ? 0 : current > index + 1 ? current - 1 : current);
         }}/>}
       {kind === 'quiz' && <label>{t('Réponse correcte')}<select required value={correctOption || ''} onChange={event => setCorrectOption(Number(event.currentTarget.value))}>
@@ -434,15 +434,15 @@ export function StartActivity({ busy, write, cancel, finish, quizOnly = false }:
         </> : <p className="workshop-muted">{t('Barème fixe · {quizPoints}', { quizPoints: quizPoints(false) })}</p>}
       </>}
       {kind === 'poll' && <>
-        <ActivityLabels legend={t('Options du sondage')} item={t('Choix')} add={t('Ajouter un choix')} labels={pollOptions} limit={20}
+        <ActivityLabels legend={t('Options du sondage')} name={number => t('Choix {number}', { number })} removeName={number => t('Retirer choix {number}', { number })} add={t('Ajouter un choix')} labels={pollOptions} limit={20}
           change={next => { setPollOptions(next); setMaxSelections(current => Math.min(current, next.length)); }}/>
         <label>{t('Choix maximum par réponse')}<select value={maxSelections} onChange={event => setMaxSelections(Number(event.currentTarget.value))}>
           {pollOptions.map((_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
         </select></label>
       </>}
       {kind === 'matrix' && <>
-        <ActivityLabels legend={t('Lignes de la matrice')} item={t('Ligne')} add={t('Ajouter une ligne')} labels={rows} limit={6} change={setRows}/>
-        <ActivityLabels legend={t('Colonnes de la matrice')} item={t('Colonne')} add={t('Ajouter une colonne')} labels={columns} limit={6} change={setColumns}/>
+        <ActivityLabels legend={t('Lignes de la matrice')} name={number => t('Ligne {number}', { number })} removeName={number => t('Retirer ligne {number}', { number })} add={t('Ajouter une ligne')} labels={rows} limit={6} change={setRows}/>
+        <ActivityLabels legend={t('Colonnes de la matrice')} name={number => t('Colonne {number}', { number })} removeName={number => t('Retirer colonne {number}', { number })} add={t('Ajouter une colonne')} labels={columns} limit={6} change={setColumns}/>
       </>}
       {error && <p className="workshop-error" role="alert">{error}</p>}
       <div className="activity-actions">
@@ -633,7 +633,7 @@ export function ActivityResults({ activity, results }: { activity: Activity; res
     <p className="activity-question">{activity.prompt}</p>
     <p className="workshop-muted">{plural(results.responseCount, '1 réponse', '{count} réponses', { count: results.responseCount })}</p>
     {kind === 'poll' && <p className="workshop-muted">{t('Total des sélections · {value}. Les pourcentages portent sur les répondants.', { value: numberFormat.format(results.selectionCount ?? 0) })}</p>}
-    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{t('La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
+    {results.omittedEntryCount !== undefined && <p className="workshop-muted">{plural(results.omittedEntryCount, 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', 'La synthèse conserve 100 libellés. {omittedEntryCount} autres libellés ont été écartés.', { omittedEntryCount: results.omittedEntryCount })}</p>}
     {kind === 'scale' && typeof results.average === 'number' && <p className="activity-average">{t('Moyenne · {average} / {steps}', { average: numberFormat.format(results.average), steps: activity.settings.steps })}</p>}
     {kind === 'matrix' && results.matrix && <MatrixGrid settings={activity.settings} label={t('Comptage des réponses')} cell={(row, column) => results.matrix?.[row]?.[column] ?? 0}/>}
     {kind === 'quiz' && typeof results.correctOption === 'number' && <p className="activity-average">
