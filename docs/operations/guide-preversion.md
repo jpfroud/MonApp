@@ -260,53 +260,76 @@ Ce que ce mode ne couvre pas :
 
 ## Essayer sur un PC Windows, avec Docker
 
-Il faut Docker Desktop, démarré, avec les conteneurs Linux, et une fenêtre PowerShell. Vos données restent dans le volume Docker `canevif-donnees`, d’une version à l’autre. Canevif s’ouvre sur <http://localhost:4173>, depuis ce PC seulement.
+Il faut Docker Desktop, démarré, avec les conteneurs Linux, une fenêtre PowerShell et Internet la première fois (sinon, voir [plus bas](#sur-un-pc-sans-internet)). Canevif s’ouvre sur <https://localhost:8443>, depuis ce PC seulement, avec les liens visiteurs et l’administration générale.
 
-**Sans HTTPS, les liens visiteurs n’existent pas**, et les mots de passe circulent en clair : garder cette installation pour des essais.
-
-**1. Vérifier et charger l’image.** Se placer dans le dossier des fichiers téléchargés.
+**Installer ou mettre à jour : les mêmes lignes.** Se placer dans le dossier du ZIP téléchargé.
 
 ```powershell
 Expand-Archive canevif-essai-@COURT@.zip -DestinationPath canevif-@COURT@
 Set-Location canevif-@COURT@
-$attendu = (Select-String -Path SHA256SUMS -Pattern 'canevif-linux-amd64.tar$').Line.Split(' ')[0]
-if ((Get-FileHash canevif-linux-amd64.tar).Hash -eq $attendu) { 'Vérifié' } else { 'ARRÊTER : le fichier a changé' }
-docker load -i canevif-linux-amd64.tar
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1
 ```
 
-**2. Si Canevif tourne déjà : copier ses données, puis l’arrêter.** Passer ce bloc à la première installation. La copie contient vos comptes et vos tableaux. Vérifier que le fichier est là avant de continuer.
+Le script vérifie les fichiers, copie vos données dans ce dossier, garde le volume `canevif-donnees` et vos réglages, puis démarre la nouvelle version. **Si une étape échoue, il remet l’installation d’avant.** Après une coupure du PC, relancer la même commande.
 
-```powershell
-$copie = "canevif-avant-@COURT@-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
-docker exec canevif node scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out "/var/lib/monapp/$copie"
-docker cp "canevif:/var/lib/monapp/$copie" .
-Get-Item $copie
-```
-
-```powershell
-docker stop --time 40 canevif
-docker rm canevif
-```
+- **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
+- **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte si besoin, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Sans réponse, personne n’est désigné. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
+- **Vous veniez de `http://localhost:4173` ?** L’adresse change : se reconnecter, et renvoyer les liens déjà donnés.
+- **Une copie de vos comptes et de vos tableaux reste dans le dossier à chaque mise à jour, retour ou changement de réglage.** Éviter un dossier synchronisé, OneDrive par exemple, et supprimer les copies anciennes.
 
 **Ne jamais lancer `docker volume rm canevif-donnees`** : cette commande efface tout.
 
-**3. Démarrer.** Une seule ligne :
+**Revenir à la version d’avant**, avec vos données d’aujourd’hui. La même commande ramène ensuite à la nouvelle. Si l’autre version était plus ouverte au réseau, le script s’arrête et demande d’ajouter `-Rouvrir`. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
 
 ```powershell
-docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v canevif-donnees:/var/lib/monapp -e MONAPP_SECURE_COOKIES=0 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges canevif:recette-@COURT@
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
 ```
 
-Attendre quelques secondes, puis ouvrir <http://localhost:4173>. Si rien ne vient : `docker logs canevif`.
+### Inviter depuis un autre PC du même réseau
 
-Pour essayer l’anglais sans toucher à votre navigateur, choisir **English** sous le formulaire de connexion.
+Par défaut, seul ce PC ouvre Canevif. Cette commande l’ouvre au réseau, sous le nom du PC :
 
-**Revenir à la version d’avant** : refaire l’étape 2, puis l’étape 3 avec son image, par exemple `canevif:recette-7d206f3`. `docker images canevif` montre celles que ce PC garde encore. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
+```
+
+L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne. Puis, dans **Partager**, copier le lien et l’envoyer.
+
+Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu’un d’autre pourrait créer un compte à son adresse, que Canevif ne vérifie pas.
+
+**Ce que cela expose :**
+
+- **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Un compte ne voit que ses tableaux et ceux qu’on partage avec lui. Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
+- **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
+- **Canevif voit tout le monde sous une seule adresse** : beaucoup de mots de passe faux peuvent faire patienter tout le monde.
+- **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
+- N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Inscription fermee
+```
+
+Refermer Canevif aux autres PC :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau localhost
+```
+
+### Sur un PC sans Internet
+
+Le ZIP contient Canevif, mais pas le serveur HTTPS, Caddy, que Docker télécharge (environ 25 Mo). Sur un PC relié à Internet, avec Docker et le même dossier :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -PreparerHttps
+```
+
+Copier ensuite tout le dossier, avec `canevif-https-linux-amd64.tar`, sur l’autre PC et y lancer `canevif.ps1`. Le script refuse un serveur HTTPS différent de celui qu’il attend.
 
 ### Avec une IA compatible OpenAI
 
-Le modèle peut tourner sur ce PC, par exemple avec Ollama, ou ailleurs sur le réseau. Sa clé va dans un fichier, jamais dans la commande. Si votre serveur n’en demande pas, écrire un mot quelconque.
+Le modèle peut tourner sur ce PC, par exemple avec Ollama, ou ailleurs sur le réseau. Sa clé va dans un fichier, jamais dans la commande. Si votre serveur n’en demande pas, écrire un mot quelconque. **Si l’IA est déjà branchée, il n’y a rien à faire** : la mise à jour la garde.
 
-**1. Écrire la clé**, dans le dossier de l’étape 1. Elle s’affiche pendant la frappe.
+**1. Écrire la clé**, dans le dossier de `canevif.ps1`. Elle s’affiche pendant la frappe.
 
 ```powershell
 Read-Host 'Cle du serveur IA' | Set-Content -NoNewline -Encoding ascii cle-ia.txt
@@ -324,9 +347,7 @@ Pour une IA **ailleurs**, mettre son adresse, par exemple `https://llm.exemple.f
 **3. Redémarrer Canevif avec l’IA.** Les données restent en place.
 
 ```powershell
-docker stop --time 40 canevif
-docker rm canevif
-docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v canevif-donnees:/var/lib/monapp -v "${PWD}\cle-ia.txt:/run/secrets/canevif-ai-key:ro" -e MONAPP_SECURE_COOKIES=0 -e MONAPP_AI_KEY_FILE=/run/secrets/canevif-ai-key -e "MONAPP_AI_BASE_URL=$adresse" -e "MONAPP_AI_MODEL=$modele" -e "MONAPP_AI_PLAIN_HTTP_HOSTS=$(([uri]$adresse).Host)" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges canevif:recette-@COURT@
+powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -IaAdresse $adresse -IaModele $modele -IaCle cle-ia.txt
 ```
 
 **4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
@@ -335,35 +356,35 @@ docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v 
 docker exec canevif node server/ai/check.mjs
 ```
 
-Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. Garder `cle-ia.txt` à sa place : Canevif le relit à chaque demande. Pour retirer l’IA, refaire les étapes 2 et 3 du début. [Tous les réglages](ia-installation.md).
+Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. Garder `cle-ia.txt` à sa place : Canevif le relit à chaque demande. Pour retirer l’IA, ajouter `-SansIa` à la commande d’installation. [Tous les réglages](ia-installation.md).
 
-**Ce qui a été essayé** : ces commandes, à la suite, dans PowerShell 7 **sous Linux**, avec la vraie image, un volume rempli par `7d206f3` et une IA imitée, jointe par `host.docker.internal` puis par une adresse du réseau. **Pas essayé** : Windows, Docker Desktop, Windows PowerShell 5.1, les droits du fichier de clé sous Windows, un vrai modèle.
+**Ce qui a été essayé** : ces commandes, à la suite, dans PowerShell 7 **sous Linux**, avec la vraie image : installation neuve, mise à jour depuis `7d206f3` et `c2e490e`, échec et coupure provoqués à chaque étape, retour, et une IA imitée. La syntaxe a été contrôlée pour Windows PowerShell 5.1. **Pas essayé** : Windows, Docker Desktop, son pare-feu, un deuxième PC, les droits du fichier de clé sous Windows, un vrai modèle.
 
 ### PostgreSQL, une option à essayer
 
 Canevif garde ses données dans un fichier SQLite, et **c’est ce qu’il faut continuer d’utiliser**. PostgreSQL prépare le jour où plusieurs Canevif serviront la même installation. Aujourd’hui, il n’apporte rien de visible, et il est plus lent : à 120 personnes sur un tableau, une modification est confirmée en une demi-seconde environ, contre un dixième avec SQLite.
 
-L’essai ci-dessous part d’une **base vide**, à côté de la vôtre, qu’il ne touche pas. Il faut Internet : Docker télécharge PostgreSQL 16, environ 170 Mo. Rester dans le dossier de l’étape 1.
+L’essai ci-dessous part d’une **base vide**, à côté de la vôtre, qu’il ne touche pas. Il faut Internet : Docker télécharge PostgreSQL 16, environ 170 Mo. Rester dans le dossier de `canevif.ps1`.
 
-**1. Arrêter le Canevif habituel, puis démarrer l’autre** à la même adresse. Passer la première ligne si aucun Canevif ne tourne.
+**1. Arrêter le Canevif habituel, puis démarrer l’autre** à la même adresse, en HTTPS et avec les liens visiteurs. Passer la première ligne si aucun Canevif ne tourne. Il faut Docker Compose 2.24 ou plus récent : `docker compose version` le dit.
 
 ```powershell
-docker stop --time 40 canevif
+docker stop --time 40 canevif-https canevif
 ```
 
 ```powershell
 $env:CANEVIF_IMAGE = 'canevif:recette-@COURT@'
 docker tag $env:CANEVIF_IMAGE canevif-postgres-monapp
-docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml up --detach --no-build --wait
+docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml -f compose.https.yaml up --detach --no-build --wait
 ```
 
-Ouvrir <http://localhost:4173> et créer un compte d’essai : les vôtres n’y sont pas. Les mots de passe de la base se fabriquent seuls.
+Ouvrir <https://localhost:8443> et créer un compte d’essai : les vôtres n’y sont pas. Le navigateur avertit de nouveau pour le certificat. Les mots de passe de la base se fabriquent seuls.
 
 **2. Arrêter l’essai et retrouver le Canevif habituel**, avec vos données.
 
 ```powershell
-docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml stop
-docker start canevif
+docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml -f compose.https.yaml stop
+docker start canevif canevif-https
 ```
 
 **Reprendre une base SQLite est possible, à sens unique** : une base passée à PostgreSQL ne revient pas à SQLite. Essayé avec une petite base inventée, jamais avec de vraies données. **Ne pas le faire sur vos tableaux pour un simple essai.** Une fois sur PostgreSQL, on ne peut pas non plus revenir à une version d’avant de Canevif, qui ne connaît que SQLite.
@@ -560,8 +581,8 @@ Ce parcours a été joué en entier avec l’image de ce paquet, face à un four
 
 Il y a deux administrations :
 
-- **celle d’un espace**, pour son propriétaire : ouvrir l’espace depuis l’accueil, puis **Administration** ;
-- **l’administration générale**, pour toute l’installation. Elle n’existe pas tant que l’exploitation ne l’a pas installée.
+- **celle d’un espace**, pour son propriétaire : ouvrir l’espace depuis l’accueil, puis **Administration de l’espace** ;
+- **l’administration générale**, pour toute l’installation. Elle n’existe pas tant que l’exploitation ne l’a pas installée ; sous Windows, `canevif.ps1` s’en charge.
 
 Pour installer la seconde, arrêter l’instance et sauvegarder la base (étape 4 de la mise à jour), puis :
 
@@ -577,7 +598,7 @@ Pour installer la seconde, arrêter l’instance et sauvegarder la base (étape 
    node server/manage-accounts.mjs administrator --email <adresse> --add
    ```
 
-3. Cette personne recharge la page, puis ouvre **Administration générale** depuis le menu de son compte ou celui des espaces.
+3. Cette personne recharge la page, puis ouvre **Administration générale** en bas de la colonne de gauche de l’accueil.
 4. Essayer : limiter les liens visiteurs à la lecture, suspendre un compte d’essai, le réactiver, lire le journal.
 
 Si un démarrage annonce un contrat abîmé, arrêter l’instance, sauvegarder, lancer `node server/manage-accounts.mjs administrator --repair`, puis redémarrer. Une table perdue demande une sauvegarde saine.

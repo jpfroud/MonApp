@@ -264,7 +264,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       templates: true,
       fileTiles: true,
       imageCropActions: true,
-      ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true }),
+      ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true, croppedIcons: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.selectionLockBatches && { selectionLockBatches: true }),
       ...(client.facilitatorLockBatches && { facilitatorLockBatches: true }),

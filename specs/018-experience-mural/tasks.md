@@ -46,8 +46,9 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [66 Dernières lignes du relevé](lots/66-dernieres-lignes-du-releve.md) | T81 | 64 | `medium` | livré |
 | [67 Retours sur la cinquième préversion](lots/67-retours-cinquieme.md) | T82 | 66 | `medium` | livré |
 | [71 Des modèles utiles dès l’installation](lots/71-modeles-populaires.md) | T86 | 52, 69 | `medium` | livré |
+| [75 Recadrer sans perdre la netteté](lots/75-recadrage-net.md) | T90 | 47, 51 | `medium` | livré, derniers essais en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
-| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A, B1, C1 et C2 livrées, C3 en cours, puis B2 et D |
+| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A, B1 et C livrées, B2 en préparation, puis D |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
@@ -169,9 +170,10 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T82 Lot 67 : retours du propriétaire sur la cinquième préversion
 - [x] T83 Lot 68 : IA compatible OpenAI ; branchement, fonctions sur la sélection, création, compte rendu et questions au tableau
 - [x] T84 Lot 69 : langues de l’interface ; toute l’application se lit en anglais, ouvert d’après le navigateur
-- [ ] T87 Lot 72 : un tableau se rouvre là où on l’a quitté ; installation Windows en HTTPS, visiteurs et administration générale compris
+- [x] T87 Lot 72 : un tableau se rouvre là où on l’a quitté ; installation Windows en HTTPS, visiteurs et administration générale compris
 - [x] T86 Lot 71 : 28 modèles livrés, en français et en anglais, rangés par but
 - [x] T88 Lot 73 : curseurs, objets, laser et vue suivie des autres aussi fluides que dans Mural
+- [x] T90 Lot 75 : une icône ou un émoji recadré reste net et garde sa couleur
 
 ## Clôture
 

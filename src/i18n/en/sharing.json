@@ -149,6 +149,7 @@
   "Fermé par l’organisation. {owner} peut l’ouvrir {where}.": "Closed by the organization. {owner} can open it {where}.",
   "Fermé pour la classification de ce tableau. {owner} peut l’autoriser {where}.": "Closed for this board’s classification. {owner} can allow it {where}.",
   "Fermé pour tous les espaces par l’administration générale de Canevif.": "Closed for all workspaces by Canevif’s general administration.",
+  "Fermé : les liens sans compte demandent HTTPS, et ce Canevif s’ouvre en HTTP. La personne qui l’exploite peut l’installer en HTTPS.": "Closed: links that work without an account need HTTPS, and this Canevif opens over HTTP. The person who runs it can install it with HTTPS.",
   "Fermé sur cette installation. La personne qui l’exploite peut ouvrir les liens sans compte.": "Closed on this installation. The person who runs it can turn on links that work without an account.",
   "Fermé tant que ce tableau n’a pas de classification. Choisissez-la avec « Classification du tableau ». Si l’espace n’en emploie pas, son propriétaire peut autoriser les tableaux sans classification dans l’administration.": "Closed until this board has a classification. Choose one with “Board classification”. If the workspace doesn’t use any, its owner can allow unclassified boards in administration.",
   "Fichier d’adresses": "Address file",

@@ -6,7 +6,7 @@ import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotati
 import { isTextBackgroundColor } from '../server/text-background.mjs';
 import { inkOnFill, orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
 import { placedEmoji } from './emoji/placed-emojis.ts';
-import { loadPlacedIcons, placedIcon, placedIconMarkup } from './icon-library/placed-icons.ts';
+import { loadPlacedIcons, placedIcon, placedIconMarkup, wholeIconPlace, type PlacedIcon } from './icon-library/placed-icons.ts';
 import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
@@ -216,6 +216,16 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const spans = layout.lines.map((line, index) =>
     `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
   return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
+}
+
+/** Le tracé d’une icône, à sa place dans le cadre de l’objet ; recadrée, seule la partie gardée paraît. */
+function placedIconElement(scene: Scene, { x, y, w, h }: BoardObject, icon: PlacedIcon, attributes: string) {
+  const { width, height } = icon.crop ?? { width: 1, height: 1 }, unit = Math.min(w / width, h / height);
+  const shown = { x: x + (w - width * unit) / 2, y: y + (h - height * unit) / 2, w: width * unit, h: height * unit };
+  const whole = wholeIconPlace(icon, shown.x, shown.y, shown.w);
+  const place = `transform="translate(${n(whole.x)} ${n(whole.y)}) scale(${n(whole.side / 24)})"`;
+  return icon.crop ? `<g clip-path="${scene.clip(shown)}"${attributes}><g ${place}>${placedIconMarkup(icon)}</g></g>`
+    : `<g ${place}${attributes}>${placedIconMarkup(icon)}</g>`;
 }
 
 function imageCaption(scene: Scene, object: BoardObject) {
@@ -437,8 +447,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       const alternative = object.imageAlt === '' ? ' aria-hidden="true"'
         : object.imageAlt ? ` role="img" aria-label="${xml(object.imageAlt)}"` : '';
       const icon = object.w > 0 && object.h > 0 ? placedIcon(object.url) : undefined;
-      const side = Math.min(object.w, object.h);
-      content += icon ? `<g transform="translate(${n(object.x + (object.w - side) / 2)} ${n(object.y + (object.h - side) / 2)}) scale(${n(side / 24)})"${alternative}>${placedIconMarkup(icon)}</g>`
+      content += icon ? placedIconElement(scene, object, icon, alternative)
         : `<image ${rect(object)} preserveAspectRatio="xMidYMid meet" xlink:href="${placedEmoji(object.url)?.source ?? source}"${alternative}/>`;
     }
     content += type === 'table' ? table(scene, object, stroke, width)

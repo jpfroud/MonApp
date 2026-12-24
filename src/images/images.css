@@ -104,6 +104,9 @@
 @media (pointer: coarse) { .image-cropper__handle { --reach: calc(40 * var(--unit)); } }
 
 .image-crop-bar { flex-wrap: wrap; justify-content: center; font-variant-numeric: tabular-nums; }
+/* Son conteneur suit sa largeur : sans cette limite, « Valider » sort d’un téléphone. */
+:has(> .image-crop-bar) { max-width: 100%; }
+@media (max-width: 480px) { .image-crop-bar .button { padding-inline: 11px; } }
 
 /* GIF animés : sous le canevas, qui s’ouvre à leur place ; leurs boutons sont au-dessus. */
 .moving-images, .moving-image { position: absolute; top: 0; left: 0; pointer-events: none; }

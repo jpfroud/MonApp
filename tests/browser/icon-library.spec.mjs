@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import { iconPaths } from '../../server/icons/library.mjs';
 import { iconCategories } from '../../src/icon-library/catalog.ts';
 import { temporaryDatabase } from '../product/support.mjs';
+import { encodeCroppedIcon } from '../../server/icons/png.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { createBoardByApi, grantByApi, openAtStartView, registerByApi, openExport } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
@@ -715,7 +716,7 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     /** Points de chaque encre et boîte qui les contient, tels qu’affichés. */
     const inks = page => canvas(page).evaluate(surface => {
       const { data, width } = surface.getContext('2d').getImageData(0, 0, surface.width, surface.height);
-      return ['208,58,84', '119,66,200'].map(ink => {
+      return ['208,58,84', '119,66,200', '8,123,116'].map(ink => {
         const box = { count: 0, left: Infinity, right: 0, top: Infinity, bottom: 0 };
         for (let at = 0; at < data.length; at += 4) {
           if (data[at] + ',' + data[at + 1] + ',' + data[at + 2] !== ink) continue;
@@ -731,7 +732,8 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     await registerByApi(owner, 'Atelier des icônes');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
     const headers = { 'X-MonApp-Account': user.id, Origin: origin };
-    const objects = [image(randomUUID(), libraryIcon('rocket', '#d03a54'), -150), image(randomUUID(), firstIcon('star', '#7742c8'), 30)];
+    const objects = [image(randomUUID(), libraryIcon('rocket', '#d03a54'), -150), image(randomUUID(), firstIcon('star', '#7742c8'), 30),
+      { ...image(randomUUID(), encodeCroppedIcon('house', iconPaths.get('house'), '#087b74', { left: 0, top: 30, width: 110, height: 150 }), 0), y: 130, w: 110, h: 150 }];
     const imported = await owner.request.post('/api/boards/import', { headers, data: { name: 'Repères', objects } });
     expect(imported.status()).toBe(201);
     const { board } = await imported.json();

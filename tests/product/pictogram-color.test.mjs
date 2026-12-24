@@ -267,18 +267,21 @@ test('la session doit être encore active dans la transaction d’écriture', as
   assert.deepEqual(await f.scene(), before);
 });
 
-test('une annexe de recadrage reste intacte, même en présence du PNG visible attendu', async t => {
+test('après un recadrage défait ou une image entière rendue, l’icône se recolore et garde son original', async t => {
   const f = await fixture(t);
   const editor = await f.open();
   const before = await f.scene();
   const source = await f.crop(before.draftScope);
   await f.crop(before.draftScope, { requestId: randomUUID(), proof: source.proof, crop: source.crop, outputUrl: original });
   const cropped = await f.scene();
-  const stored = await f.crop(before.draftScope);
-  assert.ok(stored.version);
-  for (const view of [before, cropped]) assert.equal((await editor.send(color(view))).code, 'pictogram_changed');
-  assert.deepEqual(await f.crop(before.draftScope), stored);
+  assert.ok((await f.crop(before.draftScope)).version);
+  // La vue d’avant le recadrage reste périmée ; la vue courante passe, et l’original suit la couleur.
+  assert.equal((await editor.send(color(before))).code, 'pictogram_changed');
   assert.deepEqual(await f.scene(), cropped);
+  assert.equal((await editor.send(color(cropped))).type, 'op');
+  const stored = await f.crop(before.draftScope);
+  assert.equal(stored.originalUrl, blue);
+  assert.deepEqual(stored.crop, source.crop);
 });
 
 test('un autre éditeur peut changer le libellé mais son remplacement, même identique, devient protégé', async t => {

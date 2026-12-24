@@ -61,7 +61,7 @@ import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
 import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
-import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
+import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon, wholeIconPlace } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
 import { encodeCanvas } from './encode-canvas';
@@ -1455,8 +1455,8 @@ function drawObject(
         const height = picture.naturalHeight * scale;
         const left = box.x + (box.width - width) / 2, top = box.y + (box.height - height) / 2;
         const icon = placedIcon(object.url), emoji = icon ? undefined : placedEmoji(object.url);
-        if (icon) strokePlacedIcon(context, icon, left, top, width);
-        else if (emoji) drawPlacedEmoji(context, emoji, left, top, width);
+        if (icon) strokePlacedIcon(context, icon, left, top, width, height);
+        else if (emoji) drawPlacedEmoji(context, emoji, left, top, width, height);
         else context.drawImage(picture, left, top, width, height);
         drawImageCaption(context, object, zoom);
       }
@@ -2462,8 +2462,10 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
     const outline = rotatedShapeBounds(object);
     const zone = { x: outline.x - 24, y: outline.y - 24, width: outline.w + 48, height: outline.h + 48 };
     if (outlines.some((other, above) => above > index && other && intersects(other, zone))) continue;
-    const side = Math.min(w, h);
-    apart.set(id, { id, d: icon.tracing.d, color: icon.color, x: x + (w - side) / 2, y: y + (h - side) / 2, side, angle: shapeRotationDegrees(object) });
+    const { width: across, height: down } = icon.crop ?? { width: 1, height: 1 }, unit = Math.min(w / across, h / down);
+    const shown = { x: x + (w - across * unit) / 2, y: y + (h - down * unit) / 2, width: across * unit, height: down * unit };
+    apart.set(id, { id, d: icon.tracing.d, color: icon.color, ...wholeIconPlace(icon, shown.x, shown.y, shown.width), angle: shapeRotationDegrees(object),
+      ...(icon.crop && { clip: shown }) });
   }
   return apart;
 }
@@ -2526,7 +2528,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   return { image, width, height, ...(apart?.size && { icons: visible.flatMap(({ id }) => {
     const icon = apart.get(id);
     // Une icône voisine de la page n’entre pas dans le fichier.
-    return icon && intersects({ x: icon.x, y: icon.y, width: icon.side, height: icon.side }, bounds) ? [icon] : [];
+    return icon && intersects(icon.clip ?? { x: icon.x, y: icon.y, width: icon.side, height: icon.side }, bounds) ? [icon] : [];
   }) }) };
 }
 

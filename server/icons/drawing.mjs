@@ -104,3 +104,17 @@ export function iconRows(path) {
   }
   return rows;
 }
+
+/** Lignes brutes de la partie gardée d’une icône. */
+export function cropRows(rows, { left, top, width, height }) {
+  const bytes = 1 + Math.ceil(width / 2);
+  const kept = new Uint8Array(height * bytes);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      const from = left + column, pair = rows[(top + row) * rowBytes + 1 + (from >> 1)];
+      const level = from % 2 ? pair & 15 : pair >> 4;
+      kept[row * bytes + 1 + (column >> 1)] |= column % 2 ? level : level << 4;
+    }
+  }
+  return kept;
+}
