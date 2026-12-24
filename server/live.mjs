@@ -1,6 +1,7 @@
 import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
+import { spoken } from './phrase.mjs';
 import { createBoardCalls } from './board-calls.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
@@ -1683,7 +1684,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send(client, JSON.stringify({
       ...(batchId ? { type: 'batch-error', id: batchId } : { type: 'error', opId }),
       code: expected ? error.code : 'internal_error',
-      message: expected ? error.message : 'L’opération n’a pas pu être enregistrée.',
+      ...spoken(expected ? error.spoken : 'L’opération n’a pas pu être enregistrée.'),
     }));
   }
 

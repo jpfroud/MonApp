@@ -1,10 +1,11 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { getApiError, type Role } from './model';
 import './board-group-grants.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 const scopes = {
-  board: { collection: 'boards', heading: 'Accès par groupe', target: 'ce tableau', limitCode: 'board_group_limit' },
-  space: { collection: 'spaces', heading: 'Accès au salon par groupe', target: 'ce salon', limitCode: 'space_group_limit' },
+  board: { collection: 'boards', heading: t('Accès par groupe'), target: t('ce tableau'), limitCode: 'board_group_limit' },
+  space: { collection: 'spaces', heading: t('Accès au salon par groupe'), target: t('ce salon'), limitCode: 'space_group_limit' },
 } as const;
 
 interface ScopedProps {
@@ -20,12 +21,12 @@ type GroupAccess = { canAdd: boolean; groups: Group[]; grants: Grant[] };
 type Change = { groupId: string; role: GroupRole | null; expectedRole: GroupRole | null };
 type Feedback = { kind: 'error' | 'status'; text: string };
 
-const roleLabels = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' } satisfies Record<GroupRole, string>;
+const roleLabels = { viewer: t('Lecteur'), commenter: t('Commentateur'), editor: t('Éditeur') } satisfies Record<GroupRole, string>;
 const roleOptions = Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>);
-const countFormat = new Intl.NumberFormat('fr-FR');
-const readFailure = 'Impossible de charger les accès par groupe.';
-const writeFailure = 'Impossible d’enregistrer l’accès par groupe. Actualisez les accès avant de réessayer.';
-const conflictNotice = 'Les accès ont changé entre-temps. Relisez les rôles avant de réessayer.';
+const countFormat = new Intl.NumberFormat(locale);
+const readFailure = t('Impossible de charger les accès par groupe.');
+const writeFailure = t('Impossible d’enregistrer l’accès par groupe. Actualisez les accès avant de réessayer.');
+const conflictNotice = t('Les accès ont changé entre-temps. Relisez les rôles avant de réessayer.');
 
 function readGroup(value: unknown): Group {
   if (!value || typeof value !== 'object') throw new Error(readFailure);
@@ -52,7 +53,7 @@ function readAccess(value: unknown): GroupAccess {
 }
 
 function memberCount(group: Group) {
-  return `${countFormat.format(group.memberCount)} ${group.memberCount < 2 ? 'membre' : 'membres'} de l’annuaire`;
+  return plural(group.memberCount, '{count} membre de l’annuaire', '{count} membres de l’annuaire', { count: countFormat.format(group.memberCount) });
 }
 
 function GrantRow({ grant, canEdit, disabled, save, confirmRemoval }: {
@@ -70,17 +71,17 @@ function GrantRow({ grant, canEdit, disabled, save, confirmRemoval }: {
     </div>
     <div className="board-group-grant-actions">
       {canEdit && <>
-        <select aria-label={`Rôle de ${grant.displayName}`} value={role}
+        <select aria-label={t('Rôle de {displayName}', { displayName: grant.displayName })} value={role}
           disabled={disabled} onChange={event => setRole(event.target.value as GroupRole)}>
           {roleOptions}
         </select>
         <button type="button" className="button button-secondary" disabled={disabled || role === grant.role}
-          aria-label={`Enregistrer le rôle de ${grant.displayName}`}
-          onClick={() => save({ groupId: grant.id, role, expectedRole: grant.role })}>Enregistrer</button>
+          aria-label={t('Enregistrer le rôle de {displayName}', { displayName: grant.displayName })}
+          onClick={() => save({ groupId: grant.id, role, expectedRole: grant.role })}>{t('Enregistrer')}</button>
       </>}
       <button type="button" className="button button-secondary" disabled={disabled}
-        aria-label={`Retirer l’accès du groupe ${grant.displayName}`}
-        onClick={event => confirmRemoval(grant, event.currentTarget)}>Retirer</button>
+        aria-label={t('Retirer l’accès du groupe {displayName}', { displayName: grant.displayName })}
+        onClick={event => confirmRemoval(grant, event.currentTarget)}>{t('Retirer')}</button>
     </div>
   </li>;
 }
@@ -97,18 +98,18 @@ function AddGroup({ groups, disabled, save }: {
     event.preventDefault();
     if (!disabled && selectedId) save({ groupId: selectedId, role, expectedRole: null });
   }}>
-    <label>Groupe d’annuaire
+    <label>{t('Groupe d’annuaire')}
       <select required value={selectedId} onChange={event => setGroupId(event.target.value)} disabled={disabled}>
-        <option value="" disabled>Choisir un groupe</option>
+        <option value="" disabled>{t('Choisir un groupe')}</option>
         {groups.map(group => <option value={group.id} key={group.id}>{group.displayName} ({memberCount(group)})</option>)}
       </select>
     </label>
-    <label>Rôle du nouveau groupe
+    <label>{t('Rôle du nouveau groupe')}
       <select value={role} onChange={event => setRole(event.target.value as GroupRole)} disabled={disabled}>
         {roleOptions}
       </select>
     </label>
-    <button className="button button-primary" type="submit" disabled={disabled || !selectedId}>Ajouter le groupe</button>
+    <button className="button button-primary" type="submit" disabled={disabled || !selectedId}>{t('Ajouter le groupe')}</button>
   </form>;
 }
 
@@ -175,7 +176,7 @@ function GroupGrantsContent({ scope, id, accountId, titleId, title }: ScopedProp
       setAccess(updated);
       if (conflict) setFeedback({ kind: 'status', text: conflictNotice });
       else if (change) {
-        setFeedback({ kind: 'status', text: change.role ? 'Accès par groupe enregistré.' : 'Accès du groupe retiré.' });
+        setFeedback({ kind: 'status', text: change.role ? t('Accès par groupe enregistré.') : t('Accès du groupe retiré.') });
       }
     } catch (error) {
       if (!isCurrent()) return;
@@ -216,35 +217,35 @@ function GroupGrantsContent({ scope, id, accountId, titleId, title }: ScopedProp
   const disabled = pending !== null || confirmation !== null;
   return <section className="board-group-grants-body" aria-labelledby={titleId}>
     {pending && <p className="board-group-grants-message" role="status">
-      {pending === 'loading' ? 'Chargement des accès par groupe…' : 'Enregistrement de l’accès par groupe…'}
+      {pending === 'loading' ? t('Chargement des accès par groupe…') : t('Enregistrement de l’accès par groupe…')}
     </p>}
     {feedback && <p className={feedback.kind === 'error' ? 'form-error' : 'board-group-grants-message'}
       role={feedback.kind === 'error' ? 'alert' : 'status'}>{feedback.text}</p>}
     {!access && !pending && <button type="button" className="button button-secondary" onClick={() => {
       title.current?.focus();
       void perform();
-    }}>Réessayer</button>}
+    }}>{t('Réessayer')}</button>}
     {access && <>
-      {access.grants.length ? <ul className="board-group-grants-list" role="list" aria-label="Groupes ayant accès" tabIndex={0}>
+      {access.grants.length ? <ul className="board-group-grants-list" role="list" aria-label={t('Groupes ayant accès')} tabIndex={0}>
         {access.grants.map(grant => <GrantRow key={JSON.stringify([grant.id, grant.role])} grant={grant}
           canEdit={access.canAdd && !grant.readOnly} disabled={disabled} save={save} confirmRemoval={(item, button) => {
             opener.current = button;
             setConfirmation(item);
           }}/>)}
-      </ul> : <p className="board-group-grants-message">Aucun groupe n’a accès à {target}.</p>}
+      </ul> : <p className="board-group-grants-message">{t('Aucun groupe n’a accès à {target}.', { target })}</p>}
       {confirmation && <div className="revoke-prompt" role="group" aria-labelledby={confirmationId}>
-        <p id={confirmationId}>Retirer l’accès du groupe « {confirmation.displayName} » à {target} ?</p>
+        <p id={confirmationId}>{t('Retirer l’accès du groupe « {displayName} » à {target} ?', { displayName: confirmation.displayName, target })}</p>
         <div className="board-group-grant-actions">
-          <button type="button" className="button button-secondary" ref={cancelButton} onClick={() => setConfirmation(null)}>Annuler</button>
+          <button type="button" className="button button-secondary" ref={cancelButton} onClick={() => setConfirmation(null)}>{t('Annuler')}</button>
           <button type="button" className="button button-danger"
-            onClick={() => save({ groupId: confirmation.id, role: null, expectedRole: confirmation.role })}>Confirmer le retrait</button>
+            onClick={() => save({ groupId: confirmation.id, role: null, expectedRole: confirmation.role })}>{t('Confirmer le retrait')}</button>
         </div>
       </div>}
       {access.canAdd && access.groups.length > 0 && <AddGroup groups={access.groups} disabled={disabled} save={save}/>}
       <button className="text-button" type="button" disabled={disabled} onClick={() => {
         title.current?.focus();
         void perform();
-      }}>Actualiser les accès</button>
+      }}>{t('Actualiser les accès')}</button>
     </>}
   </section>;
 }

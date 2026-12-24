@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react';
 import { useRef, type KeyboardEvent, type Ref } from 'react';
 import { plainWords } from '../plain-words';
+import { t } from '../i18n/text.ts';
 
 export default function PanelSearch({ label, placeholder, value, change, onKeyDown, ref }: {
   label: string;
@@ -17,7 +18,7 @@ export default function PanelSearch({ label, placeholder, value, change, onKeyDo
       onChange={event => change(event.target.value)} onKeyDown={event => {
         if (!event.nativeEvent.isComposing) onKeyDown?.(event);
       }}/>
-    {value && <button type="button" className="icon-button" aria-label="Effacer la recherche" onClick={() => {
+    {value && <button type="button" className="icon-button" aria-label={t('Effacer la recherche')} onClick={() => {
       change('');
       root.current?.querySelector('input')?.focus();
     }}><X size={15} aria-hidden="true"/></button>}

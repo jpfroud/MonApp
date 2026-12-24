@@ -1,5 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { normalizeAudienceCode } from './activity-audience';
+import { startLanguage } from './i18n/language.ts';
+import { t } from './i18n/text.ts';
 import './app.css';
 
 const container = document.getElementById('root');
@@ -60,9 +62,13 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     .catch(() => root.render(<main className="loading-page"><p role="alert">L’aide n’a pas pu être chargée.</p>
       <button type="button" className="text-button" onClick={() => window.location.reload()}>Réessayer</button></main>));
 } else {
-  root.render(<main className="loading-page"><p role="status">Ouverture de Canevif…</p></main>);
-  void import('./App').then(({ default: App }) => root.render(<App/>))
-    .catch(() => root.render(<main className="loading-page"><p role="alert">Canevif n’a pas pu être chargé.</p><a href="/">Réessayer</a></main>));
+  // Les autres pages restent entièrement en français jusqu’à leur traduction : docs/engineering/langues.md.
+  void startLanguage().then(() => {
+    document.title = t('Canevif — Tableau blanc collaboratif');
+    root.render(<main className="loading-page"><p role="status">{t('Ouverture de Canevif…')}</p></main>);
+    return import('./App');
+  }).then(({ default: App }) => root.render(<App/>))
+    .catch(() => root.render(<main className="loading-page"><p role="alert">{t('Canevif n’a pas pu être chargé.')}</p><a href="/">{t('Réessayer')}</a></main>));
 }
 
 if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) {

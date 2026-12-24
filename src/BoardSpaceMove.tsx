@@ -3,6 +3,8 @@ import type { ClassificationLabel } from './board-classification';
 import type { BoardSummary } from './model';
 import { RoomOptions } from './home/CreateDialogs';
 import './board-space-move.css';
+import { t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 type Space = { id: string; name: string };
 type Level = Pick<ClassificationLabel, 'id' | 'name' | 'color' | 'restrictReplication'>;
@@ -52,14 +54,14 @@ type Action =
   | { kind: 'move'; input: MoveInput };
 
 const accessLabels = {
-  gained: 'Accès accordés',
-  lost: 'Accès retirés',
-  promoted: 'Rôles élargis',
-  demoted: 'Rôles réduits',
-  unchanged: 'Accès inchangés',
+  gained: t('Accès accordés'),
+  lost: t('Accès retirés'),
+  promoted: t('Rôles élargis'),
+  demoted: t('Rôles réduits'),
+  unchanged: t('Accès inchangés'),
 } satisfies Record<keyof BoardSpaceMovePreview['access'], string>;
 const accessKeys = Object.keys(accessLabels) as (keyof typeof accessLabels)[];
-const expired = 'L’aperçu a expiré. Actualisez-le avant de déplacer le tableau.';
+const expired = t('L’aperçu a expiré. Actualisez-le avant de déplacer le tableau.');
 
 function errorDetails(error: unknown) {
   if (typeof error !== 'object' || error === null) return {};
@@ -77,7 +79,7 @@ function validatePreview(value: BoardSpaceMovePreview, destinationSpaceId: strin
     || typeof value.canMove !== 'boolean' || typeof value.token !== 'string' || !value.token || !Number.isFinite(Date.parse(value.expiresAt))
     || ![...accessKeys.map(key => value.access[key]), value.invitationsToExpire, value.destinationActiveBoards,
       value.destinationBoardLimit].every(count => Number.isSafeInteger(count) && count >= 0)) {
-    throw new Error('Aperçu incomplet');
+    throw new Error(t('Aperçu incomplet'));
   }
   return value;
 }
@@ -85,29 +87,29 @@ function validatePreview(value: BoardSpaceMovePreview, destinationSpaceId: strin
 function ClassificationLevel({ level }: { level: Level | null }) {
   return level ? <>
     <span className="board-classification" data-color={level.color}>{level.name}</span>
-    {level.restrictReplication && <span className="field-hint">Réplication restreinte</span>}
-  </> : <span>Aucun niveau</span>;
+    {level.restrictReplication && <span className="field-hint">{t('Réplication restreinte')}</span>}
+  </> : <span>{t('Aucun niveau')}</span>;
 }
 
 function MoveImpact({ review, heading }: { review: BoardSpaceMovePreview; heading: string }) {
   return <section className="board-space-move-impact" aria-labelledby={heading}>
-    <h3 id={heading}>Impact du déplacement</h3>
-    <p>De <strong>{review.source?.name ?? (review.entersOrganization ? 'Tableaux personnels' : 'Sans salon')}</strong> vers <strong>{review.destination.name}</strong></p>
+    <h3 id={heading}>{t('Impact du déplacement')}</h3>
+    <p>{rich('De {from} vers {to}', { from: <strong>{review.source?.name ?? (review.entersOrganization ? t('Tableaux personnels') : t('Sans salon'))}</strong>, to: <strong>{review.destination.name}</strong> })}</p>
     <dl>
       {accessKeys.map(key => <div key={key}><dt>{accessLabels[key]}</dt><dd>{review.access[key]}</dd></div>)}
-      <div><dt>Liens d’invitation qui expireront</dt><dd>{review.invitationsToExpire}</dd></div>
-      {review.closesGeneralAccess && <div><dt>Accès général</dt><dd>Repassera à « Restreint »</dd></div>}
-      {Boolean(review.syncedCopiesToCut) && <div><dt>Copies liées avec d’autres tableaux qui s’arrêteront</dt><dd>{review.syncedCopiesToCut}</dd></div>}
-      <div><dt>Tableaux actifs dans la destination</dt><dd>{review.destinationActiveBoards} / {review.destinationBoardLimit}</dd></div>
+      <div><dt>{t('Liens d’invitation qui expireront')}</dt><dd>{review.invitationsToExpire}</dd></div>
+      {review.closesGeneralAccess && <div><dt>{t('Accès général')}</dt><dd>{t('Repassera à « Restreint »')}</dd></div>}
+      {Boolean(review.syncedCopiesToCut) && <div><dt>{t('Copies liées avec d’autres tableaux qui s’arrêteront')}</dt><dd>{review.syncedCopiesToCut}</dd></div>}
+      <div><dt>{t('Tableaux actifs dans la destination')}</dt><dd>{review.destinationActiveBoards} / {review.destinationBoardLimit}</dd></div>
     </dl>
     <p className="field-hint">{review.entersOrganization
-      ? 'Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.'
-      : 'Les droits directs et les accès par groupe définis sur le tableau sont conservés. Le lien visiteur et les jetons de lecture du tableau s’arrêtent.'}</p>
+      ? t('Vos invités qui sont membres de cet espace de travail gardent leur accès ; les autres le perdent. Le lien visiteur, les intégrations et les jetons du tableau s’arrêtent.')
+      : t('Les droits directs et les accès par groupe définis sur le tableau sont conservés. Le lien visiteur et les jetons de lecture du tableau s’arrêtent.')}</p>
     <dl>
-      <div><dt>{review.entersOrganization ? 'Niveau de classification donné' : 'Niveau effectif conservé'}</dt><dd><ClassificationLevel level={review.classification.effective}/></dd></div>
-      {!review.entersOrganization && <div><dt>Niveau manuel conservé</dt><dd><ClassificationLevel level={review.classification.manual}/></dd></div>}
+      <div><dt>{review.entersOrganization ? t('Niveau de classification donné') : t('Niveau effectif conservé')}</dt><dd><ClassificationLevel level={review.classification.effective}/></dd></div>
+      {!review.entersOrganization && <div><dt>{t('Niveau manuel conservé')}</dt><dd><ClassificationLevel level={review.classification.manual}/></dd></div>}
     </dl>
-    {!review.canMove && <p className="form-error">Ce salon ou son espace de travail a atteint sa limite de tableaux actifs.</p>}
+    {!review.canMove && <p className="form-error">{t('Ce salon ou son espace de travail a atteint sa limite de tableaux actifs.')}</p>}
   </section>;
 }
 
@@ -142,7 +144,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
         const next = await handlers.current.load(signal);
         signal.throwIfAborted();
         if (!next || (next.source !== null && !validSpace(next.source)) || !Array.isArray(next.destinations) || !next.destinations.every(validSpace)) {
-          throw new Error('Salons incomplets');
+          throw new Error(t('Salons incomplets'));
         }
         setOptions(next);
         setDestination(previous => next.destinations.some(space => space.id === previous) ? previous : '');
@@ -158,7 +160,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
         const result = await handlers.current.move(action.input, signal);
         signal.throwIfAborted();
         if (result?.board?.id !== boardId || result.board.spaceId !== action.input.destinationSpaceId
-          || typeof result.changed !== 'boolean') throw new Error('Confirmation incomplète');
+          || typeof result.changed !== 'boolean') throw new Error(t('Confirmation incomplète'));
         completed = result;
       }
     } catch (failure) {
@@ -166,7 +168,7 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
       const { status, code } = errorDetails(failure);
       if (action.kind === 'move' && (status === undefined || status >= 500 || status === 408 || status === 425 || status === 429)) {
         setUncertain(true);
-        setIssue('La confirmation n’a pas été reçue. Réessayez le même déplacement ou actualisez son aperçu.');
+        setIssue(t('La confirmation n’a pas été reçue. Réessayez le même déplacement ou actualisez son aperçu.'));
       } else if (status === 401 || code === 'board_space_move_account_changed' || code === 'board_not_found') {
         setOptions(undefined);
         setDestination('');
@@ -174,27 +176,27 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
         setUncertain(false);
         setNeedsReview(false);
         setNeedsDestinations(false);
-        setIssue('Le tableau n’est plus accessible avec le compte actif. Rouvrez-le pour reprendre.');
+        setIssue(t('Le tableau n’est plus accessible avec le compte actif. Rouvrez-le pour reprendre.'));
       } else if (action.kind === 'load') {
         setOptions(undefined);
         setIssue(status === 403 || status === 404
-          ? 'Les salons de destination ne sont plus accessibles.'
-          : 'Les salons de destination n’ont pas pu être chargés.');
+          ? t('Les salons de destination ne sont plus accessibles.')
+          : t('Les salons de destination n’ont pas pu être chargés.'));
       } else {
         setReview(undefined);
         setUncertain(false);
         setNeedsReview(true);
         if (code === 'organization_limit') {
-          setIssue('Le salon de destination a atteint sa limite. Actualisez l’aperçu ou choisissez un autre salon.');
+          setIssue(t('Le salon de destination a atteint sa limite. Actualisez l’aperçu ou choisissez un autre salon.'));
         } else if (status === 409) {
-          setIssue('Le tableau ou les accès ont changé. Actualisez l’aperçu avant de confirmer.');
+          setIssue(t('Le tableau ou les accès ont changé. Actualisez l’aperçu avant de confirmer.'));
         } else if (code === 'write_scope_changed') {
-          setIssue('Votre droit d’édition a changé. Rouvrez le tableau pour reprendre.');
+          setIssue(t('Votre droit d’édition a changé. Rouvrez le tableau pour reprendre.'));
         } else if (status === 403 || status === 404) {
           setNeedsDestinations(true);
-          setIssue('Le tableau ou le salon de destination n’est plus accessible pour ce déplacement. Actualisez les salons.');
+          setIssue(t('Le tableau ou le salon de destination n’est plus accessible pour ce déplacement. Actualisez les salons.'));
         } else {
-          setIssue('L’aperçu du déplacement est indisponible. Réessayez.');
+          setIssue(t('L’aperçu du déplacement est indisponible. Réessayez.'));
         }
       }
     } finally {
@@ -250,12 +252,12 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
     event.preventDefault();
     if (!review) requestPreview();
   }}>
-    {pending === 'load' && <p role="status">Chargement des salons…</p>}
-    {pending === 'preview' && <p role="status">Calcul de l’impact…</p>}
-    {pending === 'move' && <p role="status">Déplacement en cours…</p>}
+    {pending === 'load' && <p role="status">{t('Chargement des salons…')}</p>}
+    {pending === 'preview' && <p role="status">{t('Calcul de l’impact…')}</p>}
+    {pending === 'move' && <p role="status">{t('Déplacement en cours…')}</p>}
     {options && <>
-      <p className="field-hint">Salon actuel <strong>{options.source?.name ?? 'Aucun'}</strong></p>
-      {options.destinations.length > 0 ? <label>Salon de destination
+      <p className="field-hint">{rich('Salon actuel {name}', { name: <strong>{options.source?.name ?? t('Aucun')}</strong> })}</p>
+      {options.destinations.length > 0 ? <label>{t('Salon de destination')}
         <select value={destination} disabled={busy || needsDestinations} onChange={event => {
           setDestination(event.target.value);
           setReview(undefined);
@@ -263,25 +265,25 @@ function BoardSpaceMoveContent({ boardId, draftScope, destinationId = '', connec
           setNeedsReview(false);
           setIssue('');
         }}>
-          <option value="">Choisir un salon</option>
+          <option value="">{t('Choisir un salon')}</option>
           <RoomOptions rooms={options.destinations}/>
         </select>
-      </label> : <p role="status">{options.source ? 'Aucun autre salon privé disponible pour ce tableau.' : 'Aucun salon où vous pouvez ranger ce tableau. Créez-en un depuis l’accueil.'}</p>}
+      </label> : <p role="status">{options.source ? t('Aucun autre salon privé disponible pour ce tableau.') : t('Aucun salon où vous pouvez ranger ce tableau. Créez-en un depuis l’accueil.')}</p>}
     </>}
-    {!connected && <p role="status" className="field-hint">Attendez le retour de la connexion au tableau pour continuer.</p>}
-    {!draftScope && connected && <p role="status" className="field-hint">Le droit d’édition doit être confirmé avant de poursuivre.</p>}
+    {!connected && <p role="status" className="field-hint">{t('Attendez le retour de la connexion au tableau pour continuer.')}</p>}
+    {!draftScope && connected && <p role="status" className="field-hint">{t('Le droit d’édition doit être confirmé avant de poursuivre.')}</p>}
     {review && <MoveImpact review={review} heading={heading}/>}
     {issue && <p className="form-error" role="alert">{issue}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={pending === 'move'} onClick={onClose}>Annuler</button>
+      <button type="button" className="button button-secondary" disabled={pending === 'move'} onClick={onClose}>{t('Annuler')}</button>
       {((!options && pending !== 'load') || needsDestinations) && <button type="button" className="button button-secondary" disabled={busy}
-        onClick={() => void perform({ kind: 'load' })}>Actualiser les salons</button>}
+        onClick={() => void perform({ kind: 'load' })}>{t('Actualiser les salons')}</button>}
       {review && <button type="button" className="button button-secondary" disabled={!canRequest}
-        onClick={requestPreview}>Actualiser l’aperçu</button>}
+        onClick={requestPreview}>{t('Actualiser l’aperçu')}</button>}
       {selected && <button type={review ? 'button' : 'submit'} className="button button-primary" disabled={!canRequest || (review !== undefined && !review.canMove)}
         onClick={review ? confirm : undefined}>
-        {review ? (uncertain ? 'Réessayer le déplacement' : 'Confirmer le déplacement')
-          : needsReview ? 'Actualiser l’aperçu' : 'Examiner l’impact'}
+        {review ? (uncertain ? t('Réessayer le déplacement') : t('Confirmer le déplacement'))
+          : needsReview ? t('Actualiser l’aperçu') : t('Examiner l’impact')}
       </button>}
     </div>
   </form>;

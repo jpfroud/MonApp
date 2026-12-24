@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
 import { useId, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import './tool-panel.css';
+import { t } from '../i18n/text.ts';
 
 /** Panneau blanc ouvert à côté de la barre d’outils : titre, phrase d’usage, fermeture et contenu. */
 export default function ToolPanel({ id, label, title, hint, closeLabel, close, onKeyDown, onMouseDown, className, children, ref }: {
@@ -29,7 +30,7 @@ export default function ToolPanel({ id, label, title, hint, closeLabel, close, o
       close();
     }}>
     <div className="tool-panel__header"><h2 id={titleId}>{title}</h2>
-      <button type="button" className="icon-button" aria-label={closeLabel ?? `Fermer le panneau ${title}`} title="Fermer (Échap)" onClick={close}>
+      <button type="button" className="icon-button" aria-label={closeLabel ?? t('Fermer le panneau {title}', { title })} title={t('Fermer (Échap)')} onClick={close}>
         <X size={18} aria-hidden="true"/>
       </button>
     </div>

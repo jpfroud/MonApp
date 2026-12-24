@@ -1,3 +1,4 @@
+import { serverText } from './i18n/text.ts';
 import type { MotionFrame } from './motions/object-motions';
 import type { MotionControl } from './motions/use-object-motions';
 import type { TypingControl, TypingFrame } from './typing/typing-previews';
@@ -1155,8 +1156,5 @@ export function applyOperation(objects: BoardObject[], operation: BoardOperation
 }
 
 export function getApiError(body: unknown, fallback: string): string {
-  if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string') {
-    return body.message;
-  }
-  return fallback;
+  return serverText(body) ?? fallback;
 }

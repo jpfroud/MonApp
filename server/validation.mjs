@@ -17,12 +17,15 @@ import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { proportionalImageSize } from './image-sizing.mjs';
 import { gridAreaLimit } from './grid-area-layout.mjs';
+import { phrase, Phrase } from './phrase.mjs';
 
 export class RequestError extends Error {
   constructor(status, code, message) {
-    super(message);
+    super(String(message));
     this.status = status;
     this.code = code;
+    /** Ce que la page reçoit : une phrase à trous garde son modèle, pour se traduire. */
+    this.spoken = message instanceof Phrase ? message : this.message;
   }
 }
 
@@ -41,7 +44,7 @@ export function requireRecord(value) {
 
 export function requiredText(value, label, maxLength) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength) {
-    throw invalid(`${label} doit contenir entre 1 et ${maxLength} caractères.`);
+    throw invalid(phrase('{label} doit contenir entre 1 et {max} caractères.', { label: phrase(label), max: maxLength }));
   }
   return value.trim();
 }
@@ -52,7 +55,7 @@ const misleadingCharacters = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u20
 /** Nom d’une personne, d’un espace, d’un salon, d’un tableau : ce qu’on lit est ce qui est écrit. */
 export function nameText(value, label, maxLength) {
   const name = requiredText(value, label, maxLength);
-  if (misleadingCharacters.test(name)) throw invalid(`${label} contient des caractères invisibles qui peuvent tromper. Retapez-le.`);
+  if (misleadingCharacters.test(name)) throw invalid(phrase('{label} contient des caractères invisibles qui peuvent tromper. Retapez-le.', { label: phrase(label) }));
   return name;
 }
 

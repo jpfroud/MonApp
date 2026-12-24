@@ -1,3 +1,4 @@
+import { phrase } from './phrase.mjs';
 import { invalid, requireRecord, RequestError } from './validation.mjs';
 
 /** Une demande reste trente jours, refusée ou non : la personne n’apprend pas un refus, et ne la refait qu’après. */
@@ -144,7 +145,7 @@ export function createSpaceOpenings(db, { transaction, installed, organizations,
           throw new RequestError(409, 'space_requests_full', 'Cet espace a déjà trop de demandes en attente. Réessayez plus tard.');
         }
         if (run('SELECT count(*) AS count FROM organization_join_requests WHERE user_id = ? AND requested_at > ?').get(accountId, oldest()).count >= pendingPerAccount) {
-          throw new RequestError(409, 'space_requests_limit', `Vous avez déjà ${pendingPerAccount} demandes récentes. Attendez une réponse avant d’en faire d’autres.`);
+          throw new RequestError(409, 'space_requests_limit', phrase('Vous avez déjà {count} demandes récentes. Attendez une réponse avant d’en faire d’autres.', { count: pendingPerAccount }));
         }
         run(`INSERT INTO organization_join_requests (organization_id, user_id, pending, barred, requested_at) VALUES (?, ?, 1, 0, ?)
           ON CONFLICT (organization_id, user_id) DO UPDATE SET pending = 1, requested_at = excluded.requested_at`).run(organizationId, accountId, now());
@@ -171,7 +172,7 @@ export function createSpaceOpenings(db, { transaction, installed, organizations,
         if (listed && !previous.listed || openEntry && !previous.openEntry) audit.admitReversible(organizationId, principal.accountId, 2);
         if (listed && !previous.listed && run(`SELECT count(*) AS count FROM organization_openings p JOIN organization_members m ON m.organization_id = p.organization_id AND m.role = 'owner'
           WHERE p.listed = 1 AND m.user_id = (SELECT user_id FROM organization_members WHERE organization_id = ? AND role = 'owner')`).get(organizationId).count >= listedPerOwner) {
-          throw new RequestError(409, 'space_openings_limit', `Le propriétaire a déjà ${listedPerOwner} espaces visibles. Cachez-en un d’abord.`);
+          throw new RequestError(409, 'space_openings_limit', phrase('Le propriétaire a déjà {count} espaces visibles. Cachez-en un d’abord.', { count: listedPerOwner }));
         }
         if (openEntry) run(`INSERT INTO organization_join_requests (organization_id, user_id, pending, barred, requested_at)
           SELECT DISTINCT a.organization_id, a.subject_id, 0, 1, NULL FROM organization_audit a JOIN users u ON u.id = a.subject_id

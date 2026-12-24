@@ -1,3 +1,4 @@
+import { t } from '../i18n/text.ts';
 import type { ActionItem } from './action-item';
 import { offer, type OfferedAction } from './understand.ts';
 
@@ -6,8 +7,8 @@ const kept = 6;
 const key = (accountId: string) => `canevif.actions:${accountId}`;
 
 /** Proposées tant que la personne n’a encore rien lancé d’ici. */
-const starters: readonly Used[] = [{ label: 'Ajouter des post-it' }, { label: 'Lancer un minuteur' }, { label: 'Tout afficher' },
-  { label: 'Rechercher un objet' }, { label: 'Raccourcis clavier' }];
+const starters: readonly Used[] = [{ label: 'Ajouter des post-it' }, { label: 'Lancer un minuteur' }, { label: t('Tout afficher') },
+  { label: t('Rechercher un objet') }, { label: t('Raccourcis clavier') }];
 
 const isUsed = (value: unknown): value is Used => typeof value === 'object' && value !== null && 'label' in value && typeof value.label === 'string'
   && (!('amount' in value) || Number.isSafeInteger(value.amount));

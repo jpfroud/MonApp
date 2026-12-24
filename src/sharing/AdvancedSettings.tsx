@@ -1,7 +1,8 @@
 import { useId, useRef, type ReactNode } from 'react';
+import { t } from '../i18n/text.ts';
 
 export type AdvancedTab = 'link' | 'invitations' | 'board';
-const labels: Record<AdvancedTab, string> = { link: 'Lien visiteur', invitations: 'Invitations', board: 'Tableau' };
+const labels: Record<AdvancedTab, string> = { link: t('Lien visiteur'), invitations: t('Invitations'), board: t('Tableau') };
 const tabs = Object.keys(labels) as AdvancedTab[];
 
 /** Réglages avancés du partage en trois onglets. Chacun reste monté : une saisie commencée se retrouve en y revenant. */
@@ -9,7 +10,7 @@ export function AdvancedSettings({ tab, choose, children }: { tab: AdvancedTab; 
   const id = useId();
   const buttons = useRef(new Map<AdvancedTab, HTMLButtonElement | null>());
   return <>
-    <div className="share-tabs" role="tablist" aria-label="Réglages avancés" onKeyDown={event => {
+    <div className="share-tabs" role="tablist" aria-label={t('Réglages avancés')} onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const step = event.key === 'ArrowLeft' ? -1 : 1;

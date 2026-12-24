@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { t } from '../i18n/text.ts';
 
 /**
  * Droit appliqué dès son choix, à la souris ou dans la liste ouverte. Sur une liste fermée, chaque flèche change déjà la valeur :
@@ -39,6 +40,6 @@ export function AccessSelect<Value extends string>({ value, busy, onChoose, chil
         }
       }}
       onBlur={() => setDraft(null)}>{children}</select>
-    {draft !== null && <small id={hint} role="status">Entrée pour appliquer</small>}
+    {draft !== null && <small id={hint} role="status">{t('Entrée pour appliquer')}</small>}
   </span>;
 }

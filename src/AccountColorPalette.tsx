@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { t } from './i18n/text.ts';
 
 export const personalColorLimit = 24;
 type Palette = { colors: string[]; revision: number };
@@ -34,7 +35,7 @@ function parsePalette(value: unknown): Palette {
     || new Set(value.colors).size !== value.colors.length
     || typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0
     || value.revision === 0 && value.colors.length !== 0) {
-    throw new Error('Palette personnelle illisible.');
+    throw new Error(t('Palette personnelle illisible.'));
   }
   return { colors: value.colors, revision: value.revision };
 }
@@ -81,7 +82,7 @@ export function useAccountColorPalette(open: boolean) {
       const current = parsePalette(await transport.write({ colors, revision: palette.revision }, scope.controller.signal));
       if (!active()) return false;
       if (current.revision !== palette.revision + 1 || current.colors.length !== colors.length
-        || current.colors.some((color, index) => color !== colors[index])) throw new Error('Reçu de palette illisible.');
+        || current.colors.some((color, index) => color !== colors[index])) throw new Error(t('Reçu de palette illisible.'));
       scope.palette = current;
       setPalette(current);
       return true;
@@ -89,8 +90,8 @@ export function useAccountColorPalette(open: boolean) {
       if (!active()) return false;
       const conflict = typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
       // The write may have reached the server. Read the confirmed value and never replay a stale replacement.
-      setMessage(conflict ? 'Vos couleurs ont changé dans une autre session. Réessayez.'
-        : 'La modification de vos couleurs n’a pas pu être confirmée.');
+      setMessage(conflict ? t('Vos couleurs ont changé dans une autre session. Réessayez.')
+        : t('La modification de vos couleurs n’a pas pu être confirmée.'));
       scope.palette = undefined;
       setPalette(undefined);
       try {

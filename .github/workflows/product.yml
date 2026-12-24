@@ -19,9 +19,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Le contrôle des textes relit l’historique : la liste des fichiers pas encore traduits ne peut que rétrécir.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-monapp
       - run: pnpm check
+      - run: pnpm check:texts
       - run: find server scripts tests/product tests/browser -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
   unit-integration:
     runs-on: ubuntu-24.04

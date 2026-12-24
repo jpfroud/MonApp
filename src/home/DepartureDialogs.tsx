@@ -3,9 +3,9 @@ import { accountRequest, Feedback, useAction } from '../admin/shared';
 import { Dialog } from '../ui';
 import type { Organization, Room, RoomRecord } from './home-data';
 import { ApiError } from './workspace-api';
+import { locale, plural, serverText, t } from '../i18n/text.ts';
 
 const spacePath = (id: string) => `/api/spaces/${encodeURIComponent(id)}`;
-const count = (value: number, one: string, many: string) => value === 1 ? one : `${value} ${many}`;
 type Common = { accountId: string; restoreFocus: HTMLElement | null; close: () => void };
 
 /** Lecture rejouée après un refus : ce que la fenêtre annonce doit rester vrai au moment de confirmer. */
@@ -16,7 +16,7 @@ export function usePreview<T>(path: string, accountId: string) {
     const controller = new AbortController();
     accountRequest(accountId)<T>(path, controller.signal).then(data => { if (!controller.signal.aborted) setState({ path, data }); })
       .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setState({ path, error: failure instanceof ApiError ? failure.message : 'La réponse du serveur est indisponible.' });
+        if (!controller.signal.aborted) setState({ path, error: failure instanceof ApiError ? failure.message : t('La réponse du serveur est indisponible.') });
       });
     return () => controller.abort();
   }, [path, accountId, attempt]);
@@ -30,7 +30,7 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
   const description = useRef<HTMLTextAreaElement>(null);
   const described = room.description !== undefined;
   const action = useAction();
-  return <Dialog title={described ? 'Nom et description du salon' : 'Renommer le salon'} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
+  return <Dialog title={described ? t('Nom et description du salon') : t('Renommer le salon')} icon="edit" initialFocus={name} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       const next = name.current?.value.trim();
@@ -39,12 +39,12 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
       void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { ...(next !== room.name && { name: next }), ...(text !== undefined && text !== room.description && { description: text }) }),
         ({ space }) => { renamed(space); close(); });
     }}>
-      <label>Nom du salon<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
-      {described && <label>Description (facultative)<textarea ref={description} rows={3} maxLength={300} defaultValue={room.description}
-        placeholder="À quoi sert ce salon ?"/></label>}
+      <label>{t('Nom du salon')}<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>
+      {described && <label>{t('Description (facultative)')}<textarea ref={description} rows={3} maxLength={300} defaultValue={room.description}
+        placeholder={t('À quoi sert ce salon ?')}/></label>}
       <Feedback error={action.error}/>
-      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={action.busy}>{action.busy ? 'Enregistrement…' : described ? 'Enregistrer' : 'Renommer'}</button></div>
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{t('Annuler')}</button>
+        <button className="button button-primary" disabled={action.busy}>{action.busy ? t('Enregistrement…') : described ? t('Enregistrer') : t('Renommer')}</button></div>
     </form>
   </Dialog>;
 }
@@ -56,7 +56,7 @@ function Departure({ title, busy, error, command, working, confirm, close, resto
   return <Dialog title={title} icon="people" initialFocus={cancel} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     {children}
     {error}
-    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={close}>{t('Annuler')}</button>
       <button type="button" className="button button-danger" disabled={busy || !confirm} onClick={confirm}>{busy ? working : command}</button></div>
   </Dialog>;
 }
@@ -82,37 +82,38 @@ export function RemoveRoomDialog({ room, rooms, accountId, restoreFocus, close, 
   async function remove() {
     if (!token) return;
     const done = await action.run(signal => accountRequest(accountId)(spacePath(room.id), AbortSignal.any([signal, AbortSignal.timeout(20_000)]), 'DELETE',
-      { destinationSpaceId: destination || null, token }), () => removed(!filled ? `Le salon « ${room.name} » est supprimé.`
-      : target ? `Le salon « ${room.name} » est supprimé. Ses tableaux sont dans « ${target.name} ».` : `Le salon « ${room.name} » est supprimé. Ses tableaux restent à leurs propriétaires.`));
+      { destinationSpaceId: destination || null, token }), () => removed(!filled ? t('Le salon «\u00a0{name}\u00a0» est supprimé.', { name: room.name })
+      : target ? t('Le salon «\u00a0{name}\u00a0» est supprimé. Ses tableaux sont dans «\u00a0{target}\u00a0».', { name: room.name, target: target.name }) : t('Le salon «\u00a0{name}\u00a0» est supprimé. Ses tableaux restent à leurs propriétaires.', { name: room.name })));
     if (!done) impact.refresh();
   }
 
-  return <Departure title={`Supprimer « ${room.name} »\u00a0?`} busy={action.busy} command="Supprimer le salon" working="Suppression…" close={close} restoreFocus={restoreFocus}
+  return <Departure title={t('Supprimer «\u00a0{name}\u00a0»\u00a0?', { name: room.name })} busy={action.busy} command={t('Supprimer le salon')} working={t('Suppression…')} close={close} restoreFocus={restoreFocus}
     confirm={token && fits ? () => void remove() : undefined} error={<Feedback error={action.error || impact.error} refresh={impact.error ? impact.refresh : undefined}/>}>
-    {!known ? !impact.error && <p className="field-hint" role="status">Lecture du salon…</p> : <>
-      <p className="dialog-subtitle">{!filled ? 'Ce salon est vide.' : `Ce salon contient ${[boards && count(boards, '1 tableau', 'tableaux'),
-        archived && count(archived, '1 tableau archivé', 'tableaux archivés')].filter(Boolean).join(' et ')}. Aucun ne sera effacé.`}
-        {members > 0 && ` ${count(members, 'Une personne en est membre.', 'personnes en sont membres.')}`}</p>
-      {filled && <div className="stack-form"><label>Où vont ses tableaux ?<select value={destination ?? 'choose'} disabled={action.busy} onChange={event => setDestination(event.currentTarget.value)}>
-        <option value="choose" disabled>Choisir</option>
+    {!known ? !impact.error && <p className="field-hint" role="status">{t('Lecture du salon…')}</p> : <>
+      <p className="dialog-subtitle">{!filled ? t('Ce salon est vide.') : t('Ce salon contient {content}. Aucun ne sera effacé.', { content: new Intl.ListFormat(locale).format([boards && plural(boards, '1 tableau', '{boards} tableaux', { boards }),
+        archived && plural(archived, '1 tableau archivé', '{archived} tableaux archivés', { archived })].filter(item => typeof item === 'string')) })}
+        {members > 0 && ` ${plural(members, 'Une personne en est membre.', '{members} personnes en sont membres.', { members })}`}</p>
+      {filled && <div className="stack-form"><label>{t('Où vont ses tableaux ?')}<select value={destination ?? 'choose'} disabled={action.busy} onChange={event => setDestination(event.currentTarget.value)}>
+        <option value="choose" disabled>{t('Choisir')}</option>
         {rooms.filter(item => item.organizationId === room.organizationId && item.id !== room.id).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        <option value="">Sans salon, à leur propriétaire</option>
+        <option value="">{t('Sans salon, à leur propriétaire')}</option>
       </select></label></div>}
-      {filled && token && <ul className="departure-list" aria-label="Ce qui change">
-        {boards > 0 && <li>{gained ? count(gained, 'Une personne gagne', 'personnes gagnent') : 'Personne ne gagne'} l’accès à un tableau ; {lost ? count(lost, 'une personne le perd', 'personnes le perdent') : 'personne ne le perd'}.</li>}
-        {promoted > 0 && <li>{count(promoted, 'Une personne aura', 'personnes auront')} plus de droits sur un tableau.</li>}
-        {demoted > 0 && <li>{count(demoted, 'Une personne aura', 'personnes auront')} moins de droits sur un tableau.</li>}
-        {boards > 0 && <li>Les invitations en attente et les liens visiteurs de ces tableaux s’arrêtent. Leur accès général repasse à « Restreint ».</li>}
-        {archived > 0 && <li>Leur propriétaire peut toujours restaurer les tableaux archivés.</li>}
-        {!fits && <li><strong>« {target?.name} » n’a pas assez de place. Choisissez un autre salon.</strong></li>}
+      {filled && token && <ul className="departure-list" aria-label={t('Ce qui change')}>
+        {boards > 0 && <li>{t('{gained} l’accès à un tableau ; {lost}.', { gained: gained ? plural(gained, 'Une personne gagne', '{gained} personnes gagnent', { gained }) : t('Personne ne gagne'),
+          lost: lost ? plural(lost, 'une personne le perd', '{lost} personnes le perdent', { lost }) : t('personne ne le perd') })}</li>}
+        {promoted > 0 && <li>{plural(promoted, 'Une personne aura plus de droits sur un tableau.', '{promoted} personnes auront plus de droits sur un tableau.', { promoted })}</li>}
+        {demoted > 0 && <li>{plural(demoted, 'Une personne aura moins de droits sur un tableau.', '{demoted} personnes auront moins de droits sur un tableau.', { demoted })}</li>}
+        {boards > 0 && <li>{t('Les invitations en attente et les liens visiteurs de ces tableaux s’arrêtent. Leur accès général repasse à « Restreint ».')}</li>}
+        {archived > 0 && <li>{t('Leur propriétaire peut toujours restaurer les tableaux archivés.')}</li>}
+        {!fits && <li><strong>{t('«\u00a0{name}\u00a0» n’a pas assez de place. Choisissez un autre salon.', { name: target?.name ?? '' })}</strong></li>}
       </ul>}
     </>}
   </Departure>;
 }
 
-const LostNotes = ({ notes }: { notes: number }) => notes > 0 && <li>{count(notes, 'Votre note privée non révélée sera effacée', 'notes privées non révélées, écrites par vous, seront effacées')}.</li>;
+const LostNotes = ({ notes }: { notes: number }) => notes > 0 && <li>{plural(notes, 'Votre note privée non révélée sera effacée.', '{notes} notes privées non révélées, écrites par vous, seront effacées.', { notes })}</li>;
 
-type RoomMembership = { canLeave: boolean; reason?: string; owned?: number; kept?: number; lost?: number; notes?: number; token?: string };
+type RoomMembership = { canLeave: boolean; reason?: string; reasonPhrase?: unknown; owned?: number; kept?: number; lost?: number; notes?: number; token?: string };
 
 export function LeaveRoomDialog({ room, accountId, restoreFocus, close, left }: Common & { room: Room; left: () => void }) {
   const path = `${spacePath(room.id)}/membership`;
@@ -120,20 +121,20 @@ export function LeaveRoomDialog({ room, accountId, restoreFocus, close, left }: 
   const action = useAction();
   const leave = async () => { if (!await action.run(signal => accountRequest(accountId)(path, signal, 'DELETE', { token: data?.token }), left)) refresh(); };
   const { owned = 0, kept = 0, lost = 0, notes = 0 } = data ?? {};
-  return <Departure title={`Quitter « ${room.name} »\u00a0?`} busy={action.busy} command="Quitter le salon" working="Départ…" close={close} restoreFocus={restoreFocus}
+  return <Departure title={t('Quitter «\u00a0{name}\u00a0»\u00a0?', { name: room.name })} busy={action.busy} command={t('Quitter le salon')} working={t('Départ…')} close={close} restoreFocus={restoreFocus}
     confirm={data?.canLeave ? () => void leave() : undefined} error={<Feedback error={action.error || error} refresh={error ? refresh : undefined}/>}>
-    {!data ? !error && <p className="field-hint" role="status">Lecture de vos accès…</p> : !data.canLeave ? <p className="dialog-subtitle" role="status">{data.reason}</p>
-      : <ul className="departure-list" aria-label="Ce qui change">
-        <li>{lost ? `Vous n’aurez plus accès à ${count(lost, '1 tableau', 'tableaux')} de ce salon.` : 'Vous ne perdez l’accès à aucun tableau.'}</li>
-        {owned > 0 && <li>{owned === 1 ? 'Votre tableau y reste, et reste à vous.' : `Vos ${owned} tableaux y restent, et restent à vous.`} Les membres du salon continuent de {owned === 1 ? 'le' : 'les'} voir.</li>}
-        {kept > 0 && <li>Vous gardez {count(kept, '1 tableau partagé', 'tableaux partagés')} directement avec vous, avec les droits de ce partage.</li>}
+    {!data ? !error && <p className="field-hint" role="status">{t('Lecture de vos accès…')}</p> : !data.canLeave ? <p className="dialog-subtitle" role="status">{serverText({ message: data.reason, phrase: data.reasonPhrase })}</p>
+      : <ul className="departure-list" aria-label={t('Ce qui change')}>
+        <li>{lost ? plural(lost, 'Vous n’aurez plus accès à 1 tableau de ce salon.', 'Vous n’aurez plus accès à {lost} tableaux de ce salon.', { lost }) : t('Vous ne perdez l’accès à aucun tableau.')}</li>
+        {owned > 0 && <li>{plural(owned, 'Votre tableau y reste, et reste à vous. Les membres du salon continuent de le voir.', 'Vos {owned} tableaux y restent, et restent à vous. Les membres du salon continuent de les voir.', { owned })}</li>}
+        {kept > 0 && <li>{plural(kept, 'Vous gardez 1 tableau partagé directement avec vous, avec les droits de ce partage.', 'Vous gardez {kept} tableaux partagés directement avec vous, avec les droits de ce partage.', { kept })}</li>}
         <LostNotes notes={notes}/>
-        <li>Pour revenir, demandez à la personne qui gère le salon.</li>
+        <li>{t('Pour revenir, demandez à la personne qui gère le salon.')}</li>
       </ul>}
   </Departure>;
 }
 
-type SpaceMembership = { canLeave: boolean; reason?: string; token?: string; heir?: string; rooms?: string[]; notes?: number; transferred?: { name: string; archived?: true }[]; shared?: number };
+type SpaceMembership = { canLeave: boolean; reason?: string; reasonPhrase?: unknown; token?: string; heir?: string; rooms?: string[]; notes?: number; transferred?: { name: string; archived?: true }[]; shared?: number };
 
 export function LeaveOrganizationDialog({ organization, accountId, restoreFocus, close, left }: Common & { organization: Organization; left: () => void }) {
   const path = `/api/organizations/${encodeURIComponent(organization.id)}/membership`;
@@ -143,19 +144,19 @@ export function LeaveOrganizationDialog({ organization, accountId, restoreFocus,
     if (!await action.run(signal => accountRequest(accountId)(path, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), 'DELETE', { token: data?.token }), left)) refresh();
   };
   const { rooms = [], transferred = [], shared = 0, notes = 0, heir } = data ?? {};
-  return <Departure title={`Quitter « ${organization.name} »\u00a0?`} busy={action.busy} command="Quitter l’espace de travail" working="Départ…" close={close} restoreFocus={restoreFocus}
+  return <Departure title={t('Quitter «\u00a0{name}\u00a0»\u00a0?', { name: organization.name })} busy={action.busy} command={t('Quitter l’espace de travail')} working={t('Départ…')} close={close} restoreFocus={restoreFocus}
     confirm={data?.canLeave ? () => void leave() : undefined} error={<Feedback error={action.error || error} refresh={error ? refresh : undefined}/>}>
-    {!data ? !error && <p className="field-hint" role="status">Lecture de vos accès…</p> : !data.canLeave ? <p className="dialog-subtitle" role="status">{data.reason}</p> : <>
-      <p className="dialog-subtitle">Vous perdez tout de suite&nbsp;:</p>
-      <ul className="departure-list" aria-label="Ce que vous perdez">
-        <li>{rooms.length ? `${count(rooms.length, '1 salon', 'salons')}\u00a0: ${[...rooms].sort((a, b) => a.localeCompare(b, 'fr')).join(', ')}.` : 'Aucun salon.'}</li>
-        <li>{shared ? `${count(shared, '1 tableau partagé', 'tableaux partagés')} avec vous.` : 'Aucun tableau partagé avec vous.'}</li>
-        {transferred.length > 0 && <li>{count(transferred.length, 'Votre tableau, qui devient celui', 'tableaux à vous, qui deviennent ceux')} de {heir}&nbsp;:
-          <ul className="departure-boards" tabIndex={transferred.length > 5 ? 0 : undefined} aria-label="Tableaux transmis">{transferred.map((board, index) => <li key={index}>{board.name}{board.archived && ' (archivé)'}</li>)}</ul>
-          Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. Leur accès général repasse à « Restreint ».</li>}
+    {!data ? !error && <p className="field-hint" role="status">{t('Lecture de vos accès…')}</p> : !data.canLeave ? <p className="dialog-subtitle" role="status">{serverText({ message: data.reason, phrase: data.reasonPhrase })}</p> : <>
+      <p className="dialog-subtitle">{t('Vous perdez tout de suite\u00a0:')}</p>
+      <ul className="departure-list" aria-label={t('Ce que vous perdez')}>
+        <li>{rooms.length ? plural(rooms.length, '1 salon\u00a0: {names}.', '{count} salons\u00a0: {names}.', { count: rooms.length, names: [...rooms].sort((a, b) => a.localeCompare(b, locale)).join(', ') }) : t('Aucun salon.')}</li>
+        <li>{shared ? plural(shared, '1 tableau partagé avec vous.', '{shared} tableaux partagés avec vous.', { shared }) : t('Aucun tableau partagé avec vous.')}</li>
+        {transferred.length > 0 && <li>{plural(transferred.length, 'Votre tableau, qui devient celui de {heir}\u00a0:', '{count} tableaux à vous, qui deviennent ceux de {heir}\u00a0:', { heir: heir ?? '', count: transferred.length })}
+          <ul className="departure-boards" tabIndex={transferred.length > 5 ? 0 : undefined} aria-label={t('Tableaux transmis')}>{transferred.map((board, index) => <li key={index}>{board.name}{board.archived && t(' (archivé)')}</li>)}</ul>
+          {t('Leurs invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. Leur accès général repasse à « Restreint ».')}</li>}
         <LostNotes notes={notes}/>
       </ul>
-      <p className="field-hint">Vos tableaux personnels restent dans votre compte. Pour revenir, il faudra une nouvelle invitation.</p>
+      <p className="field-hint">{t('Vos tableaux personnels restent dans votre compte. Pour revenir, il faudra une nouvelle invitation.')}</p>
     </>}
   </Departure>;
 }

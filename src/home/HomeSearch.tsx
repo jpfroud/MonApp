@@ -2,6 +2,7 @@ import { DoorOpen, FileText, Search, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { BoardSummary } from '../model';
 import { filterRooms, matchesBoard, openedFirst, type Openings, type Room } from './home-data';
+import { t } from '../i18n/text.ts';
 
 type Suggestion = { id: string; run: () => void } & ({ kind: 'board'; board: BoardSummary } | { kind: 'room'; room: Room } | { kind: 'all' });
 
@@ -30,7 +31,7 @@ export default function HomeSearch({ value, setValue, boards, openings, rooms, p
 
   return <div className="home-search" role="search" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <Search size={18} aria-hidden="true"/>
-    <input ref={input} type="search" role="combobox" aria-label="Rechercher un tableau" placeholder="Rechercher un tableau, un salon ou un contenu" value={value}
+    <input ref={input} type="search" role="combobox" aria-label={t('Rechercher un tableau')} placeholder={t('Rechercher un tableau, un salon ou un contenu')} value={value}
       maxLength={80} autoComplete="off" aria-expanded={shown} aria-controls={list} aria-autocomplete="list"
       aria-activedescendant={chosen ? `${list}-${active}` : undefined} onFocus={() => setOpen(true)}
       onChange={event => { setValue(event.currentTarget.value); setOpen(true); setActive(-1); }}
@@ -52,14 +53,14 @@ export default function HomeSearch({ value, setValue, boards, openings, rooms, p
           else setValue('');
         }
       }}/>
-    {value && <button type="button" className="home-search-clear" aria-label="Effacer la recherche" onClick={() => { setValue(''); input.current?.focus(); }}>
+    {value && <button type="button" className="home-search-clear" aria-label={t('Effacer la recherche')} onClick={() => { setValue(''); input.current?.focus(); }}>
       <X size={16} aria-hidden="true"/></button>}
-    <ul id={list} role="listbox" aria-label="Propositions" hidden={!shown}>{shown && suggestions.map((suggestion, index) => <li key={`${suggestion.kind}-${suggestion.id}`}
+    <ul id={list} role="listbox" aria-label={t('Propositions')} hidden={!shown}>{shown && suggestions.map((suggestion, index) => <li key={`${suggestion.kind}-${suggestion.id}`}
       id={`${list}-${index}`} role="option" aria-selected={index === active} data-kind={suggestion.kind}
       onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => choose(suggestion)}>
       {suggestion.kind === 'board' ? <><FileText size={17} aria-hidden="true"/><span>{suggestion.board.name}</span><small>{placeOf(suggestion.board)}</small></>
-        : suggestion.kind === 'room' ? <><DoorOpen size={17} aria-hidden="true"/><span>{suggestion.room.name}</span><small>Salon</small></>
-          : <><Search size={17} aria-hidden="true"/><span>Chercher « {query} » partout, contenus compris</span></>}
+        : suggestion.kind === 'room' ? <><DoorOpen size={17} aria-hidden="true"/><span>{suggestion.room.name}</span><small>{t('Salon')}</small></>
+          : <><Search size={17} aria-hidden="true"/><span>{t('Chercher « {query} » partout, contenus compris', { query })}</span></>}
     </li>)}</ul>
   </div>;
 }
