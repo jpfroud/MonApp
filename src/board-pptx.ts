@@ -272,7 +272,7 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     hyperlink = `<a:hlinkClick r:id="${id}"/>`;
   }
   return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${highlight}${typeface}${hyperlink}</a:rPr>`
-    + `<a:t>${escapeXml(withFixedSigns(run.text))}</a:t></a:r>`;
+    + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 
 function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, align: keyof typeof paragraphAlignment,
@@ -317,7 +317,10 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
       if (paragraph.runs.map(run => run.text).join('') !== lines[markup.length]) {
         throw new Error('Le texte mis en forme ne correspond pas au texte de la forme.');
       }
-      const runs = paragraph.runs.map(run => editableRun(run, fontSize, links)).join('');
+      // La ligne entière décide : le mot et son signe peuvent appartenir à deux passages.
+      const fixed = withFixedSigns(lines[markup.length]);
+      let at = 0;
+      const runs = paragraph.runs.map(run => editableRun({ ...run, text: fixed.slice(at, at += run.text.length) }, fontSize, links)).join('');
       if (paragraph.list && !paragraph.list.marker) {
         if (!markup.length) throw new Error('Une continuation de liste doit suivre un paragraphe.');
         markup.push('<a:br/>' + runs);

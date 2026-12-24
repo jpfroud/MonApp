@@ -149,7 +149,10 @@ export function crosses(a: Point, b: Point, box?: Box) {
 /** `around` : objets à contourner, à `berth` de distance. Sans passage simple, le coût dépasse `blockedRoute`. */
 export const blockedRoute = 1e5;
 const berth = 16;
-export function elbow(from: End, to: End, around: readonly Box[] = [], beside: readonly Box[] = around) {
+export const elbow = (from: End, to: End) => cheaperElbow(from, to, [], [], Infinity)!;
+
+/** Le meilleur coude dont le coût reste sous `ceiling`, s’il y en a un. */
+export function cheaperElbow(from: End, to: End, around: readonly Box[], beside: readonly Box[], ceiling: number) {
   const straighten = ({ point, normal }: End) => normal ? advance(point, normals[sideOf(normal)!], lead) : point;
   const first = straighten(from), last = straighten(to);
   const middle = between(first, last);
@@ -161,13 +164,18 @@ export function elbow(from: End, to: End, around: readonly Box[] = [], beside: r
   const alongX = (x: number) => [{ x, y: first.y }, { x, y: last.y }];
   const alongY = (y: number) => [{ x: first.x, y }, { x: last.x, y }];
   let best: { points: Point[]; cost: number } | undefined;
+  const ends = distance(from.point, first) + distance(last, to.point);
+  // Un tracé a deux points au moins ; un pixel couvre les arrondis.
+  const tooLong = (length: number) => ends + length + 79 >= (best?.cost ?? ceiling);
+  if (tooLong(distance(first, last))) return undefined;
   for (const bends of [alongX(last.x), alongX(first.x), alongX(middle.x), alongY(middle.y), alongX(left), alongX(right), alongY(top), alongY(bottom),
     ...beside.flatMap(box => [alongX(box.x - berth), alongX(box.x + box.w + berth), alongY(box.y - berth), alongY(box.y + box.h + berth)])]) {
+    if (tooLong(distance(first, bends[0]) + distance(bends[0], bends[1]) + distance(bends[1], last))) continue;
     const points = tidy([from.point, first, ...bends, last, to.point]);
     let cost = points.length * 40;
     for (let index = 1; index < points.length; index += 1) cost += distance(points[index - 1], points[index]);
     // Déjà plus long qu’un autre : inutile de chercher ce qu’il traverse.
-    if (best && cost >= best.cost) continue;
+    if (cost >= (best?.cost ?? ceiling)) continue;
     for (let index = 1; index < points.length; index += 1) {
       const start = points[index - 1], end = points[index];
       if (index > 1 && crosses(start, end, from.box) || index < points.length - 1 && crosses(start, end, to.box)
@@ -175,9 +183,9 @@ export function elbow(from: End, to: End, around: readonly Box[] = [], beside: r
       const before = points[index - 2];
       if (before && (start.x - before.x) * (end.x - start.x) + (start.y - before.y) * (end.y - start.y) < 0) cost += blockedRoute;
     }
-    if (!best || cost < best.cost) best = { points, cost };
+    if (cost < (best?.cost ?? ceiling)) best = { points, cost };
   }
-  return best!;
+  return best;
 }
 
 function curve(from: End, to: End) {

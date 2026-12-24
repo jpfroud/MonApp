@@ -1,4 +1,4 @@
-import { keepTextSigns } from './french-signs.ts';
+import { keepTextSigns, signShrink } from './french-signs.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -51,18 +51,18 @@ export function stickyTextBox(object: BoardObject, tag = stickyTagBadge(object))
 }
 
 export function fitStickyTextSize(text: string, note: { w: number; h: number; fontSize?: number }, width: number, height: number,
-  wrap: (size: number, breakWords: boolean) => { complete: boolean; breaksWord?: boolean }) {
+  wrap: (size: number, breakWords: boolean, strandSigns?: boolean) => { complete: boolean; breaksWord?: boolean; strandsSign?: boolean }) {
   if (note.fontSize !== undefined) return note.fontSize;
   const maxSize = Math.min(96, Math.min(note.w, note.h) * largestLine / stickyTextLeading, width * 0.56, height * 0.58);
   if (!text.trim() || maxSize <= 4) return Math.min(32, maxSize);
 
-  function largestFit(low: number, high: number, breakWords: boolean) {
-    let fitted: { size: number; breaksWord?: boolean } | undefined;
+  function largestFit(low: number, high: number, breakWords: boolean, strandSigns = true) {
+    let fitted: { size: number; breaksWord?: boolean; strandsSign?: boolean } | undefined;
     while (low <= high) {
       const middle = Math.floor((low + high) / 2);
-      const { complete, breaksWord } = wrap(middle / 4, breakWords);
+      const { complete, breaksWord, strandsSign } = wrap(middle / 4, breakWords, strandSigns);
       if (complete) {
-        fitted = { size: middle / 4, breaksWord };
+        fitted = { size: middle / 4, breaksWord, strandsSign };
         low = middle + 1;
       } else high = middle - 1;
     }
@@ -70,22 +70,30 @@ export function fitStickyTextSize(text: string, note: { w: number; h: number; fo
   }
 
   const fitted = largestFit(16, Math.floor(maxSize * 4), true);
-  if (!fitted?.breaksWord) return fitted?.size ?? 4;
+  // Un signe resté seul : une taille à peine plus petite le garde souvent avec son mot.
+  const withSigns = ({ size, strandsSign }: NonNullable<typeof fitted>) => strandsSign
+    ? largestFit(Math.max(16, Math.ceil(size * signShrink * 4)), size * 4 - 1, false, false)?.size ?? size : size;
+  if (!fitted) return 4;
+  if (!fitted.breaksWord) return withSigns(fitted);
   // Allow a larger reduction while a whole word still fits at the default sticky
   // size. Scale that threshold on wide notes so long tokens cannot shrink the label.
   const readableSize = Math.max(17, width / 8);
   const lower = Math.max(16, Math.ceil(Math.min(fitted.size * (2 / 3), readableSize) * 4));
-  return largestFit(lower, fitted.size * 4 - 1, false)?.size ?? fitted.size;
+  const whole = largestFit(lower, fitted.size * 4 - 1, false);
+  return whole ? withSigns(whole) : fitted.size;
 }
 
-function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: boolean, measure: (text: string) => number) {
+function wrapLines(paragraphs: string[][], width: number, limit: number, breakWords: boolean, strandSigns: boolean, measure: (text: string) => number) {
   const lines: string[] = [];
   let complete = true;
   let breaksWord = false;
+  let strandsSign = false;
   for (const paragraph of paragraphs) {
     if (lines.length === limit) return { lines, complete: false };
     let line = '';
-    for (const token of keepTextSigns(paragraph, value => measure(value) <= width)) {
+    const tokens = keepTextSigns(paragraph, value => measure(value) <= width, () => { strandsSign = true; });
+    if (strandsSign && !strandSigns) return { lines, complete: false };
+    for (const token of tokens) {
       if (measure(line + token) <= width) {
         line += token;
         continue;
@@ -116,7 +124,7 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
     if (lines.length === limit) return { lines, complete: false };
     lines.push(line.trimEnd());
   }
-  return { lines, complete, breaksWord };
+  return { lines, complete, breaksWord, strandsSign };
 }
 
 export function stickyTextLayout(object: BoardObject, text = object.text ?? ''): TextLayout {
@@ -131,10 +139,10 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   if (measureContext === undefined && typeof document !== 'undefined') measureContext = document.createElement('canvas').getContext('2d');
   const context = measureContext;
   const paragraphs = text.split(/\r\n?|\n/u).map(paragraph => paragraph.match(/[^ \t]+|[ \t]+/gu) ?? []);
-  const wrap = (size: number, breakWords = true) => {
+  const wrap = (size: number, breakWords = true, strandSigns = true) => {
     if (context) context.font = `${italic} ${weight} ${size}px ${stickyTextFont}`;
     const leading = size * stickyTextLeading;
-    return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), breakWords, value =>
+    return wrapLines(paragraphs, width, Math.max(1, Math.floor(height / leading)), breakWords, strandSigns, value =>
       context?.measureText(value.replaceAll('\t', '    ')).width ?? [...value].length * size * 0.55);
   };
   const size = fitStickyTextSize(text, object, width, height, wrap);

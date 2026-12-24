@@ -25,7 +25,18 @@ test('un post-it garde aussi le signe avec son mot, sans couper le mot', () => {
   for (let w = 230; w < 420; w += 6) for (const line of note('Que faut-il décider maintenant ? Avancer ! Pourquoi : ceci', w)) assert.doesNotMatch(line, /^[?!:;]/u);
 });
 
-test('la forme rétrécit de la même façon : le signe ne compte pas comme un mot coupé', () => {
+test('en taille « Auto », le texte rétrécit un peu plutôt que de laisser le signe seul', () => {
+  const box = { type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: 'Fonctionnement ?' };
+  const { lines, size } = stickyTextLayout({ ...box, id: 'auto' });
+  assert.deepEqual(lines, ['Fonctionnement ?']);
+  assert.ok(size >= 17, `${size}`);
+  assert.ok(size < stickyTextLayout({ ...box, id: 'mot', text: 'Fonctionnement' }).size);
+  const shape = text => fittedShapeTextSize({ id: text, type: 'rect', x: 0, y: 0, w: 160, h: 80, text }, 10);
+  assert.ok(shape('Fonctionnement ?') < shape('Fonctionnement'));
+  assert.ok(shape('Fonctionnement ?') >= 10);
+});
+
+test('la forme garde sa taille quand le mot et son signe tiennent', () => {
   const shape = text => fittedShapeTextSize({ id: text, type: 'rect', x: 0, y: 0, w: 120, h: 80, text }, 10);
   assert.equal(shape('Décision ?'), shape('Décision'));
   assert.ok(shape('Faut-il lancer la suite maintenant ? Oui !') >= 10);

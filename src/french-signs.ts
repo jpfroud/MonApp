@@ -21,5 +21,13 @@ export function keepSigns<Token>(tokens: readonly Token[], textOf: (token: Token
 /** Pour un fichier dont un autre logiciel coupera les lignes : une espace insécable y tient lieu de la même règle. */
 export const withFixedSigns = (text: string) => text.replace(/(?<=[^ \t]) (?=[?!:;]+(?:[ \t]|$))/gmu, '\u00a0');
 
-export const keepTextSigns = (tokens: readonly string[], fits: (text: string) => boolean) =>
-  keepSigns(tokens, token => token, (...parts) => fits(parts.join('')) ? parts.join('') : undefined);
+/** En taille « Auto », part de la taille que le texte peut perdre pour ne pas laisser un signe seul. */
+export const signShrink = 0.8;
+
+/** `strand` signale un mot et son signe trop larges ensemble. */
+export const keepTextSigns = (tokens: readonly string[], fits: (text: string) => boolean, strand?: () => void) =>
+  keepSigns(tokens, token => token, (...parts) => {
+    if (fits(parts.join(''))) return parts.join('');
+    strand?.();
+    return undefined;
+  });

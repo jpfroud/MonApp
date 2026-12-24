@@ -1,5 +1,5 @@
 import type { BoardObject, Point } from './model';
-import { attachments, blockedRoute, connectorSides, crosses, elbow, halfway, type ConnectorRoute } from './connector-route.ts';
+import { attachments, blockedRoute, cheaperElbow, connectorSides, crosses, halfway, type ConnectorRoute } from './connector-route.ts';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import { shownHandRoute } from '../server/drawing-looks.mjs';
 
@@ -102,13 +102,12 @@ export function detouredRoute(line: BoardObject, from: BoardObject | undefined, 
     if (!blocking.length) return undefined;
     const beside = [...new Set([...blocking, ...near])].slice(0, besideLimit);
     const sides = connectorSides(line);
-    let best: ReturnType<typeof elbow> | undefined;
+    let best: ReturnType<typeof cheaperElbow>;
     for (const start of attachments(from, sides?.[0], points[0], hand?.from)) for (const end of attachments(to, sides?.[1], points.at(-1)!, hand?.to)) {
-      const candidate = elbow(start, end, near, beside);
-      if (!best || candidate.cost < best.cost) best = candidate;
+      best = cheaperElbow(start, end, near, beside, best?.cost ?? blockedRoute) ?? best;
     }
     // Hors de l’étendue fouillée, rien ne dit que la place est libre.
-    if (!best || best.cost >= blockedRoute || best.points.some(({ x, y }) => x < area.x || y < area.y || x > area.x + area.w || y > area.y + area.h)) return undefined;
+    if (!best || best.points.some(({ x, y }) => x < area.x || y < area.y || x > area.x + area.w || y > area.y + area.h)) return undefined;
     return { path: { kind: 'polyline', points: best.points }, labelCenter: halfway(best.points) };
   }
 }

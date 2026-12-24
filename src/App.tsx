@@ -21,7 +21,7 @@ import LockControl from './object-bar/LockControl';
 import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
-import TableControls from './object-bar/TableControls';
+import TableControls, { AddCellNote } from './object-bar/TableControls';
 import { pasteInCell } from './table-cells/cell-clipboard';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
@@ -342,7 +342,7 @@ import ExportDialog from './board-export/ExportDialog';
 import type { BoardImageLook } from './Canvas';
 import { imageSize, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
-import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
+import { connectionGeometry, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { connectorCells, followedCells } from './connector-cells';
 import { automaticRoute } from './shape-connector';
 import { rankChange, relinkedStep, type RankChange } from './connector-history';
@@ -19403,7 +19403,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function connectableObjects(line: BoardObject, edge: LineEdge) {
     const other = edge === 'from' ? line.toId : line.fromId;
-    const { x, y } = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])))[edge === 'from' ? 0 : 1];
+    const { x, y } = connectionGeometry(line, new Map(objects.map(object => [object.id, object])))[edge === 'from' ? 'start' : 'end'];
     const away = (object: BoardObject) => Math.hypot(object.x + object.w / 2 - x, object.y + object.h / 2 - y);
     return objects.filter(object => object.id !== other && object.type !== 'pen' && !isConnectionLine(object) && object.opacity !== 0
       && !mindMapView.hidden.has(object.id)).sort((a, b) => away(a) - away(b)).slice(0, 200);
@@ -19412,7 +19412,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function attachLineEnd(line: BoardObject, edge: LineEdge, targetId: string) {
     const target = targetId ? getProjectedObject(sync, targetId) : undefined;
     if (targetId && !target) { setNotice('Cet objet n’est plus sur le tableau.'); return false; }
-    const [from, to] = connectionEndpoints(line, new Map(objects.map(object => [object.id, object])));
+    const { start: from, end: to } = connectionGeometry(line, new Map(objects.map(object => [object.id, object])));
     const end = target ? { x: target.x + target.w / 2, y: target.y + target.h / 2 } : edge === 'from' ? from : to;
     return enqueue(newOperation({ kind: 'update', objectId: line.id,
       patch: lineEndPatch(line, { edge, end, fixed: edge === 'from' ? to : from, targetId: target?.id }) }));
@@ -19887,10 +19887,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
     };
     return <>
+      {cellSelection && tableCells?.addNote && !dynamicStyleOf(object) && <AddCellNote table={object} selection={cellSelection} busy={busy} add={cell => tableCells.addNote?.(object.id, cell)}/>}
       <TableTextControls table={object} selection={cellSelection} busy={busy} change={change}
         update={look => { if (look.fontSize === undefined) updateObject(look); else void changeTable(object.id, () => ({ look })); }}/>
-      <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}
-        addNote={dynamicStyleOf(object) ? undefined : cell => tableCells?.addNote?.(object.id, cell)}/>
+      <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}/>
     </>;
   }
 
@@ -20548,7 +20548,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       [
         { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
           badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
-        { label: 'Journal d’activité', icon: <ListChecks size={16}/>, run: () => {
+        { label: 'Journal d’activité', checked: panel === 'history', closes: true, run: () => {
+          if (panel === 'history') { setPanel(null); return; }
           setPanel('history');
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
@@ -20876,10 +20877,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       run();
     };
     return [
-      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
-        run: leaving(() => chooseLocalImage()) }] : []),
       ...(sync.fileTiles && canEdit ? [{ id: 'file', label: 'Fichier de l’ordinateur', hint: 'PDF, Word, Excel, PowerPoint, texte, ZIP, son ou vidéo', icon: <Upload size={18}/>,
         run: leaving(() => fileInput.current?.click()) }] : []),
+      ...(workshopImagesAllowed ? [{ id: 'image', label: 'Image', hint: 'PNG, JPEG, GIF, WebP ou AVIF', icon: <ImageIcon size={18}/>,
+        run: leaving(() => chooseLocalImage()) }] : []),
       { id: 'files', label: 'Fichiers du tableau', hint: 'Liste complète, téléchargement et pages d’un PDF', icon: <Paperclip size={18}/>, opensDialog: true,
         run: leaving(() => openAttachments(origin)) },
       ...(offered('tables') ? [

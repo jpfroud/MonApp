@@ -13,14 +13,19 @@ import { BarAction, BarGroup, BarMenu, type BarChoice } from './ObjectBar';
 const scopes = [['cells', 'Cellules'], ['row', 'Ligne'], ['column', 'Colonne'], ['table', 'Tableau']] as const;
 type Scope = typeof scopes[number][0];
 
+/** Première commande d’une cellule choisie. */
+export function AddCellNote({ table, selection, busy, add }: { table: BoardObject; selection: TableCellSelection; busy: boolean; add: (cell: { row: number; column: number }) => void }) {
+  const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, selection.anchor, selection.focus);
+  return <BarGroup><BarAction label="Ajouter un post-it dans la cellule" busy={busy} icon={<StickyNote size={17} aria-hidden="true"/>} run={() => add({ row, column })}/></BarGroup>;
+}
+
 /** Bordures, fonds, fusion, lignes et colonnes d’un tableau. */
-export default function TableControls({ table, selection, busy, update, change, addNote }: {
+export default function TableControls({ table, selection, busy, update, change }: {
   table: BoardObject;
   selection: TableCellSelection | null;
   busy: boolean;
   update: (patch: Pick<BoardObject, 'fill' | 'stroke' | 'strokeWidth'>) => void;
   change: (next: TableContentChange) => void;
-  addNote?: (cell: { row: number; column: number }) => void;
 }) {
   const [preferred, setScope] = useState<Scope>('cells');
   const { rows, style, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
@@ -74,7 +79,6 @@ export default function TableControls({ table, selection, busy, update, change, 
       </ColorControl>
     </BarGroup>
     <BarGroup>
-      {range && addNote && <BarAction label="Ajouter un post-it dans la cellule" busy={busy} icon={<StickyNote size={17} aria-hidden="true"/>} run={() => addNote({ row: range.row, column: range.column })}/>}
       {range && !single && <BarAction label="Fusionner les cellules" busy={busy} icon={<TableCellsMerge size={17} aria-hidden="true"/>}
         run={() => change({ style: mergeCells(style, range), rows: mergedRows(rows, range) })}/>}
       {range && merged && <BarAction label="Défusionner les cellules" busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}

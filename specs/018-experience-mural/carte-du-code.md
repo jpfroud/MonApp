@@ -67,7 +67,7 @@ Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright instal
 
 **`src/Canvas.tsx`** · `onPointerDown`, `onPointerMove`, `finishPointer`, `hitTest`, `areaAt`, `mappedObjects`, `prepareMove`, `prepareFrameMove`, `moveSelection`, `dropFrameSelection`, `dropFrameObject`, `resizedGeometry`, `positionSelectionToolbar`, `drawScene`. La saisie reste un `<textarea>` invisible (`canvas-text-editor`) ; le curseur et la sélection sont peints par `paintTextCaret`.
 
-**Modules utiles** · `src/frame-layout.ts` (zones), `src/selection-marks.ts` (poignées, points de connexion, cadenas), `src/line-end.ts`, `src/connector-route.ts`, `src/shape-text-size.ts` (taille automatique du texte d’une forme), `src/wheel-over-canvas.ts` (molette rendue au tableau), `src/canvas-object-style.ts` (`orderObjects`, valeurs par défaut), `src/board-rich-text-canvas.ts`, `src/text-resize.ts`, `src/color-grid.ts`, `src/shape-options.ts`, `src/workshop-sections.ts`, `src/use-compact-board.ts`.
+**Modules utiles** · `src/frame-layout.ts` (zones), `src/selection-marks.ts` (poignées, points de connexion, cadenas), `src/line-end.ts`, `src/connector-route.ts`, `src/connector-detour.ts` (contournement calculé à l’affichage), `src/french-signs.ts` (signes tenus à leur mot), `src/typing/use-typing-field.ts` (première touche et champ d’attente pendant un enregistrement), `src/shape-text-size.ts` (taille automatique du texte d’une forme), `src/wheel-over-canvas.ts` (molette rendue au tableau), `src/canvas-object-style.ts` (`orderObjects`, valeurs par défaut), `src/board-rich-text-canvas.ts`, `src/text-resize.ts`, `src/color-grid.ts`, `src/shape-options.ts`, `src/workshop-sections.ts`, `src/use-compact-board.ts`.
 
 ## Serveur
 

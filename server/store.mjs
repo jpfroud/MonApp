@@ -7038,6 +7038,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
           const frame = JSON.parse(row.payload);
+          if (isPlanner(frame)) {
+            throw new RequestError(409, 'editable_presentation_object', 'Le planificateur « ' + (frame.text?.trim().slice(0, 160) || 'sans titre')
+              + ' » ne peut pas être exporté en PowerPoint modifiable. Choisissez « Exporter en PowerPoint ».');
+          }
           const members = frameHierarchy.publishedDescendants(boardId, frame).sort((a, b) =>
             a.generation - b.generation || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
           if (objects.length + members.length + 1 > objectLimit) {

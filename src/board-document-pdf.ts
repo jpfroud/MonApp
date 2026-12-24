@@ -44,7 +44,9 @@ function checkedText(value: string) {
 function wrapLine(text: string, width: number, measure: (text: string) => number) {
   const lines: string[] = [];
   let line = '';
-  for (const word of text.match(/[^ ]+ *| +/gu) ?? []) {
+  // « ? », « ! », « : » et « ; » suivent leur mot quand les deux tiennent sur une ligne.
+  const words = (text.match(/[^ ]+ [?!:;]+(?= |$) *|[^ ]+ *| +/gu) ?? []).flatMap(word => measure(word) <= width ? word : word.match(/[^ ]+ *| +/gu) ?? []);
+  for (const word of words) {
     if (line && measure(line + word) > width) {
       lines.push(line);
       line = '';

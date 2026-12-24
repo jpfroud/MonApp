@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
+import { newPlanner } from '../../server/planner.mjs';
 import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 import { renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
@@ -253,6 +254,15 @@ test('an editable slide shows a new grid under its title, and never a hidden tit
   const { heading, shapes: [ranged] } = slides.find(({ title }) => title === 'Priorités');
   assert.equal(heading.y, 16);
   assert.ok(ranged.y >= heading.y + heading.height, `${ranged.y} sous ${heading.y + heading.height}`);
+});
+
+test('un planificateur est refusé, plutôt que de donner une diapositive vide', async t => {
+  const f = await fixture(t);
+  const { zone } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const board = await f.importBoard([zone]);
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(status, 409);
+  assert.match(data.message, /planificateur « Planificateur »/u);
 });
 
 test('the modern editable export accepts a post-it as an editable object', async t => {
