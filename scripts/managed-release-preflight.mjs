@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { heldObjectSql, holdRow } from '../server/object-holds.mjs';
+import { heldPrefix } from '../server/private-held-content.mjs';
 import { inspectFacilitatorLocks } from '../server/facilitator-locks.mjs';
 import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3 } from '../server/facilitator-lock-contract.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../server/organization-sso-policy.mjs';
@@ -31,6 +33,28 @@ const requiredDatabase = {
   board_members: ['board_id', 'user_id', 'role'],
   board_objects: ['board_id', 'id', 'payload', 'created_revision', 'deleted'],
 };
+/** Tableaux nommés dans le rapport, par leur seul identifiant : un nom de tableau est un contenu. */
+const announcedBoards = 200;
+
+/**
+ * Ce que la version visée ne connaît pas et que la base porte pourtant : elle démarre et n’efface rien, mais ne le protège plus.
+ * Une annonce, pas un refus ; la personne qui décide du retour prévient les tableaux nommés.
+ */
+function returnNotices(db, knows) {
+  const announce = (code, sql) => {
+    const boards = db.prepare(sql).all().map(({ board, count }) => ({ board, count }));
+    return boards.length ? [{ code, total: boards.length, objects: boards.reduce((sum, { count }) => sum + count, 0), boards: boards.slice(0, announcedBoards) }] : [];
+  };
+  return [
+    ...(knows('server/object-holds.mjs') ? [] : announce('object_holds_ignored', `SELECT object.board_id AS board, count(*) AS count FROM board_objects AS hold
+      JOIN board_objects AS object ON object.board_id = hold.board_id AND object.id = substr(hold.id, ${holdRow.length + 1})
+      WHERE hold.id >= '${holdRow}' AND hold.id < ':hold;' AND hold.deleted = 1 AND object.deleted = 0 AND ${heldObjectSql('object')}
+      GROUP BY object.board_id ORDER BY object.board_id`)),
+    ...(knows('server/private-held-content.mjs') ? [] : announce('private_contents_ignored', `SELECT board_id AS board, count(*) AS count FROM board_objects
+      WHERE id >= '${heldPrefix}' AND id < ':private;' AND deleted = 1 GROUP BY board_id ORDER BY board_id`)),
+  ];
+}
+
 const disabled = () => ({ scope, safe: false, installedDependenciesVerified: false });
 
 class PreflightError extends Error {}
@@ -316,6 +340,8 @@ export function checkManagedRelease({ releasePath, registryPath, databasePath, s
         if (error.code === 'unknown_facilitator_lock_state') deny(error.code);
         throw error;
       }
+      const notices = returnNotices(db, file => expected.has(file));
+      if (notices.length) report.notices = notices;
       if (report.stickyReactionCounterSchema && ![facilitatorLockV2, facilitatorLockV3].includes(locks.contract)) deny('sticky_reaction_counter_invalid');
     } finally { db.close(); }
     if (offline) {

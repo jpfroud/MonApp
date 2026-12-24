@@ -28,6 +28,8 @@
 .private-note__hit path { fill: none; stroke: transparent; stroke-width: max(var(--stroke), calc(14px / var(--canvas-zoom, 1))); pointer-events: stroke; }
 .private-notes[data-inert] .private-note__hit path { pointer-events: none; }
 .private-note[data-kind] textarea { border-radius: 0; overflow-wrap: break-word; }
+/* La case en cours d’écriture se distingue de ses voisines. */
+.private-note textarea.private-cell { box-shadow: inset 0 0 0 calc(2px / var(--canvas-zoom, 1)) var(--selection, #2f66e8); overflow: auto; }
 .private-notes[data-inert] .private-note { pointer-events: none; }
 .private-note[data-round] { border-radius: 50%; }
 .private-note:active { cursor: grabbing; }

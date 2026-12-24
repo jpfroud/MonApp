@@ -139,9 +139,9 @@ test('each person writes on the board while the others only receive an outline u
     await expect(visitor.page.getByText('Votre contribution reprend à la fin')).toBeVisible();
     await expect(button(reader.page, 'Tout révéler')).toHaveCount(0);
     await expect(button(member.page, 'Tout révéler')).toHaveCount(0);
-    // Une image ou un tableau seraient visibles de tous : seuls restent proposés les objets qui naissent privés.
-    await expect(button(member.page, 'Texte (T)')).toBeVisible();
-    for (const name of ['Images', 'Tableaux et zones', 'Importer']) await expect(button(member.page, name)).toHaveCount(0);
+    // Seuls restent proposés les objets qui naissent privés.
+    for (const name of ['Texte (T)', 'Images', 'Tableaux et zones']) await expect(button(member.page, name)).toBeVisible();
+    for (const name of ['Modèles', 'Carte mentale', 'Bibliothèque de contenu', 'Importer']) await expect(button(member.page, name)).toHaveCount(0);
     await privateModeRead(member.page);
 
     await member.page.keyboard.press('n');

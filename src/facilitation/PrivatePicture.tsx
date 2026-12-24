@@ -5,7 +5,7 @@ import type { BoardObject } from '../model';
 
 /** Dessin du canevas, prêté aux objets privés : ils ont ainsi le même aspect avant et après la révélation. */
 export type PrivateDrawing = {
-  paint: (context: CanvasRenderingContext2D, object: BoardObject, options: { zoom: number; paper?: BoardPaper; editing: boolean }) => void;
+  paint: (context: CanvasRenderingContext2D, object: BoardObject, options: { zoom: number; paper?: BoardPaper; editing: boolean; picture?: HTMLImageElement }) => void;
   /** Champ de saisie d’un texte ou d’une forme, dans le repère de l’objet. */
   editorStyle: (object: BoardObject, text: string, paper?: BoardPaper) => CSSProperties;
   textHeight: (object: BoardObject) => number;
@@ -14,6 +14,24 @@ export type PrivateDrawing = {
 const largestSide = 4096;
 /** Le contour, une pointe de flèche ou un nom sous un symbole dépassent de la boîte. */
 const marginOf = ({ type, strokeWidth = 2.5 }: BoardObject) => type === 'text' ? 4 : type === 'pen' ? strokeWidth + 2 : strokeWidth * 2 + 40;
+
+/** Une image inclinée dépasse aussi de son cadre. */
+const turnedMargin = ({ w, h, turned }: BoardObject) => turned ? Math.ceil((Math.hypot(w, h) - Math.min(w, h)) / 2) : 0;
+
+/** Image décodée, ou rien tant qu’elle ne l’est pas. */
+function usePicture(url?: string) {
+  const [picture, setPicture] = useState<HTMLImageElement>();
+  useEffect(() => {
+    setPicture(undefined);
+    if (!url) return;
+    let current = true;
+    const image = new Image();
+    image.onload = () => { if (current) setPicture(image); };
+    image.src = url;
+    return () => { current = false; };
+  }, [url]);
+  return picture;
+}
 
 /** Zoom arrondi au double supérieur : un dessin reste net sans se refaire à chaque cran de molette. */
 export function useWorldZoom(layer: RefObject<HTMLElement | null>) {
@@ -38,10 +56,12 @@ export default function PrivatePicture({ object, drawing, zoom, paper: { surface
     void document.fonts.ready.then(() => { if (current) setFonts(1); });
     return () => { current = false; };
   }, []);
-  const margin = marginOf(object);
+  const { url, ...drawn } = object;
+  const picture = usePicture(url);
+  const margin = marginOf(object) + turnedMargin(object);
   const width = object.w + margin * 2, height = object.h + margin * 2;
   // La place ne change pas le dessin : déplacer l’objet ne le repeint pas.
-  const look = JSON.stringify({ ...object, x: 0, y: 0 });
+  const look = JSON.stringify({ ...drawn, x: 0, y: 0 });
   useLayoutEffect(() => {
     const context = canvas.current?.getContext('2d');
     if (!context) return;
@@ -49,9 +69,9 @@ export default function PrivatePicture({ object, drawing, zoom, paper: { surface
     context.canvas.width = Math.max(1, Math.ceil(width * scale));
     context.canvas.height = Math.max(1, Math.ceil(height * scale));
     context.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
-    drawing.paint(context, JSON.parse(look) as BoardObject, { zoom, paper: surface ? { surface, ink } : undefined, editing });
-  }, [look, drawing, zoom, surface, ink, editing, margin, width, height, fonts]);
-  return <canvas ref={canvas} className="private-note__picture" aria-hidden="true" style={{ left: -margin, top: -margin, width, height }}/>;
+    drawing.paint(context, { ...JSON.parse(look) as BoardObject, ...(url && { url }) }, { picture, zoom, paper: surface ? { surface, ink } : undefined, editing });
+  }, [look, url, picture, drawing, zoom, surface, ink, editing, margin, width, height, fonts]);
+  return <canvas ref={canvas} className="private-note__picture" aria-hidden="true" data-private-picture={url && (picture ? 'ready' : 'loading')} style={{ left: -margin, top: -margin, width, height }}/>;
 }
 
 /** Surface cliquable d’un trait ou d’un dessin : la ligne elle-même, élargie pour le doigt, et non toute sa boîte. */

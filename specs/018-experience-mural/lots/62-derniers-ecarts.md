@@ -20,7 +20,7 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 
 ## Résultat
 
-**Points 1 et 2 livrés, point 5 non commencé.** Les points 3, 4 et 6 à 9 sont livrés ou notés par le second relais, plus bas. T77 reste ouverte.
+**Tous les points sont livrés ; le point 4 est noté, sans construction.** Trois relais : points 1 et 2, points 3, 4 et 6 à 9, puis point 5.
 
 ### Point 1 : vote
 
@@ -38,8 +38,29 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - **Sans détour.** Au clic droit, l’animateur choisit « Déplacer sans déverrouiller » (souris ou flèches) ou « Supprimer malgré le verrou », zones et groupes compris. Une seule annulation, et chaque verrou garde son niveau.
 - **Refus par le serveur** pour tous les autres, visiteurs compris, sur tous les chemins d’écriture relevés par la relecture. Un déclencheur propre à la connexion sert de filet ; le schéma du fichier est inchangé et `sqlite-v3` reste éteint.
 - **Versions antérieures.** `63cd2828` et `7fd81eda` **ignorent ce niveau** : elles montrent un verrou ordinaire, qu’un éditeur peut lever. Au retour, un objet resté verrouillé retrouve son niveau ; un objet levé reste libre. Écrit dans [le guide](../../../docs/operations/rolling.md).
-- **Relecture de sécurité** : rien de bloquant, trois points importants. Deux corrigés : un objet retiré malgré son verrou ne revient qu’à l’identique, et les totaux partent aussi sur un accès refusé. Le troisième, la limite des versions antérieures, est documenté mais demeure. Les corrections ont été relues à leur tour : deux points importants, corrigés (la corbeille refusait un retour légitime, l’aperçu en direct relisait trop de contenu). Ces deux dernières retouches sont couvertes par des essais, sans troisième relecture.
-- **Limites.** Une grille verrouillée ne se supprime pas sans être déverrouillée, ni un document ou un tableau à texte mis en forme. Le contrôle préalable au retour ne compte pas ces verrous. Le geste reste possible à l’animateur pendant une présentation, comme une modification ordinaire. Non essayé : un tableau de planification verrouillé dont une colonne voisine change de hauteur.
+- **Relecture de sécurité** : rien de bloquant, trois points importants. Deux corrigés : un objet retiré malgré son verrou ne revient qu’à l’identique, et les totaux partent aussi sur un accès refusé. Le troisième, la limite des versions antérieures, est documenté mais demeure. Les corrections ont été relues à leur tour : deux points importants, corrigés (la corbeille refusait un retour légitime, l’aperçu en direct relisait trop de contenu). Ces deux retouches ont été relues par le dernier relais : rien de bloquant ni d’important. Deux mineurs corrigés : remis, un objet garde aussi son responsable de carte ; un champ absent vaut un champ vide.
+- **Limites.** Une grille verrouillée ne se supprime pas sans être déverrouillée, ni un document ou un tableau à texte mis en forme. Le contrôle préalable au retour annonce ces tableaux (`object_holds_ignored`) sans refuser le retour. Mineurs, non corrigés : après un passage par une version antérieure, l’aperçu en direct d’un objet levé là-bas reste muet jusqu’au verrou suivant ; le coût de lecture de cet aperçu n’est pas mesuré. Le geste reste possible à l’animateur pendant une présentation, comme une modification ordinaire. Non essayé : un tableau de planification verrouillé dont une colonne voisine change de hauteur.
+
+### Point 5 : mode privé
+
+- **Images et tableaux privés.** Pendant la manche, ils se posent comme d’habitude : collage, dépôt, fichier, photo, panneau, cellules d’un tableur. Leur auteur les déplace, les redimensionne, les duplique, les supprime, et écrit le tableau case par case. Les pictogrammes et les émojis suivent la même règle.
+- **Les autres** voient un contour neutre, aligné sur dix unités. Ni nature, ni nom, ni auteur, ni taille de fichier. Un visiteur ne reçoit pas de contour.
+- **Rien ne se perd.** Le serveur garde le contenu dès l’envoi : un rechargement ou un redémarrage le relit. Réseau coupé, la page le garde et l’envoie au retour. Si la manche finit avant, un bandeau propose de le poser.
+- **Révéler** garde les objets et leur place. Sans auteurs, places et tailles s’alignent sur dix unités, comme pour les autres objets privés.
+- **Schéma inchangé, aucune table.** Le contenu occupe une ligne masquée de `board_objects`, effacée avec sa note, le départ de la personne ou la manche.
+- **Versions antérieures.** `63cd2828` et `7fd81eda` montrent et publient un post-it vide à la place, jamais le contenu. Terminer les manches avant un retour ; le contrôle préalable annonce les tableaux concernés (`private_contents_ignored`). Écrit dans [le guide](../../../docs/operations/rolling.md).
+
+**Preuves.** `pnpm check` et `pnpm build` verts. Suite produit entière : 3 420 essais, 3 352 verts, 67 ignorés faute d’image précédente fournie, 1 échec. Cet échec, dans `oidc`, venait du point 8 : la réponse des salons porte un champ de plus. L’essai est mis à jour et `oidc` passe en entier ; la suite n’a pas été relancée en entier après cette retouche et les deux dernières corrections de la page. Sous Chromium, Firefox et WebKit : `private-objects`, `private-workshop`, `private-empty-board`. Sous Chromium : collage, outils d’atelier, saisie gardée, tableaux dynamiques, zones, export, aide. Écrans regardés à 1440 et 390 px.
+
+**Relecture de sécurité** : aucune fuite directe trouvée. Un point bloquant corrigé : une image tournée, renvoyée sans largeur, empêchait la révélation de toute la manche. Quatre importants corrigés, dont une révélation lourde recopiée en mémoire pour chaque participant, une image perdue si on la supprimait avant sa relecture, et un plafond qui refusait la dix-septième personne. Les corrections ont été relues deux fois ; la dernière relecture ne trouve plus rien de bloquant ni d’important. Ses deux mineurs ont été corrigés ensuite, avec un essai, sans nouvelle relecture. Mineur non essayé : un vrai second serveur qui tient la base pendant l’effacement des restes au démarrage.
+
+**Limites.**
+
+- 8 Mo par personne et 32 Mo par manche. Près du plafond, un refus dit que la manche est presque pleine, à 250 Ko près par personne.
+- Dans un tableau privé, on n’écrit que le texte des cases ; couleurs, liens et colonnes se règlent après la révélation.
+- Cartes, zones, tableaux dynamiques, documents et fichiers attendent toujours la fin.
+- La base et ses sauvegardes contiennent les images privées pendant la manche, avec le compte de leur auteur.
+- Non mesuré : la mémoire du serveur quand une manche de 32 Mo se révèle devant une salle pleine.
 
 ### Points 3, 4 et 6 à 9 (second relais)
 
@@ -64,15 +85,6 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - Le fichier Visio n’a pas été ouvert dans Visio. Réimporté dans Canevif, un trait coudé redevient droit : l’import ne lit pas encore les coudes.
 - La copie liée montre encore la forme de base d’une silhouette ajoutée après coup, comme le cylindre.
 
-## Reprise
-
-**Point 5, mode privé (309).** Lu dans le code, rien de construit.
-
-- Les autres membres voient déjà un contour neutre des post-it, textes, formes et traits privés (`PrivateNotes.tsx`), aligné sur dix unités. Les visiteurs ne reçoivent aucun contour.
-- Une image ou un tableau demandé pendant une manche attend dans la page de son auteur (`src/facilitation/held-images.ts`) et se pose à la fin. Personne d’autre n’en voit le contour.
-- Pour les accepter, il faut les garder au serveur. La liste fermée de `server/private-object-style.mjs` exclut tout fichier, et sa description se code dans la colonne de texte de la note : trop court pour une image. Piste **ni construite ni essayée** : une ligne masquée par objet privé, lue par son seul auteur, avec le contour existant pour les autres. À vérifier : quotas, archive, versions, copie, purge à la fin de la manche, et ce qu’une version antérieure en publierait.
-- Aide de Mural, lue le 23 décembre 2026 : les autres voient un contour des objets sans leur contenu. Les types couverts ne sont pas donnés.
-
 ## Décisions prises en autonomie
 
 - **Signal sans contenu** plutôt que l’état du vote dans le message. Les droits, l’anonymat et les totaux restent contrôlés à un seul endroit, au prix d’une lecture de plus. Retour en arrière : retirer les appels à `votingChanged` dans `server/index.mjs` ; les pages reprennent la relecture périodique.
@@ -87,3 +99,8 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - **Retour à l’identique seulement** pour un objet retiré malgré son verrou : ni un membre ni l’animateur ne le ramène libre ou modifié.
 - **Un rectangle accepte désormais le verrou d’animation** sans le registre v3 ; quatre essais existants ont été adaptés à cette règle.
 - **Relais après le point 2.** Le point 5 demande un nouveau rangement de données privées : mieux vaut une session neuve.
+- **Contenu privé dans une ligne masquée** plutôt qu’une table : aucun accord de schéma à demander, et une version antérieure ne peut pas le montrer. Retour en arrière : retirer `contents` de l’état de la manche ; la page remet alors images et tableaux en attente jusqu’à la fin.
+- **Annonce sans refus** dans le contrôle préalable au retour : ces lignes n’abîment rien, et la personne qui exploite décide.
+- **Plafonds de 8 et 32 Mo**, la part de chacun comptée par paliers de 250 Ko : 120 personnes peuvent poser une petite image, sans qu’un refus mesure les fichiers des autres.
+- **Une image remplacée au moment où la manche commence** se pose à côté de l’objet commun, qui garde la sienne.
+- **L’essai de la taille du PNG fixe la mémoire annoncée** : il dépendait de la machine et échouait ici.
