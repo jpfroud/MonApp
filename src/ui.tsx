@@ -94,7 +94,12 @@ export function Dialog({ title, icon, onClose, dismissible = true, guarded = fal
     initialFocus?.current?.focus({ preventScroll: true });
     return () => {
       if (dialog?.open) dialog.close();
-      if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
+      if (!restoreFocus?.isConnected) return;
+      restoreFocus.focus({ preventScroll: true });
+      // Safari ignore parfois ce retour quand la fenêtre se ferme à peine ouverte : il croit encore la page inerte.
+      if (document.activeElement !== restoreFocus) requestAnimationFrame(() => {
+        if (document.activeElement === document.body && restoreFocus.isConnected) restoreFocus.focus({ preventScroll: true });
+      });
     };
   }, [initialFocus, restoreFocus]);
   return <dialog className={`dialog${wide ? ' dialog-wide' : ''}${side ? ' dialog-side' : ''}`} ref={ref} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); if (dismissible) onClose(); }} onClick={event => { if (dismissible && !guarded && event.target === event.currentTarget) onClose(); }}>

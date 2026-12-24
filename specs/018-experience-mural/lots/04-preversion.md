@@ -10,7 +10,7 @@
 
 ## Sixième préversion : `c0af0de1`, 24 décembre 2026
 
-**Figée, pas encore prête** : la passe complète tourne.
+**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7d206f30`.
 
 **Où est l’image.** [Passe 51562857361](https://github.com/jpfroud/MonApp/actions/runs/51562857361), artefact 17759192397, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:84c181924f4e34e8a1792f87adf0c7b323ab674b2eb98773d53e3071741273f7`, la même dans le journal de la passe et dans le fichier.
 
@@ -18,7 +18,10 @@
 
 ### Contrôles de `c0af0de1`
 
-- *Passe complète* `51562798083`, lancée à la main sur ce commit : en cours.
+- *Passe complète* `51562798083`, lancée à la main sur ce commit : Chromium 2 578 réussis, 1 échec, 3 non joués ; Firefox 2 544, 0 et 38 ; WebKit 2 545, 1 et 36. Serveur : 3 511, 0 et 67. Détection de secrets verte. `CI Success` est rouge pour les deux échecs :
+  - `board-recording:197`, Chromium : l’essai dessinait la vidéo avant sa première image. Reproduit 2 fois sur 48 sous charge, l’image juste arrivant 7 à 16 ms après ; 120 sur 120 une fois corrigé. Essai seul ;
+  - `library-import-menu:50`, WebKit, déjà rouge sur `2da6d90d` : *défaut léger du produit, antérieur à cette version*. `focus()` reste sans effet quand une fenêtre se ferme à peine ouverte. Reproduit 4 fois sur 60 sous charge, 130 sur 130 une fois corrigé dans `Dialog` (`src/ui.tsx`). *Corrigé après le gel*, donc encore présent dans `c0af0de1`.
+- *T22 reste ouvert* : la passe du commit figé est rouge.
 - *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (EXC-02), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
 - *Bascules mesurées* : dix-sept, 4 856 demandes, un refus (502 depuis `7fd81eda`). Non reproduit en treize autres passages. Piste non prouvée : le relais d’essai garde ses connexions et a pu en réemployer une que l’ancien serveur fermait. Aucun texte perdu.
 - *Retours* : 79 essais sur 81. Les premiers portaient sur l’image construite ici depuis le même commit ; ceux vers `7d206f30`, `7fd81eda` et `63cd2828` ont été rejoués sur l’image officielle, avec le même résultat. Deux contrôles notent « NON » au départ de `7d206f30`, et c’est attendu : `retour-consignes` et `retour-verrous … terminee` supposent une version qui ignore les consignes mises en forme et les images privées, or `7d206f30` les connaît et les garde.
