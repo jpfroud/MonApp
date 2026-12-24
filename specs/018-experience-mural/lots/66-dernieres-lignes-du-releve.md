@@ -13,4 +13,8 @@
 
 ## Résultat
 
+- **Point 1, annuler aussitôt.** Aucune annulation n’est perdue : l’essai concluait trop tôt. Lâcher un post-it ancien sur un tableau enchaîne le dépôt, le passage devant le tableau et l’ajustement de la cellule, puis l’annulation de chacun. Avec 250 ms par réponse, le retour prend 1,2 à 1,6 s sur une machine libre et jusqu’à 2,6 s sur une machine chargée ; l’essai attendait 1,5 s. Sous la même charge, l’ancien essai échoue deux fois sur deux et le nouveau passe. Il exige maintenant l’état de départ, puis qu’il tienne 1,5 s de plus. Aucun code du produit n’a changé.
+  - **Autres gestes** : `undo-at-once` annule aussitôt dix gestes (dépôt d’un ou deux post-it dans un tableau, tableau déplacé, colonne élargie, pas au clavier, suppression, copie, premier plan, groupe). Trois moteurs, 250 ms de délai : 10 sur 10 chacun ; WebKit aussi avec les réponses HTTP retardées.
+  - **Limite** : pendant ce retour, l’écran montre d’abord le niveau, puis la place. Au-delà de 8 s sans progrès, l’annulation est abandonnée avec un message.
+
 ## Décisions prises en autonomie
