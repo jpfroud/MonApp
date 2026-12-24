@@ -1,5 +1,7 @@
 # Réutiliser les post-it d’une sélection
 
+> **Historique, avant PostgreSQL.** Les commandes et les essais de transition cités ici n’existent plus. Un contrat s’installe comme le dit le [guide PostgreSQL](../../docs/operations/postgresql.md).
+
 ## Usage
 
 Un éditeur conserve les supports et l’organisation de son atelier. Il peut vider en une action les libellés, les styles de plage, les étiquettes et les liens de ses post-it, puis récupérer le lot avec Annuler. Le [geste décrit par Mural](https://www.mural.co/blog/product-release-notes) inclut aussi le retrait des réactions. Dans cette étape Canevif, les réactions restent attachées à leur auteur et à la note. Aucune délégation pour effacer celles d’un autre participant. Les commentaires, croquis et liaisons restent en place.

@@ -1,5 +1,7 @@
 # Transition de schéma pour la palette personnelle
 
+> **Historique, avant PostgreSQL.** Les commandes et les essais de transition cités ici n’existent plus. Un contrat s’installe comme le dit le [guide PostgreSQL](../../docs/operations/postgresql.md).
+
 Le paquet `55ff74e` exige un schéma physique identique à sa référence. Ajouter une table en sa présence invalide sa disponibilité. Le stockage de compte utilise une table indépendante dans la même base. La sauvegarde et la restauration conservent leur archive SQLite monofichier et la clé étrangère garde le cycle de vie du compte.
 
 ## Étape 1 — paquet de transition

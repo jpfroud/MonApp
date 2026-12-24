@@ -1,6 +1,6 @@
 # MonApp — Architecture de la première version
 
-La version locale est un monolithe modulaire avec éditeur React et Canvas 2D, serveur Node.js 24 et SQLite WAL. Le serveur ordonne les opérations pour chaque tableau et les clients actualisent la vue par WebSocket. Le choix de stockage distribué et d’hébergement reste à qualifier. [Décision technique](../adr/0002-architecture-tableau-local.md) · [Critères de validation](../plans/current.md)
+La version locale est un monolithe modulaire avec éditeur React et Canvas 2D, serveur Node.js 24 et PostgreSQL. Le serveur ordonne les opérations pour chaque tableau et les clients actualisent la vue par WebSocket. Le choix d’hébergement reste à qualifier. [Décision technique](../adr/0002-architecture-tableau-local.md) · [Critères de validation](../plans/current.md)
 
 ## Options examinées
 

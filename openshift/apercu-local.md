@@ -1,5 +1,7 @@
 # Recette privée Canevif sur Red Hat OpenShift Local
 
+> **En attente de la première préversion PostgreSQL.** L’étiquette, le commit, l’arbre, l’archive et les empreintes ci-dessous sont ceux d’une image d’avant PostgreSQL, avec laquelle ces commandes ne marchent pas. Les remplacer par ceux de la préversion choisie.
+
 Cette préversion privée sert à recetter le tableau collaboratif Canevif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. Le modèle standard utilise une image Linux amd64, une réplique et une base PostgreSQL dédiée. Les appels sont désactivés pour cette recette. La qualification d’OpenShift partagé, du SSO et du média suit des recettes distinctes. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
 
 ## Démarrage rapide pour un agent
@@ -42,9 +44,7 @@ git merge-base --is-ancestor "$BUILD_COMMIT" "$CHECKOUT_COMMIT"
 git diff --exit-code "$BUILD_COMMIT" "$CHECKOUT_COMMIT" -- \
   Dockerfile .dockerignore package.json pnpm-lock.yaml pnpm-workspace.yaml \
   tsconfig.json vite.config.mjs index.html embed.html public src server \
-  scripts/backup.mjs scripts/prepare-organization-sso.mjs \
-  scripts/prepare-facilitator-lock-return.mjs scripts/check-classification-rollback.mjs \
-  scripts/managed-release-preflight.mjs scripts/container-healthcheck.mjs \
+  scripts/prepare-organization-sso.mjs scripts/container-healthcheck.mjs \
   scripts/container-storage.mjs scripts/build-record.mjs openshift/monapp-template.json
 
 OUT="$(mktemp -d)"

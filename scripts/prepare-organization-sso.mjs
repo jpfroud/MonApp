@@ -80,9 +80,7 @@ function enforcePolicy(db, { organizationId, ownerId, expectedVersion, maxAuthAg
     || written.minimumAuthTime !== minimumAuthTime || written.maxAuthAgeSeconds !== maxAuthAgeSeconds) throw denied('organization_sso_policy_unavailable');
   // Un autre espace, dont le propriétaire est absent, n’empêche pas de préparer celui-ci.
   if (requireOrganizationSsoRuntimeRegistry(db, prepared, profile).some(closed => closed.organizationId === organizationId)) throw denied('organization_sso_runtime_owner_unavailable');
-  if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
-    throw denied('candidate_integrity_failed');
-  }
+  if (db.prepare('PRAGMA foreign_key_check').get()) throw denied('candidate_integrity_failed');
   return version;
 }
 

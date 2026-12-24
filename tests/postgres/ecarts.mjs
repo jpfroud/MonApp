@@ -34,6 +34,7 @@ for (const [reason, sign, files] of reasons) for (const [file, names] of Object.
  * Gros lots à délai tenu. Un geste ne fait plus un aller-retour par objet (tests/product/database-calls.test.mjs en tient le plafond) ;
  * il en reste un, qui déplace 453 objets en trois appels et 0,6 s : PostgreSQL écrit chaque ligne avec ses déclencheurs, et l’essai en veut trois par seconde.
  * Sur une machine lente, aucune seconde ne s’épuise : les douze sont acceptés, sans refus à constater.
+ * Constaté le 24 décembre 2026. À reprendre avec l’étape D du lot 44, au plus tard le 31 mars 2027.
  */
 export const delay = /timed out|Délai dépassé|neuf secondes|\[null(?:,null){11}\]/mu;
 export const slow = {

@@ -7,7 +7,6 @@ import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } 
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const consent = { legacyDrained: true, rollbackReady: true };
 const code = ({ status, data }) => `${status} ${data?.code ?? ''}`.trim();
 const day = 86_400_000;
 

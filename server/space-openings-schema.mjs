@@ -46,7 +46,6 @@ const objects = [
 export const spaceOpeningsObjects = objects.map(([name]) => name);
 const definition = ([name, body]) => `CREATE TABLE ${name} ${body}`;
 export const spaceOpeningsSchema = objects.map(entry => `${definition(entry)};`).join('\n');
-export const spaceOpeningsSchemaIncrement = objects.length;
 
 /** « absent », le contrat exact, ou « invalid » s’il est partiel ou modifié. */
 export function inspectSpaceOpeningsObjects(db) {

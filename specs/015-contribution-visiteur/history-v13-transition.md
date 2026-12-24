@@ -1,5 +1,7 @@
 # Transition de l’historique visiteur V13
 
+> **Historique, avant PostgreSQL.** Les commandes et les essais de transition cités ici n’existent plus. Un contrat s’installe comme le dit le [guide PostgreSQL](../../docs/operations/postgresql.md).
+
 ## Périmètre et état
 
 Le futur réglage individuel de l’apparence d’un post-it par un invité couvrira les étiquettes, la couleur et l’épaisseur de bordure, puis la silhouette. Les droits restent attachés à la visite, à la portée et à la génération d’une note autonome publiée. Les actions doivent retrouver leur ordre et leurs valeurs exactes à l’annulation ou au rétablissement.

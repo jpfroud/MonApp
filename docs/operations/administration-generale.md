@@ -30,15 +30,14 @@ Sur un PC Windows, `canevif.ps1` du paquet d’essai installe ce contrat et dema
 | `--email <adresse> --add` ou `--remove` | Désigne ou retire. Aucune page ne le permet. Les réglages restent en vigueur même si plus personne n’est désigné |
 | `--email <adresse> --reactivate` | Lève une suspension faite dans la page |
 | `--reset-settings` | Rend les réglages généraux à leur état de départ, qui ne limite rien |
-| `--repair` | Remet les déclencheurs du contrat, quand un démarrage le dit incomplet, et ferme ce qu’un compte suspendu entre-temps avait laissé ouvert. Le journal le note. Une table manquante demande une sauvegarde saine |
 
 Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sans ses déclencheurs laisserait entrer un compte suspendu. Le message de refus donne la commande de réparation. Arrêter l’instance, sauvegarder la base, puis :
 
 ```sh
-node server/manage-accounts.mjs administrator --repair
+docker compose run --rm --no-deps schema node server/postgres/manage.mjs repair
 ```
 
-Redémarrer ensuite.
+La commande prend le compte propriétaire du schéma. Elle remet les protections de ce contrat, ferme les sessions, accès et tableaux intégrés qu’un compte suspendu entre-temps avait gardés, et le note au journal. Une table manquante, ou une protection perdue ailleurs, l’annule : il faut alors une sauvegarde saine. Redémarrer ensuite.
 
 ## Ouvrir les liens visiteurs, de bout en bout
 

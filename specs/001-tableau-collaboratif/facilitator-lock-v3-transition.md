@@ -1,5 +1,7 @@
 # Transition du verrou d’animation vers les formes autonomes
 
+> **Historique, avant PostgreSQL.** Les commandes et les essais de transition cités ici n’existent plus. Un contrat s’installe comme le dit le [guide PostgreSQL](../../docs/operations/postgresql.md).
+
 ## Fonction visée
 
 Le propriétaire pourra protéger les rectangles et les formes géométriques natives portées par le type `rect`, ainsi que les post-it, textes et ellipses déjà couverts. Le parcours individuel, le menu contextuel, la commande de lot de 2 à 32 objets et la sélection de familles de l’atelier devront utiliser la même autorisation réservée au propriétaire. Les verrous ordinaires gardent leur fonctionnement. [Verrouillage d’animation dans Mural](https://support.mural.co/s/article/lock-and-unlock-objects) · [Critères des lots](facilitator-lock-batches.md)

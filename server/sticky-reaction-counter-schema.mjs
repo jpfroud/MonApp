@@ -57,24 +57,10 @@ const definitions = [
   { type: 'trigger', name: 'board_sticky_reaction_counter_end_incarnation', sql: endIncarnationSql },
 ];
 export const stickyReactionCounterObjects = definitions.map(definition => definition.name);
-export const stickyReactionCounterSchemaIncrement = definitions.length;
 export const stickyReactionCounterSchema = definitions.map(definition => definition.sql).join('\n');
 
-export function inspectStickyReactionCounterObjects(db) {
-  const query = db.prepare('SELECT name, type, sql FROM sqlite_schema WHERE lower(name) = ?');
-  const storedSql = sql => sql.trim().replace(/^CREATE (TABLE|TRIGGER) IF NOT EXISTS /u, 'CREATE $1 ').replace(/;$/u, '');
-  const observed = definitions.map(definition => query.get(definition.name));
-  if (observed.every(row => !row)) return 'absent';
-  return definitions.every((definition, index) => {
-    const row = observed[index];
-    return row?.name === definition.name && row.type === definition.type && typeof row.sql === 'string'
-      && storedSql(row.sql) === storedSql(definition.sql);
-  }) ? stickyReactionCounterContract : 'invalid';
-}
-
-export function stickyReactionIncarnationsCurrent(db, includeCounters) {
-  const tables = includeCounters ? ['board_sticky_reactions', stickyReactionCounterTable] : ['board_sticky_reactions'];
-  return tables.every(table => !db.prepare(`SELECT 1 FROM ${table} r
+export function stickyReactionIncarnationsCurrent(db) {
+  return ['board_sticky_reactions', stickyReactionCounterTable].every(table => !db.prepare(`SELECT 1 FROM ${table} r
     WHERE NOT EXISTS (SELECT 1 FROM board_objects n
       WHERE n.board_id = r.board_id AND n.id = r.object_id AND n.created_revision = r.created_revision
         AND n.deleted = 0 AND json_extract(n.payload, '$.type') = 'sticky') LIMIT 1`).get());

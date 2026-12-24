@@ -9,6 +9,7 @@ import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
 import { visitorHistoryV13Table } from '../../server/visitor-note-history.mjs';
 import { installContracts } from '../support/contracts.mjs';
+import { copyBase } from '../support/copies.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const options = { visitorLinksEnabled: true, visitorContributionEnabled: true, visitorHistoryV13StylesEnabled: true };
@@ -36,7 +37,7 @@ async function fixture(t, { contract = true } = {}) {
   const { token } = initial.visitorLinks.redeem(link.token, null);
   const actor = { sessionHash: visitorSessionHash({ headers: { cookie: '__Host-monapp_visitor=' + token } }), linkId: link.link.id };
   const db = open(path => new DatabaseSync(path));
-  const openStore = styles => open(path => createStore(path, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: styles }));
+  const openStore = (styles, copy) => open(path => createStore(copy ?? path, {}, {}, undefined, { ...options, visitorHistoryV13StylesEnabled: styles }));
   const snapshot = store => store.visitorLinks.snapshot(actor.sessionHash, null, actor.linkId);
   function write(store, input) {
     const request = visitorNoteOperation(input);
@@ -228,7 +229,7 @@ test('tags history keeps exact values when removal and recovery rebind the note 
   assert.deepEqual(f.state(f.second).objects[0].tags, ['Décisions']);
 });
 
-test('new tags writes import the old stack and survive an exact tags bridge handover and backup', async t => {
+test('new tags writes import the old stack and survive the option turned off and a restored copy', async t => {
   const f = await fixture(t);
   const { first, second, note, author, created, db } = f;
   const capabilities = { stickyTagsHistory: true, stickyTags: true };
@@ -264,10 +265,13 @@ test('new tags writes import the old stack and survive an exact tags bridge hand
   assert.equal(Object.hasOwn(f.state(first).objects[0], 'tags'), false);
   writeTagHistory(f, second, 'redo', tagged.operationId);
   assert.deepEqual(f.state(old).objects[0].tags, ['À discuter']);
-  const restored = f.openStore(false);
+  const copy = f.archive('étiquettes');
+  await copyBase(f.path, copy);
+  const restored = f.openStore(false, copy);
   assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
   writeTagHistory(f, restored, 'undo', tagged.operationId);
   assert.equal(Object.hasOwn(f.state(restored).objects[0], 'tags'), false);
+  assert.deepEqual(f.state(first).objects[0].tags, ['À discuter'], 'la copie vit seule');
   writeTagHistory(f, restored, 'redo', tagged.operationId);
   assert.deepEqual(f.state(restored).objects[0].tags, ['À discuter']);
   assert.deepEqual(f.state(first).objects[0].tags, ['À discuter']);
@@ -351,7 +355,7 @@ test('the stroke bridge compensates only the negotiated contour field and recove
   assert.equal(f.state(first).objects[0].stroke, '#123456');
 });
 
-test('visitor contour placement negotiates separately, checks CAS and survives the exact replay bridge and backup', async t => {
+test('visitor contour placement negotiates separately, checks CAS and survives the option turned off and a restored copy', async t => {
   const f = await fixture(t);
   const { first, second, owner, board, note, created } = f;
   const caps = { stickyTagsHistory: true, stickyTags: true, stickyStrokeHistory: true, stickyStroke: true };
@@ -381,11 +385,14 @@ test('visitor contour placement negotiates separately, checks CAS and survives t
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: true } }, scope);
   assert.throws(() => write(second, newColor('#123456', '#aaaaaa')), { code: 'visitor_note_stroke_unavailable' });
   first.applyOperation(board.id, owner.id, { id: randomUUID(), kind: 'update', objectId: note.id, patch: { locked: false } }, scope);
-  const restored = f.openStore(false);
+  const copy = f.archive('contour');
+  await copyBase(f.path, copy);
+  const restored = f.openStore(false, copy);
   assert.equal(write(restored, initial).duplicate, true);
   const history = kind => decode({ id: randomUUID(), kind, targetOperationId: receipt.operationId, stickyAppearanceField: 'stroke' });
   write(restored, history('undo'));
   assert.equal(Object.hasOwn(f.state(restored).objects[0], 'stroke'), false);
+  assert.equal(f.state(first).objects[0].stroke, '#123456', 'la copie vit seule');
   write(restored, history('redo'));
   assert.equal(f.state(restored).objects[0].stroke, '#123456');
 });

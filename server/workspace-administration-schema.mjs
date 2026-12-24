@@ -104,8 +104,6 @@ const objects = [
 
 export const workspaceAdministrationObjects = objects.map(({ name }) => name);
 export const workspaceAdministrationSchema = objects.map(({ sql }) => `${sql};\n`).join('');
-/** Chaque objet créé avance schema_version d’une unité. */
-export const workspaceAdministrationSchemaIncrement = objects.length;
 
 /** « absent », le contrat exact, ou « invalid » dès qu’un seul de ses noms manque ou diffère. */
 export function inspectWorkspaceAdministrationObjects(db) {

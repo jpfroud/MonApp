@@ -1132,7 +1132,7 @@ Le fournisseur OIDC HTTPS de recette renouvelle la preuve du même compte après
 
 La recette migre un brouillon historique dans la même séquence locale, puis ajoute un brouillon pendant la coupure. La session par mot de passe du même compte ne reçoit pas la clé du tableau. Sa clé de compte ne déchiffre aucun des brouillons protégés. La nouvelle preuve redonne accès au même tableau et synchronise les deux notes une seule fois. La recette vérifie aussi la lecture après rechargement, la migration concurrente et l’effacement des vues de grille à l’échéance. Le serveur contrôle les droits de réplication avant de délivrer la clé de vue. [Recette OIDC](../../tests/browser/identity-invitation-oidc.spec.mjs) · [Recette des vues](../../tests/browser/table-saved-views-sso.spec.mjs) · [Contrôles serveur](../../tests/product/oidc.test.mjs)
 
-Le verrou de démarrage du SSO obligatoire reste actif dans le service actuel. Le précontrôle accepte un registre actif pour un paquet explicitement enregistré avec le contrat `organization-sso-registry-v1`. L’exercice utilise un paquet et une base synthétiques. [Recette du précontrôle](../../tests/product/managed-release-preflight.test.mjs) · [Exploitation](../operations/runbook.md)
+Le verrou de démarrage du SSO obligatoire reste actif dans le service actuel. Le précontrôle accepte un registre actif pour un paquet explicitement enregistré avec le contrat `organization-sso-registry-v1`. L’exercice utilise un paquet et une base synthétiques. Cet outil a été retiré avec SQLite. · [Exploitation](../operations/runbook.md)
 
 ### Vérification du paquet de retour
 

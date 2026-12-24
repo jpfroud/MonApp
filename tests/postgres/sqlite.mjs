@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
 import { PostgresDatabase } from '../../server/postgres/connection.mjs';
 import { Schema, translate } from '../../server/postgres/dialect.mjs';
-import { catalogSql as catalog, footprintsOf, temporaryGuard as guard } from '../../server/postgres/frozen.mjs';
+import { catalogSql as catalog, footprintsOf, step, temporaryGuard as guard } from '../../server/postgres/frozen.mjs';
 import { invalidState as closed, sqliteError, translated } from '../../server/postgres/refusals.mjs';
 import { scriptOf } from '../../server/postgres/script.mjs';
 import { StatementSync } from '../../server/postgres/statements.mjs';
@@ -104,6 +104,12 @@ export class DatabaseSync extends PostgresDatabase {
     if (open) this.open();
   }
   location() { return this._memory ? null : this._path; }
+  /** Comme ServedDatabase : chaque contrat finit par un objet qui n’appartient qu’à lui. */
+  installs(contract) {
+    const sql = step(contract).statements.at(-1);
+    return Boolean(this.prepare('SELECT 1 FROM sqlite_schema WHERE sql = ?').get(sql));
+  }
+  triggersOf(table) { return this.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND tbl_name = ?").all(table).map(({ name }) => name); }
   /** Seule l’horloge se remplace : quelques essais la tiennent pour jouer une échéance à la milliseconde. */
   function(name, ...rest) {
     if (name === 'unixepoch') { this._clock = rest.at(-1); return; }

@@ -4,14 +4,7 @@
 export const applicationAdministrationContract = 'sqlite-application-administration-v1';
 
 const retired = "CAST(round(unixepoch('subsec') * 1000) AS INTEGER)";
-/** Ce qu’un compte suspendu ne laisse pas derrière lui : accès des programmes et tableaux intégrés à d’autres sites. */
-const retireGrants = suspended => `
-      DELETE FROM board_read_grants WHERE owner_id ${suspended};
-      DELETE FROM board_note_grants WHERE owner_id ${suspended};
-      UPDATE board_version_embeds SET digest = NULL, retired_at = ${retired}, reason = 'owner_suspended'
-        WHERE owner_id ${suspended} AND retired_at IS NULL;
-      UPDATE board_live_embeds SET digest = NULL, retired_at = ${retired}, reason = 'owner_suspended'
-        WHERE owner_id ${suspended} AND retired_at IS NULL;`;
+// Ce qu’un compte suspendu ne laisse pas derrière lui : accès des programmes et tableaux intégrés à d’autres sites : application_suspended_account_grants.
 const objects = [
   ['table', 'application_administrators', `(
     user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -47,7 +40,13 @@ const objects = [
     END`],
   ['trigger', 'application_suspended_account_grants', `
     AFTER INSERT ON application_account_suspensions
-    BEGIN${retireGrants('= NEW.user_id')}
+    BEGIN
+      DELETE FROM board_read_grants WHERE owner_id = NEW.user_id;
+      DELETE FROM board_note_grants WHERE owner_id = NEW.user_id;
+      UPDATE board_version_embeds SET digest = NULL, retired_at = ${retired}, reason = 'owner_suspended'
+        WHERE owner_id = NEW.user_id AND retired_at IS NULL;
+      UPDATE board_live_embeds SET digest = NULL, retired_at = ${retired}, reason = 'owner_suspended'
+        WHERE owner_id = NEW.user_id AND retired_at IS NULL;
     END`],
   ['trigger', 'application_visitor_link_ceiling', `
     BEFORE INSERT ON board_visitor_links
@@ -71,25 +70,6 @@ const objects = [
 ].map(([type, name, body]) => ({ type, name, sql: `CREATE ${type.toUpperCase()} ${name} ${body}` }));
 
 export const applicationAdministrationSchema = objects.map(({ sql }) => `${sql};\n`).join('');
-/** Chaque objet créé avance schema_version d’une unité. */
-export const applicationAdministrationSchemaIncrement = objects.length;
-
-/**
- * Remet en place les déclencheurs du contrat, manquants ou modifiés. Réservé à une commande lancée sur le serveur : un contrat abîmé
- * refuse le démarrage, et personne n’entre. Une table manquante ou modifiée se restaure depuis une sauvegarde.
- * Ce qu’une suspension faite sans déclencheur a laissé ouvert se ferme ici.
- */
-export function repairApplicationAdministration(db) {
-  if (inspectApplicationAdministrationObjects(db) === 'absent') return 0;
-  const query = db.prepare('SELECT name, type, sql FROM main.sqlite_schema WHERE lower(name) = ?');
-  const damaged = objects.filter(({ name, type, sql }) => { const row = query.get(name); return row?.name !== name || row.type !== type || row.sql !== sql; });
-  if (damaged.some(({ type, name }) => type === 'table' || (query.get(name) && query.get(name).type !== 'trigger'))) {
-    throw new Error('Une table de l’administration générale manque ou a été modifiée. Restaurer une sauvegarde saine. Rien n’a été changé.');
-  }
-  for (const { name, sql } of damaged) db.exec(`DROP TRIGGER IF EXISTS ${name};\n${sql}`);
-  if (damaged.length) db.exec(retireGrants('IN (SELECT user_id FROM application_account_suspensions)'));
-  return damaged.length;
-}
 
 /** « absent », le contrat exact, ou « invalid » dès qu’un seul de ses noms manque ou diffère. */
 export function inspectApplicationAdministrationObjects(db) {

@@ -97,20 +97,7 @@ const definitions = [
 ];
 
 export const stickyReactionCompensationObjects = definitions.map(definition => definition.name);
-export const stickyReactionCompensationSchemaIncrement = definitions.length;
 export const stickyReactionCompensationSchema = definitions.map(definition => definition.sql).join('\n');
-
-export function inspectStickyReactionCompensationObjects(db) {
-  const query = db.prepare('SELECT name, type, sql FROM sqlite_schema WHERE lower(name) = ?');
-  const storedSql = sql => sql.trim().replace(/^CREATE ((?:UNIQUE )?INDEX|TABLE|TRIGGER) IF NOT EXISTS /u, 'CREATE $1 ').replace(/;$/u, '');
-  const observed = definitions.map(definition => query.get(definition.name));
-  if (observed.every(row => !row)) return 'absent';
-  return definitions.every((definition, index) => {
-    const row = observed[index];
-    return row?.name === definition.name && row.type === definition.type && typeof row.sql === 'string'
-      && storedSql(row.sql) === storedSql(definition.sql);
-  }) ? stickyReactionCompensationContract : 'invalid';
-}
 
 // A later live service must finish each new receipt and advance its witnesses in
 // one transaction. At startup and in maintenance, reject incomplete private

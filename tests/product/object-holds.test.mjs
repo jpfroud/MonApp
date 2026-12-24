@@ -261,5 +261,3 @@ test('le filet de la base arrête une écriture qui oublierait le contrôle, et 
     assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name = 'object_hold_update'").get().n, 0, 'le fichier garde son schéma');
   } finally { db.close(); }
 });
-
-// Versions auxquelles une installation peut revenir.

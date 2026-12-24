@@ -6,8 +6,9 @@ bin=${POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)}
 as=()
 if [ "$(id -u)" = 0 ]; then as=(setpriv --reuid=postgres --regid=postgres --clear-groups); fi
 mkdir -p "$folder"
-# Sans mot de passe : le dossier de la prise est la seule porte. Il ne s’ouvre à tous que pour root, dont PostgreSQL refuse le compte.
-if [ "$(id -u)" = 0 ]; then chmod 777 "$folder"; else chmod 700 "$folder"; fi
+# Sans mot de passe : le dossier de la prise est la seule porte. PostgreSQL refuse le compte root ; le dossier est alors au sien.
+if [ "$(id -u)" = 0 ]; then chown postgres "$folder"; fi
+chmod 700 "$folder"
 "${as[@]}" "$bin/initdb" -D "$folder/data" -U canevif -A trust -E UTF8 --locale=C --no-sync > /dev/null
 "${as[@]}" tee -a "$folder/data/postgresql.conf" > /dev/null <<CONF
 listen_addresses = ''

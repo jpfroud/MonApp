@@ -1,4 +1,5 @@
 /** Installe les étapes du schéma et donne ses droits au compte de l’application. Se fait avec le compte propriétaire, service arrêté. */
+import { operatorActor } from '../organization-ownership-recovery.mjs';
 import { migrations, plan, requireInstalled, step } from './frozen.mjs';
 import { clientOf } from './session.mjs';
 import { requireWhole, shapeSql } from './shape.mjs';
@@ -63,6 +64,13 @@ export async function grant(client, account) {
     REVOKE INSERT, DELETE ON cv_service, cv_meta FROM "${account}"`);
 }
 
+/** Le service refuse de servir ce contrat avec une réaction restée sur une note disparue ; un contrat posé ne s’enlève pas. */
+async function requireCurrentReactions(client) {
+  const { rowCount } = await client.query(`SELECT 1 FROM board_sticky_reactions r WHERE NOT EXISTS (SELECT 1 FROM board_objects n
+    WHERE n.board_id = r.board_id AND n.id = r.object_id AND n.created_revision = r.created_revision AND n.deleted = 0 AND n.payload::jsonb->>'type' = 'sticky') LIMIT 1`);
+  if (rowCount) throw refusal('postgres_data_inconsistent', 'Une réaction appartient à une note qui n’existe plus : le contrat des réactions n’est pas installé.');
+}
+
 /** Installe ce qui manque, chaque étape dans sa transaction. */
 export async function migrate(location, { contracts = [], account }) {
   return maintenance(location, async client => {
@@ -71,6 +79,7 @@ export async function migrate(location, { contracts = [], account }) {
     const added = plan([...before.map(({ name }) => name).filter(name => !migrations.includes(name)), ...contracts]).filter(name => !before.some(item => item.name === name));
     for (const name of added) await inTransaction(client, async () => {
       await installStep(client, name);
+      if (name === 'sticky-reaction-counters') await requireCurrentReactions(client);
       // Un service coupé pendant cette étape ne doit pas reprendre avec l’ancien schéma en tête. Zéro : personne n’a encore servi.
       await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
     });
@@ -82,5 +91,35 @@ export async function migrate(location, { contracts = [], account }) {
     const installed = (await installedSteps(client)).map(({ name }) => name);
     requireWhole(installed, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
     return { added, installed };
+  });
+}
+
+const administration = 'application-administration';
+/**
+ * Remet les protections de l’administration générale, manquantes, coupées ou modifiées, puis ferme ce qu’un compte suspendu entre-temps a gardé ouvert.
+ * Tout autre défaut du schéma annule la réparation : il demande une sauvegarde saine. Vrai si quelque chose a été remis.
+ */
+export async function repairAdministration(location) {
+  return maintenance(location, async client => {
+    const installed = await installedSteps(client);
+    requireInstalled(installed);
+    const names = installed.map(({ name }) => name);
+    if (!names.includes(administration)) throw refusal('postgres_contract_absent', 'L’administration générale n’est pas installée dans cette base : rien à réparer.');
+    const whole = async () => requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
+    try { await whole(); return false; } catch (error) { if (error.code !== 'postgres_schema_incomplete') throw error; }
+    await inTransaction(client, async () => {
+      const { sql } = step(administration);
+      for (const [text] of sql.matchAll(/^CREATE FUNCTION application_[\s\S]*?^END \$canevif\$;$/gmu)) await client.query(text.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'));
+      for (const [text, name, table] of sql.matchAll(/^CREATE TRIGGER (\w+) .*? ON (\w+) .*;$/gmu)) {
+        await client.query(`${text.replace('CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER')} ALTER TABLE ${table} ENABLE TRIGGER ${name}`);
+      }
+      await whole();
+      // Suspendre de nouveau, avec la même date, rejoue les protections remises en place.
+      await client.query(`CREATE TEMP TABLE reprise ON COMMIT DROP AS SELECT * FROM public.application_account_suspensions;
+        DELETE FROM public.application_account_suspensions; INSERT INTO public.application_account_suspensions SELECT * FROM reprise;
+        DELETE FROM public.sessions WHERE user_id IN (SELECT user_id FROM reprise)`);
+      await client.query("INSERT INTO application_audit (scope, type, actor_id, created_at) VALUES ('installation', 'application.contract.repaired', $1, $2)", [operatorActor, Date.now()]);
+    });
+    return true;
   });
 }

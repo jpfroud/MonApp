@@ -137,7 +137,9 @@ test('linked copies and a changed mixed selection cannot be protected', async t 
   assert.equal(read.data.code, 'synced_copy_read_only');
   const before = (await f.call(f.owner, '')).data;
   const selection = { draftScope: live.snapshot.draftScope, observedRevision: before.revision, objectIds: [f.shape.id, f.second.id] };
+  assert.equal((await f.call(f.editor, '/object-lock?facilitator=3', 'POST', selection)).status, 403);
   const preview = (await f.call(f.owner, '/object-lock?facilitator=3', 'POST', selection)).data.preview;
+  assert.equal((await f.call(f.editor, '/object-lock?facilitator=3', 'PUT', { ...selection, version: preview.version, requestId: randomUUID(), mode: 'facilitator' })).status, 403);
   assert.equal((await f.patch(peer, f.second.id, { x: 260 })).type, 'op');
   const confirm = { ...selection, version: preview.version, requestId: randomUUID(), mode: 'facilitator' };
   assert.equal((await f.call(f.owner, '/object-lock?facilitator=3', 'PUT', confirm)).data.code, 'facilitator_lock_changed');

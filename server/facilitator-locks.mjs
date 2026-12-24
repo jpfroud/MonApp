@@ -136,15 +136,6 @@ export function initializeFacilitatorLocks(db) {
   if (inspectFacilitatorLocks(db).contract !== facilitatorLockV2) throw invalidRegistry();
 }
 
-export function restoreFacilitatorLocksV1(db) {
-  requireLockTransaction(db);
-  const { contract, requiresV2 } = inspectFacilitatorLocks(db);
-  if (contract !== facilitatorLockV2) throw Object.assign(new Error('Le schéma v2 est requis.'), { code: 'facilitator_lock_v2_required' });
-  if (requiresV2) throw Object.assign(new Error('Levez les verrous des textes et ellipses.'), { code: 'facilitator_locks_require_v2' });
-  replaceClaim(db, facilitatorLockV1);
-  if (inspectFacilitatorLocks(db).contract !== facilitatorLockV1) throw invalidRegistry();
-}
-
 const unavailableTarget = () => new RequestError(404, 'facilitator_lock_target_unavailable', 'Choisissez un objet sans zone ni groupe.');
 const objectLocked = () => new RequestError(409, 'object_locked', 'Seules les personnes qui animent le tableau peuvent lever ce verrou.');
 const lockChanged = () => new RequestError(409, 'facilitator_lock_changed', 'Le verrou ou l’objet a changé. Relisez son état.');

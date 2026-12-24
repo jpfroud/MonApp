@@ -273,7 +273,7 @@ Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Config
 | `MONAPP_HTTPS=1` | HTTPS sur le port habituel, TLS 1.2 au moins. Demande `MONAPP_PUBLIC_ORIGIN` et `MONAPP_SECURE_COOKIES=1` |
 | `MONAPP_HTTPS_CERT_FILE` et `MONAPP_HTTPS_KEY_FILE` | Votre certificat, avec sa chaîne, et sa clé sans mot de passe, au format PEM. Ils vont ensemble |
 
-- Sans certificat fourni, Canevif en fabrique un pour le nom de l’adresse publique. Il vaut un an environ et se renouvelle seul 30 jours avant sa fin ; le navigateur avertit alors de nouveau. Clé et certificat sont dans un seul fichier du volume, `monapp.sqlite.https.pem`, ou `https.pem` avec PostgreSQL, que seul le compte de Canevif peut lire. Le supprimer en fait fabriquer un autre au démarrage.
+- Sans certificat fourni, Canevif en fabrique un pour le nom de l’adresse publique. Il vaut un an environ et se renouvelle seul 30 jours avant sa fin ; le navigateur avertit alors de nouveau. Clé et certificat sont dans un seul fichier du volume, `https.pem`, que seul le compte de Canevif peut lire. Le supprimer en fait fabriquer un autre au démarrage.
 - Un certificat fourni est relu dans les six heures après son remplacement. S’il ne convient pas, l’ancien continue et le journal le dit ; au démarrage, Canevif s’arrête. Dans ses 30 derniers jours, le journal donne sa date de fin.
 - Un changement de l’adresse publique fabrique un nouveau certificat. Une copie du volume contient la clé : la protéger comme la base. La sauvegarde de la base, elle, ne contient pas le certificat ; perdu, il se refabrique.
 

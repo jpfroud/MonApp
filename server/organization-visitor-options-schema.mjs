@@ -12,7 +12,6 @@ export const visitorOptionsSchema = `CREATE TABLE ${table} (
     changed_by TEXT NOT NULL REFERENCES users(id),
     changed_at INTEGER NOT NULL CHECK (changed_at >= 0)
   ) STRICT, WITHOUT ROWID`;
-export const visitorOptionsSchemaIncrement = 1;
 
 /** « absent », le contrat exact, ou « invalid » si l’objet de ce nom diffère. */
 export function inspectVisitorOptionsObjects(db) {

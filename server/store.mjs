@@ -524,7 +524,7 @@ const visitorObjectProjection = `object.created_revision, rich.format AS text_fo
 const visitorObjectFormats = `LEFT JOIN board_rich_text rich
   ON rich.board_id = object.board_id AND rich.object_id = object.id AND rich.created_revision = object.created_revision`;
 
-const damagedApplicationAdministration = 'The sqlite-application-administration-v1 contract is damaged. Repair it with: node server/manage-accounts.mjs administrator --repair (docs/operations/administration-generale.md)';
+const damagedApplicationAdministration = 'The sqlite-application-administration-v1 contract is damaged. Repair it with: node server/postgres/manage.mjs repair (docs/operations/administration-generale.md)';
 function incompatibleSchema(message = 'Le schéma de la base ne correspond à aucun assemblage connu de cette version.') {
   return Object.assign(new Error(message), {
     code: 'schema_incompatible',
@@ -642,7 +642,6 @@ function expectedSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
         reference.exec('ROLLBACK TO reaction_counter_reference; RELEASE reaction_counter_reference');
       }
     }
-    capture(false);
     reference.exec(accountColorPaletteSchema);
     capture(true);
     // Build exact references in memory; neither optional contract is installed by service startup.
@@ -662,10 +661,10 @@ function requireReactionCompensation(db) {
   }
 }
 
-function requireReactionIncarnations(db, includeCounters) {
+function requireReactionIncarnations(db) {
   // Foreign keys establish the object identity; its active generation and type
   // are separate invariants of reaction history.
-  if (!stickyReactionIncarnationsCurrent(db, includeCounters)) {
+  if (!stickyReactionIncarnationsCurrent(db)) {
     throw Object.assign(new Error('Une réaction appartient à une incarnation de note inactive.'), { code: 'sqlite_integrity_failed' });
   }
 }
@@ -749,7 +748,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || variant.hasReactionCompensation !== reactionCompensationInstalled || variant.hasAdministration !== administrationInstalled
         || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled
         || variant.hasApplicationAdministration !== applicationAdministrationInstalled) throw incompatibleSchema();
-      if (reactionCountersInstalled) requireReactionIncarnations(db, true);
+      if (reactionCountersInstalled) requireReactionIncarnations(db);
       if (reactionCompensationInstalled) requireReactionCompensation(db);
     }
     installSchema(db, transaction, audienceQuizRankingEnabled);

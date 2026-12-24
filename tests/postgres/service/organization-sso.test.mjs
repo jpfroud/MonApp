@@ -1,6 +1,8 @@
 /** Rendre le SSO obligatoire pour un espace, sur une base PostgreSQL déjà en service : à blanc, puis pour de bon, Canevif arrêté. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { openDatabase } from '../../../server/database.mjs';
 import { openOrganizationSsoPolicyRegistry } from '../../../server/organization-sso-policy.mjs';
@@ -105,6 +107,20 @@ test('un service en marche, un déclencheur étranger ou un contrat absent font 
 
   const bare = await fixture(t, []);
   assert.equal((await bare.prepare({}, { apply: true })).reason, 'organization_sso_contract_required');
+});
+
+test('le secret OIDC vient d’une seule source lisible, et le fichier donne la même empreinte', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  const file = join(f.base.files, 'client-secret');
+  const env = { MONAPP_OIDC_CLIENT_SECRET: undefined, MONAPP_OIDC_CLIENT_SECRET_FILE: file };
+  const refused = async changes => assert.equal((await f.prepare({}, { env: { ...env, ...changes }, apply: true })).reason, 'organization_sso_runtime_config_invalid');
+  await refused({});
+  await refused({ MONAPP_OIDC_CLIENT_SECRET_FILE: undefined });
+  await writeFile(file, `${secret}\n`);
+  await refused({ MONAPP_OIDC_CLIENT_SECRET: secret });
+  assert.deepEqual(await f.policies(), []);
+  assert.equal((await f.prepare({}, { env, apply: true })).prepared, true);
+  assert.equal((await f.policies())[0].profile_fingerprint, profile.fingerprint);
 });
 
 test('une liaison perdue pendant l’enregistrement ne s’annonce pas comme un échec', () => {

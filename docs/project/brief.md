@@ -40,7 +40,7 @@ Ce parcours inclut le panoramique, le zoom, la sélection, l’état de synchron
 
 Le premier incrément manipule des identités de test, des droits, des coordonnées d’objets, du texte, des opérations versionnées et des sessions de présence. Les preuves de test emploient des données synthétiques. Les pièces jointes, l’audio et la vidéo, les fournisseurs IA, les connecteurs et la résidence des données ont leurs propres décisions de traitement avant activation.
 
-Le profil Entreprise est actif. L’implémentation locale repose sur React, Canvas 2D, TypeScript, Node.js 24, WebSocket et SQLite WAL en mono-instance. La qualification du service partagé et les décisions de confidentialité, de mises à jour de l’outillage et de CI hébergée restent ouvertes. [Architecture](../architecture/overview.md) · [Profil](../engineering/active-profile.md) · [Plan courant](../plans/current.md)
+Le profil Entreprise est actif. L’implémentation locale repose sur React, Canvas 2D, TypeScript, Node.js 24, WebSocket et PostgreSQL, avec un seul serveur à la fois. La qualification du service partagé et les décisions de confidentialité, de mises à jour de l’outillage et de CI hébergée restent ouvertes. [Architecture](../architecture/overview.md) · [Profil](../engineering/active-profile.md) · [Plan courant](../plans/current.md)
 
 L’hébergement, le budget et le responsable d’exploitation restent à définir avant la mise en service.
 

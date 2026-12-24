@@ -4,7 +4,7 @@ PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-pl
 
 À 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms).
 
-**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit.
+**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit. Avec le même projet Compose, l’ancien fichier `monapp.sqlite` reste dans le volume `monapp-data` : il garde les anciennes données. Le supprimer à la main, une fois sûr de ne plus en avoir besoin.
 
 ## Essayer sur un poste
 
@@ -190,7 +190,7 @@ docker compose up -d
 | « Un autre Canevif sert déjà cette base » | Un second service attend 32 s, puis refuse. Après la perte brutale d’un nœud, l’ancienne session rend sa place en 25 s environ |
 | « a servi cette base pendant la coupure : celui-ci s’arrête » | Le service a perdu sa place ; il s’arrête pour repartir de zéro |
 | `database_link_lost`, réponse 503 | Liaison coupée. Le service se reconnecte seul. Une écriture coupée pendant sa confirmation n’est jamais rejouée. Sur un tableau ou en créant un tableau, la page la redemande avec le même identifiant, sans doublon ; ailleurs, vérifier avant de recommencer |
-| « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé, un contrôle, une colonne obligatoire, un index ou l’étiquette d’un contrat manque ou reste coupé, après une maintenance ou une restauration partielle. Le remettre (`ALTER TABLE … ENABLE TRIGGER ALL`) ou restaurer une sauvegarde complète |
+| « a perdu des protections de son schéma » | Un déclencheur, une fonction, une clé, un contrôle, une colonne obligatoire, un index ou l’étiquette d’un contrat manque ou reste coupé, après une maintenance ou une restauration partielle. Si les noms commencent par `application_`, lancer la [réparation](administration-generale.md#commandes-de-lexploitation), qui ferme aussi les accès gardés par un compte suspendu. Sinon, restaurer une sauvegarde complète |
 | « permission denied » après une restauration | Relancer `manage.mjs migrate`, ou redémarrer le pod Canevif |
 | `postgres_unfit` | Version, encodage ou classement de la base : la recréer comme ci-dessus |
 

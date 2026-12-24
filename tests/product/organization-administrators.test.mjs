@@ -8,7 +8,6 @@ import { createStore } from '../../server/store.mjs';
 import { installAdministration } from '../support/contracts.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
-const consent = { legacyDrained: true, rollbackReady: true };
 
 /** Un espace, deux salons ; `installed` active le contrat comme le ferait l’exploitant, serveur arrêté. */
 async function workspace(t, { installed = true } = {}) {

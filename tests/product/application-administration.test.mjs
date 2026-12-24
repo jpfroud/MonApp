@@ -328,25 +328,8 @@ test('a start installs nothing, and refuses a partial contract', async t => {
   createStore(f.path).close();
   assert.equal(installAdministration(f.path, { application: true }), false);
   f.db.exec('DROP TRIGGER application_suspended_account_session');
-  assert.throws(() => createStore(f.path), { ...incompatible, message: /manage-accounts\.mjs administrator --repair/u });
-  manageAdministrators(f.path, { repair: true });
-  createStore(f.path).close();
-  // Suspendu pendant que le déclencheur manquait : la réparation ferme son tableau intégré et le journal la note, une seule fois.
-  f.db.exec('DROP TRIGGER application_suspended_account_grants');
-  const { board } = await f.ok(f.people.owner, '/api/boards', 'POST', { name: 'Intégré' });
-  const now = Date.now(), day = 86_400_000;
-  f.db.prepare("INSERT INTO board_live_embeds (id, board_id, owner_id, parent_origin, days, created_at, expires_at, digest) VALUES (?, ?, ?, 'https://site.test', 1, ?, ?, ?)")
-    .run(randomUUID(), board.id, f.people.owner.id, now, now + day, 'a'.repeat(64));
-  f.db.prepare('INSERT INTO application_account_suspensions (user_id, suspended_at) VALUES (?, ?)').run(f.people.owner.id, now);
-  const embed = () => f.db.prepare('SELECT digest, reason FROM board_live_embeds WHERE board_id = ?').get(board.id);
-  const repairs = () => f.db.prepare("SELECT count(*) AS total FROM application_audit WHERE type = 'application.contract.repaired'").get().total;
-  assert.equal(embed().reason, null);
-  const before = repairs();
-  for (let turn = 0; turn < 2; turn++) manageAdministrators(f.path, { repair: true });
-  assert.deepEqual({ ...embed() }, { digest: null, reason: 'owner_suspended' });
-  assert.equal(repairs(), before + 1);
-  f.db.exec('PRAGMA foreign_keys = OFF; DROP TABLE application_audit');
-  assert.throws(() => manageAdministrators(f.path, { repair: true }), /sauvegarde saine/u);
+  // La réparation s’éprouve sur une vraie base : tests/postgres/service/contracts.test.mjs.
+  assert.throws(() => createStore(f.path), { ...incompatible, message: /manage\.mjs repair/u });
 });
 
 test('the command installs it only when asked, and a backup restores roles, settings and suspensions', async t => {
