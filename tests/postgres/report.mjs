@@ -14,10 +14,11 @@ const failures = [];
 const expected = [];
 const outdated = [];
 const late = [];
+const cut = [];
 for (const file of readdirSync(folder).filter(item => item.endsWith('.tap') && wanted.has(item.slice(0, -4)))) {
   const text = readFileSync(join(folder, file), 'utf8');
   const found = Object.fromEntries([...text.matchAll(/^# (tests|pass|fail|skipped|cancelled) (\d+)$/gmu)].map(([, key, value]) => [key, Number(value)]));
-  if (!found.tests) { failures.push([file, '(fichier interrompu)', 'fichier interrompu ou trop long']); totals.fail++; continue; }
+  if (!found.tests) { cut.push(`${file.slice(0, -4)} :\n${text.split('\n').slice(-25).join('\n').slice(-3000)}`); failures.push([file, '(fichier interrompu)', 'fichier interrompu ou trop long']); totals.fail++; continue; }
   for (const key of Object.keys(totals)) totals[key] += found[key] ?? 0;
   for (const block of text.split(/^(?=not ok )/mu).slice(1)) {
     const name = /^not ok \d+ - (.*)/u.exec(block)?.[1];
@@ -39,4 +40,5 @@ if (expected.length) console.log(`\n${expected.length} écarts attendus :\n    $
 if (late.length) console.log(`\n${late.length} gros lots hors délai, connus :\n    ${late.join('\n    ')}`);
 if (outdated.length) console.log(`\nÀ retirer de ecarts.mjs, l’essai passe ou n’existe plus :\n    ${outdated.join('\n    ')}`);
 for (const [cause, list] of [...causes].sort((a, b) => b[1].length - a[1].length)) console.log(`\n${list.length} × ${cause}\n    ${list.slice(0, process.env.ALL ? Infinity : 2).join('\n    ')}`);
+for (const end of cut) console.log(`\nFin d’un fichier interrompu, ${end}`);
 process.exitCode = failures.length || outdated.length ? 1 : 0;
