@@ -46,7 +46,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [66 Dernières lignes du relevé](lots/66-dernieres-lignes-du-releve.md) | T81 | 64 | `medium` | livré |
 | [67 Retours sur la cinquième préversion](lots/67-retours-cinquieme.md) | T82 | 66 | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
-| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A et B1 livrées, C1 en cours, puis B2 et D |
+| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A, B1, C1 et C2 livrées, C3 en cours, puis B2 et D |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
