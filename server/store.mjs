@@ -1150,6 +1150,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deleteBoardLocalDataKeys: 'DELETE FROM board_local_data_keys WHERE user_id = ?',
     insertSession: 'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
     insertSessionMetadata: 'INSERT INTO session_metadata (token_hash, public_id, created_at, auth_method) VALUES (?, ?, ?, ?)',
+    // Chaque demande commence par elle : l’état du compte dans l’annuaire vient dans le même aller-retour.
+    openSession: `SELECT u.id, u.name, u.email, s.expires_at, EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = u.id AND d.active = 0) AS retired
+      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
     sessionUser: 'SELECT u.id, u.name, u.email, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?',
     currentSession: `${sessionProjection} WHERE s.user_id = ? AND s.token_hash = ? AND s.expires_at > ?`,
     insertSessionOidcProof: `INSERT INTO session_oidc_proofs
@@ -7704,8 +7707,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       });
     },
     sessionInfo(tokenHash) {
-      const row = tokenHash ? statement.sessionUser.get(tokenHash, Date.now()) : null;
-      return row && accountActive(row.id) ? { user: userSummary(row), expiresAt: row.expires_at } : null;
+      const row = tokenHash ? statement.openSession.get(tokenHash, Date.now()) : null;
+      return row && !row.retired && applicationRules.suspendedAt(row.id) === null ? { user: userSummary(row), expiresAt: row.expires_at } : null;
     },
     sessionOidcProof(userId, tokenHash, time = Date.now()) {
       if (!tokenHash) return null;
