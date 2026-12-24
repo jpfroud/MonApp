@@ -14,13 +14,15 @@ const isKey = column => column === 'id' || /_id$/u.test(column);
 const word = token => token && (token.kind === 'word' || token.kind === 'name') ? (token.low ?? token.text.toLowerCase()) : undefined;
 const volatile = /\b(?:random|randomblob|changes|total_changes|last_insert_rowid|unixepoch|strftime|datetime|julianday|current_timestamp|current_time|current_date|pragma_\w+)\b|\b(?:date|time)\s*\(|\bpragma\b(?!\s+(?:schema|user)_version\s*$)/iu;
 
-function numbered(sql) {
+/** `named` : un paramètre nommé compte aussi, sous son nom ; seule la portée d’un tableau (within) sait le relire. */
+function numbered(sql, named = false) {
   const tokens = tokenize(sql).filter(token => token.kind !== 'space');
   let count = 0;
   let plain = true;
   for (const token of tokens) {
     if (token.kind !== 'param') continue;
     if (token.text === '?') token.at = count++;
+    else if (named && !/\d$/u.test(token.text)) token.at = token.text;
     else plain = false; // Paramètre nommé ou numéroté : aucune clé ne se déduit.
   }
   return { tokens, plain };
@@ -62,8 +64,8 @@ function equality(tokens, at, alias) {
 }
 
 /** Les tables nommées dans une lecture et, pour chacune de leurs apparitions, les identifiants imposés. */
-function readFootprint(sql) {
-  const { tokens, plain } = numbered(sql);
+function readFootprint(sql, named) {
+  const { tokens, plain } = numbered(sql, named);
   const words = new Set();
   const seen = new Map();
   for (const [index, token] of tokens.entries()) {
@@ -181,26 +183,58 @@ function writeFootprint(sql) {
 }
 
 /**
- * Tables dont chaque ligne appartient à un seul tableau, déclencheurs compris : deux tableaux y écrivent à la fois sans se voir.
- * Une table ne s’ajoute ici qu’après lecture de ses déclencheurs ; toute autre écriture demande le verrou unique.
+ * Tables dont chaque ligne appartient à un seul tableau, déclencheurs et suppressions en cascade compris : deux tableaux y écrivent à la
+ * fois sans se voir. Une table ne s’ajoute ici qu’après lecture de ses déclencheurs ; toute autre écriture demande le verrou unique.
  */
 const boardTables = new Map([
   ['boards', 'id'],
-  ...['board_objects', 'board_operations', 'board_version_jobs', 'board_note_last_editor_proofs', 'board_sticky_reactions', 'board_sticky_reaction_counters',
-    'board_sticky_clear_reaction_receipts', 'board_sticky_clear_reaction_notes', 'board_sticky_clear_reaction_entries', 'board_synced_copy_source_versions',
-    'board_image_crops', 'board_image_edit_stamps', 'library_search_documents', 'library_search_object_generations'].map(name => [name, 'board_id']),
+  ...['board_objects', 'board_operations', 'board_version_jobs', 'board_note_last_editor_proofs', 'board_note_last_editor_badges', 'board_sticky_reactions',
+    'board_sticky_reaction_counters', 'board_sticky_clear_reaction_receipts', 'board_sticky_clear_reaction_notes', 'board_sticky_clear_reaction_entries',
+    'board_synced_copy_source_versions', 'board_image_crops', 'board_image_edit_stamps', 'library_search_documents', 'library_search_object_generations',
+    'board_object_preimages', 'board_deleted_rich_text', 'board_text_backgrounds', 'board_rich_text', 'board_rich_text_permits', 'board_rich_table_cells',
+    'board_grid_area_permits', 'board_table_fields', 'board_table_formula_layouts', 'board_table_row_layouts', 'board_table_shared_views', 'board_table_copy_recovery',
+    'board_anonymous_note_attributions', 'board_card_assignees', 'card_assignment_notifications', 'board_card_recovery_origins', 'board_document_suggestions',
+    'board_presenter_notes', 'board_presenter_note_cuts', 'board_outline_instructions', 'board_outline_titles', 'board_frame_stages', 'comments',
+    'board_activities', 'board_activity_responses', 'board_presentation_quiz_ballot_speed', 'board_presentation_quiz_publications', 'workshop_timers',
+    'workshop_timer_phases'].map(name => [name, 'board_id']),
 ]);
+/**
+ * Un total pour tout le service, qu’un déclencheur tient à jour ligne par ligne : PostgreSQL y range les tableaux l’un après l’autre jusqu’à
+ * leur validation. Lu sans verrou, il peut ignorer ce que les autres postes enregistrent : la borne des copies gardées se dépasse alors de
+ * quelques objets, que la suppression suivante retire.
+ */
+const sharedTotals = new Set(['board_object_recovery_totals']);
 
 /**
- * Écritures du sommaire de recherche dont le texte ne montre pas à qui appartient la ligne, relues une par une : le numéro d’un document
+ * Instructions dont l’analyse ne voit pas à quel tableau elles se tiennent, relues une par une, avec le rang du tableau s’il y est dit. Sommaire de recherche : le numéro d’un document
  * vient d’une lecture de ce tableau, et la génération est celle du tableau nommé. Le rang, s’il y en a un, est celui du tableau.
  */
-const searchWrites = new Map([
+const oneLine = sql => sql.trim().replaceAll(/\s+/gu, ' ');
+const reviewed = new Map([
+  // Le texte enrichi d’un objet supprimé : tout part de la ligne de ce tableau, que chaque jointure et la sous-requête suivent.
+  [`SELECT 1 FROM board_rich_text r JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND r.object_id = ? AND o.deleted = 1 AND NOT EXISTS ( SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = r.board_id AND p.object_id = r.object_id)`, [0]],
+  [`INSERT INTO board_deleted_rich_text (board_id, delete_revision, object_id, created_revision, format)
+    SELECT r.board_id, p.delete_revision, r.object_id, r.created_revision, r.format FROM board_rich_text r
+    JOIN board_object_preimages p ON p.board_id = r.board_id AND p.object_id = r.object_id
+    JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND r.object_id = ? AND r.created_revision = ? AND p.delete_revision = ? AND r.format IS NOT NULL
+    AND json_extract(p.payload, '$.text') IS json_extract(o.payload, '$.text')`, [0]],
+  [`SELECT created_revision FROM board_objects o WHERE board_id = ? AND id = ? AND deleted = 1
+    AND NOT EXISTS ( SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = o.board_id AND p.object_id = o.id)`, [0]],
+  // Le commentaire vient d’être lu dans ce tableau, et ne change jamais de tableau.
+  [`INSERT INTO comment_revisions (comment_id, version, edited_at, deleted_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (comment_id) DO UPDATE SET version = excluded.version, edited_at = excluded.edited_at, deleted_at = excluded.deleted_at`, []],
+  // Les bulletins d’un vote clos : leur table et celle des votes nomment chacune le tableau.
+  ...['board_activity_responses', 'board_activity_guest_responses'].map(table => [`DELETE FROM ${table} WHERE board_id = ? AND activity_id IN
+    (SELECT id FROM board_activities WHERE board_id = ? AND closed_at IS NOT NULL AND json_type(settings, '$.voting') = 'object')`, [0, 1]]),
+  // L’étendue d’écriture est propre à une personne sur un tableau, et celui qui écrit vient de la faire vérifier.
+  ['INSERT INTO board_operation_rejections (draft_scope, kind, entry_id, code) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', []],
   ['INSERT OR REPLACE INTO library_search_fts (rowid, body) VALUES (?, ?)', []],
   ['DELETE FROM library_search_fts WHERE rowid = ?', []],
   ['INSERT INTO library_search_fts (rowid, body) SELECT document_id, ? FROM library_search_documents WHERE board_id = ? AND kind = ? AND source_id = ?', [1]],
   ['INSERT INTO library_search_object_generations (board_id, version) SELECT id, 1 FROM boards WHERE id = ? ON CONFLICT (board_id) DO UPDATE SET version = library_search_object_generations.version + 1', [0]],
-]);
+].map(([sql, ranks]) => [oneLine(sql), ranks]));
 
 /** Un schéma donne les écritures qu’une écriture entraîne : déclencheurs, puis suppressions en cascade. */
 export class Footprints {
@@ -286,17 +320,20 @@ export class Footprints {
   within(sql, args, boardId, writes) {
     let ranks = this.#scopes.get(sql);
     if (ranks === undefined) this.#scopes.set(sql, ranks = this.#scopeOf(sql, writes));
-    return ranks !== null && ranks.every(rank => args[rank] === boardId);
+    // node:sqlite accepte un nom avec ou sans son signe.
+    const given = rank => typeof rank === 'number' ? args[rank] : args[0]?.[rank] ?? args[0]?.[rank.slice(1)];
+    return ranks !== null && ranks.every(rank => given(rank) === boardId);
   }
   #scopeOf(sql, writes) {
-    const known = writes && searchWrites.get(sql.trim().replaceAll(/\s+/gu, ' '));
+    const known = reviewed.get(oneLine(sql));
     if (known) return known;
-    const { words, places } = this.read(sql);
+    const { words } = this.read(sql);
+    const { places } = readFootprint(sql, true);
     const write = writes ? this.write(sql) : undefined;
     const ranks = [];
     if (writes) {
       const own = write && write.keys.find(({ column }) => column === boardTables.get(write.table));
-      if (!own || [...write.touched].some(table => !boardTables.has(table)) || words.has('select')) return null;
+      if (!own || [...write.touched].some(table => !boardTables.has(table) && !sharedTotals.has(table)) || words.has('select')) return null;
       ranks.push(own.at);
     }
     for (const [table, column] of boardTables) {

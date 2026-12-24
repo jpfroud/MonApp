@@ -54,7 +54,7 @@ async function workshop(t, { through } = {}) {
       lives.push(live);
       await live.open;
       const { draftScope } = await live.next(({ type }) => type === 'snapshot');
-      return { ...live, write(op) { const full = { id: randomUUID(), ...op }; live.send({ type: 'op', draftScope, op: full }); return full.id; },
+      return { ...live, scope: draftScope, write(op) { const full = { id: randomUUID(), ...op }; live.send({ type: 'op', draftScope, op: full }); return full.id; },
         answered: id => live.next(message => message.op?.id === id || message.opId === id || message.operationId === id || message.id === id, 10_000) };
     },
     /** Retient les écritures de ce tableau pendant `ms`, à partir du retour ; `released` : la fin. */
@@ -83,6 +83,68 @@ test('un tableau retenu n’empêche ni d’écrire dans un autre, ni d’en lir
   await released;
   await slow.answered(late);
   assert.deepEqual(await f.recorded(f.editor, first), [late]);
+});
+
+/** Un planificateur déjà rempli, posé dans la base sans passer par la page. */
+async function fillPlanner(f, id, perColumn) {
+  const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const notes = columns.flatMap((column, rank) => Array.from({ length: perColumn }, (_, index) => ({ id: `p${rank}-${index}`, type: 'sticky', text: '', x: column.x + 5, y: column.y + 60 + index, w: 40, h: 40, frameParentId: column.id })));
+  for (const column of columns) column.gridArea.noteIds = notes.filter(({ frameParentId }) => frameParentId === column.id).map(({ id }) => id);
+  const objects = JSON.stringify([zone, ...columns, ...notes].map(object => ({ ...object, fill: '#bde9e1' }))).replaceAll("'", "''");
+  await query(f.base, `BEGIN; SET LOCAL session_replication_role = replica; INSERT INTO board_objects (board_id, id, payload, created_revision, deleted)
+    SELECT '${id}', value ->> 'id', value::text, 0, 0 FROM json_array_elements('${objects}'); COMMIT`);
+  return { zone, columns, notes, size: 1 + columns.length + notes.length };
+}
+
+test('supprimer, rétablir, grouper, déplacer un planificateur, commenter, voter, minuter : rien n’attend le tableau voisin', { timeout: 90_000 }, async t => {
+  const f = await workshop(t);
+  const [first, second] = [await f.board(), await f.board()];
+  const planner = await fillPlanner(f, second, 3);
+  const [slow, quick] = [await f.join(f.editor, first), await f.join(f.owner, second)];
+  const written = [note('un'), note('deux')];
+  for (const object of written) await quick.answered(quick.write({ kind: 'create', object }));
+  let over = false;
+  const { released } = await f.hold(first, 12_000);
+  void released.then(() => { over = true; });
+  const late = slow.write({ kind: 'create', object: note() });
+  await f.waits();
+  const steps = {
+    async suppression() { await quick.answered(quick.write({ kind: 'delete', objectId: written[0].id })); },
+    async retour() { await quick.answered(quick.write({ kind: 'create', object: written[0] })); },
+    async lot() {
+      const id = randomUUID();
+      const operations = written.map(({ id: objectId }) => ({ id: randomUUID(), kind: 'update', objectId, patch: { x: 50 } }));
+      quick.send({ type: 'op-batch', id, draftScope: quick.scope, operations });
+      const answer = await quick.next(message => message.id === id || message.op?.id === operations[1].id, 10_000);
+      assert.equal(answer.type, 'op', answer.code);
+    },
+    async planificateur() {
+      const answer = await quick.answered(quick.write({ kind: 'update', objectId: planner.zone.id, patch: { x: 40 } })).catch(error => error);
+      assert.notEqual(answer.type, 'error', answer.code);
+    },
+    async commentaire() {
+      const { comment } = await f.call(f.owner, `/api/boards/${second}/comments`, 'POST', { text: 'À revoir', objectId: written[1].id });
+      await quick.next(message => message.type === 'comment' && message.comment.id === comment.id);
+      await f.call(f.owner, `/api/boards/${second}/comments/${comment.id}`, 'PATCH', { resolved: true });
+    },
+    async vote() {
+      const id = randomUUID();
+      await f.call(f.owner, `/api/boards/${second}/voting`, 'POST', { action: 'start', id, name: 'Priorités', votes: 2, closers: 'editors', kinds: ['sticky'], objectIds: null });
+      const { active } = await f.call(f.owner, `/api/boards/${second}/voting`, 'POST', { action: 'vote', id, expectedVersion: 0, votes: [written[1].id] });
+      assert.deepEqual(active.mine.votes, [written[1].id]);
+    },
+    async minuteur() {
+      const { timer } = await f.call(f.owner, `/api/boards/${second}/workshop?timerPause=1`, 'POST', { action: 'timer-start', durationSeconds: 60 });
+      assert.ok(timer.endsAt);
+      await quick.next(message => message.type === 'workshop-timer');
+    },
+  };
+  for (const [name, step] of Object.entries(steps)) {
+    await step().catch(cause => { throw new Error(`${name} : ${cause.message}`, { cause }); });
+    assert.equal(over, false, `${name} a attendu le tableau voisin`);
+  }
+  await released;
+  await slow.answered(late);
 });
 
 /** Ce qui se retire pendant qu’une écriture attend dans la base ; `gone` : la page doit ensuite être refusée ou fermée. */

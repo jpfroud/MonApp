@@ -161,6 +161,9 @@ export function publicOperation(operation) {
   return operation;
 }
 
+/** Ces lots se jugent aussi sur l’atelier en cours, que seule la salle connaît. */
+const knowsLiveWorkshop = new Set(['applyStickyClearBatch', 'applyMindMapRichFontBatch', 'applyStickyRichFontBatch', 'applyObjectRichFontBatch', 'applyStickyStyleBatch']);
+
 function publicCommit(commit) {
   if (!commit.tableFields?.rowLayout) return commit;
   const { rowLayout, ...tableFields } = commit.tableFields;
@@ -1457,7 +1460,6 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function receiveOperationBatch(client, input, byteLength, id, lifecycleKind, richCopyKind) {
-    settleRoom(client.room);
     const frameDrop = input.type === frameDropBatchType;
     const area = input.type === areaBatchType;
     const pasteChange = input.type === pasteChangeBatchType;
@@ -1592,99 +1594,92 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (client.room.breakoutSession || client.room.sharedPresentation) throw new RequestError(409, 'connection_style_unavailable',
         'Quittez l’atelier en sous-groupes ou la présentation avant d’appliquer le style des connexions.');
     }
-    if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
-      throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
-    }
-    client.atomicOperations += operations.length;
     const userId = client.session.user.id;
-    let result;
-    if (richCopy) {
-      result = store.applyRichCopyBatch(client.boardId, userId, richCopy, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (colorBatch) {
-      result = store.applyColorBatch(client.boardId, userId, colorBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (frameDropBatch) {
-      result = store.applyFrameDropBatch(client.boardId, userId, frameDropBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (area) {
-      result = store.applyAreaBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (pasteChangeBatch) {
-      result = store.applyPasteChange(client.boardId, userId, pasteChangeBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (strokeCutBatch) {
-      result = store.applyStrokeCut(client.boardId, userId, strokeCutBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (heldEdit) {
-      result = store.applyHeldEdit(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (stickyClearBatch) {
-      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
-      result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash,
-        client.ssoPrincipal, liveWorkshop);
-    } else if (mindMapRichFontBatch) {
-      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
-      result = store.applyMindMapRichFontBatch(client.boardId, userId, mindMapRichFontBatch, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
-    } else if (stickyRichFontBatch) {
-      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
-      result = store.applyStickyRichFontBatch(client.boardId, userId, stickyRichFontBatch, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
-    } else if (objectRichFontBatch) {
-      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
-      result = store.applyObjectRichFontBatch(client.boardId, userId, objectRichFontBatch, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
-    } else if (stickyStyle) {
-      const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
-      result = store.applyStickyStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal, liveWorkshop);
-    } else if (layerStepBatch) {
-      result = store.applyLayerStepBatch(client.boardId, userId, layerStepBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (imageSizeBatch) {
-      result = store.applyImageSizeBatch(client.boardId, userId, imageSizeBatch, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (stickyFormatting) {
-      result = store.applyStickyFormattingBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (mindMapStyle) {
-      result = store.applyMindMapStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (connectionStyle) {
-      result = store.applyConnectionStyleBatch(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
-    } else if (input.type === connectedShapeBatchType) {
-      result = store.applyConnectedShapeBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal, connectedShapeGuardInput(input.connectedShape));
+    const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
+    const { hash } = client.session;
+    const { ssoPrincipal: principal } = client;
+    let method;
+    let content = operations;
+    let more = [scope, hash, principal];
+    if (richCopy) [method, content] = ['applyRichCopyBatch', richCopy];
+    else if (colorBatch) [method, content] = ['applyColorBatch', colorBatch];
+    else if (frameDropBatch) [method, content] = ['applyFrameDropBatch', frameDropBatch];
+    else if (area) method = 'applyAreaBatch';
+    else if (pasteChangeBatch) [method, content] = ['applyPasteChange', pasteChangeBatch];
+    else if (strokeCutBatch) [method, content] = ['applyStrokeCut', strokeCutBatch];
+    else if (heldEdit) method = 'applyHeldEdit';
+    else if (stickyClearBatch) [method, content] = ['applyStickyClearBatch', stickyClearBatch];
+    else if (mindMapRichFontBatch) [method, content] = ['applyMindMapRichFontBatch', mindMapRichFontBatch];
+    else if (stickyRichFontBatch) [method, content] = ['applyStickyRichFontBatch', stickyRichFontBatch];
+    else if (objectRichFontBatch) [method, content] = ['applyObjectRichFontBatch', objectRichFontBatch];
+    else if (stickyStyle) method = 'applyStickyStyleBatch';
+    else if (layerStepBatch) [method, content] = ['applyLayerStepBatch', layerStepBatch];
+    else if (imageSizeBatch) [method, content] = ['applyImageSizeBatch', imageSizeBatch];
+    else if (stickyFormatting) method = 'applyStickyFormattingBatch';
+    else if (mindMapStyle) method = 'applyMindMapStyleBatch';
+    else if (connectionStyle) method = 'applyConnectionStyleBatch';
+    else if (input.type === connectedShapeBatchType) {
+      method = 'applyConnectedShapeBatch';
+      more = [scope, principal, connectedShapeGuardInput(input.connectedShape), hash];
     } else {
-      result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
+      method = 'applyOperationBatch';
+      more = [scope, principal, hash];
     }
-    const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
-    client.atomicOperations += settled.length;
-    if (duplicate) {
-      flushOperations(client.room);
-      operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
-    } else {
-      broadcastBoardTags(client.room, result);
-      const commits = operations.map((op, index) => ({
-        op: publicOperation(op), revision: revisions[index], userId,
-        ...(tableFields?.[index] && { tableFields: tableFields[index] }),
-      }));
-      // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
-      commits.push(...settled);
-      // Ce qui est écrit fait foi : un surlignage que l’auteur ne voyait pas reste au texte.
-      const written = formats => {
-        const kept = new Map(keptFormats.map(({ objectId, format }) => [objectId, format]));
-        return kept.size ? formats.filter(({ objectId }) => !kept.has(objectId)).concat(keptFormats) : formats;
-      };
-      if (colorBatch) {
-        broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
-      } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
-        broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
-      } else if (stickyClearBatch) {
-        broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
-      } else if (mindMapRichFontBatch) {
-        broadcastRichBatch(client.room, commits, written(mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), true);
-      } else if (stickyRichFontBatch) {
-        broadcastRichBatch(client.room, commits, written(stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, true);
-      } else if (objectRichFontBatch) {
-        const shapeIds = new Set(objectRichFontBatch.items.filter(item => richTextShapeLabelTypes.includes(item.labelType)).map(item => item.objectId));
-        broadcastRichBatch(client.room, commits, written(objectRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, false, shapeIds);
-      } else if (stickyStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
-        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'stickyStyleBatches'));
-      } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
-        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
-      } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
-        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
-      } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
-      else if (store.resetsShapeTextSize(client.boardId, operations)) {
-        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
-      } else broadcastOperationBatch(client.room, commits);
-      publishNotifications(notificationRecipients, client.boardId);
+    if (knowsLiveWorkshop.has(method)) more.push(liveWorkshop);
+    writeApart(client, method, () => {
+      // Compté au départ : ce que les lots précédents ont rangé en plus de leurs objets pèse déjà.
+      renewCredit(client, Date.now());
+      if (client.atomicOperations + operations.length > (area ? areaOperationLimit : atomicOperationLimit)) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+      client.atomicOperations += operations.length;
+      return [userId, content, id, ...more];
+    }, publish, { batchId: id });
+
+    function publish(result) {
+      const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
+      client.atomicOperations += settled.length;
+      if (duplicate) {
+        flushOperations(client.room);
+        operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
+      } else {
+        broadcastBoardTags(client.room, result);
+        const commits = operations.map((op, index) => ({
+          op: publicOperation(op), revision: revisions[index], userId,
+          ...(tableFields?.[index] && { tableFields: tableFields[index] }),
+        }));
+        // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
+        commits.push(...settled);
+        // Ce qui est écrit fait foi : un surlignage que l’auteur ne voyait pas reste au texte.
+        const written = formats => {
+          const kept = new Map(keptFormats.map(({ objectId, format }) => [objectId, format]));
+          return kept.size ? formats.filter(({ objectId }) => !kept.has(objectId)).concat(keptFormats) : formats;
+        };
+        if (colorBatch) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastColors(room, message, colorBatch.backgrounds));
+        } else if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
+          broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
+        } else if (stickyClearBatch) {
+          broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
+        } else if (mindMapRichFontBatch) {
+          broadcastRichBatch(client.room, commits, written(mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), true);
+        } else if (stickyRichFontBatch) {
+          broadcastRichBatch(client.room, commits, written(stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, true);
+        } else if (objectRichFontBatch) {
+          const shapeIds = new Set(objectRichFontBatch.items.filter(item => richTextShapeLabelTypes.includes(item.labelType)).map(item => item.objectId));
+          broadcastRichBatch(client.room, commits, written(objectRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, false, shapeIds);
+        } else if (stickyStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'stickyStyleBatches'));
+        } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'mindMapStyleBatches'));
+        } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
+        } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
+        else if (store.resetsShapeTextSize(client.boardId, operations)) {
+          broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
+        } else broadcastOperationBatch(client.room, commits);
+        publishNotifications(notificationRecipients, client.boardId);
+      }
     }
   }
 
@@ -1752,6 +1747,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
     requireEditor(client);
     const command = requireRecord(input.command);
+    const { id } = command;
     if (group) {
       // The exact history cohort is only known from its durable receipts. Charge
       // the maximum group size against the existing atomic-write budget.
@@ -1761,9 +1757,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.atomicOperations += maximumTableCopies;
     }
     writeScope(client, identifier(command.draftScope));
-    flushCanvasWrites();
-    const result = group ? store.changeIndependentTableCopyGroup(client.boardId, client.session.user.id, command, principal)
-      : store.changeIndependentTableCopy(client.boardId, client.session.user.id, command, principal);
+    writeApart(client, group ? 'changeIndependentTableCopyGroup' : 'changeIndependentTableCopy', () => [client.session.user.id, command, principal],
+      result => publishTableCopies(client, group, result), { opId: id });
+  }
+  function publishTableCopies(client, group, result) {
     const commits = group ? result.commits : result.commit ? [{ commit: result.commit, tableTextFormat: result.tableTextFormat }] : [];
     for (const { commit, tableTextFormat } of commits) {
       const richCell = tableTextFormat && { format: tableTextFormat };
@@ -1797,6 +1794,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function flushCanvasWrites() {
     for (const room of [...waitingRooms]) pushWrites(room, true);
     settleDesks();
+  }
+  /** Ce qui attend encore dans la salle part maintenant : l’écriture que l’appelant demande à un poste passera derrière. */
+  function leadWrites(boardId) {
+    const room = rooms.get(boardId);
+    if (!room) return;
+    pushWrites(room, true);
+    room.group = undefined;
   }
   function settleRoom(room) {
     pushWrites(room, true);
@@ -2056,8 +2060,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         const scope = writeScope(client, identifier(input.draftScope));
         if (raw.length > 2048 || Object.keys(input).length !== 3) throw invalid('Déplacement de diagramme invalide.');
         const operation = diagramMoveOperationInput(input.op);
-        return publishSingleOperation(client, operation, store.applyDiagramMove(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+        return writeApart(client, 'applyDiagramMove', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
       }
       if (documentMerge) {
         requireEditor(client);
@@ -2066,8 +2070,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           throw invalid('Enregistrement de la fusion du document invalide.');
         }
         const operation = documentMergeOperationInput(input.op);
-        return publishSingleOperation(client, operation, store.applyDocumentMerge(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+        return writeApart(client, 'applyDocumentMerge', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
       }
       if (richText) {
         requireEditor(client);
@@ -2075,11 +2079,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (!client.richTextSupported || raw.length > richTextMessageLimit || Object.keys(input).length !== 3) {
           throw invalid('Modification du texte enrichi invalide.');
         }
-        flushCanvasWrites();
         const operation = richTextOperationInput(input.op);
         const { observedRevision, expectedTextFormat, textFormat, ...plain } = operation;
-        return publishSingleOperation(client, plain, store.applyRichText(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures));
+        return writeApart(client, 'applyRichText', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures],
+          result => publishSingleOperation(client, plain, result), { opId });
       }
       if (richCell) {
         requireEditor(client);
@@ -2087,11 +2090,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (!client.richTextFeatures.cells || raw.length > richTextMessageLimit || Object.keys(input).length !== 3) {
           throw invalid('Modification du texte enrichi de la cellule invalide.');
         }
-        flushCanvasWrites();
         const operation = richCellOperationInput(input.op);
-        const result = store.applyRichCell(client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal,
-          client.richTextFeatures);
-        return publishSingleOperation(client, result.op ?? operation, result);
+        return writeApart(client, 'applyRichCell', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal, client.richTextFeatures],
+          result => publishSingleOperation(client, result.op ?? operation, result), { opId });
       }
       if (textBackground) {
         requireEditor(client);
@@ -2104,9 +2105,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         }
         const operation = textBackgroundOperationInput(input.op);
         const { expectedTextBackground, ...plain } = operation;
-        flushCanvasWrites();
-        return publishSingleOperation(client, plain, store.applyTextBackground(
-          client.boardId, client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal));
+        return writeApart(client, 'applyTextBackground', () => [client.session.user.id, operation, scope, client.session.hash, client.ssoPrincipal],
+          result => publishSingleOperation(client, plain, result), { opId });
       }
       const scope = writeScope(client, input.draftScope);
       requireEditor(client);
@@ -2120,9 +2120,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           throw new RequestError(409, 'pictogram_unavailable', 'Quittez les sous-groupes ou la présentation avant de changer la couleur.');
         }
         const operation = pictogramColorOperationInput(input.op);
-        flushCanvasWrites();
-        return publishSingleOperation(client, operation,
-          store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.pictogramColorPrincipal));
+        return writeApart(client, 'applyOperation', () => [client.session.user.id, operation, scope, client.pictogramColorPrincipal],
+          result => publishSingleOperation(client, operation, result), { opId });
       }
       const operation = input.op?.expectedMindMapLink === undefined ? knownView(client, operationInput(input.op)) : mindMapLinkOperationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
@@ -2156,31 +2155,44 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function applyAlone(client, operation, scope) {
     requireCascadeCredit(client, operation);
-    // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
-    pushWrites(client.room, true);
-    client.room.group = undefined;
-    writeAlone(client, operation, scope);
+    writeAlone(client, operation, scope, false);
   }
-  function writeAlone(client, operation, scope, front = false) {
-    saving(client);
+  /** `front` : à la place d’un envoi groupé qui vient de l’écarter, avant ce qui attend. */
+  function writeAlone(client, operation, scope, front) {
+    writeApart(client, 'applyMemberOperation', () => {
+      // Ce que les écritures précédentes ont déplacé est compté : un envoi en rafale ne passe pas avant son addition.
+      requireCascadeCredit(client, operation);
+      return [client.session.user.id, client.session.hash, operation, scope, client.ssoPrincipal];
+    }, result => publishSingleOperation(client, operation, result), { opId: operation.id, front });
+  }
+
+  /**
+   * Une écriture qui part seule, à sa place dans la file du tableau. Session et droits se relisent dans sa transaction. `args` rend ses
+   * arguments au départ, ou lève un refus ; `publish` reçoit la réponse, avant tout ce que le fil principal écrit ensuite.
+   */
+  function writeApart(client, method, args, publish, { opId, batchId, front = false }) {
     const { room, session } = client;
+    if (!front) {
+      // Ce qui attendait passe d’abord : la même personne a pu écrire cet objet juste avant.
+      pushWrites(room, true);
+      room.group = undefined;
+    }
+    saving(client);
     room.alone++;
     let departed;
     const depart = () => {
       departed = performance.now();
       if (client.accessRevoked || session.expiresAt <= Date.now()) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
-      // Ce que les écritures précédentes ont déplacé est compté : un envoi en rafale ne passe pas avant son addition.
-      requireCascadeCredit(client, operation);
-      return [session.user.id, session.hash, operation, scope, client.ssoPrincipal];
+      return [method, ...args()];
     };
-    desks.run(client.boardId, 'apply', depart, (failure, result) => {
+    desks.run(client.boardId, 'command', depart, (failure, result) => {
       room.alone--;
       // Un objet rétabli ou déplacé peut ramener une étape masquée.
       room.uncovered = false;
       try {
         if (failure) throw failure;
-        publishSingleOperation(client, operation, result);
-      } catch (error) { sendOperationError(client, error, operation.id); }
+        publish(result);
+      } catch (error) { sendOperationError(client, error, opId, batchId); }
       saved(client, performance.now() - departed);
     }, 'write', front);
   }
@@ -2752,6 +2764,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
     },
     publishCommentFollowChange(userId, boardId) { sendToUser(userId, '{"type":"comment-follows-changed"}', boardId); },
+    leadWrites,
     publishStickyReactions(boardId, objectId, createdRevision) {
       for (const client of rooms.get(boardId)?.clients ?? []) {
         if (client.stickyReactionObject === objectId) notifyStickyReactions(client);

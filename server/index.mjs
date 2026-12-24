@@ -107,6 +107,7 @@ import { startViewInput } from './start-view.mjs';
 import { stickyReactionInput, stickyReactionNamesInput, stickyReactionToggleInput } from './sticky-reactions.mjs';
 import { timelineMilestoneBodyLimit, timelineMilestoneList, timelineMilestonesInput } from './timeline-milestones.mjs';
 import { createBoardDesks, deskCount, deskOptions } from './board-desks.mjs';
+import { createBoardRequests } from './board-requests.mjs';
 import { databaseLinkLost, databaseTaken, requireSqliteFile } from './database.mjs';
 import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
@@ -516,6 +517,9 @@ export function createMonAppServer({
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate, desks);
+  const boardRequests = createBoardRequests({ desks, lead: live.leadWrites });
+  // Le stockage garde aussi cette borne, mais chaque poste compte pour lui.
+  const timerRate = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000, message: 'Trop de commandes d’atelier à la suite. Réessayez dans un instant.' });
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -646,13 +650,17 @@ export function createMonAppServer({
     return { role, expectedRole };
   }
 
-  function commentUpdateResponse(response, boardId, { comment, conflict, changed, replies, notificationRecipients = [], followRecipients = [] }) {
-    if (conflict) return json(response, conflict.status, { code: conflict.code, ...spoken(conflict.spoken ?? conflict.message), comment });
-    if (changed) {
+  function publishCommentUpdate(boardId, update) {
+    const { comment, conflict, changed, replies, notificationRecipients = [], followRecipients = [] } = update;
+    if (!conflict && changed) {
       for (const next of [comment, ...replies ?? []]) live.broadcastContribution(boardId, { type: 'comment', comment: next });
       live.publishNotifications(notificationRecipients, boardId);
       for (const userId of followRecipients) live.publishCommentFollowChange(userId, boardId);
     }
+    return update;
+  }
+  function commentUpdateResponse(response, { comment, conflict, replies }) {
+    if (conflict) return json(response, conflict.status, { code: conflict.code, ...spoken(conflict.spoken ?? conflict.message), comment });
     return json(response, 200, { comment, replies });
   }
 
@@ -1151,6 +1159,7 @@ export function createMonAppServer({
     }
 
     const { user, hash } = auth.requireSession(request);
+    const member = { userId: user.id, sessionHash: hash };
     if (path === '/api/account/color-palette') {
       if (url.search || (method !== 'GET' && method !== 'PUT')) return failNotFound();
       const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
@@ -1960,14 +1969,18 @@ export function createMonAppServer({
         if (method === 'PATCH') {
           const input = stickyReactionToggleInput(await readJson(request, false, 256));
           requirePrincipalSession(request, principal);
-          const { present, createdRevision } = store.stickyReactions.toggle(boardId, user.id, principal, objectId, input);
-          live.publishStickyReactions(boardId, objectId, createdRevision);
+          const { present } = await boardRequests.write(boardId, 'toggleReaction', member, [principal, objectId, input], result => {
+            live.publishStickyReactions(boardId, objectId, result.createdRevision);
+            return result;
+          });
           return json(response, 200, { present });
         }
         const input = stickyReactionInput(await readJson(request, false, 256));
         requirePrincipalSession(request, principal);
-        const { changed, state } = store.stickyReactions.write(boardId, user.id, principal, objectId, input);
-        if (changed) live.publishStickyReactions(boardId, objectId, state.createdRevision);
+        const { state } = await boardRequests.write(boardId, 'writeReaction', member, [principal, objectId, input], result => {
+          if (result.changed) live.publishStickyReactions(boardId, objectId, result.state.createdRevision);
+          return result;
+        });
         return json(response, 200, state);
       }
       case 'read-grants':
@@ -2509,15 +2522,18 @@ export function createMonAppServer({
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const { text, parentId } = input;
-          const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
+          const { comment, duplicate } = await boardRequests.write(boardId, 'createComment', member, [{
             text: requiredText(text, 'Le commentaire', 4000), objectId: commentPlaceInput(input),
             parentId: parentId == null ? null : identifier(parentId), requestId: input.requestId == null ? undefined : identifier(input.requestId),
             ...commentMentions(input),
-          }, principal);
-          if (duplicate) return json(response, 200, { comment });
-          live.broadcastContribution(boardId, { type: 'comment', comment });
-          live.publishNotifications(notificationRecipients, boardId);
-          return json(response, 201, { comment });
+          }, principal], result => {
+            if (!result.duplicate) {
+              live.broadcastContribution(boardId, { type: 'comment', comment: result.comment });
+              live.publishNotifications(result.notificationRecipients, boardId);
+            }
+            return result;
+          });
+          return json(response, duplicate ? 200 : 201, { comment });
         }
         if (method === 'PATCH' && itemId) {
           const input = await readJson(request);
@@ -2525,26 +2541,28 @@ export function createMonAppServer({
           const id = segment(itemId);
           if (Object.hasOwn(input, 'place')) {
             if (Object.hasOwn(input, 'text') || Object.hasOwn(input, 'resolved')) throw invalid('Déplace le commentaire dans une requête à part.');
-            return commentUpdateResponse(response, boardId, store.moveComment(boardId, user.id, id, {
+            return commentUpdateResponse(response, await boardRequests.write(boardId, 'moveComment', member, [id, {
               place: commentMoveInput(input.place), expectedVersion: commentVersion(input.expectedVersion),
-            }, principal));
+            }, principal], update => publishCommentUpdate(boardId, update)));
           }
           if (Object.hasOwn(input, 'text')) {
             if (Object.hasOwn(input, 'resolved')) throw invalid('Modifie le texte ou l’état de résolution dans une seule requête.');
-            return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, id, {
+            return commentUpdateResponse(response, await boardRequests.write(boardId, 'updateComment', member, [id, {
               text: requiredText(input.text, 'Le commentaire', 4000), expectedVersion: commentVersion(input.expectedVersion),
-            }, principal));
+            }, principal], update => publishCommentUpdate(boardId, update)));
           }
           const { resolved } = input;
           if (typeof resolved !== 'boolean') throw invalid('État de résolution invalide.');
-          const comment = store.resolveComment(boardId, user.id, id, resolved, principal);
-          live.broadcastContribution(boardId, { type: 'comment', comment });
+          const comment = await boardRequests.write(boardId, 'resolveComment', member, [id, resolved, principal], saved => {
+            live.broadcastContribution(boardId, { type: 'comment', comment: saved });
+            return saved;
+          });
           return json(response, 200, { comment });
         }
         if (method === 'DELETE' && itemId) {
-          return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, segment(itemId), {
+          return commentUpdateResponse(response, await boardRequests.write(boardId, 'updateComment', member, [segment(itemId), {
             text: null, expectedVersion: commentDeleteVersion(url.searchParams),
-          }, principal));
+          }, principal], update => publishCommentUpdate(boardId, update)));
         }
         break;
       }
@@ -3285,13 +3303,15 @@ export function createMonAppServer({
           }
           const action = workshopAction(await readJson(request));
           requirePrincipalSession(request, principal);
-          const state = store.workshop.change(boardId, user.id, action, principal, pauseSupported);
-          if (action.action.startsWith('timer-')) {
-            live.broadcastContribution(boardId, { type: 'workshop-timer', timer: store.workshop.liveTimer(boardId) });
-            visitorPresence?.timerChanged(boardId);
-            visitorAudience?.timerChanged(boardId);
-          }
-          return json(response, 200, state);
+          timerRate(user.id);
+          return json(response, 200, await boardRequests.write(boardId, 'timer', member, [action, principal, pauseSupported], state => {
+            if (action.action.startsWith('timer-')) {
+              live.broadcastContribution(boardId, { type: 'workshop-timer', timer: store.workshop.liveTimer(boardId) });
+              visitorPresence?.timerChanged(boardId);
+              visitorAudience?.timerChanged(boardId);
+            }
+            return state;
+          }));
         }
         break;
       }
@@ -3355,7 +3375,11 @@ export function createMonAppServer({
         limitActivity('member', user.id);
         const input = votingAction(await readJson(request, false, 32 * 1024));
         let changed = false;
-        const snapshot = await activityWrites.write(() => {
+        let snapshot;
+        if (boardRequests.parallel) {
+          requirePrincipalSession(request, principal);
+          ({ state: snapshot, changed } = await boardRequests.vote(boardId, { member, input, principal }));
+        } else snapshot = await activityWrites.write(() => {
           requirePrincipalSession(request, principal);
           return store.voting.change(boardId, user.id, input, principal, () => { changed = true; });
         });

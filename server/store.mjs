@@ -8888,10 +8888,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const visibleTables = new Set(objects.filter(object => object.type === 'table').map(object => object.id));
       return formats.filter(({ objectId }) => visibleTables.has(objectId));
     },
-    applyOperationBatch(boardId, userId, operations, id, scope, principal) {
+    applyOperationBatch(boardId, userId, operations, id, scope, principal, sessionHash) {
       if (operations.some(operation => operation.expectedConnectionStyle !== undefined)) throw invalid('Utilisez la commande groupée de style de connexion.');
       if (operations.some(operation => operation.expectedStickyStyle !== undefined)) throw invalid('Utilisez la commande groupée de style de post-it.');
       const result = transaction(() => {
+        // Depuis une page, le lot a pu attendre son tour.
+        if (sessionHash) requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoard(boardId, userId, scope);
         requireOrganizationSso(board.organization_id, userId, principal);
         return writeOperationBatch(board, userId, operations, id, scope);
@@ -9117,8 +9119,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
-    applyConnectedShapeBatch(boardId, userId, operations, id, scope, principal, connectedShape) {
+    applyConnectedShapeBatch(boardId, userId, operations, id, scope, principal, connectedShape, sessionHash) {
       const result = transaction(() => {
+        if (sessionHash) requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
         if (operations.length !== 2 || operations[0].kind !== 'create' || operations[1].kind !== 'create'
           || operations[1].object.fromId !== connectedShape.sourceId || operations[1].object.toId !== operations[0].object.id) {
