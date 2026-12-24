@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 env:
-  PREVERSION_COMMIT: c0af0de1b85708e399665373b2cee6321397c28f
+  PREVERSION_COMMIT: c2e490e91f2469b3e6fe25ee468fa398509b1a9d
   PREVERSION_SUIVANTE: c2e490e91f2469b3e6fe25ee468fa398509b1a9d
 jobs:
   image:

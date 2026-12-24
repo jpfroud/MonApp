@@ -10,18 +10,16 @@
 
 ## Septième préversion : `c2e490e9`, 24 décembre 2026
 
-**Tout est prêt sauf un accord.** La passe de ce commit est rouge pour deux mots de passe inventés, restés dans l’historique. Tant que le propriétaire n’a pas répondu, le bouton propose toujours la sixième. La session n’a rien publié.
+**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7d206f30`, la dernière en ligne, et `c0af0de1`, jamais publiée.
 
 **Où est l’image.** [Passe 51602200317](https://github.com/jpfroud/MonApp/actions/runs/51602200317), artefact 17773868089, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:095ae3281c505c93a9526c40c2a54aee0da988dbefc4b5d949aeffa4c8ae3b57`, la même dans le journal de la passe et dans le fichier.
 
 **Contenu depuis `c0af0de1`** : lot 67 (grilles, visiteurs), lot 69 (anglais ouvert), lot 44 étape B1 (PostgreSQL en option), clavier de Safari. Pas l’étape C1 du lot 44.
 
-**Textes prêts, à côté des actuels** : `guide-preversion-suivante.md`, `page-preversion-suivante.md` et `controles-preversion-suivante.md`, dans `docs/operations`. Ceux de la sixième restent en place tant que la septième attend.
-
 ### Contrôles de `c2e490e9`
 
 - *Passe complète* `51601129923` : Chromium 2 702 réussis, 0 échec, 3 non joués ; Firefox 2 664, 0 et 41 ; WebKit 2 669, 0 et 36. Serveur : 3 592, 0 et 67. `CI Success` est rouge, sans essai en échec :
-  - `security` : les deux alertes de l’exception à décider, plus bas ;
+  - `security` : les deux alertes de l’exception EXC-04, plus bas ;
   - `unit-integration` : coupé à 15 minutes, essais finis ; l’essai de charge, sauté, a réussi ici sur le même code ;
   - `e2e (firefox, 6)` : coupé à 30 minutes, à trois essais de la fin, tous dans `zone-title-edit`. La passe `51607342166`, sur le même code de produit, les a joués : réussis, comme l’essai de charge.
 - *T22 reste ouvert* : la passe du commit figé est rouge.
@@ -49,16 +47,9 @@ Par un agent : **aucun défaut bloquant ni important**. Une partie des changemen
 | Le jeton d’un visiteur reste dans l’état de l’onglet si le rechargement échoue | Lot 69 |
 | La suite PostgreSQL peut être évitée par une proposition venue d’une copie du dépôt | Lot 44 |
 
-### Exception à faire décider : détection de secrets
+### Exception acceptée : détection de secrets
 
-Rien n’est ajouté à `.gitleaksignore` ni au registre sans l’accord écrit du propriétaire. Texte prêt :
-
-> **EXC-04** · détection de secrets. Deux alertes `generic-api-key`, et elles seules :
-> `bbb4eeb30cb4e57c347df46e0d0439bd4c9f07e2:scripts/check-compose-postgres.sh:generic-api-key:15` et
-> `ac7798b3fe1ee13ea99ad99506db884ee8090222:tests/product/langues.test.mjs:generic-api-key:151`.
-> **Motif** : mots de passe inventés, écrits en dur dans deux essais, pour des bases créées puis effacées par ces essais. Ils n’ouvrent rien. Le code courant tire désormais les siens au sort, mais l’historique partagé ne se réécrit pas.
-> **Limites** : tout le reste de l’historique reste contrôlé et bloquant. `scripts/agent/secrets.sh` se lance avant chaque push.
-> **Responsable** : équipe de développement. **Approbateur** : *à remplir par le propriétaire*. **Expiration** : 24 mars 2027.
+Le propriétaire a accepté le 24 décembre 2026 d’écarter deux fausses alertes, et elles seules, jusqu’au 24 mars 2027 : ligne EXC-04 du [registre](../../../docs/security/controls.md). La passe du commit figé reste rouge, car elle date d’avant.
 
 ### Décisions prises pour `c2e490e9`
 
@@ -71,7 +62,7 @@ Rien n’est ajouté à `.gitleaksignore` ni au registre sans l’accord écrit 
 
 ## Sixième préversion : `c0af0de1`, 24 décembre 2026
 
-**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7d206f30`.
+**Jamais publiée** : remplacée par `c2e490e9` derrière le bouton. Elle était prête pour succéder à `7d206f30`.
 
 **Où est l’image.** [Passe 51562857361](https://github.com/jpfroud/MonApp/actions/runs/51562857361), artefact 17759192397, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:84c181924f4e34e8a1792f87adf0c7b323ab674b2eb98773d53e3071741273f7`, la même dans le journal de la passe et dans le fichier.
 

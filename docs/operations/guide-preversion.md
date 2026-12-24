@@ -1,6 +1,6 @@
 # Essayer la nouvelle interface de Canevif
 
-Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [7d206f3](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-7d206f3) et s’installe aussi bien par-dessus [7fd81ed](https://github.com/jpfroud/MonApp/commit/7fd81edab864a8f4429dacb93a30301cb92013e5), [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad), [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
+Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [7d206f3](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-7d206f3), la dernière mise en ligne, et [c0af0de](https://github.com/jpfroud/MonApp/commit/c0af0de1b85708e399665373b2cee6321397c28f), préparée sans être publiée. Elle s’installe aussi bien par-dessus [7fd81ed](https://github.com/jpfroud/MonApp/commit/7fd81edab864a8f4429dacb93a30301cb92013e5), [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad), [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
 
 Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, WebKit.
 
@@ -12,12 +12,31 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 ## Ce qui change pour les participants
 
-Par rapport à `7d206f3`, quatre points à dire au début d’un atelier :
+**Nouveau depuis `c0af0de`**, deux points à dire au début d’un atelier :
+
+- **Canevif s’ouvre en anglais si le navigateur est en anglais**, pour un membre comme pour un visiteur. Dans une même salle, chacun garde sa langue. Le contenu des tableaux n’est jamais traduit. [Changer de langue](#changer-de-langue).
+- **Une zone en grille prend tout, elle aussi** : une carte mentale entière, ou une zone libre avec son contenu. Les post-it restent rangés en haut, le reste se place dessous. Quand un visiteur déplace une zone qui contient une grille, elle suit. Restent à part : une autre grille et un planificateur.
+
+**Nouveau aussi depuis `7d206f3`** :
 
 - **Une zone emporte tout ce qu’elle entoure en entier, cartes mentales comprises.** Déplacer la zone déplace la carte. Supprimer la zone et son contenu supprime la carte ; `Ctrl+Z` la rend. Une carte qui dépasse reste dehors, tout entière. Un objet verrouillé posé sur le tableau ne suit pas une zone neuve.
 - **« Afficher le dernier éditeur » marche sur tous les types d’objets.** Le nom paraît sous l’objet, pour tout le monde. L’auteur d’un objet créé dans un mode privé sans auteurs reste anonyme.
 - **Le clic droit ouvre le menu de Canevif partout sur un tableau de cellules**, y compris sur ses traits, ses bords et ses boutons **+**.
 - **Une IA peut aider, si l’exploitation en a branché une.** Sinon, rien ne change à l’écran. Avant le premier envoi, une fenêtre dit ce qui part. Rien ne se pose sur le tableau sans votre accord. Les visiteurs, les invités d’un espace et les lecteurs ne peuvent pas s’en servir, mais un membre peut lui envoyer un texte qu’ils ont écrit. **À dire à tous les participants.** [Détail](#lia-si-elle-est-branchée).
+
+### Changer de langue
+
+Français et anglais. Le choix vaut pour le navigateur utilisé et passe avant le réglage du navigateur.
+
+| Qui | Où |
+|---|---|
+| Avant de se connecter | La liste sous le formulaire de connexion |
+| Une personne connectée | **Mon compte › Profil › Langue**. En anglais : **My account › Profile › Language** |
+| Un visiteur, un participant | La liste de sa page d’entrée, avant de choisir son nom |
+
+La page se recharge alors dans la nouvelle langue. Si le navigateur ne demande ni français ni anglais, Canevif reste en français ; l’exploitation peut choisir l’anglais avec `MONAPP_DEFAULT_LANGUAGE=en`.
+
+**L’anglais n’a pas été relu par une personne anglophone.** Un mot maladroit nous intéresse.
 
 ## Si vos participants viennent d’une version plus ancienne
 
@@ -64,7 +83,7 @@ Par rapport à `7d206f3`, quatre points à dire au début d’un atelier :
 
 ## Pourquoi mettre à jour
 
-**`7d206f3` n’a pas de défaut de sécurité connu qui oblige à la quitter.** Cette version apporte la zone qui emporte une carte mentale, le dernier éditeur partout et l’IA.
+**Ni `c0af0de`, ni `7d206f3` n’ont de défaut de sécurité connu qui oblige à les quitter.** Depuis `c0af0de`, cette version apporte l’anglais et les grilles qui prennent tout. Depuis `7d206f3`, elle ajoute la zone qui emporte une carte mentale, le dernier éditeur partout et l’IA.
 
 **`7fd81ed` non plus.** En venir corrige surtout des gênes d’atelier : images privées perdues si l’onglet se fermait, vote annoncé avec deux à trois secondes de retard, frappe rapide qui se perdait, coupures de réseau muettes.
 
@@ -188,7 +207,7 @@ verifier "$(sha256sum "$NOM" | cut -d' ' -f1)" "${EMPREINTE:-absente}" 'la copie
 
 ### 5. Remplacer l’image
 
-Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c`, de `63cd282`, de `7fd81ed` et de `7d206f3` installées avec leur guide :
+Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c`, de `63cd282`, de `7fd81ed`, de `7d206f3` et de `c0af0de` installées avec leur guide :
 
 ```bash
 node openshift/render-rolling.mjs --phase update --node "${NODE:?}" < "$BASE" > canevif-roulant.json
@@ -201,6 +220,8 @@ curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. Pour une installation classique, ou plus ancienne que `2c14539`, suivre [les étapes de passage au mode roulant](rolling.md) : elles demandent une courte maintenance.
 
 Pour brancher une IA, ajouter son rendu en dernier, sur le manifeste que vous alliez appliquer : [Brancher une IA](ia-installation.md). Cela peut attendre : Canevif marche sans.
+
+**La base reste SQLite.** Rien à faire pour cela. PostgreSQL est une option à essayer à part : [ce qu’il faut savoir](#postgresql-une-option-à-essayer).
 
 **Demander ensuite à tout le monde de recharger la page.** Un onglet déjà ouvert garde l’ancienne interface : il montre droit un objet tourné, et peut défaire un réglage qu’il ne connaît pas, comme une ligne figée.
 
@@ -226,7 +247,9 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : une seule demande refusée sur 4 856, en dix-sept remplacements depuis `7d206f3` ou `7fd81ed` ou vers elles. Ce refus ne s’est pas reproduit et sa cause n’est pas établie. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
+Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : une seule demande refusée sur 21 996, en 74 remplacements entre cette version et `c0af0de`, `7d206f3`, `7fd81ed` ou `63cd282`, dans les deux sens. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une demi-seconde, et aucun texte n’a été perdu.
+
+**La cause de ce refus est connue.** En s’arrêtant, l’ancien Canevif ferme ses connexions inutilisées. Si le routeur envoie une demande sur l’une d’elles au même instant, il répond « 502 ». Recharger la page suffit. La correction est notée pour une prochaine version.
 
 Ce que ce mode ne couvre pas :
 
@@ -275,6 +298,8 @@ docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v 
 
 Attendre quelques secondes, puis ouvrir <http://localhost:4173>. Si rien ne vient : `docker logs canevif`.
 
+Pour essayer l’anglais sans toucher à votre navigateur, choisir **English** sous le formulaire de connexion.
+
 **Revenir à la version d’avant** : refaire l’étape 2, puis l’étape 3 avec son image, par exemple `canevif:recette-7d206f3`. `docker images canevif` montre celles que ce PC garde encore. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
 
 ### Avec une IA compatible OpenAI
@@ -314,6 +339,39 @@ Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écou
 
 **Ce qui a été essayé** : ces commandes, à la suite, dans PowerShell 7 **sous Linux**, avec la vraie image, un volume rempli par `7d206f3` et une IA imitée, jointe par `host.docker.internal` puis par une adresse du réseau. **Pas essayé** : Windows, Docker Desktop, Windows PowerShell 5.1, les droits du fichier de clé sous Windows, un vrai modèle.
 
+### PostgreSQL, une option à essayer
+
+Canevif garde ses données dans un fichier SQLite, et **c’est ce qu’il faut continuer d’utiliser**. PostgreSQL prépare le jour où plusieurs Canevif serviront la même installation. Aujourd’hui, il n’apporte rien de visible, et il est plus lent : à 120 personnes sur un tableau, une modification est confirmée en une demi-seconde environ, contre un dixième avec SQLite.
+
+L’essai ci-dessous part d’une **base vide**, à côté de la vôtre, qu’il ne touche pas. Il faut Internet : Docker télécharge PostgreSQL 16, environ 170 Mo. Rester dans le dossier de l’étape 1.
+
+**1. Arrêter le Canevif habituel, puis démarrer l’autre** à la même adresse. Passer la première ligne si aucun Canevif ne tourne.
+
+```powershell
+docker stop --time 40 canevif
+```
+
+```powershell
+$env:CANEVIF_IMAGE = 'canevif:recette-@COURT@'
+docker tag $env:CANEVIF_IMAGE canevif-postgres-monapp
+docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml up --detach --no-build --wait
+```
+
+Ouvrir <http://localhost:4173> et créer un compte d’essai : les vôtres n’y sont pas. Les mots de passe de la base se fabriquent seuls.
+
+**2. Arrêter l’essai et retrouver le Canevif habituel**, avec vos données.
+
+```powershell
+docker compose -p canevif-postgres -f compose.yaml -f compose.postgres.yaml stop
+docker start canevif
+```
+
+**Reprendre une base SQLite est possible, à sens unique** : une base passée à PostgreSQL ne revient pas à SQLite. Essayé avec une petite base inventée, jamais avec de vraies données. **Ne pas le faire sur vos tableaux pour un simple essai.** Une fois sur PostgreSQL, on ne peut pas non plus revenir à une version d’avant de Canevif, qui ne connaît que SQLite.
+
+Sur OpenShift, le rendu existe mais n’a jamais tourné sur un vrai cluster, et il refuse le mode roulant. Reprise, sauvegarde et OpenShift : [Canevif sur PostgreSQL](postgresql.md).
+
+**Ce qui a été essayé** : ces commandes dans PowerShell 7 **sous Linux** ; avec l’image de ce paquet et PostgreSQL 16, une séance à deux personnes, une coupure de la base, une sauvegarde rendue et la reprise d’une base inventée.
+
 ## Quoi essayer, dans l’ordre
 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
@@ -343,17 +401,26 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 23. **Écrire vite.** Créer des post-it à la suite avec `Tab`, en écrivant sans attendre, accents compris : rien ne doit manquer.
 24. **Invitation.** Ouvrir un lien d’invitation dans un navigateur sans session, se connecter : l’écran **Votre invitation** revient, et rien n’est accepté avant **Rejoindre**.
 25. **Coupure.** Couper le réseau quelques secondes : la page le dit aussitôt, puis repart seule.
-26. **Zone et carte mentale.** Dessiner une zone (`F`) autour de la carte de l’étape 16, puis déplacer la zone : la carte suit. Ajouter une idée avec `Tab` : elle suit aussi.
+26. **Zone et carte mentale.** Dessiner une zone (`F`) autour de la carte de l’étape 16, puis déplacer la zone : la carte suit. Ajouter une idée avec `Tab` : elle suit aussi. Glisser ensuite la carte dans la grille de l’étape 6, puis déplacer la grille : tout suit.
 27. **Dernier éditeur.** Choisir une forme, une carte et une image, puis **Afficher le dernier éditeur** dans la barre ou au clic droit. Les masquer de la même façon.
 28. **IA, si elle est branchée.** Choisir cinq post-it, **IA › Regrouper par thème**, changer un titre, poser, puis `Ctrl+Z`. En haut de la barre de gauche, ouvrir **Assistant IA** : essayer **Idées en post-it**, **Compte rendu** et **Question**.
+29. **À deux langues.** Vous en français, l’autre personne en anglais, sur le même tableau : écrire, voter, ouvrir les menus. Chacun lit Canevif dans sa langue, et les textes du tableau ne changent pas. Refaire l’étape 7 avec un visiteur en anglais.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
 ## Ce qui change à l’écran
 
-**Nouveau depuis `7d206f3`**
+**Nouveau depuis `c0af0de`**
 
-- **Zones** : elles prennent et emportent tout type d’objet, dont une carte mentale entière. Sur une zone en grille, une carte reste sur le tableau et ne suit pas.
+- **Anglais** : toute l’interface, les messages du serveur, les fichiers exportés, l’aide et l’entrée des visiteurs. Une zone créée en anglais s’appelle « Area » pour tout le monde : c’est du contenu.
+- **IA** : une proposition s’écrit dans la langue des textes choisis ; une création, dans celle de la demande. Non vérifié avec un vrai modèle.
+- **Zones en grille** : elles prennent cartes mentales et zones libres, membres et visiteurs compris.
+- **Visiteur au téléphone** : **Plus d’outils** ne paraît plus quand il est vide.
+- **Safari** : le clavier garde sa place après un `Échap` très rapide.
+
+**Déjà dans `c0af0de`, nouveau si vous venez de `7d206f3`**
+
+- **Zones** : elles prennent et emportent tout type d’objet, dont une carte mentale entière.
 - **Dernier éditeur** : sur tous les types d’objets, plus seulement les post-it.
 - **Thèmes de couleurs** : aussi pour des textes, dont ils changent le fond, mêlés ou non à d’autres objets. Un seul `Ctrl+Z` les rend.
 - **Tableaux de cellules et tableaux dynamiques** : clic droit sur un trait, un bord, un bouton **+**, l’en-tête ou la barre. Dans le champ du nom, c’est toujours le menu du navigateur.
@@ -553,10 +620,15 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-- **Clavier sous Safari** : après un `Échap` donné juste après l’ouverture d’une fenêtre, le clavier peut perdre sa place dans la page. *En attendant* : cliquer sur la page, ou reprendre avec `Tab`.
+- **Refus très rare pendant une mise à jour** : un message d’erreur isolé au moment où l’ancien Canevif s’arrête. *En attendant* : recommencer le geste ou recharger la page.
+- **Anglais, restes de français** : la petite image d’un tableau à l’accueil garde « Étape masquée ». Un tableau affiché dans un autre site suit la langue du navigateur, pas votre choix.
+- **Visiteur et planificateur** : un visiteur ne déplace pas une zone qui entoure un planificateur.
+- **Visiteur et carte rangée dans une grille** : il ne peut pas y ajouter d’idée.
 - **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.
 - **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition. Une correction faite après cette réouverture se perd si l’on ferme par la croix.
 - **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.
+
+**Corrigé depuis `c0af0de`** : le clavier perdu sous Safari après un `Échap` donné juste après l’ouverture d’une fenêtre ; la carte mentale et la zone libre laissées sur place par une grille ; le bouton **Plus d’outils** vide chez un visiteur.
 
 **Corrigé depuis `7d206f3`** : la zone qui laissait une carte mentale sur place ; le menu du navigateur au clic droit sur les traits et les bords d’un tableau.
 
@@ -581,13 +653,13 @@ Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’an
 3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
 4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
 
-5. **Noter les objets au verrou réservé aux animateurs.** `7d206f3` le respecte. Aucune version plus ancienne ne connaît ce verrou pour une image, un tableau, une zone, un rectangle, un trait, une carte ou un document : tout éditeur peut le lever. Pour protéger un tableau pendant le retour, passer les éditeurs en lecture dans **Partager**.
+5. **Noter les objets au verrou réservé aux animateurs.** `c0af0de` et `7d206f3` le respectent. Aucune version plus ancienne ne connaît ce verrou pour une image, un tableau, une zone, un rectangle, un trait, une carte ou un document : tout éditeur peut le lever. Pour protéger un tableau pendant le retour, passer les éditeurs en lecture dans **Partager**.
 
 Pour revenir à `21e63d8` ou à `856a63a`, faire aussi ceci :
 
 6. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
 7. **Accès par le lien, « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
-8. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
+8. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, cartes mentales et zones libres comprises, surtout pour revenir à `856a63a`.
 9. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
 
 Ensuite :
@@ -603,18 +675,29 @@ Ensuite :
 
 3. Refaire les étapes 3 et 5 dans ce dossier. **Vers `21e63d8` ou `856a63a`, écrire à l’étape 3 `MONAPP_VISITOR_LINKS=0` et `MONAPP_VISITOR_CONTRIBUTION=0`** pour couper tous les liens visiteurs : essayé, un visiteur ne reçoit alors plus rien. Les liens encore valables remarchent quand ces réglages repassent à 1.
 
-Le retour a été essayé avec les vraies images, dans les deux sens, vers `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
+Le retour a été essayé avec les vraies images, dans les deux sens, vers `c0af0de`, `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
 
-**Vers les six versions, `7d206f3` comprise**
+**Vers les sept versions, `c0af0de` comprise**
 
 | Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
 |---|---|---|
-| Carte mentale rangée dans une zone | Avec `7d206f3`, la carte suit encore cette zone. Une zone dessinée là-bas ne prend plus de carte | Rien ne change |
+| Carte mentale rangée dans une grille | Elle suit la grille. La tirer seule est refusé | Tout se déplace de nouveau |
+| Zone libre rangée dans une grille | Elle suit la grille, mais **ce qu’elle contient reste sur place**. Rien n’est effacé | Le contenu appartient toujours à cette zone, à l’endroit où il est resté. Le remettre à la main |
+| Langue choisie | Tout est en français | L’anglais revient |
+| Zone ou liste créée en anglais | Ses mots restent en anglais | Rien ne change |
+
+Avec `21e63d8` et `856a63a`, une telle grille ne se déplace pas du tout. Avec `856a63a`, le tableau ne se duplique pas.
+
+**Vers `7d206f3` et les versions d’avant**
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Carte mentale rangée dans une zone libre | Avec `7d206f3`, la carte suit encore cette zone. Une zone dessinée là-bas ne prend plus de carte | Rien ne change |
 | Objet posé par l’IA | Un objet ordinaire | Rien ne change |
 | Dernier éditeur affiché sous autre chose qu’un post-it | Absent | Il revient. Un objet modifié là-bas affiche **Attribution indisponible** |
 | IA branchée | Absente | Elle revient |
 
-Vers `7d206f3`, c’est tout : un mode privé ou un vote en cours s’y retrouve tel quel. Le terminer avant reste plus prudent.
+Vers `c0af0de` et `7d206f3`, c’est tout : un mode privé ou un vote en cours s’y retrouve tel quel. Le terminer avant reste plus prudent.
 
 **Vers `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`**
 
@@ -666,7 +749,7 @@ Sous ces versions, **ne pas faire ces trois gestes** :
 
 - **changer le fond d’une cellule** : cela efface les largeurs, les hauteurs et la mise en forme de tout le tableau de cellules ;
 - **modifier le plan de présentation** : ses étapes masquées cessent de l’être, même quand la nouvelle version revient ;
-- **supprimer un post-it d’une grille qui contient autre chose** : la grille peut rester bloquée au retour de la nouvelle version. Y supprimer un autre post-it la débloque.
+- **supprimer un post-it d’une grille qui contient autre chose** : la grille peut rester bloquée au retour de la nouvelle version, et ses objets se retrouvent déplacés. Y supprimer un autre post-it la débloque.
 
 L’effet du changement de fond a été vérifié avec le code de `21e63d8`, pas à l’écran.
 
@@ -718,7 +801,7 @@ Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l�
 
 ## Laissé désactivé
 
-Cette préversion n’active rien de nouveau dans la base. Restent désactivés jusqu’à votre décision : l’entrée d’une personne extérieure à l’espace par l’accès général (« Toute personne ayant un compte »), et quatre réglages techniques, à laisser tels quels : l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale. Conditions et commandes : [mises à jour](rolling.md).
+Cette préversion n’active rien de nouveau dans la base, et PostgreSQL reste une option. Restent désactivés jusqu’à votre décision : l’entrée d’une personne extérieure à l’espace par l’accès général (« Toute personne ayant un compte »), et quatre réglages techniques, à laisser tels quels : l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale. Conditions et commandes : [mises à jour](rolling.md).
 
 Restent aussi éteintes l’[administration générale](#administration-générale) et l’**administration à plusieurs** : administrateurs, invités, désactivation d’un membre, fichiers fermés aux invités, couleurs de l’espace. **Ne pas les activer pour un simple essai** : ensuite, une installation en mode roulant ne peut plus revenir à une version d’avant, qui refuse de démarrer. À lire avant de décider : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
 
