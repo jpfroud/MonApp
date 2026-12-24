@@ -15,7 +15,7 @@ const roundPrefix = roundId => `${heldPrefix}${roundId}:`;
 const authorPrefix = (roundId, userId) => `${roundPrefix(roundId)}${userId}:`;
 
 /** Octets gardés pour une personne, et pour toute la manche. La part de chacun y compte par paliers : un refus ne mesure pas les fichiers des autres. */
-export const heldLimits = { author: 8_000_000, round: 32_000_000, step: 2_000_000 };
+export const heldLimits = { author: 8_000_000, round: 32_000_000, step: 250_000 };
 /** Une image admise par le tableau, son texte alternatif et sa description. */
 export const heldBodyLimit = 832 * 1024;
 
@@ -78,7 +78,11 @@ export function createHeldContent(db) {
   const orphans = `FROM boards JOIN board_objects AS kept ON kept.board_id = boards.id AND kept.id >= '${heldPrefix}' AND kept.id < '${heldPrefix.slice(0, -1)};'
     WHERE NOT EXISTS (SELECT 1 FROM private_workshop_rounds AS rounds JOIN private_workshop_notes AS notes ON notes.round_id = rounds.id
       WHERE rounds.board_id = kept.board_id AND notes.status = 'pending' AND kept.id = '${heldPrefix}' || rounds.id || ':' || notes.user_id || ':' || notes.id)`;
-  if (db.prepare(`SELECT 1 ${orphans} LIMIT 1`).get()) db.exec(`DELETE FROM board_objects WHERE (board_id, id) IN (SELECT kept.board_id, kept.id ${orphans})`);
+  if (db.prepare(`SELECT 1 ${orphans} LIMIT 1`).get()) {
+    try { db.exec(`DELETE FROM board_objects WHERE (board_id, id) IN (SELECT kept.board_id, kept.id ${orphans})`); }
+    // Base tenue par l’ancien serveur pendant une bascule : le démarrage passe, la prochaine manche ou le prochain démarrage effacera ces restes.
+    catch (error) { if (error.code !== 'ERR_SQLITE_ERROR' || ![5, 6].includes(error.errcode & 0xff)) throw error; }
+  }
 
   return {
     digest: ({ w: _w, h: _h, ...object }) => createHash('sha256').update(JSON.stringify(object)).digest('base64url'),
@@ -92,7 +96,7 @@ export function createHeldContent(db) {
         return { type: object.type, w, h, content: object.content };
       }
       const content = this.digest(object);
-      if (saved?.content === content) return { type: object.type, w, h, content };
+      if (saved?.content === content && this.read(round, userId, noteId)) return { type: object.type, w, h, content };
       const payload = JSON.stringify(object);
       const id = key(round, userId, noteId);
       const added = Buffer.byteLength(payload) - Buffer.byteLength(read.get(round.board_id, id)?.payload ?? '');

@@ -110,9 +110,15 @@ Une liaison peut viser une cellule. Cela tient dans deux points de plus, `points
 
 Le verrou « Seuls les animateurs peuvent déverrouiller » s’étend aux images, tableaux, zones, formes, traits, cartes et documents hors zone et hors groupe. Ni DDL, ni option, et le contrat `sqlite-v3` reste éteint : chaque verrou occupe une ligne masquée de `board_objects`, nommée `:hold:` suivi de l’identifiant de l’objet.
 
-**Une image antérieure (`63cd2828`, `7fd81eda`) ignore ce niveau.** Elle montre un verrou ordinaire, que tout éditeur peut lever. Les post-it, textes et ellipses gardent leur protection habituelle. Pendant une bascule progressive, la même limite vaut pour les personnes servies par l’ancienne image. Avant un retour arrière, prévenir les animateurs : ce qui ne doit pas bouger se protège alors en retirant le droit de modifier.
+**Une image antérieure (`63cd2828`, `7fd81eda`) ignore ce niveau.** Elle montre un verrou ordinaire, que tout éditeur peut lever. Les post-it, textes et ellipses gardent leur protection habituelle. Pendant une bascule progressive, la même limite vaut pour les personnes servies par l’ancienne image. Le contrôle préalable au retour l’annonce sous le code `object_holds_ignored`, avec les tableaux concernés ; il ne refuse pas le retour. Prévenir alors les animateurs : ce qui ne doit pas bouger se protège alors en retirant le droit de modifier.
 
 Au retour de la version récente, un objet resté verrouillé retrouve son niveau. Un objet levé entre-temps reste libre ; s’il a été levé puis verrouillé de nouveau **là-bas**, il redevient réservé aux animateurs. Le démarrage n’est jamais bloqué et aucun objet n’est effacé. Essai : `node --test tests/product/object-holds.test.mjs`, qui relance les deux images depuis l’historique Git.
+
+### Images et tableaux du mode privé
+
+Une image ou un tableau posé pendant une manche occupe une ligne masquée de `board_objects`, nommée `:private:` suivi de la manche, de la personne et de la note. Ni DDL, ni option.
+
+**Terminer les manches avant un retour arrière.** Les images `63cd2828` et `7fd81eda` ignorent ces lignes : elles montrent à l’auteur un post-it vide à la place et publient ce post-it vide si la manche s’y termine. Elles ne montrent jamais le contenu. Il est alors perdu, et la version récente en efface le reste à son prochain démarrage. Le contrôle préalable au retour annonce ces tableaux sous le code `private_contents_ignored`, sans refuser le retour. Essai : `node --test tests/product/private-contents.test.mjs`, qui relance les deux images depuis l’historique Git.
 
 ### Étapes masquées du plan de présentation
 

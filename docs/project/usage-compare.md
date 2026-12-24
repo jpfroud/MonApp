@@ -131,7 +131,7 @@ Le relevé en compte 117 (lignes 141 à 418) ; les 127 de la première partie co
 | 202 | Le SVG devient une image de 1 400 px, floue de très près |
 | 209, 210 | Pages extraites des PDF seulement ; image d’un autre onglet selon ce que le navigateur transmet |
 | 286 | Style des branches éteint par défaut, sans flèche au bout |
-| 309 | Une image ou un tableau attend la fin de la manche dans la page de son auteur ; les autres membres voient un contour neutre du reste, pas les visiteurs |
+| 309 | Images et tableaux sont privés aussi ; les autres membres voient un contour neutre, pas les visiteurs. Cartes, zones, documents et fichiers attendent la fin |
 | 352, 353 | Aucun courriel ; refus d’accès et ajout à un tableau non annoncés |
 | 354 | « Toute personne ayant un compte » éteint par défaut |
 | 357 | Un an au plus ; retirer la phrase secrète demande un nouveau lien |

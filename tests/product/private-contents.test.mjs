@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import WebSocket from 'ws';
-import { heldLimits } from '../../server/private-held-content.mjs';
+import { createHeldContent, heldLimits } from '../../server/private-held-content.mjs';
 import { packPrivateObject, unpackPrivateObject } from '../../server/private-object-style.mjs';
 import { missingRelease, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -161,6 +161,15 @@ test('no single note can hold back the reveal of everyone', { timeout: 30_000 },
     assert.equal((await f.round(f.author, save(roundId, 'neuve', { ...image, ...size }))).status, 400);
   }
   assert.equal((await f.round(f.owner, save(roundId, 'grille', table))).status, 200);
+  // Un contenu disparu de la base se répare par un envoi complet.
+  {
+    using db = new DatabaseSync(f.database.path);
+    db.prepare("DELETE FROM board_objects WHERE id LIKE ':private:%:grille'").run();
+  }
+  const { content: gone } = (await f.round(f.owner)).data.notes[0].object;
+  assert.equal((await f.round(f.owner, save(roundId, 'grille', { type: 'table', w: 300, h: 150, content: gone }))).data.code, 'private_content_missing');
+  assert.equal((await f.round(f.owner, save(roundId, 'grille', table))).status, 200);
+  assert.equal((await f.content(f.owner, 'grille')).status, 200);
   // Une page plus ancienne renvoie la note comme un post-it : le contenu du tableau reste.
   assert.equal((await f.round(f.owner, { action: 'save-note', roundId, noteId: 'grille', text: 'Autre texte', x: 101, y: 203, style: { w: 300, h: 150, color: '#fff1a5', round: false } })).status, 200);
   // Une base abîmée : l’objet impossible devient un post-it vide, comme toute description illisible, et les autres paraissent.
@@ -186,14 +195,22 @@ test('the shared limit counts by steps, so a refusal does not measure the files 
   // D’autres personnes ont presque rempli la manche.
   const fill = (author, bytes) => db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, 0, 1) ON CONFLICT (board_id, id) DO UPDATE SET payload = excluded.payload')
     .run(f.boardId, `:private:${roundId}:${author}:photo`, JSON.stringify('x'.repeat(bytes - 2)));
-  for (const author of ['a', 'b', 'c']) fill(author, 8_000_000);
-  const answers = [];
-  for (const bytes of [4_000_001, 5_100_000, 6_000_000]) {
+  const probe = async bytes => {
     fill('d', bytes);
-    answers.push((await f.round(f.owner, save(roundId, 'sonde', image))).status);
-    await f.round(f.owner, { action: 'delete-note', roundId, noteId: 'sonde' });
-  }
-  assert.equal(new Set(answers).size, 1, answers.join());
+    // Le nom d’une note retirée ne resert pas.
+    const noteId = `sonde-${bytes}`;
+    const { status } = await f.round(f.owner, save(roundId, noteId, image));
+    if (status === 200) await f.round(f.owner, { action: 'delete-note', roundId, noteId });
+    return status;
+  };
+  for (const author of ['a', 'b', 'c']) fill(author, 8_000_000);
+  // Deux tailles qui encadrent le total exact, dans le même palier : même réponse.
+  assert.deepEqual([await probe(7_750_001), await probe(7_999_000), await probe(7_999_990)], [409, 409, 409]);
+  assert.deepEqual([await probe(7_250_001), await probe(7_499_990)], [200, 200]);
+  // Une salle entière pose chacun une petite image.
+  for (const author of ['a', 'b', 'c', 'd']) db.prepare('DELETE FROM board_objects WHERE id = ?').run(`:private:${roundId}:${author}:photo`);
+  for (let index = 0; index < 120; index++) fill(`personne-${index}`, 400);
+  assert.equal((await f.round(f.owner, save(roundId, 'sonde', image))).status, 200);
 });
 
 test('without authors, a revealed picture or table names nobody, and a removed tool stops only new pictures', { timeout: 30_000 }, async t => {
@@ -230,3 +247,15 @@ for (const release of ['63cd2828', '7fd81eda']) {
     assert.deepEqual(f.hidden(), []);
   });
 }
+
+test('leftovers never prevent a start while another server holds the database', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  using db = new DatabaseSync(f.database.path);
+  db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ':private:finie:personne:note', '{}', 0, 1)").run(f.boardId);
+  const writing = { exec: sql => { throw Object.assign(new Error(`database is locked: ${sql.slice(0, 20)}`), { code: 'ERR_SQLITE_ERROR', errcode: 5 }); } };
+  // Seule l’écriture est refusée : les lectures et les déclencheurs passent.
+  const contents = createHeldContent({ prepare: sql => db.prepare(sql), exec: sql => sql.startsWith('DELETE') ? writing.exec(sql) : db.exec(sql) });
+  assert.equal(f.hidden().length, 1);
+  contents.sweep(f.boardId);
+  assert.deepEqual(f.hidden(), []);
+});

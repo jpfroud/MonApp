@@ -303,9 +303,19 @@ test('an image still loading after a reload is neither removed nor lost', async 
     await member.route('**/private-workshop/*', async route => { await ready; await route.continue(); });
     await member.reload();
     await expect(privateImage(member)).toHaveCount(1);
-    await privateImage(member).focus();
-    await member.keyboard.press('Delete');
+    // Le tableau qui finit de s’ouvrir reprend le premier plan : viser l’image ensuite.
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await expect(async () => {
+      await privateImage(member).focus();
+      await member.keyboard.press('Delete');
+      await expect(member.getByText('Ce contenu se charge encore. Réessayez dans un instant.').first()).toBeVisible({ timeout: 1000 });
+      await expect(privateImage(member)).toBeFocused();
+    }).toPass();
     await expect(privateImage(member)).toHaveCount(1);
+    // Déplacée avant d’être relue, elle garde son contenu.
+    const { x, id: first } = (await mineOf(read, member))[0];
+    await member.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await mineOf(read, member))[0].x).toBe(x + 1);
     release();
     await expect(member.locator('[data-private-picture="ready"]')).toHaveCount(1);
     await privateImage(member).focus();
@@ -313,7 +323,51 @@ test('an image still loading after a reload is neither removed nor lost', async 
     await expect(privateImage(member)).toHaveCount(0);
     await member.keyboard.press('Control+z');
     await expect(member.locator('[data-private-picture="ready"]')).toHaveCount(1);
+    // L’image rétablie porte un nouveau nom : l’ancienne ne compte pas.
+    await expect.poll(async () => (await mineOf(read, member)).map(({ id }) => id !== first)).toEqual([true]);
+    await revealAll(host);
+    await expect.poll(async () => (await images(read, host)).length).toBe(1);
+  } finally { await close(); }
+});
+
+test('a failed reading or a content lost by the server never loses the image', async ({ browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await bring(member, 'paste', ['colle.png']);
     await expect.poll(async () => (await mineOf(read, member)).length).toBe(1);
+    let failing = true;
+    await member.route('**/private-workshop/*', route => failing ? route.fulfill({ status: 503, json: { error: 'Indisponible.' } }) : route.continue());
+    const failed = member.waitForResponse(response => response.status() === 503);
+    await member.reload();
+    await failed;
+    // Le tableau qui finit de s’ouvrir reprend le premier plan : viser l’image ensuite.
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await expect(async () => {
+      await privateImage(member).focus();
+      await member.keyboard.press('Delete');
+      await expect(member.getByText('Ce contenu se charge encore. Réessayez dans un instant.').first()).toBeVisible({ timeout: 1000 });
+      await expect(privateImage(member)).toBeFocused();
+    }).toPass();
+    await expect(privateImage(member)).toHaveCount(1);
+    failing = false;
+    await expect(member.locator('[data-private-picture="ready"]')).toHaveCount(1, { timeout: 20_000 });
+
+    // Le serveur dit une fois ne plus avoir ce contenu : la page le renvoie entier, puis s’arrête.
+    const sent = [];
+    await member.route('**/private-workshop', route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      sent.push(route.request().postDataJSON().object);
+      return sent.length === 1 ? route.fulfill({ status: 409, json: { code: 'private_content_missing', error: 'Contenu manquant.' } }) : route.continue();
+    });
+    const { x } = (await mineOf(read, member))[0];
+    await privateImage(member).focus();
+    await member.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await mineOf(read, member))[0].x, { timeout: 15_000 }).toBe(x + 1);
+    await member.waitForTimeout(1500);
+    expect(sent.map(({ url, content }) => [Boolean(url), Boolean(content)])).toEqual([[false, true], [true, false]]);
     await revealAll(host);
     await expect.poll(async () => (await images(read, host)).length).toBe(1);
   } finally { await close(); }
@@ -441,6 +495,8 @@ test('a table placed around the start of a round, or copied during it, becomes p
     // Le tableau révélé est choisi, copié, puis collé pendant une autre manche.
     await expect(bar(member)).toHaveCount(0);
     await expect(member.getByRole('heading', { name: 'Un tableau à remplir' })).toHaveCount(0);
+    // Firefox et WebKit ne copient qu’avec le tableau au premier plan, comme après un clic.
+    await member.getByTestId('board-canvas').focus();
     await member.keyboard.press('Escape');
     await member.keyboard.press('Control+a');
     await member.keyboard.press('Control+c');
