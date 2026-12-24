@@ -3057,8 +3057,12 @@ export function createMonAppServer({
           if (formats && (formats.length !== 1 || formats[0] !== '1')) {
             throw invalid('La version des formats du PowerPoint modifiable est invalide.');
           }
+          const planners = request.headersDistinct['x-monapp-pptx-planners'];
+          if (planners && (planners.length !== 1 || planners[0] !== '1' || !formats)) {
+            throw invalid('La version des planificateurs du PowerPoint modifiable est invalide.');
+          }
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats),
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats), includePlanners: Boolean(planners),
             includeHighlights: readsHighlights(request) }));
         }
         if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });

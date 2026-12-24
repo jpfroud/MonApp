@@ -25,11 +25,13 @@ Droits, mode privé, visiteurs, invitations et verrous, corrections finales des 
 
 Ces corrections ont été relues à leur tour. Deux défauts importants y ont été trouvés et corrigés : un direct en panne vidait encore la page malgré une session valide ; après « Passer », la saisie d’un tableau dynamique ne suivait plus sa colonne quand quelqu’un en insérait une avant (`new-area-table-typing`).
 
+**Lot 66, `ebb6c20d` à `7c6fb054`**, relu ensuite. Un défaut important, corrigé : une consigne d’étape vidée était refusée par le serveur et restait visible de tous (`presentation-outline-instructions.test`, `instruction-formatting`). Deux mineurs corrigés : une adresse à moitié en gras menait à un autre site ; la limite de 200 passages mis en forme n’était pas expliquée. Laissé, **à trancher par le propriétaire** : le PowerPoint modifiable contient aussi les étapes masquées, zones et planificateurs, pour un membre qui a le droit d’exporter. Ce membre reçoit déjà ce contenu avec le tableau ; le PDF par zones, lui, les retire.
+
 **Pas vérifié** : dictée ou composition tenue pendant toute une manche privée ; manche avec un visiteur en lecture, et avec deux serveurs ; exports faits dans le navigateur pendant une manche ; onglet dupliqué pendant une connexion SSO ; la file des relectures des visiteurs est commune à toute l’instance.
 
 ### Rouges de la passe `51477997448` (`5ad53724`)
 
-Lue pendant qu’elle tournait encore, WebKit surtout. Chaque rouge a été reproduit ici.
+Passe finie sur les trois moteurs. Chaque rouge du tableau a été reproduit ici.
 
 | Rouge | Cause | Suite |
 |---|---|---|
@@ -39,12 +41,17 @@ Lue pendant qu’elle tournait encore, WebKit surtout. Chaque rouge a été repr
 | `external-board-paste:271` | Une plage de tableur devient un tableau privé pendant une manche | Essai accordé ; il vérifie aussi que des lignes de texte restent refusées |
 | `table-view:60` | La barre du tableau, plus large, couvrait la cellule cliquée | L’essai clique dans la colonne voisine |
 | `canvas-position-publication:34` | Le texte des formes, affiché en entier, couvrait le pixel lu | L’essai lit sous le texte |
+| `facilitator-v3-release:29`, WebKit seul, une fois | Non reproduit en cinq passes ; cause inconnue | À surveiller sur la passe du commit figé |
 | Détection de secrets | Fausse alerte connue, commit `846f5af3` | Aucune exception ajoutée |
+
+À surveiller aussi : `menu-lock-press:8`, essai accordé, a échoué une fois sur cinq ici sous WebKit, machine chargée ; le menu ne s’était pas ouvert.
 
 ### Retours essayés avant le gel
 
 Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
 
+- **Consignes d’étape mises en forme** (lot 66), image d’essai `4761e5c4`, `retour-consignes.mjs`, vers les cinq versions : le texte et les listes se lisent. La mise en forme revient si le plan n’a pas été touché ; ajouter une seule étape là-bas l’efface de toutes les consignes. Le texte reste.
+- Chiffres en carré du lot 66 sous une version d’avant : repris de la fiche du lot, non rejoué ici.
 - Sous une version d’avant, un membre peut lever le verrou d’animation d’un rectangle ou d’un tableau, pas celui d’un post-it. `managed-release-preflight` l’annonce avant le retour.
 - Sous `e45dd7c`, `21e63d8` et `856a63a`, les post-it publiés après une manche portent des caractères invisibles dans leur texte : le type, la taille et l’empreinte du contenu.
 
@@ -153,6 +160,7 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-consignes.mjs <ancienne image> <nouvelle image> <captures>
    for cas in terminee ouverte; do
      node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
    done

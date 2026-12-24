@@ -157,6 +157,16 @@ tb-sos|SOS|urgence, secours, détresse, aide, sauvetage
 square-check|Coche dans un carré|validé, case cochée, terminé, fait, réussite, confirmation
 square-check-big|Grande coche débordant d’un carré|validé, case cochée, terminé, fait, approuvé
 square-exclamation-point|Point d’exclamation dans un carré|alerte, avertissement, danger, attention, erreur, risque
+tb-square-number-0|Chiffre 0 dans un carré|zéro, numéro, nombre, compteur, case
+tb-square-number-1|Chiffre 1 dans un carré|un, numéro, étape, premier, case
+tb-square-number-2|Chiffre 2 dans un carré|deux, numéro, étape, deuxième, case
+tb-square-number-3|Chiffre 3 dans un carré|trois, numéro, étape, troisième, case
+tb-square-number-4|Chiffre 4 dans un carré|quatre, numéro, étape, quatrième, case
+tb-square-number-5|Chiffre 5 dans un carré|cinq, numéro, étape, cinquième, case
+tb-square-number-6|Chiffre 6 dans un carré|six, numéro, étape, sixième, case
+tb-square-number-7|Chiffre 7 dans un carré|sept, numéro, étape, septième, case
+tb-square-number-8|Chiffre 8 dans un carré|huit, numéro, étape, huitième, case
+tb-square-number-9|Chiffre 9 dans un carré|neuf, numéro, étape, neuvième, case
 square-letter-a|Lettre A dans un carré|alphabet, majuscule, typographie, note, initiale
 square-letter-b|Lettre B dans un carré|alphabet, gras, majuscule, mise en forme, initiale
 square-letter-c|Lettre C dans un carré|alphabet, majuscule, typographie, celsius, initiale

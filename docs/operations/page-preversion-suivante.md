@@ -30,6 +30,7 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 
 - **Formes** : texte toujours entier, taille **Auto**.
 - **Zone dans une sélection** : elle s’agrandit avec son contenu.
+- **Consignes du plan** : gras, italique, souligné et listes. **Thèmes de couleurs** pour formes et zones. **Planificateur** en PowerPoint modifiable.
 - **Frappe** : accents, dictée et émojis commencés pendant un enregistrement ne se perdent plus.
 - **Images** : SVG net jusqu’à 400 %, PNG jusqu’à 14 000 pixels sous Chrome et Edge selon la mémoire du poste.
 - **Salons** : favoris et description. **Réglages avancés** du partage en trois onglets.
@@ -72,6 +73,7 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 - **Page rechargée pendant une saisie** : le texte est perdu pour un visiteur, et sur un tableau protégé par l’organisation.
 - **Verrou réservé aux animateurs, au retour** : les versions d’avant l’ignorent pour les nouveaux types d’objets ; tout éditeur peut alors le lever.
 - **Images et tableaux privés, au retour** : terminer les manches avant. Une manche terminée sous l’ancienne version perd leur contenu.
+- **Consignes mises en forme, au retour** : modifier le plan sous une version d’avant efface gras, italique et souligné. Le texte reste.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 

@@ -479,4 +479,10 @@ test('la mise en forme d’une consigne suit sa version, survit au plan et reste
   assert.deepEqual((await status(f.read(f.viewer, first, marked), 200)).instruction, { ...legacy.instruction, marks: [] });
   const cleared = await status(f.change(f.editor, { ...f.instruction(first, null, legacy.instruction.version, outline), marks: [] }), 200);
   assert.equal(cleared.instruction.text, null);
+
+  // La page qui vide le champ envoie un texte vide.
+  const back = await status(f.change(f.editor, { ...f.instruction(first, text, cleared.instruction.version, outline), marks }), 200);
+  await status(f.change(f.editor, { ...f.instruction(first, '', back.instruction.version, outline), marks: [[0, 1, 1]] }), 400);
+  const emptied = await status(f.change(f.editor, { ...f.instruction(first, '', back.instruction.version, outline), marks: [] }), 200);
+  assert.equal(emptied.instruction.text, null);
 });

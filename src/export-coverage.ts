@@ -1,6 +1,7 @@
 import type { BoardObject } from './model';
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import { frameContentSelection } from './frame-layout.ts';
+import { isPlanner, plannersOf } from '../server/planner.mjs';
 import type { PageArea } from './pdf-page-tiles.ts';
 import { withOutsideLabel } from './shape-geometry.ts';
 import { frameBox, frameTitleBox, shownFrame } from '../server/frame-appearance.mjs';
@@ -40,6 +41,8 @@ export function objectsOutsidePages(objects: readonly BoardObject[], frames: rea
 export function objectsOutsideBranches(objects: readonly BoardObject[], frames: readonly Pick<BoardObject, 'id'>[]): BoardObject[] {
   const parents = new Map(objects.map(object => [object.id, object.frameParentId]));
   const kept = new Set(frames.map(frame => frame.id));
+  // Un planificateur emporte ses colonnes, sans qu’elles lui soient rattachées.
+  if (objects.some(isPlanner)) for (const { zone, columns } of plannersOf(objects.filter(object => object.type === 'frame'))) for (const { id } of columns) parents.set(id, zone.id);
   return objects.filter(object => {
     let id: string | null | undefined = object.id;
     for (let level = 0; id != null && level < deepestBranch; level++) {

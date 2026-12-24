@@ -110,3 +110,34 @@ test('un collage garde ses lignes sans sa mise en page, et une consigne trop lon
   await draft.fill('a'.repeat(2000));
   await expect(button(plan, 'Enregistrer la consigne')).toBeEnabled();
 });
+
+test('une adresse à moitié en gras mène au bon site, et une consigne vidée s’efface', async ({ page }) => {
+  await registerByApi(page, 'Lou Animation');
+  const steps = [zone('Ouverture', 0)];
+  const board = await plannedBoard(page, steps, steps);
+  const plan = await openPlan(page, board.id);
+  await chooseOutlineAction(plan, 'Ouverture', 'Ajouter la consigne');
+  const draft = plan.getByRole('textbox', { name: 'Texte de la consigne', exact: true });
+  await expect(draft).toBeFocused();
+  await page.keyboard.type('Voir https://example.co');
+  await button(plan, 'Gras').click();
+  await page.keyboard.type('m');
+  await button(plan, 'Gras').click();
+  await page.keyboard.type(' ensuite');
+  await button(plan, 'Enregistrer la consigne').click();
+  await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
+  await button(page, 'Présenter').first().click();
+  const shown = page.getByRole('region', { name: 'Consigne de l’étape', exact: true });
+  await expect(shown.getByRole('link')).toHaveCount(1);
+  await expect(shown.getByRole('link')).toHaveAttribute('href', /^https:\/\/example\.com\/?$/u);
+  await expect(shown.getByRole('link')).toHaveText('https://example.com');
+  await expect(shown.locator('strong')).toHaveText('m');
+  await expect(shown).toContainText('Voir https://example.com ensuite');
+
+  await page.reload();
+  const again = await openPlan(page, board.id);
+  await chooseOutlineAction(again, 'Ouverture', 'Modifier la consigne');
+  await again.getByRole('textbox', { name: 'Texte de la consigne', exact: true }).fill('');
+  await button(again, 'Enregistrer la consigne').click();
+  await expect(again.getByText('Consigne effacée.', { exact: true })).toBeVisible();
+});

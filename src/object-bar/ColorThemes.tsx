@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import { stickyThemes, type StickyTheme } from '../sticky-themes';
 import { useWhenReady } from './ObjectBar';
 
-/** Thèmes de couleurs de plusieurs post-it ; le panneau reste ouvert pour en essayer un autre. */
+/** Thèmes de couleurs de plusieurs objets ; le panneau reste ouvert pour en essayer un autre. */
 export default function ColorThemes({ busy, choose }: { busy?: boolean; choose: (theme: StickyTheme) => void }) {
   const apply = useWhenReady(choose, { busy });
   return <div className="color-panel color-panel--themes"><div className="color-panel__own" role="group" aria-label="Thèmes de couleurs">
