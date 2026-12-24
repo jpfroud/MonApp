@@ -1,5 +1,6 @@
 import type { MermaidSequence } from './mermaid-sequence';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 const margin = 128;
 const laneGap = 264;
@@ -40,7 +41,7 @@ export function mermaidSequenceObjects(diagram: MermaidSequence, id: () => strin
 
   function lane(participant: string) {
     const result = lanes.get(participant);
-    if (!result) throw new Error('La séquence référence un participant absent.');
+    if (!result) throw new Error(t('La séquence référence un participant absent.'));
     return result;
   }
 

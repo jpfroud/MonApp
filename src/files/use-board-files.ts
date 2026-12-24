@@ -3,6 +3,7 @@ import { attachmentFormat, refusedAttachmentName, tidyAttachmentName } from '../
 import { attachmentRequest, AttachmentError } from '../board-attachment-request';
 import type { BoardObject, Point } from '../model';
 import { byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
+import { t } from '../i18n/text.ts';
 
 /** Un fichier en route vers le tableau, montré à la place où sa tuile viendra. */
 export type FileUpload = {
@@ -30,7 +31,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     request.timeout = 120_000;
     request.responseType = 'json';
     request.upload.onprogress = event => { if (event.lengthComputable) progress(event.loaded / event.total); };
-    const lost = () => reject(new AttachmentError(0, undefined, 'La connexion a été coupée pendant l’envoi.'));
+    const lost = () => reject(new AttachmentError(0, undefined, t('La connexion a été coupée pendant l’envoi.')));
     request.onerror = lost;
     request.ontimeout = lost;
     request.onabort = () => reject(signal.reason);
@@ -38,7 +39,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) { resolve(); return; }
       const body = request.response as { code?: string; message?: string } | null;
-      reject(new AttachmentError(request.status, body?.code, request.status < 500 && body?.message || 'Le serveur n’a pas pu enregistrer ce fichier.'));
+      reject(new AttachmentError(request.status, body?.code, request.status < 500 && body?.message || t('Le serveur n’a pas pu enregistrer ce fichier.')));
     };
     if (signal.aborted) { reject(signal.reason); return; }
     signal.addEventListener('abort', abort);
@@ -114,7 +115,7 @@ export function useBoardFiles(options: {
       setVersion(value => value + 1);
       const scope = host.current.scope();
       if (scope) await attachmentRequest(`${base}/attachment-previews/${file.id}`, { method: 'PUT', body: picture, signal,
-        headers: { ...account(), 'Content-Type': 'application/octet-stream', 'X-MonApp-Draft-Scope': scope, 'If-Match': `"${file.version}"` } }, 'La vignette n’a pas pu être gardée.');
+        headers: { ...account(), 'Content-Type': 'application/octet-stream', 'X-MonApp-Draft-Scope': scope, 'If-Match': `"${file.version}"` } }, t('La vignette n’a pas pu être gardée.'));
     } finally { void pdf.close().catch(() => {}); }
   }, [account, base]);
 
@@ -133,7 +134,7 @@ export function useBoardFiles(options: {
       // Plusieurs changements de suite, une seule lecture.
       await pause(250, signal);
       if (signal.aborted) return;
-      const response = await attachmentRequest(`${base}/attachments`, { signal, headers: account() }, 'La liste des fichiers est indisponible.');
+      const response = await attachmentRequest(`${base}/attachments`, { signal, headers: account() }, t('La liste des fichiers est indisponible.'));
       const list = await response.json() as { files: BoardFile[]; quota: Quota };
       signal.throwIfAborted();
       quota.current = list.quota;
@@ -142,7 +143,7 @@ export function useBoardFiles(options: {
       const onBoard = new Set(wanted.split(' '));
       const pdfs = list.files.filter(file => onBoard.has(file.id) && file.mediaType === 'application/pdf' && !file.blocked && !hasPicture(file.id));
       for (const file of pdfs.filter(({ preview }) => preview)) {
-        const picture = await attachmentRequest(`${base}/attachment-previews/${file.id}`, { signal, headers: account() }, 'La vignette est indisponible.')
+        const picture = await attachmentRequest(`${base}/attachment-previews/${file.id}`, { signal, headers: account() }, t('La vignette est indisponible.'))
           .then(answer => answer.blob()).then(decoded).catch(() => undefined);
         signal.throwIfAborted();
         if (picture) { knowPicture(file.id, picture); setVersion(value => value + 1); }
@@ -174,7 +175,7 @@ export function useBoardFiles(options: {
     try {
       for (let attempt = 0; ; attempt += 1) {
         const scope = host.current.scope();
-        if (!scope) throw new AttachmentError(0, undefined, 'Le tableau n’est pas modifiable pour l’instant.');
+        if (!scope) throw new AttachmentError(0, undefined, t('Le tableau n’est pas modifiable pour l’instant.'));
         try {
           await sendFile(`${base}/attachments/${id}`, name, file, { ...account(), 'X-MonApp-Draft-Scope': scope }, sent, progress => patch(id, { progress }));
           break;
@@ -188,7 +189,7 @@ export function useBoardFiles(options: {
       const format = attachmentFormat(name);
       if (format) knowSentFile({ id, name, byteLength: file.size, mediaType: format.mediaType, version: 1 });
       if (!host.current.create({ id: crypto.randomUUID(), type: 'video', attachmentId: id, text: name, x, y, w, h }, aimed)) {
-        throw new AttachmentError(0, undefined, 'Le fichier est envoyé, mais le tableau n’est pas modifiable pour l’instant.');
+        throw new AttachmentError(0, undefined, t('Le fichier est envoyé, mais le tableau n’est pas modifiable pour l’instant.'));
       }
       change(list => list.filter(item => item.id !== id));
       if (format?.kind === 'pdf') {
@@ -196,10 +197,10 @@ export function useBoardFiles(options: {
       }
     } catch (failure) {
       if (sent.aborted) return;
-      const error = failure instanceof AttachmentError ? failure : new AttachmentError(0, undefined, 'L’envoi n’a pas abouti.');
+      const error = failure instanceof AttachmentError ? failure : new AttachmentError(0, undefined, t('L’envoi n’a pas abouti.'));
       const { maxFiles, maxBytes } = quota.current;
       patch(id, error.code === 'attachment_quota'
-        ? { state: 'refused', message: `Ce tableau garde ${maxFiles} fichiers et ${byteSize(maxBytes)} au plus. Retirez-en dans « Fichiers du tableau ».` }
+        ? { state: 'refused', message: t('Ce tableau garde {maxFiles} fichiers et {byteSize} au plus. Retirez-en dans « Fichiers du tableau ».', { maxFiles, byteSize: byteSize(maxBytes) }) }
         : { state: passing(error) ? 'failed' : 'refused', message: error.message });
     } finally {
       if (sending.current?.id === id) sending.current = undefined;
@@ -216,8 +217,8 @@ export function useBoardFiles(options: {
     const places = sideBySide(named.map(({ name }) => tileSize(attachmentFormat(name)?.kind ?? 'text')), point);
     const { maxFileBytes } = quota.current;
     change(list => [...list, ...named.map(({ file, name }, index): FileUpload => {
-      const message = refusedAttachmentName(name) ?? (!file.size ? 'Ce fichier est vide.'
-        : file.size > maxFileBytes ? `Ce fichier dépasse la limite de ${byteSize(maxFileBytes)} par fichier.` : undefined);
+      const message = refusedAttachmentName(name) ?? (!file.size ? t('Ce fichier est vide.')
+        : file.size > maxFileBytes ? t('Ce fichier dépasse la limite de {byteSize} par fichier.', { byteSize: byteSize(maxFileBytes) }) : undefined);
       return { id: crypto.randomUUID(), file, name, aimed, ...places[index], state: message ? 'refused' : 'waiting', progress: 0, message };
     })]);
     void advanceNext.current();
@@ -240,7 +241,7 @@ export function useBoardFiles(options: {
 
   /** Le fichier entier, vérifié contre la liste. */
   const read = useCallback(async (id: string, signal: AbortSignal) => {
-    const response = await attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, 'Le fichier est indisponible.');
+    const response = await attachmentRequest(`${base}/attachments/${encodeURIComponent(id)}`, { signal, headers: account() }, t('Le fichier est indisponible.'));
     const bytes = await response.blob();
     const file = knownFile(id);
     // Un PDF n’est lu que par qui l’ajoute ou l’ouvre : jamais de travail de fond sur un document non fiable.

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import PlacementPreview from '../board-shell/PlacementPreview';
 import { Icon } from '../ui';
 import type { PlacementBox, PlacementPointer } from '../use-placement-drag';
+import { plural, t } from '../i18n/text.ts';
 
 /**
  * Pose des objets repris d’une version : la silhouette suit le pointeur, un clic sur le tableau les dépose.
@@ -80,9 +81,9 @@ export default function PlaceRecovered({ count, surface, place, cancel }: {
 
   return <div className="board-attention">
     <Icon name="history" size={16}/>
-    <span role="status">{count === 1 ? 'Cliquez à l’endroit où poser l’objet récupéré.' : `Cliquez à l’endroit où poser les ${count} objets récupérés.`}</span>
-    <button type="button" className="button button-primary" autoFocus onClick={() => place(undefined, true)}>Placer au centre</button>
-    <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
+    <span role="status">{plural(count, 'Cliquez à l’endroit où poser l’objet récupéré.', 'Cliquez à l’endroit où poser les {count} objets récupérés.', { count })}</span>
+    <button type="button" className="button button-primary" autoFocus onClick={() => place(undefined, true)}>{t('Placer au centre')}</button>
+    <button type="button" className="button button-secondary" onClick={cancel}>{t('Annuler')}</button>
     <PlacementPreview surface={surface} box={preview} className="placement-preview--recovered"/>
   </div>;
 }

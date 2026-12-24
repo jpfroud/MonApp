@@ -174,7 +174,8 @@ test('people, tokens, classification and the activity log read in the language o
     const download = page.waitForEvent('download');
     await button(page, 'Export as CSV').click();
     const file = await download;
-    expect(file.suggestedFilename()).toBe('People - Roadmap.csv');
+    // WebKit remplace les espaces du nom proposé.
+    expect(file.suggestedFilename().replaceAll('_', ' ')).toBe('People - Roadmap.csv');
     expect(await new Response((await file.createReadStream())).text()).toContain('"Name";"Email";"Type";"Status";"Last edit";"Permission";"Download";"Duplicate";"Invite"');
 
     await page.goto(`/?board=${board.id}`);

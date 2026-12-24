@@ -1,4 +1,4 @@
-import { serverText } from './i18n/text.ts';
+import { serverText, t } from './i18n/text.ts';
 import { downloadFile } from './board-files';
 
 export const libraryArchiveSelectionLimit = 10;
@@ -14,9 +14,9 @@ export async function downloadLibraryNativeArchives(boardIds: string[], accountI
   });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error((response.status < 500 && serverText(data)) || 'Le téléchargement des sauvegardes a échoué.');
+    throw new Error((response.status < 500 && serverText(data)) || t('Le téléchargement des sauvegardes a échoué.'));
   }
-  const invalid = () => new Error('L’archive est incomplète. Relancez le téléchargement.');
+  const invalid = () => new Error(t('L’archive est incomplète. Relancez le téléchargement.'));
   const length = Number(response.headers.get('content-length'));
   if (!response.body || response.headers.get('content-type') !== 'application/zip'
     || !Number.isSafeInteger(length) || length < 1 || length > zipByteLimit) {

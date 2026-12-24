@@ -1,9 +1,10 @@
 import { inspectJpegStructure } from '../server/jpeg-structure.mjs';
+import { t } from './i18n/text.ts';
 
 const startOfFrame = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 
 export function invalidVisioJpeg() {
-  return new Error('Une image JPEG du dessin Visio est invalide.');
+  return new Error(t('Une image JPEG du dessin Visio est invalide.'));
 }
 
 function exifOrientation(bytes: Uint8Array): number {

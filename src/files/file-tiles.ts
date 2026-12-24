@@ -1,5 +1,6 @@
 import { attachmentExtension, attachmentFormat, attachmentFormatOf, type AttachmentFormat, type AttachmentKind } from '../../server/attachment-kinds.mjs';
 import type { BoardObject } from '../model';
+import { locale, t } from '../i18n/text.ts';
 
 /**
  * Tuile d’un fichier du tableau. Dans les données, c’est l’objet `video` : le seul à porter un `attachmentId`, et le seul que la
@@ -8,7 +9,7 @@ import type { BoardObject } from '../model';
 export type BoardFile = { id: string; name: string; byteLength: number; mediaType: string; version: number; preview?: boolean;
   /** L’espace ferme ce type de fichier à ses invités, dont cette personne fait partie. */
   blocked?: boolean };
-export const blockedFileMessage = 'L’espace de travail ne permet pas aux invités d’ouvrir ce type de fichier. Demandez-le à un membre.';
+export const blockedFileMessage = t('L’espace de travail ne permet pas aux invités d’ouvrir ce type de fichier. Demandez-le à un membre.');
 type Known = {
   files?: ReadonlyMap<string, BoardFile>;
   /** Demandés à la dernière lecture de la liste, et absents : un fichier tout juste arrivé n’y est pas encore. */
@@ -35,7 +36,7 @@ export const knownFile = (id: string | null | undefined) => id ? known.files?.ge
 export const knowPicture = (id: string, picture: HTMLImageElement) => { known.pictures.set(id, picture); };
 export const hasPicture = (id: string) => known.pictures.has(id);
 
-const video: AttachmentFormat = { mediaType: 'video/mp4', kind: 'video', label: 'Vidéo' };
+const video: AttachmentFormat = { mediaType: 'video/mp4', kind: 'video', label: t('Vidéo') };
 export function fileFormat(object: Pick<BoardObject, 'attachmentId' | 'text'>): AttachmentFormat {
   const file = knownFile(object.attachmentId);
   return file && attachmentFormatOf(file.mediaType) || attachmentFormat(object.text ?? '') || video;
@@ -62,11 +63,11 @@ export function reattachTiles(objects: readonly BoardObject[], sourceOf: (id: st
   return { objects: attached, lost };
 }
 
-const quantity = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const quantity = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 export function byteSize(bytes: number) {
   if (bytes < 1024) return `${quantity.format(bytes)} o`;
-  if (bytes < 1024 ** 2) return `${quantity.format(bytes / 1024)} Kio`;
-  return `${quantity.format(bytes / 1024 ** 2)} Mio`;
+  if (bytes < 1024 ** 2) return t('{value} Kio', { value: quantity.format(bytes / 1024) });
+  return t('{value} Mio', { value: quantity.format(bytes / 1024 ** 2) });
 }
 
 export const tileSize = (kind: AttachmentKind) => kind === 'video' ? { w: 288, h: 172 } : kind === 'pdf' ? { w: 240, h: 324 } : { w: 280, h: 96 };
@@ -148,7 +149,7 @@ export function fileTileLayout(object: BoardObject, measure: Measure): FileTileL
   const names = nameLines(name, width, size, measure);
   const block = names.length * size * 1.25 + small * 1.5;
   const top = (tall ? y + h - footer : y) + (footer - block) / 2;
-  const detail = !object.attachmentId ? 'Fichier non disponible ici' : gone ? 'Fichier absent du tableau' : `${format.label}${file ? ` · ${byteSize(file.byteLength)}` : ''}`;
+  const detail = !object.attachmentId ? t('Fichier non disponible ici') : gone ? t('Fichier absent du tableau') : `${format.label}${file ? ` · ${byteSize(file.byteLength)}` : ''}`;
   return {
     radius: Math.min(10 * unit, w / 5, h / 5), surface: object.fill ?? fileTileColors.surface, border: object.stroke ?? fileTileColors.border, badge, page, picture,
     lines: [

@@ -10,6 +10,7 @@ import { readDelimitedRows, serializeTableText } from './table.ts';
 import { tableCapacity } from './table-capacity.ts';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { objectTextLimit } from './text-edit-merge.ts';
+import { locale, t } from './i18n/text.ts';
 
 type Frame = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
 type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: number;
@@ -91,15 +92,15 @@ export function readSpreadsheetPaste(raw: string, html: string) {
     text = rows[0][0];
   }
   if (!text.trim()) return;
-  if (text.length > objectTextLimit) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+  if (text.length > objectTextLimit) throw new Error(t('Le texte dépasse les 8 192 caractères disponibles par objet.'));
   return { kind: 'cell', text } as const;
 }
 
-const count = (value: number) => value.toLocaleString('fr-FR');
+const count = (value: number) => value.toLocaleString(locale);
 const refusals = {
-  quotes: 'Guillemets mal placés dans le texte',
-  noteLength: `${count(stickyBatchLimits.noteLength)} caractères au plus par post-it`,
-  notes: `${count(stickyBatchLimits.notes)} post-it au plus`,
+  quotes: t('Guillemets mal placés dans le texte'),
+  noteLength: t('{count} caractères au plus par post-it', { count: count(stickyBatchLimits.noteLength) }),
+  notes: t('{count} post-it au plus', { count: count(stickyBatchLimits.notes) }),
 } as const;
 
 function tableText(rows: string[][]) {
@@ -113,19 +114,19 @@ function tableText(rows: string[][]) {
 
 function prepareTable(rows: string[][], columns: number): ExternalPasteTable | ExternalPasteRefusal {
   if (columns > tableCapacity.columns || rows.length > tableCapacity.rows) {
-    return { kind: 'table', reason: `${tableCapacity.rows} lignes et ${tableCapacity.columns} colonnes au plus` };
+    return { kind: 'table', reason: t('{rows} lignes et {columns} colonnes au plus', { rows: tableCapacity.rows, columns: tableCapacity.columns }) };
   }
   const rectangular = rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
   const text = tableText(rectangular);
-  if (!text) return { kind: 'table', reason: 'Texte trop long pour un tableau' };
-  const unheaded = tableText([Array.from({ length: columns }, (_, index) => `Colonne ${index + 1}`), ...rectangular]);
+  if (!text) return { kind: 'table', reason: t('Texte trop long pour un tableau') };
+  const unheaded = tableText([Array.from({ length: columns }, (_, index) => t('Colonne {number}', { number: index + 1 })), ...rectangular]);
   return { kind: 'table', text, rows: rows.length, columns, ...(unheaded && { unheaded: { text: unheaded, rows: rows.length + 1 } }) };
 }
 
 function cellRefusal(issue: StickyCellIssue | null) {
   if (issue?.kind === 'too-many-notes') return refusals.notes;
   if (issue?.kind === 'note-too-long') return refusals.noteLength;
-  return `${stickyCellLimits.rows} lignes et ${stickyCellLimits.columns} colonnes au plus`;
+  return t('{rows} lignes et {columns} colonnes au plus', { rows: stickyCellLimits.rows, columns: stickyCellLimits.columns });
 }
 
 const pageOrigin = () => globalThis.location?.origin ?? '';
@@ -155,7 +156,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   const modes: ExternalPasteMode[] = [];
   const refused: ExternalPasteRefusal[] = [];
   const offer = (mode: ExternalPasteMode | ExternalPasteRefusal) => 'reason' in mode ? refused.push(mode) : modes.push(mode);
-  if (links) offer(links.length > stickyBatchLimits.notes ? { kind: 'link-cards', reason: `${count(stickyBatchLimits.notes)} cartes au plus` }
+  if (links) offer(links.length > stickyBatchLimits.notes ? { kind: 'link-cards', reason: t('{count} cartes au plus', { count: count(stickyBatchLimits.notes) }) }
     : { kind: 'link-cards', links });
   if (rows && populated.length) {
     const columns = rows.reduce((width, row) => Math.max(width, row.length), 0);
@@ -171,22 +172,22 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
     const longest = lines.reduce((length, line) => Math.max(length, line.length), 0);
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'row-notes', reason: refusals.notes }
       : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: notes?.map(note => note.text) ?? lines, ...(notes && { styles: notes }) });
-    offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: `${count(stickyBatchLimits.notes)} paragraphes au plus` }
-      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > objectTextLimit ? { kind: 'paragraphs', reason: `${count(objectTextLimit)} caractères au plus par paragraphe` }
+    offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: t('{count} paragraphes au plus', { count: count(stickyBatchLimits.notes) }) }
+      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > objectTextLimit ? { kind: 'paragraphs', reason: t('{count} caractères au plus par paragraphe', { count: count(objectTextLimit) }) }
         : { kind: 'paragraphs', texts: paragraphs?.map(paragraph => paragraph.text) ?? lines, ...(paragraphs && { styles: paragraphs }) });
   } else {
-    const reason = rows ? 'Aucune cellule remplie' : refusals.quotes;
+    const reason = rows ? t('Aucune cellule remplie') : refusals.quotes;
     for (const kind of ['table', 'cell-notes', 'row-notes', 'paragraphs'] as const) offer({ kind, reason });
   }
   // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
   const whole = styled && styledPiece(styled.lines, support);
   const block = whole?.text ?? text.slice(0, addressEnd(text, lineEnds));
-  offer(block.length > objectTextLimit ? { kind: 'block', reason: `${count(objectTextLimit)} caractères au plus` } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
-  if (!modes.length) throw new Error('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.');
+  offer(block.length > objectTextLimit ? { kind: 'block', reason: t('{count} caractères au plus', { count: count(objectTextLimit) }) } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
+  if (!modes.length) throw new Error(t('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.'));
   const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');
   const letters = Array.from(sample);
   const preview = letters.length > maxCaption ? `${letters.slice(0, maxCaption).join('')}…` : sample;
-  return { modes, refused, preview, ...(size >= pasteWarning && { notice: `Ce collage est volumineux (${kilobytes(size)} Ko) : le tableau peut mettre un moment à l’afficher.` }) };
+  return { modes, refused, preview, ...(size >= pasteWarning && { notice: t('Ce collage est volumineux ({kilobytes} Ko) : le tableau peut mettre un moment à l’afficher.', { kilobytes: kilobytes(size) }) }) };
 }
 
 function paragraphHeight(text: string) {
@@ -233,7 +234,7 @@ function placeForms(mode: ExternalPasteMode, center: Point, color: string, frame
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);
-  if (scale < 0.5) throw new Error('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.');
+  if (scale < 0.5) throw new Error(t('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.'));
   const w = width * scale, h = height * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));
   const y = Math.max(top, Math.min(bottom - h, center.y - h / 2));

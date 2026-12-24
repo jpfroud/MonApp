@@ -6,11 +6,12 @@ import type { TagColors } from './board-tags';
 import type { DiagramFrameProjection, DiagramMoveDirection } from './diagram-frame';
 import type { BoardObject, CameraCommand, Presence } from './model';
 import './diagram-frame-viewer.css';
+import { t } from './i18n/text.ts';
 
 const noPeers: Presence[] = [];
 const ignore = () => {};
 const pageSize = 48;
-const moveActions = [['left', 'Vers la gauche'], ['right', 'Vers la droite'], ['up', 'Vers le haut'], ['down', 'Vers le bas']] as const;
+const moveActions = [['left', t('Vers la gauche')], ['right', t('Vers la droite')], ['up', t('Vers le haut')], ['down', t('Vers le bas')]] as const;
 
 export interface DiagramMoveControls {
   allows: (object: BoardObject) => boolean;
@@ -69,10 +70,10 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
     if (!selected || !moves?.allows(selected) || moveInFlight.current) return;
     const objectId = selected.id;
     moveInFlight.current = true;
-    setMoveStatus({ objectId, sending: true, message: 'Déplacement en attente de confirmation.' });
+    setMoveStatus({ objectId, sending: true, message: t('Déplacement en attente de confirmation.') });
     const complete = (message?: string) => {
       moveInFlight.current = false;
-      setMoveStatus({ objectId, sending: false, message: message ?? 'Déplacement enregistré.' });
+      setMoveStatus({ objectId, sending: false, message: message ?? t('Déplacement enregistré.') });
     };
     const refusal = moves.send(selected, direction, complete);
     if (refusal) complete(refusal);
@@ -86,30 +87,30 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
     <header className="diagram-frame-viewer__header">
       <div>
         <h1 ref={title} tabIndex={-1}>{itemLabel(frame, describe)}</h1>
-        <span>{moves ? 'Diagramme' : 'Diagramme en lecture seule'}</span>
+        <span>{moves ? t('Diagramme') : t('Diagramme en lecture seule')}</span>
       </div>
-      <button type="button" className="button button-secondary" onClick={exit}>Revenir au tableau</button>
+      <button type="button" className="button button-secondary" onClick={exit}>{t('Revenir au tableau')}</button>
     </header>
-    <main className="work-area diagram-frame-viewer__workspace" aria-label="Consultation du diagramme">
+    <main className="work-area diagram-frame-viewer__workspace" aria-label={t('Consultation du diagramme')}>
       <div className="canvas-area">
         <BoardCanvas objects={objects} selectedIds={selected ? [selected.id] : []} tool="select" peers={noPeers} canEdit={false}
           brushPresets={defaultBrushPresets} background={background} tagColors={tagColors} cameraCommand={camera}
           onSelection={ids => setSelectedId(ids[0] ?? frame.id)} onZoomChange={value => setZoom(Math.round(value * 100))}
           onToolChange={ignore} onOperation={ignore} onPresence={ignore}/>
-        <div className="diagram-frame-viewer__zoom" role="group" aria-label="Zoom du diagramme">
-          <button type="button" className="button button-secondary" onClick={() => command('out')} aria-label="Réduire le diagramme">−</button>
-          <button type="button" className="button button-secondary" onClick={() => command('fit')} aria-label="Ajuster le diagramme à l’écran">{zoom}%</button>
-          <button type="button" className="button button-secondary" onClick={() => command('in')} aria-label="Agrandir le diagramme">+</button>
+        <div className="diagram-frame-viewer__zoom" role="group" aria-label={t('Zoom du diagramme')}>
+          <button type="button" className="button button-secondary" onClick={() => command('out')} aria-label={t('Réduire le diagramme')}>−</button>
+          <button type="button" className="button button-secondary" onClick={() => command('fit')} aria-label={t('Ajuster le diagramme à l’écran')}>{zoom}%</button>
+          <button type="button" className="button button-secondary" onClick={() => command('in')} aria-label={t('Agrandir le diagramme')}>+</button>
         </div>
       </div>
-      <aside className="diagram-frame-viewer__sidebar" aria-label="Détails du diagramme">
+      <aside className="diagram-frame-viewer__sidebar" aria-label={t('Détails du diagramme')}>
         <section aria-labelledby="diagram-frame-properties">
-          <h2 id="diagram-frame-properties">Propriétés du diagramme</h2>
+          <h2 id="diagram-frame-properties">{t('Propriétés du diagramme')}</h2>
           {selected && <div className="diagram-frame-viewer__selection">
             <strong>{itemLabel(selected, describe)}</strong>
             <span>{describe(selected)}</span>
           </div>}
-          {canMoveSelection && <div ref={bindMoveGroup} className="diagram-frame-viewer__move" role="group" aria-label="Déplacer la forme">
+          {canMoveSelection && <div ref={bindMoveGroup} className="diagram-frame-viewer__move" role="group" aria-label={t('Déplacer la forme')}>
             {moveActions.map(([direction, label]) => <button key={direction} className="button button-secondary" type="button"
               aria-disabled={Boolean(moveStatus?.sending)} onClick={() => move(direction)}>{label}</button>)}
           </div>}
@@ -118,7 +119,7 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
           </div>}
         </section>
         <section aria-labelledby="diagram-frame-outline">
-          <h2 id="diagram-frame-outline" ref={outlineHeading} tabIndex={-1}>Plan du diagramme</h2>
+          <h2 id="diagram-frame-outline" ref={outlineHeading} tabIndex={-1}>{t('Plan du diagramme')}</h2>
           <ul className="diagram-frame-viewer__outline">
             {objects.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(object =>
               <li key={object.id}><button type="button" className="button button-secondary" aria-pressed={object.id === selected?.id}
@@ -128,10 +129,10 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
                 }}>{itemLabel(object, describe)}</button></li>,
             )}
           </ul>
-          {pageCount > 1 && <div className="diagram-frame-viewer__pagination" aria-label="Pages du plan">
-            <button type="button" className="button button-secondary" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Précédente</button>
+          {pageCount > 1 && <div className="diagram-frame-viewer__pagination" aria-label={t('Pages du plan')}>
+            <button type="button" className="button button-secondary" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>{t('Précédente')}</button>
             <span>{currentPage + 1} / {pageCount}</span>
-            <button type="button" className="button button-secondary" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Suivante</button>
+            <button type="button" className="button button-secondary" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>{t('Suivante')}</button>
           </div>}
         </section>
       </aside>

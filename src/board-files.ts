@@ -2,6 +2,7 @@ import { encodeCanvas } from './encode-canvas.ts';
 import { animatedGif } from './images/gif.ts';
 import { isPhotoType, isVectorType, localImageType, sizedVector, vectorSourceLimit } from './image-formats.ts';
 import type { BoardObject, Point } from './model';
+import { t } from './i18n/text.ts';
 
 /** Par image. */
 export const localImageFileLimit = 12 * 1024 * 1024;
@@ -12,7 +13,7 @@ const encodedImageDimensionLimit = 1_400;
 const vectorDimensionLimit = 2_880;
 const downloadUrlRetentionMs = 5 * 60_000;
 
-export const localImageBatchNotice = `Ajoutez jusqu’à ${localImageDropBatchLimit} images à la fois : PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC, 12 Mo maximum chacune.`;
+export const localImageBatchNotice = t('Ajoutez jusqu’à {localImageDropBatchLimit} images à la fois : PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC, 12 Mo maximum chacune.', { localImageDropBatchLimit });
 
 export function acceptsLocalImages(files: readonly File[]) {
   return files.length <= localImageDropBatchLimit && files.every(file => localImageType(file) && file.size <= localImageFileLimit);
@@ -34,7 +35,7 @@ export function downloadFile(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), downloadUrlRetentionMs);
 }
 
-export const stilledGifNotice = 'Cette image animée est trop lourde pour bouger sur le tableau : seule sa première image est ajoutée.';
+export const stilledGifNotice = t('Cette image animée est trop lourde pour bouger sur le tableau : seule sa première image est ajoutée.');
 const stilled = new WeakSet<BoardObject>();
 /** Vrai pour un GIF animé dont seule la première image a pu être gardée. */
 export const isStilledGif = (image: BoardObject) => stilled.has(image);
@@ -43,9 +44,9 @@ export const isStilledGif = (image: BoardObject) => stilled.has(image);
 export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit, moving = false): Promise<BoardObject> {
   const type = localImageType(file);
   if (!type || file.size > localImageFileLimit) {
-    throw new Error('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.');
+    throw new Error(t('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.'));
   }
-  if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.');
+  if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error(t('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.'));
   const vector = isVectorType(type) ? sizedVector(await file.text(), vectorDimensionLimit) : undefined;
   const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
   const image = new Image();
@@ -53,19 +54,19 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
   try {
     try { await image.decode(); }
     catch (error) {
-      if (isPhotoType(type)) throw new Error('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.');
+      if (isPhotoType(type)) throw new Error(t('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.'));
       throw error;
     }
     const nativeWidth = vector?.width ?? image.naturalWidth;
     const nativeHeight = vector?.height ?? image.naturalHeight;
-    if (!nativeWidth || !nativeHeight) throw new Error('Image vide.');
+    if (!nativeWidth || !nativeHeight) throw new Error(t('Image vide.'));
     const gif = moving && type === 'image/gif' ? await animatedGif(file, encodedImageDimensionLimit, encodedLimit) : undefined;
     // Un dessin vectoriel est agrandi jusqu’à la limite : il reste net quand on zoome.
     const drawn = vector?.drawn ?? { width: nativeWidth, height: nativeHeight };
     let scale = vector ? 1 : Math.min(1, encodedImageDimensionLimit / Math.max(drawn.width, drawn.height));
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Traitement d’image indisponible.');
+    if (!context) throw new Error(t('Traitement d’image indisponible.'));
     let url = gif?.url ?? '';
     for (let attempt = 0; !gif?.url && attempt < (vector ? 7 : 5); attempt += 1) {
       canvas.width = Math.max(1, Math.round(drawn.width * scale));
@@ -75,7 +76,7 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
       if (url.length <= encodedLimit) break;
       scale *= 0.68;
     }
-    if (url.length > encodedLimit || url === 'data:,') throw new Error('L’image dépasse la taille disponible pour le tableau.');
+    if (url.length > encodedLimit || url === 'data:,') throw new Error(t('L’image dépasse la taille disponible pour le tableau.'));
     const objectScale = Math.min(1, 360 / Math.max(nativeWidth, nativeHeight));
     const object: BoardObject = {
       id: crypto.randomUUID(), type: 'image', x: point.x, y: point.y,
@@ -106,18 +107,18 @@ export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pix
   if (![pixelWidth, pixelHeight, left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0
     || width < 1 || height < 1 || pixelWidth > vectorDimensionLimit || pixelHeight > vectorDimensionLimit
     || left + width > pixelWidth || top + height > pixelHeight) {
-    throw new Error('Le rectangle de recadrage doit tenir dans l’image.');
+    throw new Error(t('Le rectangle de recadrage doit tenir dans l’image.'));
   }
   if (width === pixelWidth && height === pixelHeight) return sourceUrl;
   const image = new Image();
   image.src = sourceUrl;
   await image.decode();
-  if (image.naturalWidth !== pixelWidth || image.naturalHeight !== pixelHeight) throw new Error('L’image a changé. Rouvrez le recadrage.');
+  if (image.naturalWidth !== pixelWidth || image.naturalHeight !== pixelHeight) throw new Error(t('L’image a changé. Rouvrez le recadrage.'));
   const output = document.createElement('canvas');
   output.width = width;
   output.height = height;
   const drawing = output.getContext('2d');
-  if (!drawing) throw new Error('Le traitement d’image est indisponible.');
+  if (!drawing) throw new Error(t('Le traitement d’image est indisponible.'));
   drawing.drawImage(image, left, top, width, height, 0, 0, width, height);
 
   const encodings = [
@@ -128,13 +129,13 @@ export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pix
     if (!blob || blob.type !== type || `data:${type};base64,`.length + Math.ceil(blob.size / 3) * 4 > encodedImageLimit) continue;
     const url = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Le bitmap recadré est illisible.'));
-      reader.onerror = () => reject(new Error('Le bitmap recadré est illisible.'));
+      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error(t('Le bitmap recadré est illisible.')));
+      reader.onerror = () => reject(new Error(t('Le bitmap recadré est illisible.')));
       reader.readAsDataURL(blob);
     });
     return url;
   }
-  throw new Error('L’image recadrée dépasse la taille disponible pour le tableau.');
+  throw new Error(t('L’image recadrée dépasse la taille disponible pour le tableau.'));
 }
 
 export function placeImageDropBatch(images: readonly BoardObject[], point: Point): BoardObject[] {

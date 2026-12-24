@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export interface OfficePackageReader {
   paths: readonly string[];
   read(path: string, maxBytes: number): Uint8Array | undefined;
@@ -22,12 +23,12 @@ const xmlTotalLimit = 6 * 1024 * 1024;
 export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchiveOptions) {
   const activeElements = new Set(options.activeElements.map(name => name.toLowerCase()));
 
-  function invalid(message = `La structure du fichier ${options.label} est invalide.`): never {
+  function invalid(message = t('La structure du fichier {label} est invalide.', { label: options.label })): never {
     throw new Error(message);
   }
 
   function activeContent(): never {
-    return invalid(`Les liens externes, actions et contenus actifs du fichier ${options.label} ne sont pas pris en charge.`);
+    return invalid(t('Les liens externes, actions et contenus actifs du fichier {label} ne sont pas pris en charge.', { label: options.label }));
   }
 
   function targetPath(source: string, target: string) {
@@ -80,17 +81,17 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
       const encoding = bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be'
         : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8';
       source = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    } catch { return invalid(`Un document XML du fichier ${options.label} est illisible.`); }
+    } catch { return invalid(t('Un document XML du fichier {label} est illisible.', { label: options.label })); }
     const body = source.replace(/^\s*<\?xml\s[^?]*\?>/u, '');
     if (/<!\s*(?:doctype|entity)\b|<\?/iu.test(body)) {
-      return invalid('Les déclarations XML actives ne sont pas prises en charge.');
+      return invalid(t('Les déclarations XML actives ne sont pas prises en charge.'));
     }
     const document = new DOMParser().parseFromString(source, 'application/xml');
     if (document.doctype || document.getElementsByTagName('parsererror').length) {
-      return invalid(`Un document XML du fichier ${options.label} est invalide.`);
+      return invalid(t('Un document XML du fichier {label} est invalide.', { label: options.label }));
     }
     const elements = document.getElementsByTagName('*');
-    if (elements.length > 18_000) invalid(`Un document XML du fichier ${options.label} est trop complexe.`);
+    if (elements.length > 18_000) invalid(t('Un document XML du fichier {label} est trop complexe.', { label: options.label }));
     for (const node of elements) {
       if (activeElements.has(node.localName.toLowerCase()) || options.hasActiveContent?.(node)) {
         activeContent();
@@ -102,7 +103,7 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
   const names = new Map<string, string>();
   for (const path of pkg.paths) {
     const key = partKey(path);
-    if (names.has(key)) invalid(`Le fichier ${options.label} contient des parties en double.`);
+    if (names.has(key)) invalid(t('Le fichier {label} contient des parties en double.', { label: options.label }));
     if (activeParts.test(key)) activeContent();
     names.set(key, path);
   }
@@ -110,11 +111,11 @@ export function readOfficeArchive(pkg: OfficePackageReader, options: OfficeArchi
   let xmlTotal = 0;
   function read(path: string) {
     const name = names.get(partKey(path));
-    if (!name) return invalid(`Une partie du fichier ${options.label} est manquante.`);
+    if (!name) return invalid(t('Une partie du fichier {label} est manquante.', { label: options.label }));
     const cached = xml.get(name);
     if (cached) return cached;
     const bytes = pkg.read(name, Math.min(xmlPartLimit, xmlTotalLimit - xmlTotal));
-    if (!bytes?.length) return invalid(`Un document XML du fichier ${options.label} est vide ou dépasse la limite.`);
+    if (!bytes?.length) return invalid(t('Un document XML du fichier {label} est vide ou dépasse la limite.', { label: options.label }));
     xmlTotal += bytes.length;
     const root = decodeXml(bytes);
     xml.set(name, root);

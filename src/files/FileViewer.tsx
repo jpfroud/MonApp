@@ -6,6 +6,7 @@ import type { LocalPdfImport } from '../pdf-import';
 import { Dialog } from '../ui';
 import { blockedFileMessage, byteSize, fileFormat, knownFile } from './file-tiles';
 import './files.css';
+import { t } from '../i18n/text.ts';
 
 /** Ouvre le fichier d’une tuile : un PDF page à page, un son à écouter, tout autre fichier à télécharger après son nom et sa taille. */
 export default function FileViewer({ tile, read, extract, close, restoreFocus }: {
@@ -18,7 +19,7 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
 }) {
   const id = tile.attachmentId ?? '';
   const file = knownFile(id);
-  const name = file?.name ?? tile.text ?? 'Fichier';
+  const name = file?.name ?? tile.text ?? t('Fichier');
   const { kind, label, mediaType } = fileFormat(tile);
   const blocked = file?.blocked === true;
   const loads = !blocked && (kind === 'pdf' || kind === 'audio');
@@ -60,7 +61,7 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
         signal.throwIfAborted();
         setPage({ image, page: 1, pageCount: opened.pageCount });
       } catch (failure) {
-        if (!signal.aborted) setError(failure instanceof Error && !(failure instanceof TypeError) && failure.name !== 'TimeoutError' ? failure.message : 'Le fichier n’a pas pu être ouvert.');
+        if (!signal.aborted) setError(failure instanceof Error && !(failure instanceof TypeError) && failure.name !== 'TimeoutError' ? failure.message : t('Le fichier n’a pas pu être ouvert.'));
       } finally { if (!signal.aborted) setBusy(false); }
     }
     void open();
@@ -80,7 +81,7 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
     try {
       const image = await pdf.current.read(number, signal);
       if (!signal.aborted) setPage({ ...page, image, page: number });
-    } catch { if (!signal.aborted) setError('Cette page n’a pas pu être affichée.'); }
+    } catch { if (!signal.aborted) setError(t('Cette page n’a pas pu être affichée.')); }
     finally { if (!signal.aborted) setBusy(false); }
   }
 
@@ -110,22 +111,22 @@ export default function FileViewer({ tile, read, extract, close, restoreFocus }:
       const bytes = content ?? await read(id, AbortSignal.any([signal, AbortSignal.timeout(60_000)]));
       if (signal.aborted) return;
       downloadFile(bytes, name);
-      setNotice('Téléchargement lancé.');
-    } catch (failure) { if (!signal.aborted) setError(failure instanceof Error && !(failure instanceof TypeError) ? failure.message : 'Le téléchargement a échoué.'); }
+      setNotice(t('Téléchargement lancé.'));
+    } catch (failure) { if (!signal.aborted) setError(failure instanceof Error && !(failure instanceof TypeError) ? failure.message : t('Le téléchargement a échoué.')); }
   }
 
-  return <Dialog title={kind === 'pdf' ? 'Document PDF' : kind === 'audio' ? 'Son' : 'Fichier'} icon="document" wide={kind === 'pdf'} restoreFocus={restoreFocus} onClose={close}>
+  return <Dialog title={kind === 'pdf' ? t('Document PDF') : kind === 'audio' ? t('Son') : t('Fichier')} icon="document" wide={kind === 'pdf'} restoreFocus={restoreFocus} onClose={close}>
     <div className="file-viewer">
       <p className="file-viewer__name"><strong><bdi>{name}</bdi></strong><span>{label}{file && ` · ${byteSize(file.byteLength)}`}</span></p>
-      {busy && !page && <p role="status">Ouverture du fichier…</p>}
+      {busy && !page && <p role="status">{t('Ouverture du fichier…')}</p>}
       {page && <PdfPagePreview preview={page} busy={busy} disabled={busy} turnPage={direction => void turn(direction)}/>}
-      {sound && <audio src={sound} controls aria-label={name} onError={() => setError('Ce navigateur ne peut pas lire ce son.')}/>}
+      {sound && <audio src={sound} controls aria-label={name} onError={() => setError(t('Ce navigateur ne peut pas lire ce son.'))}/>}
       {blocked && <p role="status">{blockedFileMessage}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!blocked && <div className="dialog-actions">
-        {extract && kind === 'pdf' && <button type="button" className="button button-secondary" onClick={extract}>Extraire les pages</button>}
-        <button type="button" className="button button-primary" onClick={() => void download()}>Télécharger</button>
+        {extract && kind === 'pdf' && <button type="button" className="button button-secondary" onClick={extract}>{t('Extraire les pages')}</button>}
+        <button type="button" className="button button-primary" onClick={() => void download()}>{t('Télécharger')}</button>
       </div>}
     </div>
   </Dialog>;

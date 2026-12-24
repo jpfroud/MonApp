@@ -3,6 +3,7 @@ import type { TableFieldLayout } from '../server/table-field-data.mjs';
 import { tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import { numericCell } from './table.ts';
 import { parseCalendarDay } from './timeline.ts';
+import { t } from './i18n/text.ts';
 
 export const gridWorkbookMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -49,7 +50,7 @@ const fixedParts = {
 
 function inlineText(value: string) {
   if (value.length > excelCellLengthLimit || /[\ud800-\udfff]/u.test(value)) {
-    throw new Error('Une cellule contient du texte trop long ou illisible pour Excel.');
+    throw new Error(t('Une cellule contient du texte trop long ou illisible pour Excel.'));
   }
   // SpreadsheetML interprets _xHHHH_ sequences, and XML normalizes unescaped carriage returns.
   return value.replace(/_(?=x[0-9a-f]{4}_)/giu, '_x005F_')
@@ -79,7 +80,7 @@ function worksheet(rows: TableRows, fields: TableFieldLayout) {
   const columns = rows[0]?.length ?? 0;
   if (!columns || columns > tableColumnLimit || !rows.length || rows.length > tableRowLimit
     || rows.some(row => row.length !== columns) || fields && fields.length !== columns) {
-    throw new Error('La structure de la grille ne permet pas l’export Excel.');
+    throw new Error(t('La structure de la grille ne permet pas l’export Excel.'));
   }
   const last = String.fromCharCode(64 + columns) + rows.length;
   const range = last === 'A1' ? last : 'A1:' + last;

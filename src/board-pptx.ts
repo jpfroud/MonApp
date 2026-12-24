@@ -3,6 +3,7 @@ import { boardImageSides } from './board-export/largest-image.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
 import type { BoardRichTextListParagraph, BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
+import { t } from './i18n/text.ts';
 
 export interface BoardPresentationSlide { title: string; image: Blob; width: number; height: number }
 
@@ -142,7 +143,7 @@ function escapeXml(value: string) {
 
 function slideName(value: string, number: number) {
   const printable = value.replace(/\s+/gu, ' ').replace(/[\u0000-\u001F\u007F-\u009F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '').trim();
-  return Array.from(printable).slice(0, 160).join('') || `Zone ${number}`;
+  return Array.from(printable).slice(0, 160).join('') || t('Zone {number}', { number });
 }
 
 function slideGeometry(width: number, height: number) {
@@ -200,15 +201,15 @@ function addSlideParts(files: PresentationParts, number: number, markup: string,
 
 export async function renderBoardPresentationPptx(slides: readonly BoardPresentationSlide[], signal?: AbortSignal): Promise<Blob> {
   const limits = boardPresentationPptxLimits;
-  if (!slides.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
-  if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
+  if (!slides.length) throw new Error(t('Aucune zone incluse dans la présentation à exporter.'));
+  if (slides.length > limits.slides) throw new Error(t('Réduisez la présentation à {slides} diapositives pour l’export PowerPoint.', { slides: limits.slides }));
   let imageBytes = 0;
   for (const { image, width, height } of slides) {
     if (image.type !== 'image/jpeg' || image.size < 4 || [width, height].some(side => !Number.isSafeInteger(side) || side < 1 || side > limits.maxImageSide)) {
-      throw new Error('Le rendu d’une diapositive PowerPoint est indisponible.');
+      throw new Error(t('Le rendu d’une diapositive PowerPoint est indisponible.'));
     }
     imageBytes += image.size;
-    if (imageBytes > limits.imageBytes) throw new Error(`Les images de l’export PowerPoint dépassent ${limits.imageBytes / 1024 ** 2} Mio.`);
+    if (imageBytes > limits.imageBytes) throw new Error(t('Les images de l’export PowerPoint dépassent {mebibytes} Mio.', { mebibytes: limits.imageBytes / 1024 ** 2 }));
   }
   signal?.throwIfAborted();
 
@@ -221,14 +222,14 @@ export async function renderBoardPresentationPptx(slides: readonly BoardPresenta
     const slide = slides[number - 1];
     const jpeg = new Uint8Array(await slide.image.arrayBuffer());
     if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg.at(-2) !== 0xff || jpeg.at(-1) !== 0xd9) {
-      throw new Error('Le rendu d’une diapositive PowerPoint est indisponible.');
+      throw new Error(t('Le rendu d’une diapositive PowerPoint est indisponible.'));
     }
     addSlideParts(files, number, slidePart(slide, number), strToU8, jpeg);
   }
   signal?.throwIfAborted();
   // The JPEG streams are already compressed. Store them directly in the package.
   const output = zipSync(files, { level: 0, mtime: new Date(2020, 0, 1) });
-  if (output.byteLength > limits.fileBytes) throw new Error(`L’export PowerPoint dépasse ${limits.fileBytes / 1024 ** 2} Mio.`);
+  if (output.byteLength > limits.fileBytes) throw new Error(t('L’export PowerPoint dépasse {mebibytes} Mio.', { mebibytes: limits.fileBytes / 1024 ** 2 }));
   return new Blob([output], { type: mime });
 }
 
@@ -241,7 +242,7 @@ function solidFill(color: string | null | undefined, allowAlpha = true) {
   if (allowAlpha && (color == null || color === 'transparent')) return '';
   if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu.test(color)
     || !allowAlpha && (color.length === 5 || color.length === 9)) {
-    throw new Error('Une couleur doit être un code hexadécimal PowerPoint compatible.');
+    throw new Error(t('Une couleur doit être un code hexadécimal PowerPoint compatible.'));
   }
   const hex = color.slice(1).toUpperCase();
   const rgba = hex.length < 6 ? [...hex].map(digit => digit + digit).join('') : hex;
@@ -265,7 +266,7 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
   let hyperlink = '';
   if (run.link !== undefined) {
     const target = normalizeObjectLink(run.link);
-    if (!target) throw new Error('Un lien de texte est incompatible avec PowerPoint.');
+    if (!target) throw new Error(t('Un lien de texte est incompatible avec PowerPoint.'));
     let id = links.get(target);
     if (id === undefined) {
       id = `rId${links.size + 2}`; // rId1 is always the slide layout.
@@ -285,7 +286,7 @@ function editableParagraphProperties(list: BoardRichTextListParagraph | undefine
     const indent = Math.round(fontSize * 127 * 1.1);
     const margin = list.depth * indent;
     if (margin > drawingMlTextMarginLimit) {
-      throw new Error('L’indentation dépasse la plage PowerPoint. Vous pouvez exporter la présentation en images.');
+      throw new Error(t('L’indentation dépasse la plage PowerPoint. Vous pouvez exporter la présentation en images.'));
     }
     properties += ` lvl="${list.depth - 1}" marL="${margin}" indent="${-indent}"`;
     bullet = list.kind === 'bullet' ? '<a:buChar char="•"/>'
@@ -297,19 +298,19 @@ function editableParagraphProperties(list: BoardRichTextListParagraph | undefine
 function editableTextBody(shape: EditableBoardPresentationShape, scale: number, links: Map<string, string>) {
   const text = shape.text ?? '';
   if (text.length > editableBoardPresentationPptxLimits.textUnits || invalidXmlText.test(text)) {
-    throw new Error('Un texte dépasse la longueur permise ou contient un caractère interdit en XML.');
+    throw new Error(t('Un texte dépasse la longueur permise ou contient un caractère interdit en XML.'));
   }
-  if (shape.kind === 'text' && !text.trim()) throw new Error('Une zone de texte vide ne peut pas être reprise à l’import.');
+  if (shape.kind === 'text' && !text.trim()) throw new Error(t('Une zone de texte vide ne peut pas être reprise à l’import.'));
   if (!text) return '';
   const fontSize = Math.round((shape.fontSize ?? (shape.kind === 'text' ? 23 : 17)) * scale / 127);
   if (!Number.isSafeInteger(fontSize) || fontSize < 100 || fontSize > 400_000) {
-    throw new Error('Une taille de texte sort de la plage PowerPoint.');
+    throw new Error(t('Une taille de texte sort de la plage PowerPoint.'));
   }
   const align = shape.textAlign ?? 'left';
-  if (!Object.hasOwn(paragraphAlignment, align)) throw new Error('Un alignement de texte est invalide.');
+  if (!Object.hasOwn(paragraphAlignment, align)) throw new Error(t('Un alignement de texte est invalide.'));
   const ink = solidFill(shape.textColor ?? '#29263d', false);
   const inset = Math.round((shape.textInset ?? (shape.kind === 'text' ? 2 : 15)) * scale);
-  if (!Number.isSafeInteger(inset) || inset < 0 || inset > 2_147_483_647) throw new Error('Une marge de texte sort de la plage PowerPoint.');
+  if (!Number.isSafeInteger(inset) || inset < 0 || inset > 2_147_483_647) throw new Error(t('Une marge de texte sort de la plage PowerPoint.'));
   let paragraphs: string;
   if (shape.paragraphs) {
     const source = text.replace(/\r\n?/gu, '\n');
@@ -317,21 +318,21 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
     const markup: string[] = [];
     for (const paragraph of shape.paragraphs()) {
       if (paragraph.runs.map(run => run.text).join('') !== lines[markup.length]) {
-        throw new Error('Le texte mis en forme ne correspond pas au texte de la forme.');
+        throw new Error(t('Le texte mis en forme ne correspond pas au texte de la forme.'));
       }
       // La ligne entière décide : le mot et son signe peuvent appartenir à deux passages.
       const fixed = withFixedSigns(lines[markup.length]);
       let at = 0;
       const runs = paragraph.runs.map(run => editableRun({ ...run, text: fixed.slice(at, at += run.text.length) }, fontSize, links)).join('');
       if (paragraph.list && !paragraph.list.marker) {
-        if (!markup.length) throw new Error('Une continuation de liste doit suivre un paragraphe.');
+        if (!markup.length) throw new Error(t('Une continuation de liste doit suivre un paragraphe.'));
         markup.push('<a:br/>' + runs);
       } else {
         const previous = markup.length ? '</a:p>' : '';
         markup.push(previous + '<a:p>' + editableParagraphProperties(paragraph.list, align, fontSize) + runs);
       }
     }
-    if (markup.length !== lines.length) throw new Error('Un paragraphe PowerPoint est manquant.');
+    if (markup.length !== lines.length) throw new Error(t('Un paragraphe PowerPoint est manquant.'));
     paragraphs = markup.join('') + '</a:p>';
   } else {
     paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
@@ -346,25 +347,25 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   const { kind, x, y, width, height, fill, stroke } = shape;
   if (!Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
-    throw new Error('Une forme est incompatible ou dépasse les limites de la zone.');
+    throw new Error(t('Une forme est incompatible ou dépasse les limites de la zone.'));
   }
   const { scale } = geometry;
   const left = Math.round(x * scale);
   const top = Math.round(y * scale);
   const w = Math.round((x + width) * scale) - left;
   const h = Math.round((y + height) * scale) - top;
-  if (w < 1 || h < 1) throw new Error('Une forme est trop petite à l’échelle de la diapositive.');
+  if (w < 1 || h < 1) throw new Error(t('Une forme est trop petite à l’échelle de la diapositive.'));
   const strokeWidth = shape.strokeWidth ?? 1.8;
-  if (!Number.isFinite(strokeWidth) || strokeWidth < 0) throw new Error('Une épaisseur de trait est invalide.');
+  if (!Number.isFinite(strokeWidth) || strokeWidth < 0) throw new Error(t('Une épaisseur de trait est invalide.'));
   const strokeColor = solidFill(stroke);
   const lineWidth = Math.round(strokeWidth * scale);
   if (strokeColor && strokeWidth && (lineWidth < 1 || lineWidth > 20_116_800)) {
-    throw new Error('Un trait sort de la plage PowerPoint.');
+    throw new Error(t('Un trait sort de la plage PowerPoint.'));
   }
   const line = strokeColor && strokeWidth ? `<a:ln w="${lineWidth}">${strokeColor}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const paint = solidFill(fill) || '<a:noFill/>';
   const textbox = kind === 'text' ? ' txBox="1"' : '';
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Objet ${id - 1}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(t('Objet {number}', { number: id - 1 }))}"/><p:cNvSpPr${textbox}/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${geometry.x + left}" y="${geometry.y + top}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`
     + `<a:prstGeom prst="${editablePresets[kind]}"><a:avLst/></a:prstGeom>${paint}${line}</p:spPr>${editableTextBody(shape, scale, links)}</p:sp>`;
 }
@@ -374,12 +375,12 @@ export async function renderEditableBoardPresentationPptx(
 ): Promise<Blob> {
   const limits = editableBoardPresentationPptxLimits;
   signal?.throwIfAborted();
-  if (!slides.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
-  if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
+  if (!slides.length) throw new Error(t('Aucune zone incluse dans la présentation à exporter.'));
+  if (slides.length > limits.slides) throw new Error(t('Réduisez la présentation à {slides} diapositives pour l’export PowerPoint.', { slides: limits.slides }));
   let objectCount = slides.length;
   for (const slide of slides) {
     objectCount += slide.shapes.filter(shape => !shape.caption).length;
-    if (objectCount > limits.objects) throw new Error(`Réduisez la présentation à ${limits.objects} objets, zones incluses.`);
+    if (objectCount > limits.objects) throw new Error(t('Réduisez la présentation à {objects} objets, zones incluses.', { objects: limits.objects }));
   }
 
   const { strToU8, zipSync } = await import('fflate');
@@ -389,7 +390,7 @@ export async function renderEditableBoardPresentationPptx(
   let xmlBytes = 0;
   function addXmlBytes(size: number) {
     xmlBytes += size;
-    if (xmlBytes > limits.xmlBytes) throw new Error('Les diapositives dépassent la taille de l’export PowerPoint modifiable.');
+    if (xmlBytes > limits.xmlBytes) throw new Error(t('Les diapositives dépassent la taille de l’export PowerPoint modifiable.'));
   }
   function countXml(markup: string) {
     addXmlBytes(encoder.encode(markup).byteLength);
@@ -400,15 +401,15 @@ export async function renderEditableBoardPresentationPptx(
     signal?.throwIfAborted();
     const slide = slides[number - 1];
     if (slide.title.length > limits.textUnits || invalidXmlText.test(slide.title)) {
-      throw new Error(`Le titre de la zone ${number} est trop long ou contient un caractère interdit en XML.`);
+      throw new Error(t('Le titre de la zone {number} est trop long ou contient un caractère interdit en XML.', { number }));
     }
     const name = slideName(slide.title, number);
     try {
       if (![slide.width, slide.height].every(side => Number.isFinite(side) && side > 0 && side <= limits.maxFrameSide)) {
-        throw new Error('Les dimensions de la zone sont invalides.');
+        throw new Error(t('Les dimensions de la zone sont invalides.'));
       }
       const geometry = slideGeometry(slide.width, slide.height);
-      if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('La zone est trop étroite à l’échelle de la diapositive.');
+      if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error(t('La zone est trop étroite à l’échelle de la diapositive.'));
       const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
       const links = new Map<string, string>();
       const shapes = (slide.heading ? [slide.heading, ...slide.shapes] : slide.shapes)
@@ -417,7 +418,7 @@ export async function renderEditableBoardPresentationPptx(
       const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links);
       if (links.size) addXmlBytes(relationshipBytes);
     } catch (error) {
-      throw new Error(`Zone « ${name} ». ${error instanceof Error ? error.message : 'Le rendu PowerPoint est indisponible.'}`);
+      throw new Error(t('Zone « {name} ». {reason}', { name, reason: error instanceof Error ? error.message : t('Le rendu PowerPoint est indisponible.') }));
     }
   }
   signal?.throwIfAborted();

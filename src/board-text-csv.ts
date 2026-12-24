@@ -4,11 +4,12 @@ import { normalizeObjectLink } from '../server/object-link.mjs';
 import { objectBodyFill } from './canvas-object-style.ts';
 import type { BoardObject } from './model';
 import { parseTableText, tableToCsv, type TableRows } from './table';
+import { t } from './i18n/text.ts';
 
 const typeLabels: Record<BoardObject['type'], string> = {
-  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne',
-  arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte',
-  table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+  sticky: t('Note'), rect: t('Rectangle'), ellipse: t('Ellipse'), text: t('Texte'), pen: t('Tracé'), line: t('Ligne'),
+  arrow: t('Flèche'), frame: t('Zone'), image: t('Image'), connector: t('Connecteur'), card: t('Carte'),
+  table: t('Grille'), code: t('Bloc de code'), document: t('Document'), chart: t('Graphique'), video: t('Vidéo'),
 };
 
 function hasText(value: string): boolean {
@@ -39,7 +40,7 @@ function objectText(object: BoardObject): string {
     case 'chart': {
       const chart = decodeBoardChart(text);
       if (!chart) return '';
-      const series = hasText(chart.series) ? chart.series : 'Valeur';
+      const series = hasText(chart.series) ? chart.series : t('Valeur');
       const heading = hasText(chart.unit) ? `${series} (${chart.unit})` : chart.series;
       return [chart.title, heading, ...chart.rows.map(row => tabulatedLine([row.label, String(row.value)]))]
         .filter(hasText).join('\n');
@@ -51,7 +52,7 @@ function objectText(object: BoardObject): string {
 
 /** `editors` ajoute la colonne du dernier éditeur, vide pour un objet sans nom connu. */
 export function boardTextCsv(objects: readonly BoardObject[], editors?: ReadonlyMap<string, string>): string {
-  const rows: TableRows = [['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes', ...(editors ? ['Dernier éditeur'] : [])]];
+  const rows: TableRows = [[t('Identifiant'), t('Type'), t('Texte'), t('Description'), t('Lien'), t('Étiquettes'), ...(editors ? [t('Dernier éditeur')] : [])]];
   for (const object of objects) {
     const text = objectText(object);
     const description = object.type === 'card' ? object.cardDescription ?? '' : '';
@@ -65,7 +66,7 @@ export function boardTextCsv(objects: readonly BoardObject[], editors?: Readonly
 }
 
 export function stickyNotesCsv(objects: readonly BoardObject[], editors?: ReadonlyMap<string, string>): string {
-  const rows: TableRows = [['Identifiant', 'Texte', 'Couleur', 'Largeur', 'Hauteur', 'Lien', 'Étiquettes', ...(editors ? ['Dernier éditeur'] : [])]];
+  const rows: TableRows = [[t('Identifiant'), t('Texte'), t('Couleur'), t('Largeur'), t('Hauteur'), t('Lien'), t('Étiquettes'), ...(editors ? [t('Dernier éditeur')] : [])]];
   for (const note of objects) {
     if (note.type !== 'sticky') continue;
     rows.push([note.id, note.text ?? '', objectBodyFill(note), String(note.w), String(note.h),

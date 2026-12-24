@@ -3,6 +3,8 @@ import { renderBoardSvg } from './board-svg';
 import { boardDiagramLimit } from './mermaid-flowchart';
 import { prepareMermaidScene, readMermaidSource } from './mermaid-scene';
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
+import { rich } from './i18n/rich';
 
 type Props = {
   close: () => void;
@@ -20,7 +22,7 @@ interface Preview {
 
 export { boardDiagramLimit };
 
-const example = 'flowchart LR\n  A[Demande] --> B{Validée ?}\n  B -->|Oui| C(Livraison)\n  B -.->|Non| A';
+const example = `flowchart LR\n  A[${t('Demande')}] --> B{${t('Validée ?')}}\n  B -->|${t('Oui')}| C(${t('Livraison')})\n  B -.->|${t('Non')}| A`;
 
 export default function MermaidImport({ close, create, insert, setImporting }: Props) {
   const [name, setName] = useState('');
@@ -61,7 +63,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
       const contents = await readMermaidSource(file);
       if (alive.current) setSource(contents);
     } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : 'Le fichier n’a pas pu être lu.');
+      if (alive.current) setError(cause instanceof Error ? cause.message : t('Le fichier n’a pas pu être lu.'));
     } finally {
       working.current = false;
       if (alive.current) setPhase(null);
@@ -75,14 +77,14 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
     try {
       const contents = prepareMermaidScene(source);
       if (insert && contents.objects.length > boardDiagramLimit) {
-        setError(`Ce tableau accepte au plus ${boardDiagramLimit} éléments dans une insertion. Réduisez le diagramme.`);
+        setError(t('Ce tableau accepte au plus {boardDiagramLimit} éléments dans une insertion. Réduisez le diagramme.', { boardDiagramLimit }));
         return;
       }
       const url = URL.createObjectURL(renderBoardSvg(contents.objects));
       previewUrl.current = url;
       setPreview({ ...contents, url });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'L’aperçu du diagramme a échoué.');
+      setError(cause instanceof Error ? cause.message : t('L’aperçu du diagramme a échoué.'));
     }
   }
 
@@ -103,7 +105,7 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
         await create(boardName, preview.objects, attempt.current.id);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : insert ? 'Le diagramme n’a pas pu être inséré.' : 'Le tableau n’a pas pu être créé.');
+      setError(cause instanceof Error ? cause.message : insert ? t('Le diagramme n’a pas pu être inséré.') : t('Le tableau n’a pas pu être créé.'));
     } finally {
       working.current = false;
       setImporting(false);
@@ -112,28 +114,28 @@ export default function MermaidImport({ close, create, insert, setImporting }: P
   }
 
   return <form className="stack-form mermaid-import" onSubmit={submit}>
-    <p className="dialog-subtitle">Collez un diagramme Mermaid ou ouvrez un fichier .mmd. {insert
-      ? 'Vous pouvez ajouter jusqu’à 200 éléments modifiables à ce tableau.' : 'Le diagramme sera modifiable dans un nouveau tableau privé.'}</p>
-    {create && <label>Nom du tableau<input required autoFocus maxLength={120} value={name} placeholder="Circuit de validation" disabled={phase !== null} onChange={event => setName(event.currentTarget.value)}/></label>}
+    <p className="dialog-subtitle">{t('Collez un diagramme Mermaid ou ouvrez un fichier .mmd.')}{' '}{insert
+      ? t('Vous pouvez ajouter jusqu’à 200 éléments modifiables à ce tableau.') : t('Le diagramme sera modifiable dans un nouveau tableau privé.')}</p>
+    {create && <label>{t('Nom du tableau')}<input required autoFocus maxLength={120} value={name} placeholder={t('Circuit de validation')} disabled={phase !== null} onChange={event => setName(event.currentTarget.value)}/></label>}
     <div className={`mermaid-import-body${preview ? ' mermaid-import-with-preview' : ''}`}>
       <div className="stack-form">
-        <label>Source Mermaid<textarea rows={7} autoFocus={!!insert} value={source} placeholder={example} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-describedby="mermaid-import-syntax" disabled={phase !== null} onChange={event => { setSource(event.currentTarget.value); clearPreview(); }}/></label>
-        <p className="field-hint" id="mermaid-import-syntax">Utilisez <code>flowchart</code> ou <code>graph</code> avec des formes et des liens simples (200 nœuds, 300 liens), <code>sequenceDiagram</code> avec des participants, messages et notes (16 participants, 60 événements), <code>stateDiagram-v2</code> avec des états simples (200 formes, 300 transitions, 8 par paire ou par boucle), <code>erDiagram</code> avec des attributs et deux cardinalités symboliques par relation (80 entités, 140 relations), <code>classDiagram</code> avec des membres et des relations UML simples (80 classes, 140 relations), ou <code>mindmap</code> avec une racine et des branches indentées par espaces (200 nœuds).</p>
-        <label>Fichier Mermaid<input type="file" accept=".mmd,.mermaid,.txt,text/plain" disabled={phase !== null} onChange={event => void readFile(event)}/></label>
+        <label>{t('Source Mermaid')}<textarea rows={7} autoFocus={!!insert} value={source} placeholder={example} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-describedby="mermaid-import-syntax" disabled={phase !== null} onChange={event => { setSource(event.currentTarget.value); clearPreview(); }}/></label>
+        <p className="field-hint" id="mermaid-import-syntax">{rich('Utilisez <code>flowchart</code> ou <code>graph</code> avec des formes et des liens simples (200 nœuds, 300 liens), <code>sequenceDiagram</code> avec des participants, messages et notes (16 participants, 60 événements), <code>stateDiagram-v2</code> avec des états simples (200 formes, 300 transitions, 8 par paire ou par boucle), <code>erDiagram</code> avec des attributs et deux cardinalités symboliques par relation (80 entités, 140 relations), <code>classDiagram</code> avec des membres et des relations UML simples (80 classes, 140 relations), ou <code>mindmap</code> avec une racine et des branches indentées par espaces (200 nœuds).', { code: text => <code>{text}</code> })}</p>
+        <label>{t('Fichier Mermaid')}<input type="file" accept=".mmd,.mermaid,.txt,text/plain" disabled={phase !== null} onChange={event => void readFile(event)}/></label>
       </div>
       {preview && <figure className="mermaid-import-preview">
-        <div className={`mermaid-preview-viewport${previewDetail ? ' mermaid-preview-detail' : ''}`} tabIndex={previewDetail ? 0 : undefined} role={previewDetail ? 'region' : undefined} aria-label={previewDetail ? 'Zone de défilement de l’aperçu' : undefined}>
-          <img src={preview.url} alt="Aperçu du diagramme"/>
+        <div className={`mermaid-preview-viewport${previewDetail ? ' mermaid-preview-detail' : ''}`} tabIndex={previewDetail ? 0 : undefined} role={previewDetail ? 'region' : undefined} aria-label={previewDetail ? t('Zone de défilement de l’aperçu') : undefined}>
+          <img src={preview.url} alt={t('Aperçu du diagramme')}/>
         </div>
-        <figcaption><span role="status">{preview.summary}</span><button type="button" className="text-button" aria-pressed={previewDetail} onClick={() => setPreviewDetail(value => !value)}>Taille réelle</button></figcaption>
+        <figcaption><span role="status">{preview.summary}</span><button type="button" className="text-button" aria-pressed={previewDetail} onClick={() => setPreviewDetail(value => !value)}>{t('Taille réelle')}</button></figcaption>
       </figure>}
     </div>
-    {phase && <p className="field-hint" role="status">{phase === 'reading' ? 'Lecture du fichier…' : insert ? 'Insertion du diagramme…' : 'Création du tableau…'}</p>}
+    {phase && <p className="field-hint" role="status">{phase === 'reading' ? t('Lecture du fichier…') : insert ? t('Insertion du diagramme…') : t('Création du tableau…')}</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>Annuler</button>
-      <button type="button" className="button button-secondary" disabled={phase !== null || !source.trim()} onClick={showPreview}>Prévisualiser</button>
-      <button type="submit" className="button button-primary" disabled={phase !== null || !preview || (!!create && !name.trim())}>{insert ? 'Insérer le diagramme' : 'Créer le tableau'}</button>
+      <button type="button" className="button button-secondary" disabled={phase === 'importing'} onClick={close}>{t('Annuler')}</button>
+      <button type="button" className="button button-secondary" disabled={phase !== null || !source.trim()} onClick={showPreview}>{t('Prévisualiser')}</button>
+      <button type="submit" className="button button-primary" disabled={phase !== null || !preview || (!!create && !name.trim())}>{insert ? t('Insérer le diagramme') : t('Créer le tableau')}</button>
     </div>
   </form>;
 }

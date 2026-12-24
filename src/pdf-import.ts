@@ -2,6 +2,7 @@ import { AnnotationMode, getDocument, PDFWorker, type PDFPageProxy, type RenderT
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { encodeCanvas } from './encode-canvas';
 import type { BoardObject } from './model';
+import { t } from './i18n/text.ts';
 
 export const pdfImportLimits = Object.freeze({ fileBytes: 30 * 1024 * 1024, selectedPages: 30 });
 
@@ -29,24 +30,24 @@ export type PdfCanvasPage = { number: number; w: number; h: number; url: string 
 export function parsePdfPageRange(input: string, pageCount: number) {
   const value = input.trim();
   const limit = pdfImportLimits.selectedPages;
-  if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new Error('Le document ne contient aucune page accessible.');
+  if (!Number.isSafeInteger(pageCount) || pageCount < 1) throw new Error(t('Le document ne contient aucune page accessible.'));
   if (!value) {
-    if (pageCount > limit) throw new Error(`Choisissez jusqu’à ${limit} pages.`);
+    if (pageCount > limit) throw new Error(t('Choisissez jusqu’à {limit} pages.', { limit }));
     return Array.from({ length: pageCount }, (_, index) => index + 1);
   }
-  if (value.length > 240) throw new Error('La sélection de pages est trop longue.');
+  if (value.length > 240) throw new Error(t('La sélection de pages est trop longue.'));
   const selection = new Set<number>();
   for (const part of value.split(',')) {
     const range = /^\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?$/u.exec(part);
-    if (!range) throw new Error('Saisissez des numéros ou des intervalles, par exemple 1-3, 6.');
+    if (!range) throw new Error(t('Saisissez des numéros ou des intervalles, par exemple 1-3, 6.'));
     const first = Number(range[1]);
     const last = Number(range[2] ?? range[1]);
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last > pageCount) {
-      throw new Error(`Choisissez des pages comprises entre 1 et ${pageCount}.`);
+      throw new Error(t('Choisissez des pages comprises entre 1 et {pageCount}.', { pageCount }));
     }
-    if (last - first >= limit) throw new Error(`Choisissez jusqu’à ${limit} pages.`);
+    if (last - first >= limit) throw new Error(t('Choisissez jusqu’à {limit} pages.', { limit }));
     for (let number = first; number <= last; number += 1) selection.add(number);
-    if (selection.size > limit) throw new Error(`Choisissez jusqu’à ${limit} pages.`);
+    if (selection.size > limit) throw new Error(t('Choisissez jusqu’à {limit} pages.', { limit }));
   }
   return [...selection].sort((a, b) => a - b);
 }
@@ -69,7 +70,7 @@ function readBlob(blob: Blob, format: 'bytes' | 'data-url', signal: AbortSignal)
       signal.removeEventListener('abort', abort);
       if (signal.aborted) reject(signal.reason);
       else if (reader.result !== null) resolve(reader.result);
-      else reject(reader.error ?? new Error('Ce fichier n’a pas pu être lu.'));
+      else reject(reader.error ?? new Error(t('Ce fichier n’a pas pu être lu.')));
     };
     reader.addEventListener('loadend', finish, { once: true });
     signal.addEventListener('abort', abort, { once: true });
@@ -86,7 +87,7 @@ function readBlob(blob: Blob, format: 'bytes' | 'data-url', signal: AbortSignal)
 async function renderPage(page: PDFPageProxy, longSide: number, maxUrlChars: number, signal: AbortSignal) {
   const original = page.getViewport({ scale: 1 });
   if (![original.width, original.height].every(value => Number.isFinite(value) && value > 0)) {
-    throw new Error('Les dimensions de cette page sont invalides.');
+    throw new Error(t('Les dimensions de cette page sont invalides.'));
   }
   const viewport = page.getViewport({ scale: longSide / Math.max(original.width, original.height) });
   const canvas = document.createElement('canvas');
@@ -116,17 +117,17 @@ async function renderPage(page: PDFPageProxy, longSide: number, maxUrlChars: num
 
 export async function openPdfImport(file: File, signal: AbortSignal): Promise<LocalPdfImport> {
   if (!/\.pdf$/iu.test(file.name) || file.size === 0 || file.size > pdfImportLimits.fileBytes) {
-    throw new Error('Sélectionnez un fichier .pdf de 30 Mio maximum.');
+    throw new Error(t('Sélectionnez un fichier .pdf de 30 Mio maximum.'));
   }
   const bytes = await readBlob(file, 'bytes', signal);
   signal.throwIfAborted();
-  if (!(bytes instanceof ArrayBuffer)) throw new Error('Ce fichier n’a pas pu être lu.');
+  if (!(bytes instanceof ArrayBuffer)) throw new Error(t('Ce fichier n’a pas pu être lu.'));
   const data = new Uint8Array(bytes);
-  if (!new TextDecoder().decode(data.subarray(0, 1024)).includes('%PDF-')) throw new Error('Ce fichier ne contient pas de document PDF.');
+  if (!new TextDecoder().decode(data.subarray(0, 1024)).includes('%PDF-')) throw new Error(t('Ce fichier ne contient pas de document PDF.'));
 
   const lifetime = new AbortController();
   const port = new Worker(workerUrl, { type: 'module' });
-  const brokenWorker = () => lifetime.abort(new Error('Le moteur PDF ne répond pas.'));
+  const brokenWorker = () => lifetime.abort(new Error(t('Le moteur PDF ne répond pas.')));
   port.addEventListener('error', brokenWorker, { once: true });
   let worker: PDFWorker | undefined;
   let loading: ReturnType<typeof getDocument> | undefined;
@@ -155,7 +156,7 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
     const opening = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(35_000)]);
     const pdf = await untilAborted(loading.promise, opening);
     opening.throwIfAborted();
-    if (!Number.isSafeInteger(pdf.numPages) || pdf.numPages < 1) throw new Error('Le document ne contient aucune page accessible.');
+    if (!Number.isSafeInteger(pdf.numPages) || pdf.numPages < 1) throw new Error(t('Le document ne contient aucune page accessible.'));
 
     async function raster(number: number, sizes: number[], maxUrlChars: number, task: AbortSignal) {
       const deadline = AbortSignal.timeout(25_000);
@@ -168,16 +169,16 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
           const raster = await renderPage(page, size, maxUrlChars, reading);
           if (raster) return raster;
         }
-        throw new Error(`L’image de la page ${number} dépasse la taille disponible.`);
+        throw new Error(t('L’image de la page {number} dépasse la taille disponible.', { number }));
       } catch (error) {
-        if (deadline.aborted && !task.aborted) throw new Error(`La lecture de la page ${number} a dépassé le délai disponible.`);
+        if (deadline.aborted && !task.aborted) throw new Error(t('La lecture de la page {number} a dépassé le délai disponible.', { number }));
         throw error;
       } finally { page?.cleanup(); }
     }
 
     async function renderSelection(pages: number[], task: AbortSignal, sizes: number[], maxUrlChars: number,
       accept: (page: PdfCanvasPage, index: number) => void) {
-      if (pages.length === 0 || pages.length > pdfImportLimits.selectedPages) throw new Error('Choisissez entre une et 30 pages.');
+      if (pages.length === 0 || pages.length > pdfImportLimits.selectedPages) throw new Error(t('Choisissez entre une et 30 pages.'));
       const deadline = AbortSignal.timeout(120_000);
       const preparation = AbortSignal.any([lifetime.signal, task, deadline]);
       try {
@@ -188,7 +189,7 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
           accept({ number, w: Math.max(1, Math.round(width * scale)), h: Math.max(1, Math.round(height * scale)), url }, index);
         }
       } catch (error) {
-        if (deadline.aborted && !task.aborted) throw new Error('La préparation a dépassé le délai disponible. Réduisez la sélection de pages.');
+        if (deadline.aborted && !task.aborted) throw new Error(t('La préparation a dépassé le délai disponible. Réduisez la sélection de pages.'));
         throw error;
       }
     }
@@ -204,10 +205,10 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
         await renderSelection(pages, task, [1600, 1150, 800], imageUrlLimit, ({ number, w, h, url }, index) => {
           const frameId = crypto.randomUUID();
           const area = { x: 120 + (index % 3) * 840, y: 120 + Math.floor(index / 3) * 840, w, h };
-          const frame: BoardObject = { ...area, id: frameId, type: 'frame', text: `Page ${number}`, fill: '#ffffff' };
+          const frame: BoardObject = { ...area, id: frameId, type: 'frame', text: t('Page {number}', { number }), fill: '#ffffff' };
           const image: BoardObject = { ...area, id: crypto.randomUUID(), type: 'image', frameParentId: frameId, layer: 1, url };
           sceneBytes += encoder.encode(JSON.stringify(frame)).length + encoder.encode(JSON.stringify(image)).length + 2;
-          if (sceneBytes > sceneByteLimit) throw new Error('Ces pages dépassent la capacité d’un tableau. Réduisez la sélection.');
+          if (sceneBytes > sceneByteLimit) throw new Error(t('Ces pages dépassent la capacité d’un tableau. Réduisez la sélection.'));
           objects.push(frame, image);
           progress?.(index + 1, pages.length);
         });
@@ -230,8 +231,8 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
   } catch (error) {
     await close().catch(() => {});
     signal.throwIfAborted();
-    if (error instanceof Error && error.name === 'PasswordException') throw new Error('Ce PDF est protégé par un mot de passe.');
-    if (error instanceof Error && error.name === 'TimeoutError') throw new Error('La lecture du PDF a dépassé le délai disponible.');
-    throw new Error('Le document PDF n’a pas pu être lu.');
+    if (error instanceof Error && error.name === 'PasswordException') throw new Error(t('Ce PDF est protégé par un mot de passe.'));
+    if (error instanceof Error && error.name === 'TimeoutError') throw new Error(t('La lecture du PDF a dépassé le délai disponible.'));
+    throw new Error(t('Le document PDF n’a pas pu être lu.'));
   }
 }

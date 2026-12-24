@@ -1,4 +1,5 @@
 import { getApiError } from './model';
+import { t } from './i18n/text.ts';
 
 export class AttachmentError extends Error {
   constructor(readonly status: number, readonly code: string | undefined, message: string) { super(message); }
@@ -17,5 +18,5 @@ export function sendBoardAttachment(path: string, id: string, name: string, cont
   return attachmentRequest(`${path}/${encodeURIComponent(id)}`, {
     method: 'PUT', body: content, signal,
     headers: { ...headers, 'Content-Type': 'application/octet-stream', 'X-MonApp-File-Name': encodeURIComponent(name) },
-  }, 'L’envoi du fichier a échoué.');
+  }, t('L’envoi du fichier a échoué.'));
 }

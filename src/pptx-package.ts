@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export const officePackageLimits = Object.freeze({
   archiveBytes: 32 * 1024 ** 2,
   expandedBytes: 64 * 1024 ** 2,
@@ -52,7 +53,7 @@ function checksum(bytes: Uint8Array) {
 }
 
 function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => never) {
-  if (bytes.byteLength > officePackageLimits.archiveBytes) throw new Error(`Le fichier ${format} dépasse 32 Mio.`);
+  if (bytes.byteLength > officePackageLimits.archiveBytes) throw new Error(t('Le fichier {format} dépasse 32 Mio.', { format }));
   if (bytes.byteLength < 22) invalidArchive();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const word = (at: number) => view.getUint16(at, true);
@@ -79,13 +80,13 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
     const next = offset + 46 + filenameSize + word(offset + 30) + word(offset + 32);
     const at = long(offset + 42);
     if (next > end || word(offset + 34) || at + 30 > directory) invalidArchive();
-    if (flags & ~supportedFlags) throw new Error(`Le fichier ${format} est chiffré ou utilise une compression incompatible.`);
-    if (method !== 0 && method !== 8) throw new Error(`Le fichier ${format} utilise une compression incompatible.`);
+    if (flags & ~supportedFlags) throw new Error(t('Le fichier {format} est chiffré ou utilise une compression incompatible.', { format }));
+    if (method !== 0 && method !== 8) throw new Error(t('Le fichier {format} utilise une compression incompatible.', { format }));
     const path = pathOf(bytes.subarray(offset + 46, offset + 46 + filenameSize), invalidArchive);
     const key = path.toLowerCase();
     if (found.has(key)) invalidArchive();
     if (/(?:^|\/)(?:vbaProject\.bin|vbaData\.xml|activeX|embeddings)(?:\/|$)/iu.test(path)) {
-      throw new Error('Le fichier contient une macro ou un objet incorporé actif.');
+      throw new Error(t('Le fichier contient une macro ou un objet incorporé actif.'));
     }
     if (long(at) !== localFile || word(at + 6) !== flags || word(at + 8) !== method || word(at + 26) !== filenameSize) invalidArchive();
     const data = at + 30 + filenameSize + word(at + 28);
@@ -93,7 +94,7 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
     if (!(flags & 8) && (long(at + 14) !== crc || long(at + 18) !== compressed || long(at + 22) !== expanded)) invalidArchive();
     if (method === 0 && compressed !== expanded || method === 8 && compressed < 2) invalidArchive();
     total += expanded;
-    if (total > officePackageLimits.expandedBytes) throw new Error(`Le contenu décompressé du fichier ${format} dépasse 64 Mio.`);
+    if (total > officePackageLimits.expandedBytes) throw new Error(t('Le contenu décompressé du fichier {format} dépasse 64 Mio.', { format }));
     found.set(key, { path, at, data, compressed, expanded, crc, method });
     offset = next;
   }
@@ -107,7 +108,7 @@ function zipEntries(bytes: Uint8Array, format: string, invalidArchive: () => nev
 
 export async function openOfficePackage(bytes: Uint8Array, format: 'PowerPoint' | 'Visio' | 'Excel' | 'Word'): Promise<OfficePackage> {
   function invalidArchive(): never {
-    throw new Error(`Le fichier ${format} est incomplet ou invalide.`);
+    throw new Error(t('Le fichier {format} est incomplet ou invalide.', { format }));
   }
 
   const entries = zipEntries(bytes, format, invalidArchive);
@@ -117,7 +118,7 @@ export async function openOfficePackage(bytes: Uint8Array, format: 'PowerPoint' 
     read(path, maxBytes) {
       const entry = entries.get(path.toLowerCase());
       if (!entry || entry.path.endsWith('/')) return undefined;
-      if (entry.expanded > maxBytes) throw new Error(`Un élément du fichier ${format} dépasse la taille disponible.`);
+      if (entry.expanded > maxBytes) throw new Error(t('Un élément du fichier {format} dépasse la taille disponible.', { format }));
       const compressed = bytes.subarray(entry.data, entry.data + entry.compressed);
       if (entry.method === 0) {
         if (checksum(compressed) !== entry.crc) invalidArchive();
