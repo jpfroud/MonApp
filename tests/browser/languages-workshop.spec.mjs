@@ -132,9 +132,7 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
 
   test('the outline and the presentation read in English', async ({ page }) => {
     await openBoard(page);
-    // Écrit par `src/App.tsx`, dont la tranche n’est pas traduite.
-    const later = '2 étapes ajoutées au plan.';
-    const seen = async name => { await reads(page, [...own, later]); await shoot(page, name); };
+    const seen = async name => { await reads(page, own); await shoot(page, name); };
     await run(page, 'Outline');
     await button(page, 'Add a step').click();
     await seen('plan-ajout');
@@ -195,9 +193,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('ControlOrMeta+a');
     await canvas.press('Shift+F10');
-    // Le menu contextuel appartient à `src/App.tsx`, dont la tranche n’est pas traduite.
-    await page.getByRole('menuitem', { name: /^(Details|Informations)$/u }).click();
-    await page.getByRole('menuitem', { name: /^(Properties|Propriétés)$/u }).click();
+    await page.getByRole('menuitem', { name: 'Details', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Properties', exact: true }).click();
     await button(page, 'Group into an area').click();
     const dialog = page.getByRole('dialog', { name: 'Cluster notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'How to cluster the notes', exact: true });

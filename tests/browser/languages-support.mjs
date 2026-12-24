@@ -9,8 +9,6 @@ export async function french(scope, own = []) {
   return scope.evaluate((root, own) => {
     const words = /[àâçéèêëîïôùûœ«»]|\b(le|la|les|un|une|des|du|de|et|ou|pour|dans|avec|votre|vos|vous|ce|cette|mon|mes|aucune?|tableaux?|salons?|espaces?|compte|partager|annuler|fermer|ajouter|choisir|retour|rechercher|nouveau|nouvelle|accueil|zones?|lien|personnes?|hier|voir|droit|droite|gauche|haut|bas|touche|maj|suppr|échap|entrée|groupes?|indisponible)\b|\p{L}’(?!(s|t|re|ll|ve|d|m)\b)\p{L}/iu;
     const found = new Set();
-    // Infobulles encore écrites en dur dans `App.tsx`, `BoardToolbar.tsx` et `BoardTitle.tsx` : à retirer d’ici une fois traduites.
-    const later = ['Mes tableaux', 'Plus d’outils', 'Cliquer pour renommer'];
     const add = (text, from) => {
       let rest = text;
       for (const name of own) rest = rest.replaceAll(name, '');
@@ -19,7 +17,7 @@ export async function french(scope, own = []) {
     const shown = element => element.checkVisibility({ visibilityProperty: true, opacityProperty: false });
     for (const element of [root, ...root.querySelectorAll('*')]) {
       if (!shown(element) || element.closest('[lang="fr"], .monapp-canvas, .canvas-host, script, style')) continue;
-      for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'data-tooltip']) if (element.hasAttribute(name) && !(name === 'data-tooltip' && later.includes(element.getAttribute(name)))) add(element.getAttribute(name), name);
+      for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'aria-roledescription', 'aria-valuetext', 'data-tooltip']) if (element.hasAttribute(name)) add(element.getAttribute(name), name);
       for (const node of element.childNodes) if (node.nodeType === Node.TEXT_NODE && node.data.trim()) add(node.data, element.tagName.toLowerCase());
     }
     return [...found];
