@@ -28,12 +28,14 @@
 
 - *Bascule*, dans les deux sens : aucune demande refusée, textes gardés.
 - *Retour puis nouvelle mise à jour*, avec le nouvel essai `retour-recadrage.mjs` : icône recadrée et recolorée, suite créée d’un clic, tableau né d’un modèle, modèle publié en « Agile », dernière vue. Base relue à l’identique dans les deux sens.
-- *Windows*, PowerShell 7 sous Linux : installation neuve, mise à jour et retour depuis `c2e490e9`, avec et sans Caddy, et les blocs du guide : conformes. Pannes et coupures pendant `-Retour` : essai en cours, 34 contrôles bons sur les 34 premiers.
-- *Pas encore joué* : les commandes OpenShift du nouveau guide (`guide.sh`).
+- *Windows*, PowerShell 7 sous Linux : installation neuve, mise à jour et retour depuis `c2e490e9`, avec et sans Caddy, et les blocs du guide : conformes. Pannes et coupures à chaque commande de `-Retour`, dans les deux sens : 80 contrôles sur 80.
+- *Commandes OpenShift du nouveau guide* (`guide.sh`, `oc` et `skopeo` imités), au départ de `c2e490e9`, `7d206f30`, `63cd2828` et `856a63a` : 10 contrôles sur 10 chaque fois.
+- *Autres retours*, vers `c2e490e9` : 18 essais, 15 à 0. Les trois autres supposent une version qui ignore ces contenus, or `c2e490e9` les connaît : `retour-verrous … terminee`, `retour-consignes` et `retour-lots`.
+- *Erreur du guide, corrigée* : il disait que toute version d’avant refuse de démarrer en mode roulant une fois l’administration installée. Joué avec tous ses contrats : `c2e490e9` et `7d206f30` démarrent. `63cd2828` refuse, essayé sans celui de l’administration générale. `7fd81eda` n’a pas été jouée.
 
 ### À faire au gel
 
-1. Ajouter au guide, à la page et à la recette ce que le lot 70 livre encore : réactions, cadenas, Maj+clic. Chercher dans le guide « cadenas » et « réaction », qui décrivent l’état d’aujourd’hui.
+1. Ajouter au guide, à la page et à la recette ce que le lot 70 livre encore : verrou, Maj+clic. Chercher « cadenas » dans le guide, qui décrit l’état d’aujourd’hui. Les réactions y sont.
 2. Choisir le commit, puis [la marche à suivre](#préversion-suivante--marche-à-suivre). `docs/operations/page-preversion-suivante.md` remplace la page actuelle ; y mettre `@COMMIT@`, `@COURT@` et `@VERIFICATIONS@`.
 3. Installer par `canevif.ps1` depuis les quatre fichiers vraiment remis : installation neuve, mise à jour depuis `c2e490e9` avec et sans Caddy, retour.
 4. Rejouer les retours vers les sept versions, puis remplacer dans le guide les chiffres de bascule, qui sont ceux de `c2e490e9`.

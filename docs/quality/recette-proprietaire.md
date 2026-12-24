@@ -91,7 +91,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-six essais ; les étapes 30 à 36 sont les nouveautés.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-sept essais ; les étapes 30 à 37 sont les nouveautés.
 
 ## À décider par vous
 
@@ -102,7 +102,7 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 | Option | Ce qu’elle apporte | À savoir | Conseil |
 |---|---|---|---|
 | Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image seule, permis par défaut dans le modèle OpenShift, à votre demande du 24 décembre. Rien ne s’ouvre avant la création d’un lien. Un lien se transmet. | Garder pour la recette |
-| Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, une version plus ancienne refuse de démarrer. [Détail](../operations/administration-avancee.md) | Après la recette |
+| Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, `63cd282` et les versions d’avant refusent de démarrer en mode roulant. [Détail](../operations/administration-avancee.md) | Après la recette |
 | Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette sur OpenShift ; déjà installée sous Windows par `canevif.ps1` |
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
 | Inscription par mot de passe | Allumée d’origine ; on peut la fermer | À fermer quand la connexion d’entreprise fonctionne. | Fermer à ce moment-là |
