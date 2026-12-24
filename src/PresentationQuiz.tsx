@@ -491,7 +491,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
           accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>
       </>}
       {scores && <section aria-label={t('Résultats affichés')}>
-        {scores.mine && <p className="presentation-quiz-own"><strong>{t('Votre résultat')}</strong> {t('{pseudonym}, rang {rank}, {points} points.', { pseudonym: scores.mine.pseudonym, rank: scores.mine.rank, points: numberFormat.format(scores.mine.points) })}</p>}
+        {scores.mine && <p className="presentation-quiz-own"><strong>{t('Votre résultat')}</strong> {plural(scores.mine.points, '{pseudonym}, rang {rank}, {points} points.', '{pseudonym}, rang {rank}, {points} points.', { pseudonym: scores.mine.pseudonym, rank: scores.mine.rank, points: numberFormat.format(scores.mine.points) })}</p>}
         {scores.entries.length ? <table className="presentation-quiz-results">
           <thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Pseudonyme')}</th><th scope="col">{t('Points')}</th></tr></thead>
           <tbody>{scores.entries.map(entry => <tr key={entry.pseudonym}>

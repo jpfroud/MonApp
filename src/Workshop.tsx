@@ -112,7 +112,7 @@ function VoteResults({ vote }: { vote: VoteState }) {
       <ul>
         {vote.options.map(option => (
           <li key={option.id}>
-            <div><span>{option.label}</span><strong aria-label={t('{count} voix', { count: option.count })}>{option.count}</strong></div>
+            <div><span>{option.label}</span><strong aria-label={plural(option.count, '{count} voix', '{count} voix', { count: option.count })}>{option.count}</strong></div>
             <div className="workshop-result-track" aria-hidden="true"><span style={{ transform: `scaleX(${total ? option.count / total : 0})` }}/></div>
           </li>
         ))}

@@ -30,7 +30,7 @@ const confirmations: Record<Confirmation, { description: string; button: string 
   reset: { description: t('Vos modifications locales seront abandonnées.'), button: t('Abandonner les modifications') },
 };
 const impactLabels: Record<Exclude<ClassificationImpactChange, 'replication'>, string> = {
-  added: t('Ajout'), removed: tc('niveau', 'Retrait'), name: t('Nom'), description: t('Description'), color: t('Couleur'), guide: t('Guide'),
+  added: tc('niveau', 'Ajout'), removed: tc('niveau', 'Retrait'), name: t('Nom'), description: t('Description'), color: t('Couleur'), guide: t('Guide'),
   rank: t('Sensibilité'), orphaned: t('Niveau enregistré indisponible'),
 };
 
