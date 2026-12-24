@@ -1,22 +1,32 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { CommandQueue, type CommandEnvironment, type DropReason, type QueuedCommand } from './command-queue';
+import { locale, t } from './i18n/text.ts';
 
 export const dropNotices: Record<DropReason, string> = {
-  late: 'Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.',
-  selection: 'Commande non appliquée : la sélection a changé entre-temps.',
-  context: 'Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.',
-  object: 'Commande non appliquée : une autre personne a modifié cet objet entre-temps.',
-  refused: 'Annulation sans effet : l’action visée n’a pas été enregistrée.',
-  unrestored: 'Rétablissement sans effet : l’annulation visée n’a pas été enregistrée.',
-  unable: 'Commande non appliquée : l’état du tableau ne la permet plus.',
+  late: t('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.'),
+  selection: t('Commande non appliquée : la sélection a changé entre-temps.'),
+  context: t('Commande non appliquée : l’accès ou le mode du tableau a changé entre-temps.'),
+  object: t('Commande non appliquée : une autre personne a modifié cet objet entre-temps.'),
+  refused: t('Annulation sans effet : l’action visée n’a pas été enregistrée.'),
+  unrestored: t('Rétablissement sans effet : l’annulation visée n’a pas été enregistrée.'),
+  unable: t('Commande non appliquée : l’état du tableau ne la permet plus.'),
 };
 
+const unsavedNotices: Record<DropReason, string> = {
+  late: t('Texte non enregistré : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.'),
+  selection: t('Texte non enregistré : la sélection a changé entre-temps.'),
+  context: t('Texte non enregistré : l’accès ou le mode du tableau a changé entre-temps.'),
+  object: t('Texte non enregistré : une autre personne a modifié cet objet entre-temps.'),
+  refused: dropNotices.refused,
+  unrestored: dropNotices.unrestored,
+  unable: t('Texte non enregistré : l’état du tableau ne le permet plus.'),
+};
 /** Un texte saisi qui n’a pas pu partir. */
-export const unsavedTextNotice = (reason: DropReason) => dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré').replace('ne la permet', 'ne le permet');
+export const unsavedTextNotice = (reason: DropReason) => unsavedNotices[reason];
 
-/** Un texte saisi, déjà parti, que le serveur refuse. */
-export const refusedTextNotice = (message: string, code: string) => code === 'text_changed' ? unsavedTextNotice('object')
-  : `Texte non enregistré : ${message.charAt(0).toLowerCase()}${message.slice(1)}`;
+/** Un texte saisi, déjà parti, que le serveur refuse. En français, la raison suit les deux-points en minuscule. */
+export const refusedTextNotice = (message: string, code: string) => code === 'text_changed' ? unsavedNotices.object
+  : t('Texte non enregistré : {reason}', { reason: locale.startsWith('fr') ? `${message.charAt(0).toLowerCase()}${message.slice(1)}` : message });
 
 /** Une file par tableau ouvert. Elle lit l’environnement du dernier rendu affiché, et avance après chacun. */
 export function useCommandQueue(environment: CommandEnvironment) {

@@ -423,7 +423,6 @@
   "src/timeline.ts": 5,
   "src/typing/typed-keys.ts": 5,
   "src/typing/use-resumed-typing.ts": 4,
-  "src/use-command-queue.ts": 12,
   "src/use-note-last-editors.ts": 4,
   "src/useLiveBoardEmbed.ts": 3,
   "src/versions/PlaceRecovered.tsx": 4,
