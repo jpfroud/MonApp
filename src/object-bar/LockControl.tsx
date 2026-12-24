@@ -12,7 +12,7 @@ export type LockLevels = {
   interrupted?: () => void;
 };
 
-const shortcuts = { facilitator: ['Control+Shift+S Meta+Shift+S', 'Ctrl+Maj+S'], member: ['Control+Shift+L Meta+Shift+L', 'Ctrl+Maj+L'] } as const;
+const shortcuts = { facilitator: ['Control+Shift+S Meta+Shift+S', t('Ctrl+Maj+S')], member: ['Control+Shift+L Meta+Shift+L', t('Ctrl+Maj+L')] } as const;
 
 function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; levels: LockLevels }) {
   const open = useObjectBar().open?.id === 'lock';

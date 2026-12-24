@@ -463,6 +463,8 @@
   "Créer « {label} »": "Create “{label}”",
   "Créé le": "Created",
   "Ctrl / ⌘ + Maj + H": "Ctrl / ⌘ + Shift + H",
+  "Ctrl+Maj+L": "Ctrl+Shift+L",
+  "Ctrl+Maj+S": "Ctrl+Shift+S",
   "Dans la zone « {title} ».": "In the area “{title}”.",
   "Dans la zone.": "In the area.",
   "Dans le groupe de 1 objet visible. | Dans le groupe de {count} objets visibles.": {
