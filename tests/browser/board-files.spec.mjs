@@ -236,6 +236,8 @@ test('supprimer la tuile garde le fichier ; la liste dit lesquels sont posés et
   await page.mouse.click(x, y);
   await page.keyboard.press('Control+d');
   await expect.poll(async () => (await tilesOf(page, id)).map(({ attachmentId }) => attachmentId)).toEqual([tile.attachmentId, tile.attachmentId]);
+  // Le serveur connaît la copie avant l’écran : « Tout sélectionner » ne prend que ce qui est affiché.
+  await undoReady(page);
   // Coupée ou copiée, la tuile garde son fichier sur son tableau ; ailleurs, un message dit qu’il n’a pas suivi.
   const tileFiles = async () => (await tilesOf(page, id)).map(({ attachmentId }) => attachmentId);
   const clip = await canvasOf(page).evaluateHandle(() => new DataTransfer());

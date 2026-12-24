@@ -118,7 +118,7 @@ Restaurer, avec le nom donné par la sauvegarde :
 
 ```bash
 docker compose cp ./sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump postgres:/sauvegardes/
-docker compose exec --user 0 postgres chmod 640 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient à root
+docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/canevif-AAAAMMJJ-HHMMSS.dump   # l’archive recopiée appartient au compte du poste ou à root ; elle passe à celui de PostgreSQL
 docker compose stop monapp
 docker compose exec postgres bash /outils/restaurer.sh canevif-AAAAMMJJ-HHMMSS.dump
 ```

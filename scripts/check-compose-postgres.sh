@@ -44,7 +44,7 @@ printf 'tronquée' > "$work/abimee.dump"; chmod 600 "$work/abimee.dump"
 expect 'l’archive sortie n’est lisible que par son propriétaire' "$(stat -c %a "$work/sauvegardes/$archive")" 600
 compose cp "$work/abimee.dump" postgres:/sauvegardes/ >/dev/null 2>&1
 compose cp "$work/sauvegardes/$archive" postgres:/sauvegardes/ >/dev/null 2>&1
-compose exec -T --user 0 postgres chmod 640 /sauvegardes/abimee.dump "/sauvegardes/$archive"
+compose exec -T --privileged --user 0 postgres chown 26:0 /sauvegardes/abimee.dump "/sauvegardes/$archive"
 compose exec -T postgres bash /outils/restaurer.sh abimee.dump >/dev/null 2>&1 && { echo 'ÉCHEC : une archive abîmée a été acceptée'; exit 1; }
 expect 'une archive abîmée ne change rien' "$(sql postgres -c "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'canevif%'")" canevif
 expect 'la sauvegarde se rend' "$(compose exec -T postgres bash /outils/restaurer.sh "$archive" | grep -c '^Sauvegarde rendue')" 1

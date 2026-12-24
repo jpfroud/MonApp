@@ -10,7 +10,6 @@ import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { shownPlaces } from './copy-place';
 import { isDropTarget, linkedChoiceObject, type LinkedChoice } from './linked-choices';
 import { blankCopy, droppedObject } from './linked-object';
-import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import type { PrivateDrawing } from './facilitation/PrivatePicture';
 import { drawFileTile } from './files/draw-file-tile';
@@ -81,6 +80,7 @@ import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
 import NoteReactionButton, { type NoteCorner } from './NoteReactionButton';
+import { drawReactionPills, pillHeight, pillMinimumZoom, pillsBelow, pillStart, showsPills } from './note-reaction-pills';
 import type { HoverHandle } from './use-hover-target';
 import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
@@ -251,12 +251,9 @@ const ARROW_DIRECTIONS = new Map<string, Vector>([
 const emptyPicture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
-const reactionCountMinimumZoom = 0.55;
 const voteDragThreshold = 5;
 const voteHoldDelay = 500;
 const menuHoldDelay = 500;
-const maximumReactionNotesInView = 120;
-const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, emoji]));
 const OVERVIEW_TILE_SIZE = 1024;
 /** Temps accordé, à chaque image, aux tuiles qui changent seulement de finesse. */
 const overviewSharpening = 6;
@@ -561,6 +558,11 @@ function buildCursorSprite(name: string, color: string, ratio: number): CursorSp
   return { source, width, height, ratio, name, color };
 }
 
+/** Un cadre, un trait ou une forme sans fond laisse voir ce qui est derrière. */
+function hidesBehind(object: BoardObject) {
+  return object.opacity !== 0 && !lineObject(object) && object.type !== 'frame' && object.type !== 'pen' && object.type !== 'text' && object.fill !== 'transparent';
+}
+
 function bounds(object: FrameBounds): Box {
   return { x: object.x, y: object.y, width: object.w, height: object.h };
 }
@@ -768,9 +770,11 @@ function updateOverview(overview: Overview, object: BoardObject, add: boolean, c
       else overview.delete(key);
     }
   }
+  // Les pastilles d’un post-it débordent, hors de sa tuile.
+  const lowest = object.type === 'sticky' ? Math.floor((object.y + object.h + pillsBelow) / OVERVIEW_TILE_SIZE) : bottom;
   return captureDamage ? {
     x: left * OVERVIEW_TILE_SIZE, y: top * OVERVIEW_TILE_SIZE,
-    width: (right - left + 1) * OVERVIEW_TILE_SIZE, height: (bottom - top + 1) * OVERVIEW_TILE_SIZE,
+    width: (right - left + 1) * OVERVIEW_TILE_SIZE, height: (lowest - top + 1) * OVERVIEW_TILE_SIZE,
   } : null;
 }
 
@@ -1598,36 +1602,6 @@ function linkedCopyCellLinkAt(object: BoardObject, copy: SyncedCopyContent, poin
     const formats = drawing.tableFormats?.get(child.id);
     return child.type === 'table' && formats ? linkedTableCellLinkAt(child, local, zoom * scale, { scope: object.id, formats }, index) : undefined;
   }
-}
-
-function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: BoardObject,
-  reactions: readonly StickyReactionCount[], zoom: number, record?: (reaction: StickyReactionCount, box: Box) => void) {
-  const fontSize = Math.min(12 / zoom, 16);
-  const height = fontSize + 5;
-  const area = rotatedShapeBounds(note);
-  const y = area.y + area.h + 3;
-  let x = area.x;
-  context.save();
-  context.globalAlpha *= note.opacity ?? 1;
-  context.font = `650 ${fontSize}px ${BOARD_FONT}`;
-  context.textAlign = 'left';
-  context.textBaseline = 'middle';
-  for (const { kind, count } of reactions) {
-    const emoji = reactionEmoji.get(kind);
-    if (!emoji || count <= 0) continue;
-    const label = `${emoji} ${count}`;
-    const width = context.measureText(label).width + 10;
-    if (x + width > area.x + area.w) break;
-    const box = { x, y, width, height };
-    roundedRect(context, box, height / 2);
-    context.fillStyle = '#f5f2fb';
-    context.fill();
-    context.fillStyle = '#433667';
-    context.fillText(label, x + 5, y + height / 2);
-    record?.({ kind, count }, box);
-    x += width + 3;
-  }
-  context.restore();
 }
 
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
@@ -2627,7 +2601,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const edgeWatch = useRef<EdgeWatch | null>(null);
   const refusedCopy = useRef<{ message: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
-  const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
+  const paintedReactions = useRef<{ camera: Viewport; observedRevision?: number; targets: PaintedReaction[] } | null>(null);
   const reactionHovered = useRef(false);
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
   const reactionClick = useRef(false);
@@ -3227,11 +3201,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Pendant un autre geste, comme tirer un bout, le trait garde sa couleur.
     const litLine = !action || action.kind === 'line-shape' ? hoverLine.current : undefined;
     grownMindMapNode.current = isMindMapNode(paintedDraft?.object) ? paintedDraft.object : undefined;
-    const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
+    const reactionCandidates = reportStickyReactionViewport ? [] as string[] : undefined;
     const reactionReader = stickyReactionAction ?? current.current.stickyReactionNames;
-    const reactionTargets = reactionCandidates && reactionReader ? [] as PaintedReaction[] : undefined;
-    paintedReactions.current = reactionTargets && reactionReader
-      ? { camera: { ...camera }, observedRevision: reactionReader.observedRevision, targets: reactionTargets } : null;
+    const reactionTargets: PaintedReaction[] = [];
+    paintedReactions.current = reactionCandidates ? { camera: { ...camera }, observedRevision: reactionReader?.observedRevision, targets: reactionTargets } : null;
+    const drawReactions = (placed: BoardObject, above?: readonly BoardObject[]) => {
+      if (!reactionCandidates || reactionCandidates.length >= (current.current.stickyReactionLimit ?? 0) || !showsPills(placed, camera.zoom)
+        || linkedCopyIds?.has(placed.id)) return;
+      reactionCandidates.push(placed.id);
+      const reactions = editingId !== placed.id && stickyReactionCounts?.get(placed.id);
+      if (!reactions || above && covered(placed.id, pillStart(placed), above)) return;
+      drawReactionPills(context, placed, reactions, BOARD_FONT, (reaction, box) => { reactionTargets.push({ ...reaction, objectId: placed.id, box }); });
+    };
     if (tiles) {
       drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
@@ -3248,6 +3229,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (pointed) paintObject(context, pointed, hoveredLine(pointed, camera.zoom), camera.zoom, 1);
       if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
         if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
+      }
+      // Les tuiles ne gardent que les objets : les pastilles se posent par-dessus.
+      if (reactionCandidates && camera.zoom >= pillMinimumZoom) {
+        const shown = orderedObjects.current.map(original => movedByOthers.has(original.id) ? objects.get(original.id) ?? original : original)
+          .filter(placed => objectIsVisible(placed, view, objects));
+        for (const placed of shown) drawReactions(placed, shown);
       }
     } else {
       let branchesDrawn = !mindMapBranches.current.length;
@@ -3272,9 +3259,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const object = draft ? { ...placed, ...(sketchMode?.replacesText && { text: '' }), stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
           : writing ? withoutCellText(placed, writing.anchor)
           : movingImages.current?.plays(placed.id) ? { ...presentedObject(placed, syncedCopies), url: emptyPicture } : presentedObject(placed, syncedCopies);
-        const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
-          && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
-        if (reactionNote) reactionCandidates.push(placed.id);
         const emphasized = !searchMatchIds || searchMatchIds.has(placed.id) || selected.has(placed.id) || editingId === placed.id;
         const alpha = emphasized ? 1 : searchUnmatchedOpacity;
         // Un post-it glissé se voit à travers la vue Colonnes, sur un fond nu : les cases du tableau n’y paraissent pas.
@@ -3294,10 +3278,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
           drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
         }
-        const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
-        if (reactions) drawStickyReactionCounts(context, placed, reactions, camera.zoom, reactionTargets && ((reaction, box) => {
-          reactionTargets.push({ ...reaction, objectId: placed.id, box });
-        }));
+        drawReactions(placed);
       }
       context.globalAlpha = 1;
       drawLastEditorBadges(context, editorBadges, camera.zoom, BOARD_FONT);
@@ -8444,10 +8425,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return current.current.stickyReactionAction && paintedReactionAt(screen);
   }
 
+  /** Un objet posé devant `id` cache ce point. */
+  function covered(id: string, point: Vector, objects: readonly BoardObject[]) {
+    const rank = orderedIndices.current.get(id) ?? -1;
+    return objects.some(object => hidesBehind(object) && (orderedIndices.current.get(object.id) ?? -1) > rank && contains(bounds(rotatedShapeBounds(object)), point));
+  }
+
   /** Réaction peinte sous ce point, si aucun objet ne la recouvre. */
   function paintedReactionAt(screen: Vector, tool: Tool = 'select') {
     const painted = paintedReactions.current;
-    if (!painted || current.current.tool !== tool || space.current
+    if (painted?.observedRevision === undefined || current.current.tool !== tool || space.current
       || current.current.notePlacement || current.current.prototypeLink || editing.current) return;
     const point = toWorld(screen, painted.camera);
     let target: PaintedReaction | undefined;
@@ -8458,8 +8445,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     }
     if (!target || objectsById.current.get(target.objectId)?.type !== 'sticky') return;
-    const occluding = hitTest(point, false, false, true);
-    if (occluding && (orderedIndices.current.get(occluding.id) ?? -1) > (orderedIndices.current.get(target.objectId) ?? -1)) return;
+    if (covered(target.objectId, point, orderedObjects.current)) return;
     return { target, observedRevision: painted.observedRevision, camera: painted.camera };
   }
 
@@ -8493,11 +8479,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
   }
 
-  /** Coin haut gauche d’un post-it, là où se pose « Réagir ». */
+  /** Place du bouton « Ajouter une réaction ». */
   function noteCornerAt(id: string): NoteCorner | undefined {
     const object = objectsById.current.get(id);
     if (object?.type !== 'sticky' || object.opacity === 0) return;
-    return { id, ...toScreen(rotateShapePoint(object, object), viewport.current) };
+    // À droite des pastilles, ou à leur place quand il n’y en a pas.
+    const { zoom } = viewport.current;
+    const size = clamp(pillHeight * zoom, 20, 28);
+    const last = paintedReactions.current?.targets.filter(({ objectId }) => objectId === id).at(-1)?.box;
+    const start = pillStart(object);
+    const { x, y } = toScreen(last ? { x: last.x + last.width, y: last.y } : start, viewport.current);
+    return { id, size, note: toScreen(object, viewport.current), x: x + (last ? 4 : 0) + size / 2, y: y + pillHeight * zoom / 2 };
   }
 
   /** Post-it sous la souris qui peut recevoir une réaction ; choisi, sa barre porte déjà la commande. */
@@ -8505,8 +8497,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { tool, selectedIds, linkedCopyIds, notePlacement, prototypeLink, stickySketchMode, voting } = current.current;
     if (tool !== 'select' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode || voting || space.current) return;
     const camera = viewport.current;
-    const object = hitTest(toWorld(screen, camera), false, false, true);
-    if (object?.type !== 'sticky' || selectedIds.includes(object.id) || linkedCopyIds?.has(object.id) || Math.min(object.w, object.h) * camera.zoom < 56) return;
+    // Les pastilles débordent du post-it : passer dessus ne le quitte pas.
+    const point = toWorld(screen, camera);
+    // La place du bouton rond et le vide qui le précède non plus.
+    const pill = paintedReactions.current?.targets.find(({ box }) => contains({ ...box, width: box.width + 34 / camera.zoom }, point, 1 / camera.zoom))?.objectId;
+    const object = pill && !covered(pill, point, orderedObjects.current) ? objectsById.current.get(pill) : hitTest(point, false, false, true);
+    if (object?.type !== 'sticky' || selectedIds.includes(object.id) || linkedCopyIds?.has(object.id) || Math.min(object.w, object.h) * camera.zoom < 40) return;
     return noteCornerAt(object.id);
   }
 

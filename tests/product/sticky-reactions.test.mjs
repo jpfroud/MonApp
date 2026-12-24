@@ -4,6 +4,7 @@ import { on, once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { createStickyReactions } from '../../server/sticky-reactions.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const watch = objectId => ({ type: 'sticky-reactions-watch', objectId });
@@ -228,7 +229,7 @@ test('visible note counts are scoped to one pinned board connection and carry on
   ] });
   assert.deepEqual(noticeIds, [first.watchId]);
   reader.connection.send({ type: 'sticky-reaction-counts-watch', watchId: randomUUID(), observedRevision: 0,
-    objectIds: Array.from({ length: 121 }, () => randomUUID()) });
+    objectIds: Array.from({ length: 481 }, () => randomUUID()) });
   assert.equal((await reader.connection.next(item => item.type === 'error')).code, 'invalid_request');
   const { data: scene } = await f.call(f.viewer, f.board);
   assert.equal(scene.revision, 0);
@@ -336,4 +337,29 @@ test('recreating the same note in the previous binary ends the durable reaction 
   const db = new DatabaseSync(f.db.path, { readOnly: true });
   try { assert.equal(db.prepare('SELECT count(*) AS count FROM board_sticky_reactions').get().count, 0); }
   finally { db.close(); }
+});
+
+test('une vue de 480 post-it dit ses propres réactions, et ne lit que les post-it demandés', async t => {
+  const f = await fixture(t);
+  const path = f.endpoint + f.note.id;
+  const { data: { createdRevision } } = await f.call(f.owner, path + '?revision=0');
+  for (const [actor, kind] of [[f.owner, 'approve'], [f.commenter, 'approve'], [f.commenter, 'love']]) {
+    assert.equal((await f.call(actor, path, 'PUT', { ...reaction(createdRevision), kind })).status, 200);
+  }
+  const seen = async actor => {
+    const { connection, snapshot } = await f.open(actor, true, true);
+    assert.equal(snapshot.stickyReactionCountsLimit, 480);
+    connection.send({ type: 'sticky-reaction-counts-watch', watchId: 'vue', observedRevision: 0,
+      objectIds: [f.note.id, ...Array.from({ length: 479 }, () => randomUUID())] });
+    return (await connection.next(item => item.watchId === 'vue')).notes[0].reactions;
+  };
+  assert.deepEqual(await seen(f.owner), [{ kind: 'approve', count: 2, mine: true }, { kind: 'love', count: 1 }]);
+  assert.deepEqual(await seen(f.viewer), [{ kind: 'approve', count: 2 }, { kind: 'love', count: 1 }]);
+  const db = new DatabaseSync(f.db.path);
+  try {
+    let query;
+    createStickyReactions({ prepare: sql => { if (sql.includes('requested')) query = sql; return db.prepare(sql); } });
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${query}`).all({ ids: '[]', boardId: '', revision: 0, userId: '' }).map(({ detail }) => detail);
+    assert.match(plan[0], /requested/u, plan.join('\n'));
+  } finally { db.close(); }
 });

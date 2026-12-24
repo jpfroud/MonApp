@@ -18,20 +18,20 @@ test('passer sur un post-it propose d’y réagir sans le choisir ; un lecteur n
     return (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
   };
   const at = await open(page);
-  const react = page.getByRole('button', { name: 'Réagir au post-it', exact: true });
+  const react = page.getByRole('button', { name: 'Ajouter une réaction', exact: true });
   const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   await page.mouse.move(...at(280, 0));
   await expect(react).toHaveCount(0);
   await page.mouse.move(...at(0, 0));
   await expect(react).toBeVisible();
-  await page.mouse.move(...at(-78, -78), { steps: 5 });
+  await page.mouse.move(...at(-60, 76), { steps: 5 });
   await react.click();
   const picker = page.getByRole('button', { name: /^J’adore/u });
   await expect(picker).toBeVisible();
   await expect(react).toHaveAttribute('aria-expanded', 'true');
   // La palette ne cache pas la note.
   const shown = await picker.boundingBox();
-  expect(shown.y + shown.height).toBeLessThan(at(0, -80)[1]);
+  expect(shown.y).toBeGreaterThan(at(0, 80)[1]);
   await expect(bar).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('reagir-au-survol.png') });
   await picker.click();
@@ -59,6 +59,6 @@ test('passer sur un post-it propose d’y réagir sans le choisir ; un lecteur n
     const place = await open(reader);
     await reader.mouse.move(...place(0, 0));
     await reader.mouse.move(...place(0, 5));
-    await expect(reader.getByRole('button', { name: 'Réagir au post-it', exact: true })).toHaveCount(0);
+    await expect(reader.getByRole('button', { name: 'Ajouter une réaction', exact: true })).toHaveCount(0);
   } finally { await reader.close(); }
 });

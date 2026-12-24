@@ -8,7 +8,7 @@ name=${1:-}
 if [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ ! -f "/sauvegardes/$name" ]; then
   echo 'Donner le nom d’une sauvegarde :' >&2; ls -1 /sauvegardes >&2; exit 2
 fi
-[ -r "/sauvegardes/$name" ] || { echo "Le compte de PostgreSQL ne peut pas lire $name : docker compose exec --user 0 postgres chmod 640 /sauvegardes/$name" >&2; exit 2; }
+[ -r "/sauvegardes/$name" ] || { echo "Le compte de PostgreSQL ne peut pas lire $name : docker compose exec --privileged --user 0 postgres chown 26:0 /sauvegardes/$name" >&2; exit 2; }
 sql() { psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -At postgres "$@"; }
 present() { [ "$(sql -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'canevif' AND backend_type = 'client backend'")" != 0 ]; }
 if present; then echo 'Canevif sert encore cette base. L’arrêter d’abord : docker compose stop monapp' >&2; exit 1; fi
