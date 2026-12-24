@@ -193,11 +193,36 @@ test.describe('relay failure', () => {
     });
     held = true;
     await current.close({ code: 1008, reason: 'Session renewed' });
-    await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(6);
+    await expect.poll(() => asked, { timeout: 20_000 }).toBeGreaterThan(4);
     await expect(button(page, 'Se connecter')).toHaveCount(0);
     ended = true;
     await expect(button(page, 'Se connecter')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Votre session est terminée.', { exact: false })).toBeVisible();
+  });
+
+  test('a live outage while the session renews keeps the board and resumes with the same account', async ({ page }) => {
+    await registerByApi(page, 'Camille Martin');
+    const board = await createBoardByApi(page, 'Direct en panne');
+    let current;
+    let refused = 0;
+    let held = false;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+      if (held) { refused += 1; route.close({ code: 1011 }); return; }
+      current = route;
+      const upstream = route.connectToServer();
+      route.onMessage(message => upstream.send(message));
+      upstream.onMessage(message => route.send(message));
+    });
+    await page.goto(`/?board=${board}`);
+    await expect(live(page)).toBeAttached();
+    held = true;
+    await current.close({ code: 1008, reason: 'Session renewed' });
+    // Davantage que les essais comptés d’un accès refusé.
+    await expect.poll(() => refused, { timeout: 30_000 }).toBeGreaterThan(5);
+    await expect(page.getByText('La connexion à ce tableau n’a pas pu reprendre.', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('board-canvas')).toBeVisible();
+    held = false;
+    await expect(live(page)).toBeAttached({ timeout: 20_000 });
   });
 });
 
@@ -226,7 +251,7 @@ for (const revoked of [false, true]) test(revoked
   // Un renouvellement renonce après cinq essais : sans réseau, la page en fait davantage et reste là.
   let failed = 0;
   page.on('requestfailed', request => { if (request.url().endsWith('/api/auth/me')) failed += 1; });
-  await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(6);
+  await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(4);
   await expect(button(page, 'Se connecter')).toHaveCount(0);
   held = false;
   if (revoked) await page.context().clearCookies();

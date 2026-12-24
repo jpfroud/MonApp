@@ -18,10 +18,12 @@ Droits, mode privé, visiteurs, invitations et verrous, corrections finales des 
 
 | Défaut mineur | Suite |
 |---|---|
-| Une panne du relais pendant le renouvellement de la session déconnectait la personne | Corrigé : seule une réponse du serveur ferme la session (`together-accidents`) |
+| Une panne du relais pendant le renouvellement de la session déconnectait la personne | Corrigé : la page réessaie, de plus en plus espacée, et reste en lecture ; seul un refus du serveur la ferme (`together-accidents`) |
 | Changer la description d’un salon pouvait annuler le renommage fait par une autre personne | Corrigé (`room-notes.test`) |
 | Une invitation annulée était dite « déjà utilisée » | Corrigé : « utilisée, annulée ou expirée » |
 | Un visiteur en lecture peut recevoir l’identifiant, sans contenu, d’un objet créé puis supprimé sous une étape masquée (`server/visitor-links.mjs`, `projection.removed`) | Laissé : aucun contenu ne sort |
+
+Ces corrections ont été relues à leur tour. Deux défauts importants y ont été trouvés et corrigés : un direct en panne vidait encore la page malgré une session valide ; après « Passer », la saisie d’un tableau dynamique ne suivait plus sa colonne quand quelqu’un en insérait une avant (`new-area-table-typing`).
 
 **Pas vérifié** : dictée ou composition tenue pendant toute une manche privée ; manche avec un visiteur en lecture, et avec deux serveurs ; exports faits dans le navigateur pendant une manche ; onglet dupliqué pendant une connexion SSO ; la file des relectures des visiteurs est commune à toute l’instance.
 

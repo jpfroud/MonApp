@@ -140,7 +140,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     seen.current = { id: object.id, text: object.text, asking };
     if (!selection || id !== object.id || text === object.text) return;
     // Le modèle de départ remplace tout le tableau : la cellule choisie se lit déjà dans celui d’après.
-    if (started) {
+    if (started && !asking) {
       if (draft.current) draft.current = { ...draft.current, base: object.text };
       return;
     }
@@ -166,7 +166,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Un texte refusé puis corrigé et enregistré ne revient pas.
     followed.current = { ...selection, anchor, focus, more, refused: current ? selection.refused : undefined };
     change(followed.current);
-  }, [object.id, object.text]);
+  }, [object.id, object.text, asking]);
   // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit. Ce départ doit précéder
   // l’effet suivant, qui rend un texte refusé : un effet passif effacerait ce texte juste après.
   useLayoutEffect(() => {
