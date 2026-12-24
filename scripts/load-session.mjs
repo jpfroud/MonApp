@@ -1,7 +1,7 @@
 /**
  * Séance entière : 120 éditeurs, des visiteurs et une page Chromium témoin sur un même tableau, d’étape en étape.
  * node scripts/load-session.mjs [--phase-seconds 40] [--cycles 1] [--phases edition,prive,vote,presentation,suivi,coupure]
- *                               [--chromium CHEMIN] [--no-page] [--clients 120] [--visitors 20] [--objects 5000] [--output .local/seance.json]
+ *                               [--chromium CHEMIN] [--no-page] [--profile] [--clients 120] [--visitors 20] [--objects 5000] [--output .local/seance.json]
  * Tout tourne sur la même machine, en boucle locale : les délais ne comptent aucun réseau.
  */
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ const { values } = parseArgs({ options: {
   clients: { type: 'string', default: '120' }, visitors: { type: 'string', default: '20' }, objects: { type: 'string', default: '5000' },
   movers: { type: 'string', default: '30' }, typists: { type: 'string', default: '30' },
   'phase-seconds': { type: 'string', default: '40' }, cycles: { type: 'string', default: '1' }, phases: { type: 'string', default: everyPhase.join() },
-  chromium: { type: 'string' }, 'no-page': { type: 'boolean', default: false }, output: { type: 'string', default: '.local/seance.json' },
+  chromium: { type: 'string' }, 'no-page': { type: 'boolean', default: false }, profile: { type: 'boolean', default: false }, output: { type: 'string', default: '.local/seance.json' },
 } });
 const clients = Number(values.clients), visitorCount = Number(values.visitors), objectCount = Number(values.objects);
 const movers = Number(values.movers), typists = Number(values.typists), phaseMs = Number(values['phase-seconds']) * 1000, cycles = Number(values.cycles);
@@ -497,6 +497,7 @@ try {
     await page.locator('#connection-status', { hasText: 'En direct' }).waitFor({ timeout: 30_000 });
     cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
+    if (values.profile) await cdp.send('Profiler.enable');
   }
   people.push(...accounts.slice(0, page ? -1 : undefined).map((account, index) => ({ ...account, index })));
   // Le navigateur ne se compte pas parmi les clients de protocole : il est la dernière personne du tableau.
@@ -546,7 +547,10 @@ try {
     current = name;
     measured = fresh();
     const started = performance.now();
+    const profiled = page && values.profile;
+    if (profiled) await cdp.send('Profiler.start');
     const outcome = await steps[name](started + phaseMs);
+    if (profiled) await writeFile(`${values.output}.${cycle}-${name}.cpuprofile`, JSON.stringify((await cdp.send('Profiler.stop')).profile));
     const collected = measured, seconds = (performance.now() - started) / 1000;
     const measuredServer = await serverStats(), measuredPage = await pageState();
     measured = fresh();
