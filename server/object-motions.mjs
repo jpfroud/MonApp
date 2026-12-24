@@ -96,15 +96,15 @@ export function createObjectMotions() {
     held -= stream.ids.length;
     streams.delete(owner);
   }
-  const start = ({ id, key, ids, from, kind, values }) => ({ id, key, ids, from, kind, values });
+  const start = ({ id, key, ids, from, kind, values, at }) => ({ id, key, ids, from, kind, values, ...(at !== undefined && { at }) });
   const shown = () => [...streams.values()].filter(({ published }) => published);
 
   return {
     /** Les gestes que le prochain `flush` peut contrôler : un geste en pause ne fait rien lire. */
     asked: time => [...streams].flatMap(([owner, stream]) => stream.expiresAt > time && (stream.published || !(pauses.get(owner) > time)) ? [stream] : []),
     get idle() { return !streams.size && !ended.size && !pauses.size; },
-    /** `owner` désigne la personne, `source` son onglet ou sa liaison. */
-    update(owner, source, input, time) {
+    /** `owner` désigne la personne, `source` son onglet ou sa liaison, `at` l’heure du geste quand sa page la donne. */
+    update(owner, source, input, time, at) {
       let stream = streams.get(owner);
       const own = stream?.source === source;
       if (input.key === undefined) {
@@ -116,14 +116,14 @@ export function createObjectMotions() {
         if (input.kind !== undefined) {
           const values = input.kind === stream.kind ? motionOf(input.kind, input.values, stream.ids.length) : undefined;
           if (!values) return;
-          if (JSON.stringify(values) !== JSON.stringify(stream.values)) Object.assign(stream, { values, dirty: true });
+          if (JSON.stringify(values) !== JSON.stringify(stream.values)) Object.assign(stream, { values, at, dirty: true });
         }
         stream.expiresAt = time + motionLifetime;
         return;
       }
       if (stream) remove(owner, stream);
       if (streams.size >= motionStreamLimit || input.ids.length > smallMotion && held + input.ids.length > motionRoomIdLimit) return;
-      stream = { ...input, id: ++sequence, owner, source, published: false, dirty: true, sentAt: -Infinity, expiresAt: time + motionLifetime };
+      stream = { ...input, at, id: ++sequence, owner, source, published: false, dirty: true, sentAt: -Infinity, expiresAt: time + motionLifetime };
       held += input.ids.length;
       streams.set(owner, stream);
     },
@@ -153,7 +153,7 @@ export function createObjectMotions() {
         if (!stream.dirty && time - stream.sentAt >= motionReminder) Object.assign(stream, { values: [...stream.values], dirty: true });
         if (!stream.dirty || room <= 0 || stream.published && time - stream.sentAt < interval) continue;
         room -= weight(stream);
-        if (stream.published) moved.push([stream.id, stream.values]);
+        if (stream.published) moved.push(stream.at === undefined ? [stream.id, stream.values] : [stream.id, stream.values, stream.at]);
         else {
           // Un geste retiré puis permis de nouveau repart sous un autre numéro : l’effacement du précédent ne le touche pas.
           if (ended.has(stream.id)) stream.id = ++sequence;

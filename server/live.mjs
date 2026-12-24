@@ -10,8 +10,10 @@ import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createTypingPreviews, typingInput } from './typing-previews.mjs';
 import { createObjectMotions, motionInput } from './object-motions.mjs';
+import { createCursorPaths, createSenderClock } from './cursor-paths.mjs';
+import { createLivePace, quickInterval } from './live-pace.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
-import { followedView } from './followed-view.mjs';
+import { followedView, viewTimes } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { canvasCommitLimit } from './canvas-commit-limit.mjs';
@@ -605,6 +607,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!room.clients.size) {
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
+      cursorPaths.forget(client.boardId);
+      livePace.forget(client.boardId);
       visitorPresence?.members(client.boardId, []);
       visitorPresence?.typed(client.boardId, []);
       visitorPresence?.motions(client.boardId, []);
@@ -787,6 +791,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return latest?.view;
   }
 
+  /** L’heure du geste suit une vue qui vient de changer, quand la page l’a donnée. Celle d’une vue déjà ancienne ferait croire à un réseau lent. */
+  const followMessage = (userId, view) => JSON.stringify({ type: 'follow-view', userId, view, ...(viewTimes.has(view) && { at: viewTimes.get(view) }) });
+
   const followedBy = room => userId => [...[...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? []),
     ...visitorPresence?.following(room.boardId, userId) ?? []];
 
@@ -811,15 +818,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (view) send(client, JSON.stringify({ type: 'follow-view', userId, view }), true);
   }
 
-  function updateView(client, input) {
+  function updateView(client, input, at) {
     const view = followedView(requireRecord(input));
     // La vue d’une personne montrerait où elle écrit ; rien n’en est gardé pour la suite.
     if (client.room.privateRoundActive) return;
+    if (at !== undefined) viewTimes.set(view, at);
     client.view = view;
     client.viewSequence = ++client.room.viewSequence;
     const userId = client.session.user.id;
-    if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
-    visitorPresence?.viewChanged(client.boardId, userId);
+    if (client.room.followers.has(userId)) {
+      client.room.dirtyViews.add(userId);
+      livePace.soon(client.boardId, 'views');
+    }
+    if (visitorPresence?.viewChanged(client.boardId, userId)) livePace.soon(client.boardId, 'views');
   }
 
   function receiveReaction(client, input, time) {
@@ -843,7 +854,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function scheduleLaserFlush(room) {
     const laser = room.laser;
-    laser.timer ??= setTimeout(() => flushLaser(room), laserInterval).unref();
+    // Le premier tracé part tout de suite ; les suivants gardent leur intervalle.
+    laser.timer ??= setTimeout(() => flushLaser(room), Math.max(0, Math.ceil(laserInterval - (performance.now() - (laser.sentAt ?? -Infinity))))).unref();
   }
 
   function clearLaser(client, time = Date.now()) {
@@ -868,7 +880,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
-  function receiveLaser(client, input, byteLength, time) {
+  function receiveLaser(client, input, byteLength, time, at) {
     requireFacilitator(client, 'Seules les personnes qui animent le tableau utilisent le pointeur laser.');
     const { points } = input;
     if (byteLength > laserMessageLimit || !Array.isArray(points) || points.length < 1 || points.length > laserPointLimit) {
@@ -898,7 +910,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (end.x !== path[0].x || end.y !== path[0].y) return;
         latest.points = [...latest.points, ...path.slice(1)].slice(-laserPointLimit);
         latest.time = time;
-      } else stream.pending.push({ points: path, time });
+        latest.at = at;
+      } else stream.pending.push({ points: path, time, at });
       scheduleLaserFlush(room);
       return;
     }
@@ -907,7 +920,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     stream.client = client;
     stream.id ??= randomUUID();
     if (stream.pending.length === laserBurst) stream.pending.shift();
-    stream.pending.push({ points: path, time });
+    stream.pending.push({ points: path, time, at });
     scheduleLaserFlush(room);
   }
 
@@ -935,10 +948,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const frame of pending) {
         if (time - frame.time >= laserLifetime) continue;
         stream.visibleUntil = time + laserLifetime;
-        trails.push({ id, userId, color: client.presence.color, points: frame.points });
+        trails.push({ id, userId, color: client.presence.color, points: frame.points, ...(frame.at !== undefined && { at: frame.at }) });
       }
     }
     if (!trails.length) return;
+    laser.sentAt = performance.now();
     broadcast(room, { type: 'laser', trails }, true);
     visitorPresence?.laser(room.boardId, trails);
   }
@@ -952,7 +966,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (!followers?.size) continue;
       const view = latestView(room, userId);
       if (!view) continue;
-      const message = JSON.stringify({ type: 'follow-view', userId, view });
+      const message = followMessage(userId, view);
       for (const follower of followers) send(follower, message, true);
     }
   }
@@ -1150,22 +1164,45 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat, guests: visitorPresence,
     facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id) });
 
+  const cursorPaths = createCursorPaths();
+  /** Heure du geste, dite par la page et ramenée à celle du serveur. */
+  const sentAt = (client, { at }) => at === undefined ? undefined : (client.stamp ??= createSenderClock())(at);
+  const livePace = createLivePace({
+    size: boardId => (rooms.get(boardId)?.clients.size ?? 0) + (visitorPresence?.size(boardId) ?? 0),
+    flush(boardId, kinds) {
+      if (kinds.has('cursors')) flushCursors(boardId);
+      const room = rooms.get(boardId);
+      if (kinds.has('views')) {
+        if (room) flushViews(room);
+        visitorPresence?.showViews(boardId);
+      }
+      if (room && kinds.has('motions')) flushMotions(room);
+    },
+  });
+
   const forGuests = (boardId, change) => { const room = rooms.get(boardId); return room && change(room); };
   visitorAudience?.connect(boardId => forGuests(boardId, presentations.audience));
   visitorPresence?.connect({
     view: (boardId, userId) => forGuests(boardId, room => latestView(room, userId)),
     following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
     holding: boardId => forGuests(boardId, followControl.guide),
-    cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.cursorsHidden),
+    cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.hideCursors || rooms.get(boardId)?.follow.cursorsHidden),
     refresh: boardId => forGuests(boardId, presencePayload),
     changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
+    pointed: (boardId, id, cursor, before, at) => {
+      forGuests(boardId, room => { room.placesDirty = true; });
+      pointCursor(boardId, id, cursor, before, at);
+    },
     followed: (boardId, userId) => forGuests(boardId, ({ follow }) => { follow.changed.add(userId); }),
-    moved: (boardId, id) => forGuests(boardId, room => { if (room.followers.has(id)) room.dirtyViews.add(id); }),
+    moved: (boardId, id, watched) => {
+      const followed = forGuests(boardId, room => room.followers.has(id) && room.dirtyViews.add(id));
+      if (followed || watched) livePace.soon(boardId, 'views');
+    },
     followersOf: (boardId, id) => forGuests(boardId, room => [...new Set([...room.followers.get(id) ?? []].map(({ session }) => session.user.id))]) ?? [],
     left: (boardId, id, reason) => forGuests(boardId, room => endFollowing(room, id, reason)),
     reacted: (boardId, reaction) => forGuests(boardId, ({ reactions }) => { if (reactions.size < liveReactionLimits.waiting) reactions.set(reaction.userId, reaction); }),
     presentation: boardId => forGuests(boardId, presentations.audience),
-    moving: (boardId, owner, source, input) => forGuests(boardId, room => moveObjects(room, owner, source, input, 0, true)),
+    moving: (boardId, owner, source, input, at) => forGuests(boardId, room => moveObjects(room, owner, source, input, 0, at, true)),
     stilled: (boardId, owner, source) => forGuests(boardId, ({ motions }) => motions?.clear(owner, source)),
     typing: (boardId, writer, input) => forGuests(boardId, room => receiveVisitorTyping(room, writer, input)),
     typed: (boardId, writer) => forGuests(boardId, ({ typing }) => typing?.clear(writer)),
@@ -1328,21 +1365,23 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (typing.idle && !typingPending.size && reachedGuests) room.typing = undefined;
   }
 
-  function moveObjects(room, owner, source, input, byteLength, visitor) {
+  function moveObjects(room, owner, source, input, byteLength, at, visitor) {
     const update = !room.privateRoundActive && motionInput(input, byteLength);
     if (!update) return;
     room.motions ??= createObjectMotions();
-    room.motions.update(owner, source, { ...update, ...(visitor && { visitor }) }, performance.now());
+    room.motions.update(owner, source, { ...update, ...(visitor && { visitor }) }, performance.now(), at);
+    livePace.soon(room.boardId, 'motions');
   }
 
   /** Un geste refusé s’ignore sans réponse, comme un aperçu : son enregistrement dira ce qui ne va pas. */
-  function receiveMotion(client, input, byteLength) {
-    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength);
+  function receiveMotion(client, input, byteLength, at) {
+    if (canEdit(client.role)) moveObjects(client.room, client.session.user.id, client, input, byteLength, at);
   }
 
   function flushMotions(room) {
     const { motions, motionPending } = room;
     if (!motions) return motionPending.clear();
+    room.motionsAskedAt = performance.now();
     askPreviews(room, 'motions', motions, motions.asked(performance.now()), ({ ids, visitor }) => ({ ids, visitor }), shows => {
       if (room.motions === motions) showMotions(room, shows);
     });
@@ -1406,12 +1445,50 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return JSON.stringify({ type: 'presence', peers: [...presence, ...visitorPresence?.guests(room.boardId) ?? []] });
   }
 
+  /** Ce curseur vient de bouger, ou de quitter le tableau. */
+  function pointCursor(boardId, id, { x, y, active }, before, at) {
+    if (active) cursorPaths.point(boardId, id, x, y, at);
+    else if (before) cursorPaths.gone(boardId, id);
+    else return;
+    livePace.soon(boardId, 'cursors');
+  }
+
+  /** Une personne peut avoir plusieurs onglets : le dernier qui a bougé dit où elle est, comme dans la liste des personnes. */
+  function cursorShown(room, userId, now, proofNow) {
+    let latest;
+    for (const client of room?.clientsByUser.get(userId) ?? []) {
+      if (!deliveryOpen(client) || client.session.expiresAt <= now
+        || organizationSsoActive && client.ssoLease && client.ssoLease.validUntil <= proofNow) continue;
+      if (!latest || latest.presence.changedAt < client.presence.changedAt) latest = client;
+    }
+    return Boolean(latest?.presence.active) && !room.privateRoundActive && !followControl.cursorHidden(latest);
+  }
+
+  function flushCursors(boardId) {
+    const room = rooms.get(boardId);
+    const now = Date.now();
+    const proofNow = organizationSsoActive ? organizationSsoNow() : undefined;
+    let guests;
+    const packet = cursorPaths.take(boardId, id => cursorShown(room, id, now, proofNow) || (guests ??= visitorPresence?.pointing(boardId) ?? new Set()).has(id));
+    if (!packet) return;
+    visitorPresence?.pointed(boardId, packet);
+    // Seule sur son tableau, une page n’a personne à montrer.
+    if (!room || room.clients.size === 1 && packet.moves.every(([id]) => room.clientsByUser.has(id))) return;
+    const payload = JSON.stringify({ type: 'cursors', ...packet });
+    for (const client of room.clients) {
+      // Qui reçoit lentement manque ce bout de chemin : la liste complète le remettra d’accord.
+      if (client.cursorPaths && send(client, payload, true) === ephemeralBackpressure) room.presencePending.add(client);
+    }
+  }
+
   function flushPresence() {
+    for (const boardId of cursorPaths.waiting()) if (!livePace.awaits(boardId, 'cursors')) flushCursors(boardId);
     for (const room of rooms.values()) {
       followControl.flush(room, Date.now());
       flushViews(room);
       flushTyping(room);
-      flushMotions(room);
+      // Une petite salle vient peut-être de les envoyer : une seconde lecture de la base n’apprendrait rien.
+      if (!livePace.awaits(room.boardId, 'motions') && performance.now() - (room.motionsAskedAt ?? -Infinity) >= quickInterval) flushMotions(room);
       if (room.cursorChat) {
         const time = Date.now();
         const frame = room.cursorChat.flush(performance.now(), client => (
@@ -1433,13 +1510,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         visitorPresence?.reacted(room.boardId, reactions);
       }
       const dirty = room.presenceDirty;
-      if (!dirty && !room.presencePending.size) continue;
+      // Une page plus ancienne ne connaît que la liste complète : elle la reçoit encore à chaque mouvement.
+      const former = !dirty && room.placesDirty ? [...room.clients].filter(client => !client.cursorPaths) : [];
+      room.placesDirty = false;
+      if (!dirty && !former.length && !room.presencePending.size) continue;
       room.presenceDirty = false;
+      // Le chemin d’abord : la liste dit ensuite où il s’est arrêté.
+      if (dirty) flushCursors(room.boardId);
       let payload = dirty ? presencePayload(room) : undefined;
       // Quiet retries build one fresh projection only after the send guards accept a recipient.
       const message = payload ?? (() => payload ??= presencePayload(room));
-      for (const client of dirty ? room.clients : room.presencePending) {
-        if (send(client, message, true) === ephemeralBackpressure) room.presencePending.add(client);
+      // L’heure de la liste ne va qu’aux pages qui savent s’en servir.
+      let dated;
+      const datedMessage = () => dated ??= '{"at":' + Math.round(performance.now()) + ',' + (payload ??= presencePayload(room)).slice(1);
+      for (const client of dirty ? room.clients : new Set([...room.presencePending, ...former])) {
+        if (send(client, client.cursorPaths ? datedMessage : message, true) === ephemeralBackpressure) room.presencePending.add(client);
         else room.presencePending.delete(client);
       }
     }
@@ -1973,16 +2058,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (typeof active !== 'boolean') throw invalid('Présence invalide.');
         const x = active || input.x !== undefined ? coordinate(input.x) : client.presence.x;
         const y = active || input.y !== undefined ? coordinate(input.y) : client.presence.y;
+        const before = client.presence.active;
         // Pendant une manche privée, un curseur désignerait l’auteur d’un contour : seule la présence reste.
         client.presence = client.room.privateRoundActive || followControl.cursorHidden(client) ? { ...client.presence, x: 0, y: 0, active: false, changedAt: time }
           : { ...client.presence, x, y, active, changedAt: time };
-        client.room.presenceDirty = true;
+        client.room.placesDirty = true;
+        pointCursor(client.boardId, client.session.user.id, client.presence, before, sentAt(client, input));
         if (active) client.room.cursorChat?.move(client, x, y);
         return;
       }
       if (input.type === 'cursor-chat') return receiveCursorChat(client, input, raw.length);
       if (input.type === 'typing') return onceSaved(client, () => receiveTyping(client, input, raw.length));
-      if (input.type === 'object-motion') return onceSaved(client, () => receiveMotion(client, input, raw.length));
+      if (input.type === 'object-motion') {
+        const at = sentAt(client, input);
+        return onceSaved(client, () => receiveMotion(client, input, raw.length, at));
+      }
       if (input.type === 'shared-presentation-comment-view') return presentationCommentView(client, input, raw.length);
       if (input.type === 'shared-presentation-comment-post') return postPresentationComment(client, input, raw.length);
       if (visitorComments && isVisitorCommentWatch(input)) {
@@ -1994,7 +2084,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         }, (type, watchId) => send(client, JSON.stringify({ type, watchId })));
       }
       if (client.callsEnabled && callTypes.has(input.type)) return calls.handle(client, input, raw.length);
-      if (input.type === 'view') return updateView(client, input.view);
+      if (input.type === 'view') return updateView(client, input.view, sentAt(client, input));
       if (input.type === 'follow') return follow(client, input.userId);
       if (input.type === 'focus-request') {
         requireEditor(client);
@@ -2399,6 +2489,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         presentationOutlineOrder: outlineSupported && presentationOutlineOrder.length === 1 && presentationOutlineOrder[0] === '1',
         typingPreviews: url.searchParams.get('typingPreviews') === '1',
         objectMotions: url.searchParams.get('objectMotions') === '1',
+        cursorPaths: url.searchParams.get('cursorPaths') === '1',
         outlineCovers: outlineSupported && outlineCovers.length === 1 && outlineCovers[0] === '1',
         presentationOutlineParagraphs: outlineParagraphs,
         presentationOutlineFrames: outlineFrames,
@@ -2838,6 +2929,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           pauseFollowing(room);
           for (const stream of room.laser?.streams.values() ?? []) stream.pending = [];
           for (const client of room.clients) client.presence = { ...client.presence, x: 0, y: 0, active: false };
+          cursorPaths.forget(room.boardId);
           room.presenceDirty = true;
         }
         if (active && room.breakoutSession) breakouts.stop(room);
@@ -2953,6 +3045,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       clearInterval(recoveryTimer);
       clearInterval(heartbeat);
       clearInterval(callTimer);
+      livePace.close();
       calls?.close();
       for (const room of rooms.values()) {
         clearTimeout(room.laser?.timer);

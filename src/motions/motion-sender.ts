@@ -1,6 +1,8 @@
 import type { Motion } from './object-motions';
 
-const interval = 100;
+/** Une liste de places pèse plus lourd qu’un mouvement commun : elle part moins souvent. */
+const interval = (heavy: boolean) => heavy ? 100 : 50;
+const heavyMessage = 600;
 /** Bouton tenu sans bouger : l’objet reste montré à sa place du moment. */
 const signalInterval = 2000;
 const savingLimit = 4000;
@@ -17,7 +19,7 @@ export type MotionSender = {
 export function createMotionSender({ ready, busy, send, awaits }: {
   ready: () => boolean;
   busy: () => boolean;
-  send: (message: { key?: number; ids?: string[]; from?: number[]; kind?: string; values?: Motion['values'] }) => void;
+  send: (message: { key?: number; ids?: string[]; from?: number[]; kind?: string; values?: Motion['values']; at?: number }) => void;
   /** Le résultat du geste attend encore la réponse du serveur. */
   awaits: (ids: readonly string[]) => boolean;
 }) {
@@ -25,6 +27,7 @@ export function createMotionSender({ ready, busy, send, awaits }: {
   const keys: number[] = [];
   let gesture: Gesture | undefined;
   let sentAt = -Infinity;
+  let heavy = false;
   let sendTimer = 0;
   let signalTimer = 0;
   let settleTimer = 0;
@@ -51,7 +54,7 @@ export function createMotionSender({ ready, busy, send, awaits }: {
   function publish() {
     sendTimer = 0;
     if (!gesture || settleTimer || !ready()) return;
-    const wait = busy() ? interval : interval - (performance.now() - sentAt);
+    const wait = busy() ? interval(true) : interval(heavy) - (performance.now() - sentAt);
     if (wait > 0) {
       sendTimer = window.setTimeout(publish, Math.ceil(wait));
       return;
@@ -59,17 +62,19 @@ export function createMotionSender({ ready, busy, send, awaits }: {
     const motion = gesture.read();
     if (!motion) return;
     const { ids, from, kind, values } = motion;
+    const at = Math.round(performance.now());
     const next = { ids: ids.join(), kind, values: JSON.stringify(values) };
     const { sent } = gesture;
     if (sent && sent.ids === next.ids && sent.kind === kind) {
       if (sent.values === next.values) return;
-      send({ key: gesture.key, kind, values });
+      send({ key: gesture.key, kind, values, at });
     } else {
       // D’autres objets suivent, comme ceux d’une grille qui se resserre : le geste s’annonce de nouveau.
       if (sent) gesture.key = nextKey();
-      send({ key: gesture.key, ids, from, kind, values });
+      send({ key: gesture.key, ids, from, kind, values, at });
     }
     gesture.sent = next;
+    heavy = next.values.length > heavyMessage;
     owed = undefined;
     gesture.ids = ids;
     sentAt = performance.now();
