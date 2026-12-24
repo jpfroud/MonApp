@@ -4,7 +4,8 @@
  * parameterKinds dit, pour chaque position ou nom, si la valeur est int, real, text, blob ou null.
  *
  * Chaque expression porte un genre, parce que SQLite convertit là où PostgreSQL refuse :
- * bool (comparaison, entier pour SQLite), num, text, json (valeur sortie d’un JSON, rendue en texte), blob, any (inconnu).
+ * bool (comparaison, entier pour SQLite), num, text, json (valeur sortie d’un JSON), rawjson (texte d’un JSON), blob, any (inconnu).
+ * Une valeur json reste écrite en JSON, 12 ou "12", pour ne pas perdre son type ; elle ne devient texte ou nombre qu’au moment de servir.
  */
 const reserved = new Set(`all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create current_date current_role
   current_time current_timestamp current_user default deferrable desc distinct do else end except false fetch for foreign from grant group having in initially
@@ -13,24 +14,36 @@ const reserved = new Set(`all analyse analyze and any array as asc asymmetric bo
 const words = new Set(`select from where group having order limit offset union except intersect on using join inner left cross natural full right as set values
   returning when then else end and or not between in is like glob match escape collate asc desc nulls window filter over do conflict indexed materialized
   distinct all exists case cast with recursive default check unique primary references constraint foreign begin`.split(/\s+/u));
-const jsonColumns = new Set(['key', 'value', 'atom']);
 const joinWords = ['join', 'inner', 'left', 'cross'];
 
 const quote = text => `'${text.replaceAll("'", "''")}'`;
 const name = text => /^[a-z_][a-z0-9_]*$/u.test(text) && !reserved.has(text) ? text : `"${text.replaceAll('"', '""')}"`;
 
+/** PostgreSQL coupe un nom à 63 octets sans rien dire : deux noms longs deviendraient le même. */
+function short(text) {
+  if (text.length <= 60) return text;
+  let hash = 0;
+  for (const letter of text) hash = (Math.imul(hash, 31) + letter.codePointAt(0)) >>> 0;
+  return `${text.slice(0, 50)}_${hash.toString(36)}`;
+}
+
 const numeric = kind => kind === 'num' || kind === 'bool';
 
 export class UntranslatableSql extends Error {}
 
-function tokenize(sql) {
-  const pattern = /(?<space>\s+|--[^\n]*|\/\*[\s\S]*?\*\/)|(?<blob>[xX]'[0-9a-fA-F]*')|(?<string>'(?:[^']|'')*')|(?<quoted>"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\])|(?<number>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|(?<param>\?\d*|[:@$][A-Za-z_]\w*)|(?<word>[A-Za-z_\u0080-\uffff][\w\u0080-\uffff$]*)|(?<op>->>|->|\|\||<=|>=|<>|!=|==|<<|>>|[-+*/%<>=~&|(),.;])/yu;
+const tokenKinds = ['space', 'blob', 'string', 'quoted', 'number', 'param', 'word', 'op'];
+export function tokenize(sql) {
+  const pattern = /(\s+|--[^\n]*|\/\*[\s\S]*?\*\/)|([xX]'[0-9a-fA-F]*')|('(?:[^']|'')*')|("(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\])|(0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|(\?\d*|[:@$][A-Za-z_]\w*)|([A-Za-z_\u0080-\uffff][\w\u0080-\uffff$]*)|(->>|->|\|\||<=|>=|<>|!=|==|<<|>>|[-+*/%<>=~&|(),.;])/yu;
   const tokens = [];
   while (pattern.lastIndex < sql.length) {
     const start = pattern.lastIndex;
     const match = pattern.exec(sql);
     if (!match) throw new UntranslatableSql(`Caractère inattendu : ${sql.slice(start, start + 30)}`);
-    const [kind, text] = Object.entries(match.groups).find(([, value]) => value !== undefined);
+    // Le rang du groupe trouvé donne le genre.
+    let rank = 1;
+    while (match[rank] === undefined) rank++;
+    const kind = tokenKinds[rank - 1];
+    const text = match[0];
     if (kind === 'space') continue;
     if (kind === 'quoted') tokens.push({ kind: 'name', text: text.slice(1, -1).replaceAll('""', '"'), start, end: pattern.lastIndex });
     else if (kind === 'string') tokens.push({ kind, text: text.slice(1, -1).replaceAll("''", "'"), start, end: pattern.lastIndex });
@@ -39,29 +52,28 @@ function tokenize(sql) {
   return tokens;
 }
 
+/** Numérote les paramètres comme SQLite : « ? » prend le rang suivant, un nom garde le sien. */
+export function numberParameters(tokens) {
+  const names = [];
+  let count = 0;
+  for (const token of tokens) {
+    if (token.kind !== 'param') continue;
+    if (token.text === '?') token.key = ++count;
+    else if (token.text[0] === '?') { token.key = Number(token.text.slice(1)); count = Math.max(count, token.key); }
+    else { token.key = token.text.slice(1); if (!names.includes(token.key)) names[count++] = token.key; }
+  }
+  return { names, count };
+}
+
 /** Ce que la traduction doit savoir des tables ; se remplit en traduisant les CREATE TABLE. */
 export class Schema {
-  tables = new Map();
-  columns = new Map();
-
-  add(table, columns) {
-    this.tables.set(table.toLowerCase(), columns);
-    for (const column of columns) {
-      const key = column.name.toLowerCase();
-      const known = this.columns.get(key);
-      if (!known) this.columns.set(key, { ...column });
-      else {
-        if (known.kind !== column.kind) known.kind = 'any';
-        known.notNull &&= column.notNull;
-        if (known.nocase !== column.nocase) known.nocase = undefined;
-      }
-    }
+  constructor(previous) {
+    this.tables = new Map(previous?.tables);
+    if (!previous) this.add('sqlite_sequence', [{ name: 'name', kind: 'text' }, { name: 'seq', kind: 'num' }]);
   }
-
-  column(table, column) {
-    const exact = this.tables.get(table?.toLowerCase())?.find(item => item.name.toLowerCase() === column.toLowerCase());
-    return exact ?? this.columns.get(column.toLowerCase());
-  }
+  add(table, columns, fts = false) { this.tables.set(table.toLowerCase(), Object.assign(columns, { fts })); }
+  remove(table) { this.tables.delete(table.toLowerCase()); }
+  column(table, column) { return this.tables.get(table?.toLowerCase())?.find(item => item.name.toLowerCase() === column.toLowerCase()); }
 }
 
 const columnTypes = { integer: ['bigint', 'num'], int: ['bigint', 'num'], real: ['double precision', 'num'], text: ['text', 'text'], blob: ['bytea', 'blob'], any: ['text', 'any'] };
@@ -70,28 +82,31 @@ const columnTypes = { integer: ['bigint', 'num'], int: ['bigint', 'num'], real: 
 const functions = {
   count: ['count', 'num'], sum: ['sum', 'num'], avg: ['avg', 'num'], length: ['length', 'num'], octet_length: ['octet_length', 'num'], abs: ['abs', 'num'],
   lower: ['lower', 'text'], upper: ['upper', 'text'], replace: ['replace', 'text'], substr: ['cv_substr', 'text'], instr: ['strpos', 'num'],
-  char: ['cv_char', 'text'], hex: ['cv_hex', 'text'], randomblob: ['cv_randomblob', 'blob'], round: ['cv_round', 'num'], unixepoch: ['cv_unixepoch', 'num'],
+  char: ['cv_char', 'text'], hex: ['cv_hex', 'text'], randomblob: ['cv_randomblob', 'blob'], round: ['cv_round', 'num'],
   row_number: ['row_number', 'num'], rank: ['rank', 'num'], dense_rank: ['dense_rank', 'num'],
   json_extract: ['cv_json_extract', 'json'], json_type: ['cv_json_type', 'text'], json_valid: ['cv_json_valid', 'bool'], json: ['cv_json', 'rawjson'],
-  json_array_length: ['cv_json_array_length', 'num'], json_remove: ['cv_json_remove', 'rawjson'], json_patch: ['cv_json_patch', 'rawjson'],
-  jsonb_extract: ['cv_json_extract', 'json'], jsonb_patch: ['cv_json_patch', 'rawjson'], jsonb: ['cv_json', 'rawjson'],
+  printf: ['cv_printf', 'text'], json_array_length: ['cv_json_array_length', 'num'], json_remove: ['cv_json_remove', 'rawjson'], json_patch: ['cv_json_patch', 'rawjson'],
+  jsonb_extract: ['cv_json_extract', 'json'], jsonb_remove: ['cv_json_remove', 'rawjson'], jsonb_patch: ['cv_json_patch', 'rawjson'], jsonb: ['cv_json', 'rawjson'],
 };
-const tableFunctions = { json_each: 'cv_json_each', jsonb_each: 'cv_json_each', pragma_table_info: 'cv_table_info', pragma_foreign_key_list: 'cv_foreign_key_list' };
-const textArguments = new Set(['lower', 'upper', 'replace', 'substr', 'instr', 'length', 'octet_length', 'trim', 'json_extract', 'json_type', 'json_valid', 'json',
-  'json_array_length', 'json_remove', 'json_patch', 'jsonb_extract', 'jsonb_patch', 'jsonb']);
+const tableFunctions = { json_each: 'cv_json_each', jsonb_each: 'cv_json_each' };
+const eachColumns = [['key', 'json'], ['value', 'json'], ['type', 'text'], ['atom', 'json']].map(([label, kind]) => ({ name: label, kind }));
+const textArguments = new Set(['printf', 'lower', 'upper', 'replace', 'substr', 'instr', 'length', 'octet_length', 'trim', 'json_extract', 'json_type', 'json_valid', 'json',
+  'json_array_length', 'json_remove', 'json_patch', 'jsonb_extract', 'jsonb_remove', 'jsonb_patch', 'jsonb']);
 const numberArguments = new Set(['sum', 'avg', 'abs', 'round', 'char', 'randomblob']);
 
 class Translator {
-  constructor(sql, { schema = new Schema(), parameterKinds = () => 'any' } = {}) {
+  constructor(sql, { schema = new Schema(), parameterKinds = () => 'any', temporary } = {}) {
     this.source = sql;
     this.tokens = tokenize(sql);
+    numberParameters(this.tokens);
     this.at = 0;
     this.schema = schema;
     this.parameterKinds = parameterKinds;
+    this.temporary = temporary;
     this.parameters = [];
-    this.positions = 0;
-    this.aliases = new Map();
-    this.outputs = new Map();
+    this.links = [];
+    this.scope = new Map(); // Tables visibles, de la plus lointaine à la plus proche.
+    this.common_ = new Map(); // Tables nommées par WITH.
   }
 
   // Lecture des mots.
@@ -109,48 +124,78 @@ class Translator {
     if (token?.kind !== 'name' && token?.kind !== 'word' && token?.kind !== 'string') { this.at--; this.fail('nom attendu'); }
     return token.text;
   }
+  /** Rend visible une table, avec ses colonnes et leurs genres. */
+  see(alias, columns = [], extra = {}) {
+    const key = alias.toLowerCase();
+    this.scope.delete(key);
+    const entry = { alias, columns, fts: columns.fts, ...extra };
+    this.scope.set(key, entry);
+    return entry;
+  }
+  known(table) { return this.common_.get(table.toLowerCase()) ?? this.schema.tables.get(table.toLowerCase()); }
   list(read) { const items = [read()]; while (this.take(',')) items.push(read()); return items; }
   parenthesized(read) { this.need('('); const value = read(); this.need(')'); return value; }
   names() { return this.parenthesized(() => this.list(() => this.identifier())); }
 
   // Conversions entre genres.
-  truth({ sql, kind }) {
+  truth(expression) {
+    const { sql, kind } = expression;
     if (kind === 'bool') return sql;
-    if (kind === 'json' || kind === 'text' || kind === 'rawjson') return `cv_truth(${sql})`;
+    if (kind === 'json' || kind === 'text' || kind === 'rawjson') return `cv_truth(${this.as(expression, 'text')})`;
     return sql === '1' ? 'true' : sql === '0' ? 'false' : `(${sql}) <> 0`;
   }
   value(expression) { return expression.kind === 'bool' ? { ...expression, sql: `(${expression.sql})::integer::bigint`, kind: 'num' } : expression; }
   as(expression, kind) {
-    const { sql, kind: from } = this.value(expression);
-    if (sql === 'NULL' || kind === from || kind === 'any' || kind === undefined || kind === 'blob') return sql;
-    if (kind === 'num') return ['json', 'text'].includes(from) ? `cv_number(${sql})` : sql;
-    if (kind === 'text' || kind === 'json') return from === 'num' ? `(${sql})::text` : sql;
+    const { sql, kind: from, text = `cv_text(${sql})` } = this.value(expression);
+    if (sql === 'NULL' || kind === from || kind === undefined || from === 'any') return sql;
+    if (from === 'json') return kind === 'num' ? `cv_number(${text})` : kind === 'fts' ? `cv_fts_tokens(${text})` : kind === 'blob' ? this.fail('valeur JSON dans un BLOB') : text;
+    if (kind === 'json') {
+      if (from === 'blob') this.fail('BLOB mêlé à une valeur JSON');
+      return from === 'num' ? `(${sql})::text` : from === 'text' ? `cv_json_quote(${this.typed(expression)})` : sql;
+    }
+    if (kind === 'num') return from === 'text' || from === 'rawjson' ? `cv_number(${sql})` : sql;
+    if (kind === 'fts') return `cv_fts_tokens(${sql})`;
+    if (kind === 'blob') return from === 'rawjson' ? `convert_to(${sql}, 'UTF8')` : sql;
+    if (kind === 'text' || kind === 'rawjson') return from === 'num' ? `(${sql})::text` : from === 'blob' ? `convert_from(${sql}, 'UTF8')` : sql;
     return sql;
+  }
+  /** Pour écrire dans une colonne STRICT : un texte n’y devient pas NULL, une fraction n’y est pas arrondie. */
+  assigned(expression, column) {
+    const { sql, kind } = expression;
+    const cast = sql === 'NULL' && { num: column?.integer ? 'bigint' : 'double precision', text: 'text', blob: 'bytea' }[column?.kind];
+    if (cast) return `NULL::${cast}`; // Sous SELECT DISTINCT, PostgreSQL prendrait un NULL nu pour du texte.
+    if (sql !== 'NULL' && column?.kind === 'num' && ['text', 'json', 'rawjson'].includes(kind)) return `${column.integer ? 'cv_strict_integer' : 'cv_strict_number'}(${this.as(expression, 'text')}, ${quote(column.name)})`;
+    if (column?.integer && expression.real) return `cv_strict_integer((${sql})::text, ${quote(column.name)})`;
+    if (column?.kind === 'text' && numeric(kind) && !expression.parameter) return this.as(expression, 'text');
+    return this.as(expression, column?.kind);
   }
   /** Pour comparer : SQLite place tout texte après tout nombre, et ne confond jamais "12" et 12 dans un JSON. */
   comparable(expression, kind) {
     if (kind !== 'num' || !['json', 'text', 'rawjson'].includes(expression.kind)) return this.as(expression, kind);
-    return expression.number ?? `cv_comparable(${expression.sql})`;
+    return expression.number ?? (expression.kind === 'json' ? `cv_json_order(${expression.sql})` : `cv_comparable(${expression.sql})`);
   }
   /** Une colonne de texte garde son genre face à un nombre ; sinon c’est le nombre qui commande. */
-  compared(expressions) {
+  compared(expressions, equality) {
     const kind = this.common(expressions);
+    // Un texte qui n’est pas une colonne reste un texte : '12' n’égale pas le nombre 12 sorti d’un JSON.
+    if (equality && kind === 'text' && expressions.some(item => item.kind === 'json') && !expressions.some(item => item.kind === 'rawjson' || item.kind === 'text' && item.column)) return 'json';
     const texts = expressions.filter(item => item.kind === 'text');
     return kind === 'num' && texts.some(item => item.column) && !expressions.some(item => numeric(item.kind) && item.column) ? 'text' : kind;
   }
   /** Le genre où SQLite comparerait ces valeurs. */
   common(expressions) {
-    const kinds = new Set(expressions.filter(({ sql }) => sql !== 'NULL').map(({ kind }) => kind === 'bool' ? 'num' : kind === 'rawjson' ? 'text' : kind));
+    const kinds = new Set(expressions.filter(({ sql }) => sql !== 'NULL').map(({ kind }) => kind === 'bool' ? 'num' : kind));
     if (kinds.size === 1) return [...kinds][0];
-    if (kinds.has('num') && (kinds.has('json') || kinds.has('text'))) return 'num';
-    if (kinds.has('any') || !kinds.size) return kinds.has('num') ? 'num' : 'any';
+    if (kinds.has('blob')) return 'blob';
+    if (kinds.has('num')) return 'num';
+    if (!kinds.size) return 'any';
     return 'text';
   }
-  /** COALESCE, CASE et leurs semblables gardent un texte dès qu’une branche en est un. */
+  /** COALESCE, CASE et leurs semblables gardent le type de chaque branche : un mélange reste écrit en JSON. */
   merged(expressions) {
-    const kind = this.common(expressions);
-    const target = kind === 'num' && expressions.some(item => item.kind === 'json' || item.kind === 'text') ? 'json' : kind;
-    return { kind: target, items: expressions.map(item => this.as(item, target)) };
+    const kinds = new Set(expressions.filter(({ sql }) => sql !== 'NULL').map(({ kind }) => kind === 'bool' ? 'num' : kind));
+    const kind = kinds.has('json') || kinds.has('num') && (kinds.has('text') || kinds.has('rawjson')) ? 'json' : this.common(expressions);
+    return { kind, items: expressions.map(item => this.as(item, kind)) };
   }
 
   // Expressions, de la moins à la plus liante.
@@ -171,10 +216,17 @@ class Translator {
     return this.comparison();
   }
   pair(left, operator, right) {
+    const equality = !['<', '<=', '>', '>='].includes(operator);
+    if (left.items && right.items) {
+      if (left.items.length !== right.items.length) this.fail('lignes de longueurs différentes');
+      const kinds = left.items.map((item, index) => this.compared([item, right.items[index]], equality));
+      const side = row => `(${row.items.map((item, index) => this.comparable(item, kinds[index])).join(', ')})`;
+      return { sql: `(${side(left)} ${operator} ${side(right)})`, kind: 'bool' };
+    }
     const nocase = left.nocase || right.nocase;
-    const kind = this.compared([left, right]);
-    if (['<', '<=', '>', '>='].includes(operator) && left.kind === 'json' && right.kind === 'json') this.fail('ordre entre deux valeurs JSON : préciser avec CAST');
-    let sides = left.row ? [left.sql, right.sql] : [this.comparable(left, kind), this.comparable(right, kind)];
+    const kind = this.compared([left, right], equality);
+    if (!equality && kind === 'json') this.fail('ordre entre deux valeurs JSON : préciser avec CAST');
+    let sides = left.items || right.items ? [left.sql, right.sql] : [this.comparable(left, kind), this.comparable(right, kind)];
     if (nocase) sides = sides.map(side => `lower(${side})`);
     return { sql: `(${sides[0]} ${operator} ${sides[1]})`, kind: 'bool' };
   }
@@ -212,34 +264,52 @@ class Translator {
         continue;
       }
       if (this.take('glob')) { left = { sql: `(${not}cv_glob(${this.as(this.additive(), 'text')}, ${this.as(left, 'text')}))`, kind: 'bool' }; continue; }
-      if (this.is('match')) this.fail('recherche plein texte : à écrire à part');
+      if (this.take('match')) {
+        if (left.kind !== 'fts') this.fail('MATCH hors d’une table plein texte');
+        left = { sql: `cv_fts_match(${left.sql}, ${this.as(this.additive(), 'text')})`, kind: 'bool' };
+        continue;
+      }
       return left;
     }
   }
   membership(left, not) {
-    if (!this.take('(')) return { sql: `(${this.value(left).sql} ${not}IN (SELECT * FROM ${name(this.table())}))`, kind: 'bool' };
+    if (!this.take('(')) {
+      const table = this.table();
+      const [column] = this.known(table) ?? this.fail('table inconnue');
+      const side = this.value(left);
+      return { sql: `(${side.sql} ${not}IN (SELECT ${this.comparable({ sql: name(column.name), kind: column.kind }, side.kind)} FROM ${name(table)}))`, kind: 'bool' };
+    }
     if (this.isAny(['select', 'with', 'values'])) {
-      const query = this.query(left.row ? undefined : [left.kind === 'bool' ? 'num' : left.kind]);
+      const query = this.query((left.items ?? [left]).map(item => item.kind === 'bool' ? 'num' : item.kind));
       this.need(')');
       return { sql: `(${left.nocase ? `lower(${left.sql})` : this.value(left).sql} ${not}IN (${query}))`, kind: 'bool' };
     }
     if (this.take(')')) return { sql: not ? 'true' : 'false', kind: 'bool' };
     const items = this.list(() => this.expression());
     this.need(')');
-    const kind = this.compared([left, ...items]);
+    if (left.items) return { sql: `(${not}(${items.map(item => this.pair(left, '=', item).sql).join(' OR ')}))`, kind: 'bool' };
+    const kind = this.compared([left, ...items], true);
     const lower = left.nocase ? side => `lower(${side})` : side => side;
-    return { sql: `(${left.row ? left.sql : lower(this.comparable(left, kind))} ${not}IN (${items.map(item => item.row ? item.sql : lower(this.comparable(item, kind))).join(', ')}))`, kind: 'bool' };
+    return { sql: `(${lower(this.comparable(left, kind))} ${not}IN (${items.map(item => lower(this.comparable(item, kind))).join(', ')}))`, kind: 'bool' };
   }
   arithmetic(next, operators) {
     let left = next();
     while (this.peek()?.kind === 'op' && operators.includes(this.peek().text)) {
       const operator = this.tokens[this.at++].text;
       const right = next();
+      if (operator === '->' || operator === '->>') { left = this.member(left, operator, right); continue; }
       left = operator === '||' ? { sql: `(${this.as(left, 'text')} || ${this.as(right, 'text')})`, kind: 'text' }
-        : { sql: `(${this.as(left, 'num')} ${operator} ${this.as(right, 'num')})`, kind: 'num' };
+        : { sql: `(${this.as(left, 'num')} ${operator} ${this.as(right, 'num')})`, kind: 'num', real: left.real || right.real };
     }
     return left;
   }
+  /** « -> » rend le JSON tel quel, null compris ; « ->> » rend la valeur, comme json_extract. */
+  member(left, operator, right) {
+    if (!/^'\$/u.test(right.sql)) this.fail('chemin JSON attendu après « -> »');
+    const place = `${this.as(left, 'text')}, ${right.sql}`;
+    return operator === '->' ? { sql: `cv_json_member(${place})`, kind: 'rawjson' } : this.extracted(place);
+  }
+  extracted(place) { return { sql: `cv_json_extract(${place})`, kind: 'json', text: `cv_json_text(${place})`, number: `cv_json_comparable(${place})` }; }
   additive() { return this.arithmetic(() => this.arithmetic(() => this.arithmetic(() => this.unary(), ['->', '->>', '||']), ['*', '/', '%']), ['+', '-', '&', '|', '<<', '>>']); }
   unary() {
     if (this.take('-')) return { sql: `(-${this.as(this.unary(), 'num')})`, kind: 'num' };
@@ -254,28 +324,28 @@ class Translator {
     return expression;
   }
   parameter(token) {
-    const key = token.text === '?' ? ++this.positions : /^\?\d/u.test(token.text) ? Number(token.text.slice(1)) : token.text.slice(1);
+    const { key } = token;
     const kind = this.parameterKinds(key);
     if (kind === 'null') return { sql: 'NULL', kind: 'any' }; // PostgreSQL ne devine pas le type d’un paramètre nul.
     let index = this.parameters.indexOf(key);
     if (index < 0) index = this.parameters.push(key) - 1;
     const cast = { int: '::bigint', real: '::double precision', text: '::text', blob: '::bytea' }[kind] ?? '';
-    return { sql: `$${index + 1}${cast}`, kind: { int: 'num', real: 'num' }[kind] ?? kind };
+    return { sql: `$${index + 1}${cast}`, kind: { int: 'num', real: 'num' }[kind] ?? kind, real: kind === 'real', parameter: true };
   }
   primary() {
     const token = this.peek();
     if (!token) this.fail('expression attendue');
     this.at++;
     if (token.kind === 'string') return { sql: quote(token.text), kind: 'text' };
-    if (token.kind === 'number') return { sql: /^0x/iu.test(token.text) ? String(Number(token.text)) : /[.eE]/u.test(token.text) ? `${token.text}::double precision` : token.text, kind: 'num' };
+    if (token.kind === 'number') return { sql: /^0x/iu.test(token.text) ? String(Number(token.text)) : /[.eE]/u.test(token.text) ? `${token.text}::double precision` : token.text, kind: 'num', real: /^[^x]*[.eE]/u.test(token.text) };
     if (token.kind === 'blob') return { sql: `'\\x${token.text.slice(2, -1)}'::bytea`, kind: 'blob' };
     if (token.kind === 'param') return this.parameter(token);
     if (token.text === '(') {
-      if (this.isAny(['select', 'with', 'values'])) { const query = this.query(); this.need(')'); return { sql: `(${query})`, kind: this.queryKinds?.[0] ?? 'any' }; }
+      if (this.isAny(['select', 'with', 'values'])) { const query = this.query(); this.need(')'); const [first] = this.queryColumns; return { sql: `(${query})`, kind: first?.kind ?? 'any', nocase: first?.nocase }; }
       const items = this.list(() => this.expression());
       this.need(')');
-      if (items.length > 1) return { sql: `(${items.map(item => this.value(item).sql).join(', ')})`, kind: 'any', row: true };
-      return { ...items[0], sql: `(${items[0].sql})` };
+      if (items.length > 1) return { sql: `(${items.map(item => this.value(item).sql).join(', ')})`, kind: 'any', items };
+      return { ...items[0], sql: `(${items[0].sql})`, column: undefined };
     }
     if (token.kind === 'word') {
       if (token.low === 'null') return { sql: 'NULL', kind: 'any' };
@@ -294,12 +364,25 @@ class Translator {
     while (this.take('.')) parts.push(this.identifier());
     if (parts[0].toLowerCase() === 'main' && parts.length > 2) parts.shift();
     const last = parts.at(-1);
+    const label = last.toLowerCase();
     const table = parts.length > 1 ? parts.at(-2) : undefined;
-    if (last.toLowerCase() === 'rowid') this.fail('rowid : pas d’équivalent');
-    const known = this.schema.column(this.aliases.get(table?.toLowerCase()) ?? table, last);
-    const kind = this.outputs.get(last.toLowerCase()) ?? (jsonColumns.has(last.toLowerCase()) ? 'json' : known?.kind) ?? 'any';
-    const prefix = /^(?:new|old)$/iu.test(table ?? '') ? table.toUpperCase() : table && name(table);
-    return { sql: prefix ? `${prefix}.${name(last)}` : name(last), kind, nocase: known?.nocase, notNull: known?.notNull, column: true };
+    const has = entry => entry.columns.find(item => item.name.toLowerCase() === label);
+    let entry;
+    if (table) {
+      entry = this.scope.get(table.toLowerCase());
+      while (entry?.outer && !has(entry)) entry = entry.outer;
+    } else {
+      const aliased = this.ordering && this.selected?.get(label);
+      if (aliased) return aliased.kind === 'json' || aliased.nocase ? aliased : { ...aliased, sql: name(last), column: true };
+      const whole = this.scope.get(label);
+      if (whole?.fts) return { sql: `${name(whole.alias)}.body`, kind: 'fts' };
+      entry = [...this.scope.values()].reverse().find(has);
+      if (!entry && this.selected?.has(label)) return { ...this.selected.get(label), sql: name(last) };
+    }
+    const known = entry && has(entry);
+    if (label === 'rowid' && !known) this.fail('rowid : pas d’équivalent');
+    const prefix = /^(?:new|old)$/iu.test(table ?? '') ? table.toUpperCase() : table ? name(entry?.renamed ? entry.alias : table) : entry?.qualified && name(entry.alias);
+    return { sql: prefix ? `${prefix}.${name(last)}` : name(last), kind: known?.kind ?? 'any', nocase: known?.nocase, notNull: known?.notNull && !entry.nullable, column: true };
   }
   caseOf() {
     const subject = this.is('when') ? undefined : this.expression();
@@ -328,10 +411,10 @@ class Translator {
     this.need('as');
     const type = this.identifier().toLowerCase();
     this.need(')');
-    if (type === 'text') return { sql: expression.kind === 'blob' ? `convert_from(${expression.sql}, 'UTF8')` : `(${this.value(expression).sql})::text`, kind: 'text' };
-    if (type === 'integer') return { sql: `cv_integer(${this.value(expression).sql})`, kind: 'num' };
-    if (type === 'real') return { sql: `cv_real(${this.value(expression).sql})`, kind: 'num' };
-    if (type === 'blob') return { sql: `convert_to(${this.as(expression, 'text')}, 'UTF8')`, kind: 'blob' };
+    if (type === 'text') return { sql: expression.kind === 'blob' ? `convert_from(${expression.sql}, 'UTF8')` : `(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})::text`, kind: 'text' };
+    if (type === 'integer') return { sql: `cv_integer(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num' };
+    if (type === 'real') return { sql: `cv_real(${expression.kind === 'json' ? this.as(expression, 'text') : this.value(expression).sql})`, kind: 'num', real: true };
+    if (type === 'blob') return { sql: expression.kind === 'blob' ? expression.sql : `convert_to(${this.as(expression, 'text')}, 'UTF8')`, kind: 'blob' };
     return this.fail('conversion inconnue');
   }
   call(called) {
@@ -363,33 +446,47 @@ class Translator {
     if (called === 'iif') { const { kind, items: values } = this.merged(items.slice(1)); return { sql: `(CASE WHEN ${this.truth(items[0])} THEN ${values[0]} ELSE ${values[1] ?? 'NULL'} END)`, kind }; }
     if (called === 'max' || called === 'min') {
       const kind = this.common(items);
+      if (items.length === 1 && kind === 'json') return { sql: `cv_json_${called}(${items[0].sql})`, kind };
       if (items.length === 1) return { sql: `${called}(${distinct}${this.value(items[0]).sql})`, kind: kind === 'bool' ? 'num' : kind };
       const values = items.map(item => this.as(item, kind)); // SQLite rend NULL dès qu’un argument l’est.
       return { sql: `(CASE WHEN ${values.map(item => `${item} IS NULL`).join(' OR ')} THEN NULL ELSE ${called === 'max' ? 'GREATEST' : 'LEAST'}(${values.join(', ')}) END)`, kind };
     }
     if (called === 'trim') return { sql: `btrim(${items.map(item => this.as(item, 'text')).join(', ')})`, kind: 'text' };
+    if (called === 'typeof' && items[0].kind === 'json') return { sql: `cv_json_typeof(${items[0].sql})`, kind: 'text' };
     if (called === 'typeof') return { sql: items[0].sql === 'NULL' ? "'null'" : `cv_typeof(${this.typed(items[0])})`, kind: 'text' };
     if (called === 'group_concat') return { sql: `string_agg(${distinct}${this.as(items[0], 'text')}, ${items[1]?.sql ?? "','"}${sorted})`, kind: 'text' };
     if (['json_group_array', 'jsonb_group_array'].includes(called)) return { sql: `cv_json_group_array(${distinct}${this.element(items[0])}${sorted})`, kind: 'rawjson' };
     if (['json_array', 'jsonb_array'].includes(called)) return { sql: `cv_json_array(${items.length ? items.map(item => this.element(item)).join(', ') : 'VARIADIC ARRAY[]::text[]'})`, kind: 'rawjson' };
-    if (['json_object', 'jsonb_object'].includes(called)) return { sql: `cv_json_object(${items.map((item, index) => index % 2 ? this.element(item) : this.as(item, 'text')).join(', ')})`, kind: 'rawjson' };
+    if (['json_object', 'jsonb_object'].includes(called)) return { sql: !items.length ? "'{}'" : `cv_json_object(${items.map((item, index) => index % 2 ? this.element(item) : this.as(item, 'text')).join(', ')})`, kind: 'rawjson' };
+    if (called === 'length' && items[0].kind === 'blob') return { sql: `octet_length(${items[0].sql})`, kind: 'num' };
+    if (called === 'json_set' || called === 'jsonb_set') {
+      let sql = this.as(items[0], 'text');
+      for (let index = 1; index < items.length; index += 2) sql = `cv_json_set(${sql}, ${this.as(items[index], 'text')}, ${this.element(items[index + 1])})`;
+      return { sql, kind: 'rawjson' };
+    }
+    if (called === 'jsonb_group_object') return { sql: `cv_json_group_object(${this.as(items[0], 'text')}, ${this.element(items[1])})`, kind: 'rawjson' };
+    if (called === 'unixepoch') {
+      const precise = items.length && items.at(-1).sql === "'subsec'";
+      if (items.length - Number(precise) > 1) this.fail('modificateur de date inconnu');
+      return { sql: items.length > Number(precise) ? `cv_unixepoch(${this.as(items[0], 'text')}, ${precise})` : `cv_now(${precise})`, kind: 'num', real: precise };
+    }
+    if (called === 'json_valid') items = items.slice(0, 1); // Le second argument ne choisit que la forme : binaire ou texte.
     const [target, kind] = functions[called] ?? this.fail(`fonction ${called} inconnue`);
     const wanted = numberArguments.has(called) ? 'num' : textArguments.has(called) ? 'text' : undefined;
     const values = items.map((item, index) => this.as(item, index && called === 'substr' ? 'num' : wanted));
-    if (called === 'length' && items[0].kind === 'blob') return { sql: `octet_length(${values[0]})`, kind };
     if (called === 'json_extract' && items.length > 2) return { sql: `cv_json_extract_all(${values.join(', ')})`, kind: 'rawjson' };
-    return { sql: `${target}(${distinct}${values.join(', ')}${sorted})`, kind, ...(kind === 'json' && { number: `cv_json_comparable(${values.join(', ')})` }) };
+    if (kind === 'json') return this.extracted(values.join(', '));
+    return { sql: `${target}(${distinct}${values.join(', ')}${sorted})`, kind };
   }
   /** Une valeur devenue élément JSON, écrite en JSON. */
   element(item) {
     const { sql, kind } = this.value(item);
     if (sql === 'NULL') return "'null'";
-    if (kind === 'rawjson') return `COALESCE(${sql}, 'null')`;
-    if (kind === 'json') this.fail('valeur JSON recopiée : préciser avec json() ou CAST');
+    if (kind === 'rawjson' || kind === 'json') return `COALESCE(${sql}, 'null')`;
     return `cv_json_quote(${this.typed(item)})`;
   }
   /** Une constante de texte n’a pas de type pour PostgreSQL tant qu’on ne le dit pas. */
-  typed(item) { const { sql, kind } = this.value(item); return kind === 'text' && sql.startsWith("'") ? `${sql}::text` : sql; }
+  typed(item) { const { sql, kind } = this.value(item); return kind === 'text' && /^\(*'/u.test(sql) ? `${sql}::text` : sql; }
   window() {
     return this.parenthesized(() => {
       const partition = this.take('partition', 'by') ? `PARTITION BY ${this.list(() => this.value(this.expression()).sql).join(', ')} ` : '';
@@ -399,7 +496,9 @@ class Translator {
     }).replace(/^|$/gu, (_, offset) => offset ? ')' : '(');
   }
   orderTerms() {
-    return this.list(() => {
+    const before = this.ordering;
+    this.ordering = true;
+    const terms = this.list(() => {
       const expression = this.value(this.expression());
       const descending = this.take('desc');
       if (!descending) this.take('asc');
@@ -407,31 +506,40 @@ class Translator {
       const suffix = `${descending ? ' DESC' : ''}${expression.notNull ? '' : ` NULLS ${nulls}`}`;
       if (/^\d+$/u.test(expression.sql)) return `${expression.sql}${descending ? ' DESC' : ''}`;
       if (expression.nocase) return `lower(${expression.sql})${suffix}`;
-      // SQLite range les nombres avant les textes : une valeur JSON se trie donc deux fois.
-      if (expression.kind === 'json') return `(${expression.sql} IS NOT NULL)${descending ? ' DESC' : ''}, cv_number(${expression.sql})${descending ? ' DESC NULLS FIRST' : ' NULLS LAST'}, ${expression.sql}${descending ? ' DESC' : ''}`;
+      // SQLite range les nombres avant les textes.
+      if (expression.kind === 'json') return [`(${expression.sql} IS NOT NULL)`, `cv_json_order(${expression.sql})`, this.as(expression, 'text')].map(term => `${term}${descending ? ' DESC' : ''}`).join(', ');
       return `${expression.sql}${suffix}`;
     }).join(', ');
+    this.ordering = before;
+    return terms;
   }
 
   // Requêtes.
   query(targets) {
+    const [scope, common, selected, ordering, sources] = [this.scope, this.common_, this.selected, this.ordering, this.sources];
+    this.common_ = new Map(common);
+    this.ordering = false;
     let prefix = '';
     if (this.take('with')) prefix = this.commonTables();
-    let sql = this.core(targets);
-    const kinds = this.queryKinds;
+    let sql = this.core(targets, scope);
+    const columns = this.queryColumns;
     for (;;) {
       const operator = ['union', 'except', 'intersect'].find(item => this.take(item));
       if (!operator) break;
-      sql += ` ${operator.toUpperCase()}${this.take('all') ? ' ALL' : ''} ${this.core(targets ?? kinds)}`;
+      const all = this.take('all') ? ' ALL' : '';
+      const next = this.core(targets ?? columns.map(({ kind }) => kind), scope);
+      sql += ` ${operator.toUpperCase()}${all} ${next}`;
+      this.selected = new Map(columns.map(item => [item.name.toLowerCase(), item]));
     }
     if (this.take('order', 'by')) sql += ` ORDER BY ${this.orderTerms()}`;
     if (this.take('limit')) {
       const limit = this.expression();
-      sql += /^\(-1\)$/u.test(limit.sql) ? '' : ` LIMIT ${limit.kind === 'num' ? limit.sql : `cv_limit(${limit.sql})`}`;
-      if (this.take('offset')) sql += ` OFFSET ${this.expression().sql}`;
+      sql += /^\(-1\)$/u.test(limit.sql) ? '' : ` LIMIT ${/^\d+$/u.test(limit.sql) ? limit.sql : `cv_limit(${this.as(limit, 'num')})`}`;
+      if (this.take('offset')) sql += ` OFFSET ${this.as(this.expression(), 'num')}`;
       else if (this.is(',')) this.fail('LIMIT a, b');
     }
-    this.queryKinds = kinds;
+    [this.scope, this.common_, this.selected, this.ordering, this.sources] = [scope, common, selected, ordering, sources];
+    this.queryColumns = columns;
     return prefix + sql;
   }
   commonTables() {
@@ -441,64 +549,93 @@ class Translator {
       const columns = this.is('(') ? this.names() : undefined;
       this.need('as');
       const materialized = this.take('materialized') ? 'MATERIALIZED ' : this.take('not', 'materialized') ? 'NOT MATERIALIZED ' : '';
-      const body = this.parenthesized(() => {
-        if (columns) columns.forEach(column => this.outputs.delete(column.toLowerCase()));
+      const named = () => this.queryColumns.map((item, index) => ({ ...item, name: columns?.[index] ?? item.name }));
+      const start = this.at;
+      const [count, links] = [this.parameters.length, this.links.length];
+      // Une table récursive se lit elle-même : ses genres viennent d’une première lecture de son point de départ.
+      let body = this.parenthesized(() => {
+        if (recursive) { this.common_.set(table.toLowerCase(), (columns ?? []).map(column => ({ name: column, kind: 'any' }))); }
         return this.query();
       });
-      columns?.forEach((column, index) => this.output(column, this.queryKinds?.[index]));
+      if (recursive) {
+        this.common_.set(table.toLowerCase(), named());
+        this.at = start;
+        this.parameters.length = count;
+        this.links.length = links;
+        body = this.parenthesized(() => this.query());
+      }
+      this.common_.set(table.toLowerCase(), named());
       return `${name(table)}${columns ? ` (${columns.map(name).join(', ')})` : ''} AS ${materialized}(${body})`;
     }).join(', ')} `;
   }
-  output(column, kind) { if (kind && kind !== 'any') this.outputs.set(column.toLowerCase(), kind === 'bool' ? 'num' : kind); }
-  core(targets) {
+  core(targets, outer) {
+    this.scope = new Map(outer);
+    this.selected = undefined;
     if (this.take('values')) {
       return `VALUES ${this.list(() => {
         const items = this.parenthesized(() => this.list(() => this.expression()));
-        this.queryKinds = items.map(({ kind }) => kind);
-        return `(${items.map((item, index) => this.as(item, targets?.[index])).join(', ')})`;
+        this.queryColumns = items.map(({ kind }, index) => ({ name: `column${index + 1}`, kind: kind === 'bool' ? 'num' : kind }));
+        return `(${items.map((item, index) => this.target(item, targets?.[index])).join(', ')})`;
       }).join(', ')}`;
     }
     this.need('select');
     const distinct = this.take('distinct') ? 'DISTINCT ' : (this.take('all'), '');
-    // Les alias de tables viennent après les colonnes : lire FROM d’abord donne le bon genre à chaque colonne.
-    this.scanAliases();
-    const kinds = [];
-    const pending = [];
+    // FROM se lit d’abord : il donne leur genre aux colonnes demandées.
+    const start = this.at;
+    const place = this.findFrom();
+    this.sources = [];
+    let from = '';
+    let after;
+    if (place !== undefined) { this.at = place + 1; from = ` FROM ${this.from()}`; after = this.at; this.at = start; }
+    const { sources } = this;
+    const output = [];
+    let star = false;
     const columns = this.list(() => {
-      if (this.take('*')) { kinds.star = true; return '*'; }
-      if (this.peek(1)?.text === '.' && this.peek(2)?.text === '*') { const table = this.identifier(); this.at += 2; kinds.star = true; return `${name(table)}.*`; }
+      const every = entry => entry.columns.map(item => ({ ...item, notNull: item.notNull && !entry.nullable }));
+      if (this.take('*')) { star = true; output.push(...sources.flatMap(every)); return '*'; }
+      if (this.peek(1)?.text === '.' && this.peek(2)?.text === '*') {
+        const table = this.identifier();
+        this.at += 2;
+        star = true;
+        const entry = this.scope.get(table.toLowerCase()) ?? this.fail('table inconnue');
+        output.push(...every(entry));
+        return `${name(entry.renamed ? entry.alias : table)}.*`;
+      }
+      const token = this.peek();
       const expression = this.expression();
       const alias = this.take('as') || (this.peek() && ['word', 'name'].includes(this.peek().kind) && !words.has(this.peek().low)) ? this.identifier() : undefined;
-      const target = kinds.star ? undefined : targets?.[kinds.length];
-      const sql = this.as(expression, target);
-      kinds.push(target && target !== 'any' ? target : expression.kind === 'bool' ? 'num' : expression.kind);
-      if (alias) pending.push([alias, kinds.at(-1)]);
+      const target = star ? undefined : targets?.[output.length];
+      const sql = this.target(expression, target);
+      const wanted = typeof target === 'object' ? target?.kind : target;
+      const kind = wanted && wanted !== 'any' ? wanted : expression.kind === 'bool' ? 'num' : expression.kind;
+      output.push({ ...expression, name: alias ?? (expression.column ? this.tokens[this.at - 1].text : token.text), kind, sql, column: undefined });
       return alias ? `${sql} AS ${name(alias)}` : sql;
     });
-    let sql = `SELECT ${distinct}${columns.join(', ')}`;
-    if (this.take('from')) sql += ` FROM ${this.from()}`;
+    if (after !== undefined) { if (this.at !== place) this.fail('FROM attendu'); this.at = after; }
+    let sql = `SELECT ${distinct}${columns.join(', ')}${from}`;
+    this.selected = new Map(output.map(item => [item.name.toLowerCase(), item]));
     if (this.take('where')) sql += ` WHERE ${this.condition()}`;
     if (this.take('group', 'by')) sql += ` GROUP BY ${this.list(() => this.value(this.expression()).sql).join(', ')}`;
     if (this.take('having')) sql += ` HAVING ${this.condition()}`;
     if (this.take('window')) sql += ` WINDOW ${this.list(() => { const window = this.identifier(); this.need('as'); return `${name(window)} AS ${this.window()}`; }).join(', ')}`;
-    for (const [alias, kind] of pending) this.output(alias, kind);
-    this.queryKinds = kinds.star ? undefined : kinds;
+    this.queryColumns = output;
     return sql;
   }
-  scanAliases() {
+  /** target est un genre, ou la colonne où la valeur s’écrit. */
+  target(expression, target) { return target && typeof target === 'object' ? this.assigned(expression, target) : this.as(expression, target); }
+  findFrom() {
     let depth = 0;
     for (let index = this.at; index < this.tokens.length; index++) {
       const token = this.tokens[index];
-      if (token.text === '(' && token.kind === 'op') depth++;
-      if (token.text === ')' && token.kind === 'op' && --depth < 0) break;
-      if (depth || !['from', 'join', ','].includes(token.low)) continue;
-      const after = this.tokens.slice(index + 1, index + 6);
-      if (after[0]?.low === 'main' && after[1]?.text === '.') after.splice(0, 2);
-      const table = after[0]?.text.toLowerCase();
-      if (!this.schema.tables.has(table)) continue;
-      const alias = after[1]?.low === 'as' ? after[2] : after[1];
-      this.aliases.set(alias && ['word', 'name'].includes(alias.kind) && !words.has(alias.low) ? alias.text.toLowerCase() : table, table);
+      if (token.kind === 'op') {
+        if (token.text === '(') depth++;
+        if (token.text === ')' && --depth < 0 || token.text === ';') return undefined;
+      }
+      if (depth || token.kind !== 'word') continue;
+      if (token.low === 'from' && this.tokens[index - 1].low !== 'distinct') return index;
+      if (['where', 'union', 'except', 'intersect', 'order', 'limit', 'group'].includes(token.low)) return undefined;
     }
+    return undefined;
   }
   from() {
     let sql = this.source_();
@@ -510,27 +647,41 @@ class Translator {
       const cross = !left && this.take('cross');
       if (!left && !cross) this.take('inner');
       this.need('join');
-      const joined = this.source_();
+      const joined = this.source_(left);
       const condition = this.take('on') ? ` ON ${this.condition()}` : this.take('using') ? ` USING (${this.names().map(name).join(', ')})` : '';
       sql += condition ? ` ${left ? 'LEFT' : 'INNER'} JOIN ${joined}${condition}` : left ? ` LEFT JOIN ${joined} ON true` : ` CROSS JOIN ${joined}`;
     }
   }
-  source_() {
+  source_(nullable = false) {
+    const add = (alias, columns) => this.sources.push(this.see(alias, columns, { nullable }));
     if (this.take('(')) {
-      const nested = this.isAny(['select', 'with', 'values']) ? this.query() : this.from();
+      if (!this.isAny(['select', 'with', 'values'])) { const nested = this.from(); this.need(')'); return `(${nested})`; }
+      const nested = this.query();
+      const columns = this.queryColumns;
       this.need(')');
-      const alias = this.alias();
-      return `(${nested})${alias ? ` AS ${name(alias)}` : ''}`;
+      const alias = this.alias() ?? `derivee${this.at}`;
+      add(alias, columns);
+      return `(${nested}) AS ${name(alias)}`;
     }
     const table = this.table();
     if (this.is('(')) {
       const called = tableFunctions[table.toLowerCase()] ?? this.fail('fonction de table inconnue');
       const items = this.parenthesized(() => this.list(() => this.as(this.expression(), 'text')));
-      return `LATERAL ${called}(${items.join(', ')}) AS ${name(this.alias() ?? table)}`;
+      const alias = this.alias() ?? table;
+      add(alias, eachColumns);
+      return `LATERAL ${called}(${items.join(', ')}) AS ${name(alias)}`;
     }
     const alias = this.alias();
     if (this.take('indexed', 'by')) this.identifier();
     else if (this.take('not', 'indexed')) { /* PostgreSQL choisit seul. */ }
+    // Un alias repris d’une requête englobante : SQLite y cherche encore les colonnes que la table proche n’a pas.
+    const outer = alias && this.scope.get(alias.toLowerCase());
+    if (outer && !this.sources.includes(outer) && outer.columns !== this.known(table)) {
+      const renamed = `${alias}_${this.at}`;
+      this.sources.push(Object.assign(this.see(alias, this.known(table), { nullable }), { alias: renamed, renamed: true, outer }));
+      return `${name(table)} AS ${name(renamed)}`;
+    }
+    add(alias ?? table, this.known(table));
     return `${name(table)}${alias ? ` AS ${name(alias)}` : ''}`;
   }
   table() { if (this.is('main', '.')) this.at += 2; return this.identifier(); }
@@ -542,43 +693,67 @@ class Translator {
 
   // Écritures.
   statement() {
+    this.scope = new Map(this.rows);
+    this.common_ = new Map();
+    this.selected = undefined;
     let prefix = '';
     if (this.is('with')) {
       const start = this.at;
       this.at++;
       prefix = this.commonTables();
-      if (this.isAny(['select', 'values'])) { this.at = start; this.outputs.clear(); this.parameters = []; this.positions = 0; return this.query(); }
+      if (this.isAny(['select', 'values'])) { this.at = start; this.common_ = new Map(); this.parameters = []; return this.query(); }
     }
     if (this.take('insert') || this.is('replace')) return prefix + this.insert();
     if (this.take('update')) return prefix + this.update();
     if (this.take('delete')) return prefix + this.remove();
     if (this.isAny(['select', 'values'])) return this.query();
     if (this.is('create')) return this.create();
+    if (this.take('alter', 'table')) return this.alter();
     if (this.take('drop')) {
       const type = this.identifier().toLowerCase();
-      const exists = this.take('if', 'exists') ? 'IF EXISTS ' : '';
-      const target = name(this.table());
-      if (type === 'trigger') return `SELECT cv_drop_trigger(${quote(target.replace(/^"|"$/gu, ''))}, ${exists ? 'true' : 'false'})`;
-      return `DROP ${type.toUpperCase()} ${exists}${target}`;
+      const exists = this.take('if', 'exists');
+      const target = this.table();
+      if (type === 'trigger') return `SELECT cv_drop_trigger(${quote(short(target))}, ${exists})`;
+      if (type === 'table') this.schema.remove(target);
+      return `DROP ${type.toUpperCase()} ${exists ? 'IF EXISTS ' : ''}${name(type === 'index' ? short(target) : target)}${type === 'table' ? ' CASCADE' : ''}`;
     }
     return this.fail('instruction non traduite');
   }
+  alter() {
+    const table = this.table();
+    const head = `ALTER TABLE ${name(table)}`;
+    if (this.take('rename', 'to')) return `${head} RENAME TO ${name(this.identifier())}`;
+    if (this.take('rename')) { this.take('column'); const column = this.identifier(); this.need('to'); return `${head} RENAME COLUMN ${name(column)} TO ${name(this.identifier())}`; }
+    if (this.take('drop')) { this.take('column'); return `${head} DROP COLUMN ${name(this.identifier())} CASCADE`; }
+    this.need('add');
+    this.take('column');
+    const known = this.schema.tables.get(table.toLowerCase()) ?? [];
+    const column = this.columnOf(this.peek(), this.peek(1));
+    this.see(table, [...known, column]);
+    const sql = this.columnDefinition([column], table);
+    this.schema.add(table, [...known, column]);
+    return `${head} ADD COLUMN ${sql}`;
+  }
   insert() {
     const replace = this.take('replace') || this.take('or', 'replace');
-    if (replace) this.fail('REPLACE : écrire ON CONFLICT');
     const ignore = this.take('or', 'ignore');
     if (this.is('or')) this.fail('variante d’INSERT non traduite');
     this.need('into');
     const table = this.table();
+    const known = this.schema.tables.get(table.toLowerCase());
+    if (replace && !known?.fts) this.fail('REPLACE : écrire ON CONFLICT');
     const alias = this.take('as') ? this.identifier() : undefined;
-    this.aliases.set((alias ?? table).toLowerCase(), table.toLowerCase());
-    this.aliases.set('excluded', table.toLowerCase());
-    const columns = this.is('(') ? this.names() : this.schema.tables.get(table.toLowerCase())?.map(column => column.name);
-    const targets = columns?.map(column => this.schema.column(table, column)?.kind ?? 'any');
+    const columns = this.is('(') ? this.names() : known?.map(column => column.name);
+    if (known?.fts && columns.length === 1 && columns[0] === table) {
+      if (!this.take('values', '(') || this.identifier() !== 'delete-all' || !this.take(')')) this.fail('commande plein texte inconnue');
+      return `DELETE FROM ${name(table)}`;
+    }
+    const targets = columns?.map(column => this.schema.column(table, column) ?? 'any');
     let sql = `INSERT INTO ${name(table)}${alias ? ` AS ${name(alias)}` : ''}${columns ? ` (${columns.map(name).join(', ')})` : ''} `;
     sql += this.take('default', 'values') ? 'DEFAULT VALUES' : this.query(targets);
-    this.outputs.clear(); // Les alias du SELECT ne se voient pas dans ON CONFLICT ni RETURNING.
+    if (replace) sql += ` ON CONFLICT (rowid) DO UPDATE SET ${columns.map(column => `${name(column)} = excluded.${name(column)}`).join(', ')}`;
     if (ignore) sql += ' ON CONFLICT DO NOTHING';
+    const row = this.see(alias ?? table, known);
     while (this.take('on', 'conflict')) {
       const target = this.is('(') ? ` (${this.parenthesized(() => this.list(() => { const item = this.expression(); return item.nocase ? `lower(${item.sql})` : item.sql; })).join(', ')})` : '';
       const where = this.take('where') ? ` WHERE ${this.condition()}` : '';
@@ -586,43 +761,48 @@ class Translator {
       if (this.take('nothing')) { sql += ` ON CONFLICT${target}${where} DO NOTHING`; continue; }
       if (!target) this.fail('ON CONFLICT DO UPDATE sans colonne');
       this.need('update', 'set');
-      sql += ` ON CONFLICT${target}${where} DO UPDATE SET ${this.assignments(table, alias ?? table)}`;
-      if (this.take('where')) sql += ` WHERE ${this.conflictScope(alias ?? table, () => this.condition())}`;
+      // Dans DO UPDATE, PostgreSQL juge ambigu un nom sans table : il désigne la ligne en place.
+      this.scope.set('excluded', { alias: 'excluded', columns: known ?? [] });
+      this.scope.delete(row.alias.toLowerCase());
+      this.scope.set(row.alias.toLowerCase(), { ...row, qualified: true });
+      sql += ` ON CONFLICT${target}${where} DO UPDATE SET ${this.assignments(table)}`;
+      if (this.take('where')) sql += ` WHERE ${this.condition()}`;
+      this.scope.delete('excluded');
+      this.scope.set(row.alias.toLowerCase(), row);
     }
     return sql + this.returning();
   }
-  /** Dans DO UPDATE, PostgreSQL juge ambigu un nom sans table : il désigne la ligne en place. */
-  conflictScope(table, read) {
-    const start = this.at;
-    const plain = this.column;
-    this.column = first => { const column = plain.call(this, first); return column.sql.includes('.') ? column : { ...column, sql: `${name(table)}.${column.sql}` }; };
-    try { return read(); } finally { delete this.column; if (start > this.at) this.fail('lecture'); }
-  }
-  assignments(table, conflictAlias) {
+  assignments(table) {
     return this.list(() => {
       if (this.is('(')) {
         const columns = this.names();
         this.need('=');
-        const kinds = columns.map(column => this.schema.column(table, column)?.kind ?? 'any');
-        const value = this.is('(', 'select') ? `(${this.parenthesized(() => this.query(kinds))})` : this.expression().sql;
-        return `(${columns.map(name).join(', ')}) = ${value}`;
+        const targets = columns.map(column => this.schema.column(table, column) ?? 'any');
+        if (this.is('(', 'select')) return `(${columns.map(name).join(', ')}) = (${this.parenthesized(() => this.query(targets))})`;
+        const { items } = this.expression();
+        if (items?.length !== columns.length) this.fail('valeurs attendues');
+        return `(${columns.map(name).join(', ')}) = (${items.map((item, index) => this.target(item, targets[index])).join(', ')})`;
       }
       const column = this.identifier();
       this.need('=');
-      const read = () => this.as(this.expression(), this.schema.column(table, column)?.kind);
-      return `${name(column)} = ${conflictAlias ? this.conflictScope(conflictAlias, read) : read()}`;
+      return `${name(column)} = ${this.target(this.expression(), this.schema.column(table, column))}`;
     }).join(', ');
   }
   update() {
     if (this.is('or')) this.fail('variante d’UPDATE non traduite');
     const table = this.table();
     const alias = this.alias();
-    this.aliases.set((alias ?? table).toLowerCase(), table.toLowerCase());
     if (this.take('indexed', 'by')) this.identifier();
     this.need('set');
-    this.scanAliases();
-    let sql = `UPDATE ${name(table)}${alias ? ` AS ${name(alias)}` : ''} SET ${this.assignments(table)}`;
-    if (this.take('from')) sql += ` FROM ${this.from()}`;
+    const start = this.at;
+    const place = this.findFrom();
+    let from = '';
+    let after;
+    this.sources = [];
+    if (place !== undefined) { this.at = place + 1; from = ` FROM ${this.from()}`; after = this.at; this.at = start; }
+    this.see(alias ?? table, this.schema.tables.get(table.toLowerCase()), { qualified: Boolean(from) });
+    let sql = `UPDATE ${name(table)}${alias ? ` AS ${name(alias)}` : ''} SET ${this.assignments(table)}${from}`;
+    if (after !== undefined) this.at = after;
     if (this.take('where')) sql += ` WHERE ${this.condition()}`;
     return sql + this.returning();
   }
@@ -630,24 +810,31 @@ class Translator {
     this.need('from');
     const table = this.table();
     const alias = this.alias();
-    this.aliases.set((alias ?? table).toLowerCase(), table.toLowerCase());
+    this.see(alias ?? table, this.schema.tables.get(table.toLowerCase()));
     if (this.take('indexed', 'by')) this.identifier();
     return `DELETE FROM ${name(table)}${alias ? ` AS ${name(alias)}` : ''}${this.take('where') ? ` WHERE ${this.condition()}` : ''}${this.returning()}`;
   }
   returning() {
+    this.queryColumns = [];
     if (!this.take('returning')) return '';
-    return ` RETURNING ${this.list(() => {
-      if (this.take('*')) return '*';
-      const { sql } = this.value(this.expression());
-      return this.take('as') ? `${sql} AS ${name(this.identifier())}` : sql;
+    const output = [];
+    const sql = ` RETURNING ${this.list(() => {
+      if (this.take('*')) { output.push(...[...this.scope.values()].at(-1).columns); return '*'; }
+      const { sql: text, kind } = this.value(this.expression());
+      const alias = this.take('as') ? this.identifier() : undefined;
+      output.push({ name: alias ?? '', kind });
+      return alias ? `${text} AS ${name(alias)}` : text;
     }).join(', ')}`;
+    this.queryColumns = output;
+    return sql;
   }
 
   // Schéma.
   create() {
     this.need('create');
-    if (this.is('virtual')) this.fail('table virtuelle : à écrire à part');
-    if (this.isAny(['temp', 'temporary'])) this.fail('objet temporaire');
+    if (this.take('virtual', 'table')) return this.fullText();
+    const temporary = this.take('temp') || this.take('temporary');
+    if (temporary && !(this.temporary && this.is('trigger'))) this.fail('objet temporaire');
     const unique = this.take('unique') ? 'UNIQUE ' : '';
     const type = this.identifier().toLowerCase();
     const exists = this.take('if', 'not', 'exists');
@@ -656,18 +843,30 @@ class Translator {
     if (type === 'index') {
       this.need('on');
       const table = this.identifier();
-      this.aliases.set(table.toLowerCase(), table.toLowerCase());
+      this.see(table, this.schema.tables.get(table.toLowerCase()));
       const columns = this.parenthesized(() => this.list(() => {
         const item = this.expression();
         const descending = this.take('desc') ? ' DESC' : (this.take('asc'), '');
-        return `(${item.nocase ? `lower(${item.sql})` : this.value(item).sql})${descending}`;
+        return `(${item.nocase ? `lower(${item.sql})` : item.kind === 'json' ? this.as(item, 'text') : this.value(item).sql})${descending}`;
       }));
-      return `CREATE ${unique}INDEX ${exists ? 'IF NOT EXISTS ' : ''}${name(target)} ON ${name(table)} (${columns.join(', ')})${this.take('where') ? ` WHERE ${this.condition()}` : ''}`;
+      return `CREATE ${unique}INDEX ${exists ? 'IF NOT EXISTS ' : ''}${name(short(target))} ON ${name(table)} (${columns.join(', ')})${this.take('where') ? ` WHERE ${this.condition()}` : ''}`;
     }
-    if (type === 'view') { this.need('as'); return `CREATE ${exists ? 'OR REPLACE ' : ''}VIEW ${name(target)} AS ${this.query()}`; }
-    if (type === 'trigger') return this.createTrigger(target);
+    if (type === 'view') { this.need('as'); const body = this.query(); this.schema.add(target, this.queryColumns.map(({ name: label, kind, notNull }) => ({ name: label, kind, notNull }))); return `CREATE ${exists ? 'OR REPLACE ' : ''}VIEW ${name(target)} AS ${body}`; }
+    if (type === 'trigger') return this.createTrigger(target, exists, temporary);
     return this.fail('objet inconnu');
   }
+  /** Le texte s’enregistre déjà découpé en mots, comme fts5 ; la base ne rend jamais ce texte, seulement le rang de la ligne. */
+  fullText() {
+    const exists = this.take('if', 'not', 'exists') ? 'IF NOT EXISTS ' : '';
+    const table = this.table();
+    this.need('using', 'fts5', '(', 'body');
+    const options = this.source.slice(this.peek().start);
+    if (!/tokenize='unicode61 remove_diacritics 2'/u.test(options) || !/content=''/u.test(options)) this.fail('réglage plein texte inconnu');
+    while (this.peek() && !this.is(';')) this.at++;
+    this.schema.add(table, [{ name: 'rowid', kind: 'num', integer: true, notNull: true }, { name: 'body', kind: 'fts' }], true);
+    return `CREATE TABLE ${exists}${name(table)} (rowid bigint PRIMARY KEY, body text)`;
+  }
+  columnOf(label, type) { return { name: label.text, kind: columnTypes[type?.low]?.[1] ?? 'any', integer: ['integer', 'int'].includes(type?.low) }; }
   createTable(table, exists) {
     if (this.is('as')) this.fail('CREATE TABLE AS');
     const columns = [];
@@ -678,23 +877,20 @@ class Translator {
       const token = this.tokens[index];
       if (token.text === '(' && token.kind === 'op' && ++depth === 1 || token.text === ',' && depth === 1) {
         const [column, type] = [this.tokens[index + 1], this.tokens[index + 2]];
-        if (column && !['primary', 'unique', 'check', 'foreign', 'constraint'].includes(column.low)) columns.push({ name: column.text, kind: columnTypes[type?.low]?.[1] ?? 'any' });
+        if (column && !['primary', 'unique', 'check', 'foreign', 'constraint'].includes(column.low)) columns.push(this.columnOf(column, type));
       }
       if (token.text === ')' && token.kind === 'op' && --depth === 0) break;
     }
-    const outer = this.schema;
-    this.schema = new Schema();
-    this.schema.add(table, columns);
+    this.see(table, columns);
     this.at = start;
     this.need('(');
-    const parts = this.list(() => this.isAny(['primary', 'unique', 'check', 'foreign', 'constraint']) ? this.tableConstraint() : this.columnDefinition(columns));
+    const parts = this.list(() => this.isAny(['primary', 'unique', 'check', 'foreign', 'constraint']) ? this.tableConstraint(table) : this.columnDefinition(columns, table)).filter(Boolean);
     this.need(')');
     while (this.peek() && !this.is(';')) if (!this.take('strict') && !this.take('without', 'rowid') && !this.take(',')) this.fail('option de table inconnue');
-    this.schema = outer;
     this.schema.add(table, columns);
     return `CREATE TABLE ${exists ? 'IF NOT EXISTS ' : ''}${name(table)} (${parts.join(', ')})`;
   }
-  columnDefinition(columns) {
+  columnDefinition(columns, table) {
     const column = columns.find(item => item.name === this.peek().text);
     const label = this.identifier();
     const type = this.identifier().toLowerCase();
@@ -704,69 +900,77 @@ class Translator {
       if (this.take('not', 'null')) { column.notNull = true; sql += ' NOT NULL'; continue; }
       if (this.take('primary', 'key')) {
         column.notNull = true;
-        this.take('autoincrement');
-        sql += `${type === 'integer' ? ' GENERATED BY DEFAULT AS IDENTITY' : ''} PRIMARY KEY`;
-        this.take('autoincrement');
+        const counted = this.take('autoincrement');
+        sql += `${type === 'integer' ? ` DEFAULT cv_next_id(${quote(table)}, ${quote(label)}, ${counted})` : ''} PRIMARY KEY`;
         continue;
       }
       if (this.take('unique')) { sql += ' UNIQUE'; continue; }
       if (this.take('collate')) { if (this.identifier().toLowerCase() !== 'nocase') this.fail('classement inconnu'); column.nocase = true; continue; }
       if (this.take('default')) { sql += ` DEFAULT ${this.value(this.is('(') ? this.primary() : this.unary()).sql}`; continue; }
       if (this.take('check')) { sql += ` CHECK (${this.parenthesized(() => this.condition())})`; continue; }
-      if (this.is('references')) { sql += this.references(); continue; }
+      if (this.is('references')) { this.references(table, [label]); continue; }
       if (column.nocase && / (?:PRIMARY KEY|UNIQUE)/u.test(sql)) this.fail('unicité sans casse : à écrire en index');
       return sql;
     }
   }
-  tableConstraint() {
+  tableConstraint(table) {
     const label = this.take('constraint') ? `CONSTRAINT ${name(this.identifier())} ` : '';
     if (this.take('primary', 'key')) return `${label}PRIMARY KEY (${this.names().map(name).join(', ')})`;
     if (this.take('unique')) return `${label}UNIQUE (${this.names().map(name).join(', ')})`;
     if (this.take('check')) return `${label}CHECK (${this.parenthesized(() => this.condition())})`;
     this.need('foreign', 'key');
-    return `${label}FOREIGN KEY (${this.names().map(name).join(', ')})${this.references()}`;
+    this.references(table, this.names(), label);
+    return '';
   }
-  references() {
+  /** SQLite accepte une référence à une table qui n’existe pas encore : la clé s’ajoute donc à part, quand les deux sont là. */
+  references(table, columns, label = '') {
     this.need('references');
-    let sql = ` REFERENCES ${name(this.identifier())}${this.is('(') ? ` (${this.names().map(name).join(', ')})` : ''}`;
+    const target = this.identifier();
+    let sql = `ALTER TABLE ${name(table)} ADD ${label}FOREIGN KEY (${columns.map(name).join(', ')}) REFERENCES ${name(target)}${this.is('(') ? ` (${this.names().map(name).join(', ')})` : ''}`;
     while (this.take('on')) {
       const event = this.identifier().toUpperCase();
       const action = this.take('set') ? `SET ${this.identifier().toUpperCase()}` : this.take('no', 'action') ? 'NO ACTION' : this.identifier().toUpperCase();
       sql += ` ON ${event} ${action}`;
     }
     if (this.take('deferrable')) sql += ` DEFERRABLE${this.take('initially', 'deferred') ? ' INITIALLY DEFERRED' : ''}`;
-    return sql;
+    this.links.push({ table, target, sql });
   }
-  createTrigger(trigger) {
+  createTrigger(trigger, exists, temporary) {
     const moment = this.take('before') ? 'BEFORE' : this.take('after') ? 'AFTER' : this.fail('BEFORE ou AFTER attendu');
     const event = this.identifier().toUpperCase();
     const columns = event === 'UPDATE' && this.take('of') ? ` OF ${this.list(() => name(this.identifier())).join(', ')}` : '';
     this.need('on');
-    const table = this.identifier();
+    const table = this.table();
     this.take('for', 'each', 'row');
-    for (const row of ['new', 'old']) this.aliases.set(row, table.toLowerCase());
-    const when = this.take('when') ? this.condition() : undefined;
+    const known = this.schema.tables.get(table.toLowerCase()) ?? this.fail('table inconnue');
+    this.rows = new Map(['new', 'old'].map(row => [row, { alias: row, columns: known }]));
+    this.scope = new Map(this.rows);
+    const conditions = [...temporary ? [this.temporary(trigger)] : [], ...this.take('when') ? [this.condition()] : []];
+    const when = conditions.length ? conditions.join(' AND ') : undefined;
     this.need('begin');
     const body = [];
     while (!this.take('end')) {
-      this.outputs.clear();
       if (this.take('select', 'raise', '(', 'ignore', ')', ';')) { if (moment !== 'BEFORE') this.fail('RAISE(IGNORE) après coup'); body.push('RETURN NULL;'); continue; }
       const reads = this.isAny(['select', 'values']);
       const sql = this.statement();
-      body.push(reads ? `PERFORM * FROM (${sql}) AS checked;` : `${sql};`);
+      body.push(reads ? `PERFORM * FROM (${sql}) AS controle;` : `${sql};`);
       this.need(';');
     }
-    const routine = name(`${trigger}_fn`);
+    this.rows = undefined;
+    const target = short(`${temporary ? 'temp_' : ''}${trigger}`);
+    const routine = name(short(`${target}_fn`));
     const steps = body.join('\n  ');
-    return `CREATE OR REPLACE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\nBEGIN\n  ${when ? `IF ${when} THEN\n  ${steps}\n  END IF;` : steps}\n`
-      + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$;\nCREATE TRIGGER ${name(trigger)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`;
+    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\nBEGIN\n  ${when ? `IF ${when} THEN\n  ${steps}\n  END IF;` : steps}\n`
+      + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$`,
+    `CREATE TRIGGER ${name(target)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`];
+    if (!exists) return definition.join(';\n');
+    return `DO $si_absent$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = ${quote(target)} AND NOT tgisinternal) THEN\n${definition.map(item => `EXECUTE $texte$${item}$texte$;`).join('\n')}\nEND IF; END $si_absent$`;
   }
 
   script() {
     const statements = [];
     while (this.peek()) {
       if (this.take(';')) continue;
-      this.outputs.clear();
       statements.push(this.statement());
       if (this.peek()) this.need(';');
     }
@@ -774,8 +978,12 @@ class Translator {
   }
 }
 
-/** Une ou plusieurs instructions ; parameters donne, dans l’ordre de $1, $2…, la position ou le nom attendu. */
+/**
+ * Une ou plusieurs instructions. parameters donne, dans l’ordre de $1, $2…, la position ou le nom attendu ; columns, le nom et le genre de chaque
+ * colonne rendue par la dernière, « json » voulant dire écrite en JSON ; links, les clés étrangères à ajouter une fois les tables en place.
+ */
 export function translate(sql, options) {
   const translator = new Translator(sql, options);
-  return { statements: translator.script(), parameters: translator.parameters };
+  const statements = translator.script();
+  return { statements, parameters: translator.parameters, links: translator.links, columns: (translator.queryColumns ?? []).map(({ name: label, kind }) => ({ name: label, kind })) };
 }

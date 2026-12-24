@@ -40,7 +40,7 @@ async function workspace(t, { installed = true } = {}) {
     requests: async () => (await ok(people.owner, `${path}/openings`)).opening.requests.map(({ userId }) => userId),
     decide: (actor, person, action) => call(actor, `${path}/openings/${person.id}`, 'POST', { action }),
     belongs: async person => (await ok(person, '/api/organizations')).organizations.some(({ id }) => id === organization.id),
-    events: () => db.prepare('SELECT type, actor_id, subject_id FROM organization_audit WHERE organization_id = ? ORDER BY rowid').all(organization.id) };
+    events: () => db.prepare('SELECT type, actor_id, subject_id FROM organization_audit WHERE organization_id = ? ORDER BY ordinal').all(organization.id) };
 }
 
 test('without the optional contract no space is offered, and every gesture gets the answer of an unknown space', async t => {

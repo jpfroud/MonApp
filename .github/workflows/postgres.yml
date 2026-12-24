@@ -1,0 +1,33 @@
+# La suite du produit sur un vrai PostgreSQL (ADR 0007, encore « proposé »). Rien en service ne l’emploie :
+# ce contrôle est visible, mais n’entre pas dans « CI Success » et ne tourne que si la traduction ou le pont changent.
+name: PostgreSQL
+on:
+  push: # Sur une PR, le filtre porterait sur toute la branche ; sur un push, il porte sur ce qui vient d’être poussé.
+    branches: ['codex/**']
+    paths: ['server/postgres/**', 'server/database.mjs', 'tests/postgres/**', '.github/workflows/postgres.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: postgres-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    name: Suite produit sur PostgreSQL (${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Comme dans product.yml : les essais de retour en arrière lisent d’anciennes versions dans l’historique.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-monapp
+      - run: tests/postgres/run.sh
+        env:
+          SHARD: ${{ matrix.shard }}/3
+          FILE_SECONDS: 300
