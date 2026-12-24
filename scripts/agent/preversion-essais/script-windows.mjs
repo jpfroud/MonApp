@@ -113,6 +113,37 @@ try {
     check('IA retirée, inscription rouverte', plainAgain.status === 0 && !settings().includes('MONAPP_AI_BASE_URL') && !settings().includes('canevif-ai-key') && settings().includes('MONAPP_PASSWORD_REGISTRATION=1'), `${plainAgain.text}\n${settings()}`);
     const closed = play(['-Reseau', 'localhost'], { DEJA: 1 });
     check('refermé', closed.status === 0 && docker('port', 'canevif-https') === '8443/tcp -> 127.0.0.1:8443', closed.text);
+    // Un retour ne rouvre rien sans le dire.
+    clean();
+    play(['-Reseau', 'pc-essai'], { DEJA: 1 });
+    play(['-Inscription', 'fermee'], { DEJA: 1 });
+    const silent = play(['-Retour'], { DEJA: 1 });
+    check('retour qui rouvrirait l’inscription : refusé', silent.status === 1 && silent.text.includes('-Rouvrir') && settings().includes('MONAPP_PASSWORD_REGISTRATION=0'), silent.text);
+    play(['-Reseau', 'localhost'], { DEJA: 1 });
+    const wide = play(['-Retour'], { DEJA: 1 });
+    check('retour qui rouvrirait au réseau : refusé', wide.status === 1 && wide.text.includes('-Rouvrir') && docker('port', 'canevif-https') === '8443/tcp -> 127.0.0.1:8443', wide.text);
+    const accepted = play(['-Retour', '-Rouvrir'], { DEJA: 1 });
+    check('retour accepté', accepted.status === 0 && docker('port', 'canevif-https').includes('0.0.0.0:8443'), accepted.text);
+    // Un serveur HTTPS aux mêmes couches, mais qui lance autre chose, ou accompagné d'une fausse image de Canevif.
+    const served = containers().join();
+    const [caddy, archive] = ['canevif-https:2.11.9', join(work, 'canevif-https-linux-amd64.tar')];
+    const [goodCaddy, goodCanevif] = [caddy, commit].map(name => docker('image', 'inspect', '--format', '{{.Id}}', name));
+    try {
+      execFileSync('docker', ['build', '-q', '-t', caddy, '-'], { input: `FROM ${caddy}\nENTRYPOINT ["sh", "-c", "caddy version"]\n`, stdio: ['pipe', 'ignore', 'pipe'], env: { ...process.env, DOCKER_BUILDKIT: '0' } });
+      docker('tag', caddy, commit);
+      docker('save', '-o', archive, caddy, commit);
+      docker('tag', goodCanevif, commit);
+      const forged = play([], { DEJA: 1 });
+      check('serveur HTTPS trafiqué : refusé, rien n’a bougé', forged.status === 1 && forged.text.includes('pas celui qui est attendu') && containers().map(line => line.split(' ')[0]).join() === served.split(',').map(line => line.split(' ')[0]).join(), forged.text);
+    } finally {
+      rmSync(archive, { force: true });
+      docker('tag', goodCaddy, caddy);
+      docker('tag', goodCanevif, commit);
+    }
+    clean();
+    docker('run', '-d', '--name', 'canevif', '-v', 'canevif-donnees:/var/lib/monapp', '-e', 'MONAPP_VISITOR_LINKS=0', commit);
+    const chosen = play([], { DEJA: 1 });
+    check('liens visiteurs fermés par l’exploitant : ils le restent', chosen.status === 0 && settings().includes('MONAPP_VISITOR_LINKS=0'), chosen.text);
     clean();
     for (const older of olders) {
       startOlder(older);
@@ -147,7 +178,7 @@ try {
     const updated = containers().join();
     let last = 1;
     for (let rank = 1; rank <= last; rank += 1) {
-      const broken = play(['-Retour'], { PANNE: rank });
+      const broken = play(['-Retour'], { DEJA: 1, PANNE: rank });
       const steps = readFileSync(join(work, 'journal'), 'utf8').trim().split('\n');
       // Sans panne, le journal s'arrête au dernier rang : tous ont été joués.
       if (broken.status === 0) { check(`retour sans panne, ${steps.length} commandes, tableau identique`, await ready(plain) && await read(plain, await signIn(plain, who), board) === before, broken.text); break; }
@@ -155,18 +186,18 @@ try {
       const step = steps[rank - 1].slice(0, 90);
       if (broken.status === 1 && docker('inspect', '--format', '{{.Config.Image}}', 'canevif') === older) {
         // La version d'avant sert déjà : la même commande finit le rangement, une autre ramène la nouvelle.
-        const finished = play(['-Retour']);
+        const finished = play(['-Retour'], { DEJA: 1 });
         check(`retour, panne ${step} → version d’avant servie, puis rangée`, finished.status === 0 && await ready(plain) && await read(plain, await signIn(plain, who), board) === before && containers().length === 3 && inVolume() === 'monapp.sqlite', `${broken.text}\n${finished.text}\n${containers().join('\n')}`);
-        play(['-Retour']);
+        play(['-Retour'], { DEJA: 1 });
       } else check(`retour, panne ${step} → la version en place sert`, broken.status === 1 && containers().join() === updated && await ready(secure)
         && await read(secure, await signIn(secure, who), board) === before && inVolume() === 'monapp.sqlite', `${broken.text}\n${containers().join('\n')}\n${inVolume()}`);
     }
     // PowerShell tué aux mêmes rangs, puis la même commande relancée : la version d'avant sert, puis l'autre revient.
     for (let rank = 1; rank < last; rank += 1) {
-      if (containers().join() !== updated) play(['-Retour']);
-      const cut = play(['-Retour'], { COUPURE: rank });
+      if (containers().join() !== updated) play(['-Retour'], { DEJA: 1 });
+      const cut = play(['-Retour'], { DEJA: 1, COUPURE: rank });
       const step = readFileSync(join(work, 'journal'), 'utf8').trim().split('\n').at(-1).slice(0, 90);
-      const resumed = play(['-Retour']);
+      const resumed = play(['-Retour'], { DEJA: 1 });
       check(`retour, coupure ${step} → relancé, version d’avant et tableau identique`, cut.status !== 0 && resumed.status === 0 && await ready(plain) && await read(plain, await signIn(plain, who), board) === before
         && containers().length === 3 && inVolume() === 'monapp.sqlite', `${cut.status} ${resumed.text}\n${containers().join('\n')}\n${inVolume()}`);
     }
@@ -197,7 +228,10 @@ try {
         // Passé le point de réussite, l'installation est finie : la nouvelle version sert.
         else check(`panne ${step} → la nouvelle version sert`, await ready(secure) && await read(secure, await signIn(secure, person1), kept) === wanted, broken.text);
       } else {
+        // Une version déjà servie a pu l'être des jours : ce qui y a été écrit doit survivre à la reprise.
+        const late = containers().some(line => /^canevif-https \S+ running$/u.test(line)) && await ready(secure) ? await makeBoard(secure, await signIn(secure, person1)) : null;
         const resumed = play(['-Adresse', person1.email], { DEJA: 1 });
+        if (late) check('  … travail fait après la coupure gardé', (await read(secure, await signIn(secure, person1), late))?.includes('Toujours là'));
         check(`coupure ${step} → relancé`, broken.status !== 0 || rank === last, broken.text);
         check('  … nouvelle version, données identiques', resumed.status === 0 && await ready(secure) && await read(secure, await signIn(secure, person1), kept) === wanted && inVolume() === 'monapp.sqlite', `${resumed.text}\n${containers().join('\n')}\n${inVolume()}`);
       }

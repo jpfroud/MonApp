@@ -275,11 +275,11 @@ Le script vérifie les fichiers, copie vos données dans ce dossier, garde le vo
 - **Le navigateur avertit que le certificat est inconnu** : il a été fabriqué sur ce PC. Choisir **Avancé**, puis continuer.
 - **Qui administre ?** Le script le demande à la fin. Ouvrir Canevif, créer votre compte si besoin, puis taper son adresse. Cette personne voit le nom et l’adresse de tous les comptes, mais aucun tableau. Sans réponse, personne n’est désigné. Pour le faire plus tard : la même commande, suivie de `-Administrer`.
 - **Vous veniez de `http://localhost:4173` ?** L’adresse change : se reconnecter, et renvoyer les liens déjà donnés.
-- **La copie contient vos comptes et vos tableaux** : la garder en lieu sûr.
+- **Une copie de vos comptes et de vos tableaux reste dans le dossier à chaque mise à jour, retour ou changement de réglage.** Éviter un dossier synchronisé, OneDrive par exemple, et supprimer les copies anciennes.
 
 **Ne jamais lancer `docker volume rm canevif-donnees`** : cette commande efface tout.
 
-**Revenir à la version d’avant**, avec vos données d’aujourd’hui. La même commande ramène ensuite à la nouvelle. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
+**Revenir à la version d’avant**, avec vos données d’aujourd’hui. La même commande ramène ensuite à la nouvelle. Si l’autre version était plus ouverte au réseau, le script s’arrête et demande d’ajouter `-Rouvrir`. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Retour
@@ -295,11 +295,14 @@ powershell -ExecutionPolicy Bypass -File .\canevif.ps1 -Reseau $env:COMPUTERNAME
 
 L’adresse devient `https://nom-du-pc:8443`, y compris sur ce PC ; les liens déjà donnés sont à renvoyer. Si Windows demande une autorisation pour Docker, n’accepter que les **réseaux privés**. Si l’autre PC ne trouve pas ce nom, relancer avec l’adresse du PC, par exemple `-Reseau 192.168.1.20` ; `ipconfig` la donne. Puis, dans **Partager**, copier le lien et l’envoyer.
 
+Désigner d’abord la personne qui administre : une fois Canevif ouvert, quelqu’un d’autre pourrait créer un compte à son adresse, que Canevif ne vérifie pas.
+
 **Ce que cela expose :**
 
 - **Tout le réseau atteint la page de connexion, et chacun peut y créer un compte.** Un compte ne voit que ses tableaux et ceux qu’on partage avec lui. Une fois les comptes utiles créés, fermer l’inscription avec la commande ci-dessous ; `-Inscription ouverte` la rouvre. Les visiteurs entrent toujours par leur lien.
 - **Chaque personne verra l’avertissement du certificat.** Les échanges sont chiffrés, mais rien ne prouve à l’autre PC qu’il parle au bon. Ne pas le faire sur un réseau public.
 - **Canevif voit tout le monde sous une seule adresse** : beaucoup de mots de passe faux peuvent faire patienter tout le monde.
+- **Canevif reste ouvert sur chaque réseau où ce PC se branche**, VPN compris, même après un redémarrage ou une mise à jour. Le refermer avant d’emporter un portable.
 - N’ouvrir aucun port de la box ou du routeur vers ce PC : cette installation n’est pas faite pour Internet.
 
 ```powershell
