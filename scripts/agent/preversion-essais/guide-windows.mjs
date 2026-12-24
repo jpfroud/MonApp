@@ -9,21 +9,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startFakeLlm } from '../../../tests/product/fake-llm.mjs';
-import { answer as told, docker, note, remove, sticky } from './banc.mjs';
+import { call, docker, note, remove, sticky } from './banc.mjs';
 
 const [files, older] = process.argv.slice(2);
 if (!files || !older) throw new Error('Usage : guide-windows.mjs <dossier> <ancienne image>');
-if (docker('ps', '-aq', '--filter', 'name=^canevif$') || docker('volume', 'ls', '-q', '--filter', 'name=^canevif-donnees$')) throw new Error('Un conteneur « canevif » ou un volume « canevif-donnees » existe déjà : rien n’a été touché.');
+const containers = () => docker('ps', '-aq', '--filter', 'name=^/?canevif');
+const volumes = ['canevif-donnees', 'canevif-https-donnees'];
+if (containers() || volumes.some(name => docker('volume', 'ls', '-q', '--filter', `name=^${name}$`))) throw new Error('Un Canevif existe déjà sur cette machine : rien n’a été touché.');
 const project = 'label=com.docker.compose.project=canevif-postgres';
 if (docker('ps', '-aq', '--filter', project) || docker('volume', 'ls', '-q', '--filter', project)) throw new Error('Un essai « canevif-postgres » existe déjà : rien n’a été touché.');
 const check = (label, right, seen = '') => { note(label, right ? 'oui' : `NON ${String(seen).slice(0, 900)}`); if (!right) process.exitCode = 1; };
-const base = 'http://localhost:4173';
+const plain = 'http://localhost:4173', secure = 'https://localhost:8443';
 const plugins = '/usr/libexec/docker/cli-plugins';
 const work = mkdtempSync(join(tmpdir(), 'canevif-windows-'));
 const blocks = [...readFileSync(join(files, 'GUIDE-ESSAI-BASCULE.md'), 'utf8').matchAll(/```powershell\n([\s\S]+?)```/gu)].map(([, block]) => block);
-const ready = async () => { for (let tries = 0; tries < 80; tries += 1) { try { if ((await fetch(`${base}/api/ready`)).ok) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
-/** Trois écarts avec Windows, et eux seuls : la barre des chemins, le nom de la machine hôte et la clé tapée au clavier. */
-const linux = text => text.replaceAll('${PWD}\\', '${PWD}/').replaceAll('docker run -d', 'docker run -d --add-host host.docker.internal:host-gateway').replace(/Read-Host '[^']+'/gu, "'cle-essai-123'");
+const ready = async base => { for (let tries = 0; tries < 80; tries += 1) { try { if ((await call(base, 'GET', '/api/ready')).status === 200) return true; } catch { /* Pas encore. */ } await delay(250); } return false; };
+/** Trois écarts avec Windows, et eux seuls : le nom du programme et la barre des chemins, le nom du PC, et la clé tapée au clavier. */
+const linux = text => text.replaceAll('powershell -ExecutionPolicy Bypass -File .\\canevif.ps1', 'pwsh -NoProfile -File ./canevif.ps1').replaceAll('$env:COMPUTERNAME', 'PC-ESSAI').replace(/Read-Host '[^']+'/gu, "'cle-essai-123'");
 // Sans bloquer ce programme, qui répond lui-même à la place de l'IA.
 const play = async (name, script) => {
   writeFileSync(join(work, 'bloc.ps1'), `$ErrorActionPreference = 'Stop'\n$PSNativeCommandUseErrorActionPreference = $true\nSet-Location '${work}'\n${script}`);
@@ -45,58 +47,65 @@ try {
   await new Promise(resolve => relay.listen(11434, '0.0.0.0', resolve));
   cpSync(files, work, { recursive: true });
   execFileSync('cp', [execFileSync('which', ['docker'], { encoding: 'utf8' }).trim(), join(work, 'docker')]);
-  const [load, backup, stop, start, key, address, assistant, verify, pause, postgres, resume, ...others] = blocks.map(linux);
-  check('onze blocs dans le guide', resume && !others.length, blocks.length);
+  const [install, back, network, shut, close, prepare, key, address, assistant, verify, pause, postgres, resume, ...others] = blocks.map(linux);
+  check('treize blocs dans le guide', resume && !others.length, blocks.length);
   const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('canevif-essai-', 'canevif-').replace('.zip', ''));
   const inside = script => `Set-Location '${folder}'\n${script}`;
+  const ports = () => docker('port', 'canevif-https');
 
   docker('run', '-d', '--name', 'canevif', '-p', '127.0.0.1:4173:4173', '-v', 'canevif-donnees:/var/lib/monapp', '-e', 'MONAPP_SECURE_COOKIES=0', older);
-  check('ancienne version : prête', await ready());
-  const registered = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ name: 'Camille Martin', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` }) });
-  const { user } = await registered.json();
-  const headers = { 'Content-Type': 'application/json', Origin: base, 'X-MonApp-Account': user.id, Cookie: registered.headers.getSetCookie().map(line => line.split(';')[0]).join('; ') };
-  const imported = await fetch(`${base}/api/boards/import`, { method: 'POST', headers, body: JSON.stringify({ name: 'PC', objects: [sticky('Gardé', 0, 0)] }) });
-  const { board } = await imported.json();
-  note('ancienne version : tableau', told({ status: imported.status }));
-  const read = async () => JSON.stringify((await (await fetch(`${base}/api/boards/${board.id}`, { headers })).json()).objects);
-  const before = await read();
+  check('ancienne version : prête', await ready(plain));
+  const account = { email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` };
+  /** L'adresse change avec HTTPS : la personne se reconnecte, comme dans son navigateur. */
+  const enter = async (base, path, body) => {
+    const answered = await call(base, 'POST', path, { body });
+    return { 'X-MonApp-Account': answered.body?.user?.id, Cookie: answered.cookies.map(line => line.split(';')[0]).join('; ') };
+  };
+  const first = await enter(plain, '/api/auth/register', { ...account, name: 'Camille Martin' });
+  const { board } = (await call(plain, 'POST', '/api/boards/import', { headers: first, body: { name: 'PC', objects: [sticky('Gardé', 0, 0)] } })).body;
+  const read = async base => JSON.stringify((await call(base, 'GET', `/api/boards/${board.id}`, { headers: await enter(base, '/api/auth/login', account) })).body?.objects);
+  const before = await read(plain);
+  check('ancienne version : tableau', before?.includes('Gardé'), before);
 
-  check('charger : « Vérifié »', (await play('charger l’image', load)).includes('Vérifié'));
-  await play('copier les données', inside(backup));
+  const said = await play('installer', install);
+  check('nouvelle version : prête en HTTPS, personne n’est désigné sans réponse', await ready(secure) && said.includes('Personne n\'a été désigné'), said);
   check('copie : une base lisible', readdirSync(folder).some(name => name.endsWith('.sqlite') && readFileSync(join(folder, name)).subarray(0, 15).toString() === 'SQLite format 3'));
-  await play('arrêter', stop);
-  await play('démarrer', start);
-  check('nouvelle version : prête', await ready());
-  check('données identiques', await read() === before);
+  check('données identiques', await read(secure) === before);
+  await play('revenir', inside(back));
+  check('ancienne version : données identiques', await ready(plain) && await read(plain) === before);
+  await play('repartir', inside(back));
+  check('de nouveau la nouvelle : données identiques', await ready(secure) && await read(secure) === before);
+  const opened = await play('ouvrir au réseau', inside(network));
+  check('ouvert sous le nom du PC', opened.includes('https://pc-essai:8443') && ports().includes('0.0.0.0:8443'), `${opened}\n${ports()}`);
+  await play('fermer l’inscription', inside(shut));
+  await play('refermer', inside(close));
+  check('ce PC seulement', ports() === '8443/tcp -> 127.0.0.1:8443', ports());
+  check('inscription toujours fermée', (await call(secure, 'POST', '/api/auth/register', { body: { name: 'Autre', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } })).status === 403);
+  await play('préparer un PC sans Internet', inside(prepare));
+  check('le fichier du serveur HTTPS est là', readdirSync(folder).includes('canevif-https-linux-amd64.tar'));
   await play('écrire la clé', inside(key));
   for (const [name, given] of [['sur ce PC', address], ['par une adresse du réseau', address.replace('host.docker.internal', docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'))]]) {
     await play(`IA ${name} : démarrer`, inside(given + assistant));
-    check(`IA ${name} : Canevif prêt`, await ready());
-    const said = await play(`IA ${name} : vérifier`, verify);
-    check(`IA ${name} : « L’IA est prête. »`, said.includes('L’IA est prête.'), said);
+    const answered = await play(`IA ${name} : vérifier`, verify);
+    check(`IA ${name} : « L’IA est prête. »`, answered.includes('L’IA est prête.'), answered);
   }
   check('IA : clé transmise telle quelle', llm.calls.length > 0 && llm.calls.every(({ headers: sent }) => sent.authorization === 'Bearer cle-essai-123'));
-  check('données toujours identiques', await read() === before);
+  check('données toujours identiques', await read(secure) === before);
   // PostgreSQL à côté : une base vide, sans toucher au volume habituel.
   await play('PostgreSQL : arrêter le Canevif habituel', pause);
   await play('PostgreSQL : démarrer', inside(postgres));
-  check('PostgreSQL : prêt', await ready());
+  check('PostgreSQL : prêt', await ready(secure));
   check('PostgreSQL : c’est bien lui qui sert', docker('exec', 'canevif-postgres-monapp-1', 'node', '-p', 'process.env.MONAPP_DB').startsWith('postgres://'));
-  check('PostgreSQL : aucun compte d’avant', (await fetch(`${base}/api/boards/${board.id}`, { headers })).status === 401);
+  check('PostgreSQL : aucun compte d’avant', (await call(secure, 'POST', '/api/auth/login', { body: account })).status === 401);
   await play('PostgreSQL : retrouver le Canevif habituel', inside(resume));
-  check('Canevif habituel : prêt', await ready());
-  check('données identiques après PostgreSQL', await read() === before);
-  await play('revenir : copier', inside(backup));
-  await play('revenir : arrêter', stop);
-  await play('revenir : démarrer', start.replace(/canevif:recette-\w+/u, older));
-  check('ancienne version : prête de nouveau', await ready());
-  check('données identiques au retour', await read() === before);
+  check('données identiques après PostgreSQL', await ready(secure) && await read(secure) === before);
 } finally {
-  remove('rm', '--force', 'canevif');
+  for (const id of containers().split('\n').filter(Boolean)) remove('rm', '--force', id);
   // Le projet Compose de l’essai, et lui seul : son absence a été vérifiée au départ.
   for (const kind of ['container', 'volume', 'network']) for (const id of docker(kind, 'ls', ...(kind === 'container' ? ['-a'] : []), '-q', '--filter', project).split('\n').filter(Boolean)) remove(kind, 'rm', '--force', id);
   remove('rmi', 'canevif-postgres-monapp');
-  remove('volume', 'rm', 'canevif-donnees');
+  for (const name of volumes) remove('volume', 'rm', name);
+  remove('network', 'rm', 'canevif-reseau');
   relay.close();
   await llm.close();
   rmSync(work, { recursive: true, force: true });

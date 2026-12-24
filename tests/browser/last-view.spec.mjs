@@ -187,9 +187,17 @@ test('leaving the account erases its last views from the browser', async ({ page
   await pan(page, 200, 100);
   const kept = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp:last-views:')).length);
   await expect.poll(kept).toBe(1);
+  // Le même tableau reste ouvert, et bouge encore, dans un autre onglet : il ne doit rien réécrire.
+  const other = await page.context().newPage();
+  await other.goto(`/?board=${board.id}`);
+  await live(other);
   await page.goto('/');
   await chooseAccountCommand(page, 'Se déconnecter');
   await expect(button(page, 'Se connecter').first()).toBeVisible();
+  await other.mouse.move(400, 300);
+  await other.mouse.wheel(0, 120);
+  await other.waitForTimeout(600);
+  await other.close();
   expect(await kept()).toBe(0);
 });
 

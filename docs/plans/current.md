@@ -10,11 +10,12 @@
 
 | Sujet | État | Où |
 |---|---|---|
-| Septième préversion, `c2e490e9` | Publiée par le propriétaire le 24 décembre. Ses retours passent en premier, dans un nouveau lot | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Septième préversion, `c2e490e9` | Publiée par le propriétaire le 24 décembre. Ses retours passent en premier, dans les lots 70 à 75 | [lot 04](../../specs/018-experience-mural/lots/04-preversion.md), [guide](../operations/guide-preversion.md) |
+| Huitième préversion, encore sur SQLite | À figer quand les lots 70 et 72 à 75 sont livrés et la CI verte. 70 : copie à côté, points de connexion, réactions, cadenas ; 72 : dernière vue, installation Windows ; 73 : curseurs fluides ; 74 : présenter et voir les votes ; 75 : recadrage net. Le 71, modèles, est livré | [tableau des lots](../../specs/018-experience-mural/tasks.md) |
 | IA compatible OpenAI | Livrée dans `c0af0de1`. Aucun modèle d’entreprise essayé ; risque TM-080 à accepter par le propriétaire | [lot 68](../../specs/018-experience-mural/lots/68-ia.md) |
 | Anglais | Livré dans `c2e490e9`. Jamais relu par une personne anglophone | [lot 69](../../specs/018-experience-mural/lots/69-langues.md) |
 | Correctif Debian de CVE-2026-146838 | Acceptée par écrit pour les préversions de recette, jusqu’au 21 janvier 2027 | EXC-02 dans [controls.md](../security/controls.md) |
-| PostgreSQL et plusieurs pods | A et B1 finies : PostgreSQL choisi par réglage, SQLite reste par défaut. C1 et C2 finies (accusé sous 250 ms à 120 éditeurs), C3 en cours : l’étape C passe avant B2, le retrait de SQLite. Puis D, plusieurs pods | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
+| PostgreSQL et plusieurs pods | A et B1 finies : PostgreSQL choisi par réglage, SQLite reste par défaut. C1 et C2 finies (accusé sous 250 ms à 120 éditeurs), C3 aussi (`02777e3e`). B2, le retrait de SQLite, se prépare sans être poussé et n’arrive qu’après la huitième préversion. Puis D, plusieurs pods | [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) |
 | Intégrations | Non prioritaires, dit le propriétaire | [feature-parity.md](../project/feature-parity.md) |
 | Charge à 120 éditeurs | Une heure sans perte sur une machine d’essai ; à refaire sur l’OpenShift du propriétaire | [lot 63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) |
 

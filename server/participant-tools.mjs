@@ -1,4 +1,4 @@
-import { pictogramPrefix } from './icons/color.mjs';
+import { looksLikeIcon } from './icons/color.mjs';
 
 /** Outils que l’animation peut retirer aux participants, dans l’ordre de la barre. */
 export const participantTools = Object.freeze(
@@ -9,8 +9,6 @@ const toolsByType = new Map([
   ...['ellipse', 'line', 'arrow', 'connector'].map(type => [type, 'shapes']),
   ...['card', 'document', 'code', 'chart'].map(type => [type, 'content']),
 ]);
-
-const looksLikeIcon = url => typeof url === 'string' && url.startsWith(pictogramPrefix);
 
 /**
  * Outil de la barre qui crée cet objet. Le serveur s’en sert pour refuser, l’interface pour masquer. L’interface se contente

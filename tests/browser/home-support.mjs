@@ -56,14 +56,14 @@ export async function openAdminSection(page, name) {
 /** Administration de l’espace, puis la rubrique demandée. */
 export async function manageOrganization(page, value, section) {
   if (value) await chooseOrganization(page, value);
-  await sidebar(page).getByRole('button', { name: 'Administration', exact: true }).click();
+  await sidebar(page).getByRole('button', { name: 'Administration de l’espace', exact: true }).click();
   await expect(administration(page).getByRole('link', { name: 'Vue d’ensemble', exact: true })).toHaveAttribute('aria-current', 'page');
   if (section) await openAdminSection(page, section);
 }
 
 /** Un simple membre ne voit aucune commande de gestion, ni dans la colonne ni dans le menu de l’espace choisi. */
 export async function expectNoAdministration(page) {
-  await expect(sidebar(page).getByRole('button', { name: 'Administration', exact: true })).toHaveCount(0);
+  await expect(sidebar(page).getByRole('button', { name: 'Administration de l’espace', exact: true })).toHaveCount(0);
   const menu = await openSpaceMenu(page);
   await expect(menu.getByRole('menuitem', { name: 'Créer une organisation', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: /^(?:Gérer|Inviter) /u })).toHaveCount(0);

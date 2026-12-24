@@ -70,8 +70,15 @@ test('only a designated person finds the general administration, and it suspends
     await admin.page.goto('/#administration-generale=comptes');
     await expect(admin.page.getByText('L’administration générale est réservée aux personnes désignées sur le serveur.')).toBeVisible();
     await expect((await openSpaceMenu(admin.page)).getByRole('menuitem', { name: entry, exact: true })).toHaveCount(0);
+    const home = admin.page.getByRole('navigation', { name: 'Navigation de l’accueil', exact: true });
+    await admin.page.keyboard.press('Escape');
+    await expect(button(home, entry)).toHaveCount(0);
     manageAdministrators(database.path, { email: admin.user.email });
 
+    await admin.page.goto('/');
+    // Une entrée toujours visible, distincte de l’administration d’un espace.
+    await button(home, entry).click();
+    await expect(admin.page.getByText('Toute l’installation · ')).toBeVisible();
     await admin.page.goto('/');
     await expect((await openSpaceMenu(admin.page)).getByRole('menuitem', { name: entry, exact: true })).toBeVisible();
     await admin.page.keyboard.press('Escape');
