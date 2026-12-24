@@ -33,14 +33,14 @@ export function visitorView(objects: readonly BoardObject[], editable: { has: (i
   });
 }
 
-/** Un objet nouveau appartient à la zone où il est posé ; une zone nouvelle prend ce qu’elle entoure. */
-export function creationGesture(objects: readonly BoardObject[], created: readonly BoardObject[], formats?: Formats): VisitorGesture {
+/** Un objet nouveau appartient à la zone où il est posé ; une zone nouvelle prend ce qu’elle entoure, sauf une zone doublée (`beside`), posée sans viser. */
+export function creationGesture(objects: readonly BoardObject[], created: readonly BoardObject[], formats?: Formats, beside = false): VisitorGesture {
   const create = (object: BoardObject): VisitorEdit => {
     const format = formats?.get(object.id);
     return { id: crypto.randomUUID(), kind: 'create', object, ...(format && { format }) };
   };
   const [area] = created;
-  if (created.length !== 1 || area.type !== 'frame' || area.gridArea) {
+  if (beside || created.length !== 1 || area.type !== 'frame' || area.gridArea) {
     return { edits: joinAreas(areas([...objects, ...created]), created).map(create) };
   }
   const { parentId, parents, crowded } = createArea(areas(objects), area);
@@ -99,13 +99,13 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
 const creatable = (object: BoardObject) => visitorCreationFields.has(object.type) && !isGridArea(object);
 
 /** Copies prêtes à poser : une zone emporte son contenu, une fonction réservée aux membres reste sur l’original. */
-export function copyGesture(objects: readonly BoardObject[], source: readonly BoardObject[], formats: Formats, point?: Point): VisitorGesture & { ids?: string[] } {
+export function copyGesture(objects: readonly BoardObject[], source: readonly BoardObject[], formats: Formats, point?: Point, shift?: Point): VisitorGesture & { ids?: string[] } {
   if (!source.length) return { edits: [] };
   if (!source.every(creatable)) return { refusal: t('Cette sélection contient un objet que les visiteurs ne peuvent pas copier.') };
   if (source.length > visitorEditLimit) return { refusal: t('Copiez au plus {visitorEditLimit} objets à la fois.', { visitorEditLimit }) };
   const plain = source.map(object => Object.fromEntries(Object.entries(object)
     .filter(([field, value]) => value != null && visitorCreationFields.get(object.type)?.has(field) || field === 'mindMapParentId')) as unknown as BoardObject);
-  const copies = copyObjects(plain, point);
+  const copies = copyObjects(plain, point, { shift });
   // `copyObjects` réordonne les objets : l’original de chacun se retrouve par sa place dans la liste triée.
   const copiedIds = copies.map(({ id }) => id).sort();
   const originals = new Map(source.map(({ id }) => id).sort().map((id, index) => [copiedIds[index], id]));
@@ -117,7 +117,7 @@ export function copyGesture(objects: readonly BoardObject[], source: readonly Bo
     void locked;
     return object as BoardObject;
   });
-  const placed = creationGesture(objects, created, copiedFormats);
+  const placed = creationGesture(objects, created, copiedFormats, Boolean(shift));
   return 'refusal' in placed ? placed : { ...placed, ids: created.map(({ id }) => id) };
 }
 

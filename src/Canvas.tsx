@@ -4525,10 +4525,27 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
-  function shownArea() {
+  function shownArea(view = viewport.current) {
     const { x, y, width, height } = freeArea();
-    const { zoom } = viewport.current;
-    return { ...toWorld({ x: x + 8, y: y + 8 }, viewport.current), w: (width - 16) / zoom, h: (height - 16) / zoom };
+    const { zoom } = view;
+    return { ...toWorld({ x: x + 8, y: y + 8 }, view), w: (width - 16) / zoom, h: (height - 16) / zoom };
+  }
+
+  /** Une copie posée hors de la vue : la vue glisse du strict nécessaire, sans changer d’échelle. Tant qu’on en voit une bonne part, rien ne bouge. */
+  function revealBox(box: FrameBounds) {
+    if (current.current.viewLocked) return false;
+    // Plusieurs copies rapides : chacune part de la vue où mène la précédente.
+    const view = cameraTarget('command');
+    const shown = shownArea(view);
+    const seen = (start: number, size: number, from: number, span: number) =>
+      Math.min(start + size, from + span) - Math.max(start, from) >= Math.min(size / 2, 96 / view.zoom);
+    const slide = (start: number, size: number, from: number, span: number) => seen(start, size, from, span) ? 0
+      : start < from || size > span ? start - from : Math.max(0, start + size - from - span);
+    const [dx, dy] = [slide(box.x, box.w, shown.x, shown.w), slide(box.y, box.h, shown.y, shown.h)];
+    if (!dx && !dy) return false;
+    setCamera({ ...view, x: view.x - dx * view.zoom, y: view.y - dy * view.zoom }, 'command');
+    const reached = cameraTarget('command');
+    return reached.x !== view.x || reached.y !== view.y;
   }
 
   /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
@@ -10787,7 +10804,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, resumeText, writeSticky, shownArea, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, resumeText, writeSticky, shownArea, reveal: revealBox, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;

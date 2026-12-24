@@ -40,7 +40,8 @@ import { setTableCapacity } from './table-capacity';
 import { tableTextLimit } from '../server/table-text.mjs';
 import { centerOf, tablePoint, carriedPlaces, landingOnTables, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
-import { tableCopyPoint, type TableContentChange } from './table-structure';
+import type { TableContentChange } from './table-structure';
+import { besideSelection, roomOf, shownPlaces } from './copy-place';
 import { reshapedSince } from './route-history';
 import { restyledSince } from './table-history';
 import { tableFontSize } from './table-cell-format';
@@ -9028,6 +9029,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [replaceSelection, stillThere]);
 
+  /** « Dupliquer » pose à côté, sans viser : une copie sortie de la vue reste trouvable. */
+  const revealCopies = useCallback((copies: readonly BoardObject[]) => {
+    if (copies.length && canvasPlacement.current?.reveal(selectionBounds(shownPlaces(copies)))) resumeNavigation();
+  }, [resumeNavigation]);
+
   const selectMindMapBranch = useCallback((childId: string, write?: boolean) => {
     onSelection([childId]);
     if (write && sync.shapeLinkChoices) setBarRequest({ id: 'branch-label', done: () => setBarRequest(undefined) });
@@ -11019,7 +11025,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [unconfirmedCopy, setUnconfirmedCopy] = useState<WorkshopCopyAttempt>();
   const shapeCopyFlight = useRef<AbortController | undefined>(undefined);
   const [placedShapeCopy, setPlacedShapeCopy] = useState<{
-    objectIds: string[]; revision: number; scope: string; epoch: number; origin: Origin;
+    objectIds: string[]; revision: number; scope: string; epoch: number; origin: Origin; beside?: boolean;
   }>();
   useEffect(() => () => {
     shapeCopyAttempt.current = undefined;
@@ -11031,8 +11037,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!placedShapeCopy || revision < placedShapeCopy.revision) return;
     setPlacedShapeCopy(undefined);
     if (sync.draftScope === placedShapeCopy.scope && replication.current.epoch === placedShapeCopy.epoch
-      && placedShapeCopy.objectIds.every(id => sync.objects.has(id)) && selectResult(placedShapeCopy.objectIds, placedShapeCopy.origin)) setTool('select');
-  }, [placedShapeCopy, revision, selectResult, sync]);
+      && placedShapeCopy.objectIds.every(id => sync.objects.has(id)) && selectResult(placedShapeCopy.objectIds, placedShapeCopy.origin)) {
+      setTool('select');
+      if (placedShapeCopy.beside) revealCopies(placedShapeCopy.objectIds.flatMap(id => sync.objects.get(id) ?? []));
+    }
+  }, [placedShapeCopy, revealCopies, revision, selectResult, sync]);
 
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
     && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
@@ -11119,10 +11128,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
         if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         else if (sync.historyOrder === attempt.order) setRedoHistory([]);
-        if (attempt.objectIds.every(id => sync.objects.has(id)) && selectResult(attempt.objectIds, attempt.origin)) setTool('select');
+        if (attempt.objectIds.every(id => sync.objects.has(id)) && selectResult(attempt.objectIds, attempt.origin)) {
+          setTool('select');
+          if (action === 'copy') revealCopies(attempt.objectIds.flatMap(id => sync.objects.get(id) ?? []));
+        }
       }
     };
-  }, [clearTableCopyAttempt, selectResult, sync]);
+  }, [clearTableCopyAttempt, revealCopies, selectResult, sync]);
 
   useEffect(() => {
     const attempt = tableCopyAttempt.current;
@@ -11261,7 +11273,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
-          setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, origin });
+          setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, origin, beside: !redo && !(batch && input.paste) });
           if (resuming) setNotice(batch && input.paste ? t('Collage confirmé.') : t('Duplication confirmée.'));
           return;
         } catch (error) {
@@ -13795,17 +13807,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
       const center = drop && clipboardSelectionCenter(portable.objects);
-      const place = drop && center ? { x: center.x + drop.by.x, y: center.y + drop.by.y }
-        : selection.every(object => object.type === 'table') ? tableCopyPoint(portable.objects, canvasBounds?.bounds) : undefined;
-      const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync) });
+      const place = drop && center ? { x: center.x + drop.by.x, y: center.y + drop.by.y } : undefined;
+      const duplicate = copyClipboardScene(portable, place, { shapeLabels: supportsShapeLabels(sync),
+        ...(!drop && { shift: besideSelection(portable.objects, id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds) }) });
       const ranged = !sync.gridNoteEdits || !areaGestures.current || duplicate.gridAreas?.length ? undefined
         : drop ? pasteIntoGrid(duplicate.objects, projectObjects(sync), [], drop.at, drop.at)
           : duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync));
-      createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
+      const created = createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
+      // Une grille range elle-même ses copies : leur place n’est pas encore connue.
+      if (created && !drop) revealCopies(duplicate.objects.filter(({ id }) => !ranged?.places.has(id)));
       if (partial) setNotice(t('Zone dupliquée sans le contenu que le plan masque.'));
     }
     catch (error) { setNotice(errorText(error)); }
-  }, [canEdit, canvasBounds, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
+  }, [canEdit, canvasBounds, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, initialSnapshot.revision, linkedCopyIds, navigationFrame, revealCopies, scene.observedRevision,
     selectionReplicationAccess, sync, tableCopyScope, workshopCreationAllowed, workshopToolAllowed]);
   // Copier une zone, un tableau, une grille ou un texte mis en forme se fait sur l’état confirmé.
   const duplicateSelection = useQueued(commands, () => duplicateObjects(getSelection()), () => selectionRule(objects => !workshopToolAllowed('shapes')
@@ -13831,8 +13845,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       shell = { ...frame, w, h, gridArea: { ...frame.gridArea, noteIds: [] } };
     }
     try {
-      const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] }, point);
-      return createObjects(copy.objects, copy.textFormats, copy.gridAreas, undefined, copy.sources);
+      const copy = copyClipboardScene({ objects: detachExternalLinks([shell], id => getProjectedObject(sync, id)), textFormats: [] }, point,
+        { shift: besideSelection([frame], id => getProjectedObject(sync, id), navigationFrame ? roomOf(navigationFrame) : canvasBounds?.bounds) });
+      const created = createObjects(copy.objects, copy.textFormats, copy.gridAreas, undefined, copy.sources);
+      if (created && !point) revealCopies(copy.objects);
+      return created;
     } catch (error) {
       setNotice(errorText(error));
       return false;

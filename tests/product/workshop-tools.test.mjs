@@ -266,7 +266,7 @@ test('a pinned member duplicates exactly one confirmed shape and can redo its or
   assert.equal(first.status, 201);
   const receipt = first.data.receipt;
   assert.deepEqual(receipt, { requestId: input.requestId, objectId: input.objectId, revision: before.revision + 1 });
-  const expected = { ...before.objects.find(item => item.id === source.id), id: input.objectId, x: source.x + 28, y: source.y + 28, locked: false };
+  const expected = { ...before.objects.find(item => item.id === source.id), id: input.objectId, x: source.x + source.w + 24, y: source.y, locked: false };
   const copied = await pending;
   assert.deepEqual(copied.op.object, expected);
   assert.deepEqual(copied.textFormat, format);
@@ -404,7 +404,7 @@ test('a pinned member duplicates a complete group with an atomic receipt across 
   assert.equal(copies[1].groupId, copies[0].groupId);
   assert.notEqual(copies[0].groupId, groupId);
   assert.equal(copies[2].groupId, undefined);
-  assert.deepEqual(copies.map(({ x, y }) => [x, y]), [rectangle, ellipse, standalone].map(({ x, y }) => [x + 28, y + 28]));
+  assert.deepEqual(copies.map(({ x, y }) => [x, y]), [rectangle, ellipse, standalone].map(({ x, y }) => [x + standalone.x + standalone.w - rectangle.x + 24, y]));
   assert.equal((await copy({ ...input, items: [input.items[0], input.items[1]] })).status, 409);
 
   const committed = await f.scene();
@@ -542,7 +542,7 @@ test('workshop duplication preserves one complete mixed group and refuses incomp
   assert.ok(objects[0].groupId && objects[0].groupId !== groupId);
   assert.deepEqual(objects, sources.map(({ id }, index) => {
     const source = ready.objects.find(item => item.id === id);
-    return { ...source, id: receipt.objectIds[index], groupId: objects[0].groupId, x: source.x + 28, y: source.y + 28, locked: false };
+    return { ...source, id: receipt.objectIds[index], groupId: objects[0].groupId, x: source.x + paragraph.x + paragraph.w - rectangle.x + 24, y: source.y, locked: false };
   }));
   const confirmed = await f.scene();
   if (previousMixed) {
@@ -666,7 +666,7 @@ test('a mixed workshop selection keeps loose objects and distinct complete group
   assert.equal(new Set([groupA, groupB, ...groups.values()]).size, 4);
   assert.deepEqual(copies, sources.map(({ id, groupId }, i) => {
     const source = before.objects.find(item => item.id === id);
-    return { ...source, id: input.items[i].objectId, x: source.x + 28, y: source.y + 28, locked: false,
+    return { ...source, id: input.items[i].objectId, x: source.x + 400 * 25 + sources.at(-1).w - loose[0].x + 24, y: source.y, locked: false,
       ...(groupId && { groupId: groups.get(groupId) }) };
   }));
   await f.restart();

@@ -16,7 +16,8 @@ import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
 import { settleTable } from '../table-size';
-import { tableCopyPoint } from '../table-structure';
+import { besideSelection, shownPlaces } from '../copy-place';
+import { selectionBounds } from '../selection-scale';
 import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import { joinSketch, type Sketch } from '../drawing/sketch';
@@ -61,7 +62,7 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ landing, editing, objects, covered, selection, module, say, select, type, show, holdView, view, sketch, connectorStyle }: {
+export function useVisitorGestures({ landing, editing, objects, covered, selection, module, say, select, type, show, reveal, holdView, view, sketch, connectorStyle }: {
   landing: Landing;
   sketch: RefObject<Sketch | undefined>;
   connectorStyle: CanvasProps['connectorStyle'];
@@ -77,6 +78,8 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   type: (id: string) => void;
   /** Centre la vue sur ce qui vient d’être collé. */
   show: (bounds: PastedBounds) => void;
+  /** Fait glisser la vue si une copie posée à côté en est sortie. */
+  reveal: (bounds: PastedBounds) => void;
   /** La première image d’un tableau vide ne déplace pas la vue. */
   holdView: () => void;
   /** Cadre visible, sur un petit écran seulement. */
@@ -222,10 +225,9 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     return false;
   }
 
-  function place(source: BoardObject[], formats: VisitorEditing['formats'], point?: Point) {
-    const { made: gesture, show } = point ? landing.land(point, at => copyGesture(objects, source, formats, at),
-      made => 'refusal' in made ? [] : made.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []))
-      : { made: copyGesture(objects, source, formats), show: () => undefined };
+  function place(source: BoardObject[], formats: VisitorEditing['formats'], point: Point) {
+    const { made: gesture, show } = landing.land(point, at => copyGesture(objects, source, formats, at),
+      made => 'refusal' in made ? [] : made.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []));
     if (!send(gesture)) return false;
     if (gesture.ids?.length) select(gesture.ids);
     show();
@@ -266,8 +268,16 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
   }
   function duplicate() {
     const { content, partial } = withContent();
-    const beside = content.length && content.every(object => object.type === 'table') ? tableCopyPoint(content, editing.canvasBounds) : undefined;
-    if (place(content, editing.formats, beside) && partial) say(t('Zone dupliquée sans le contenu que le plan masque.'));
+    if (!content.length) return;
+    try {
+      const read = (id: string) => objects.find(object => object.id === id);
+      const source = detachExternalLinks(content, read);
+      const gesture = copyGesture(objects, source, editing.formats, undefined, besideSelection(source, read, editing.canvasBounds));
+      if (!send(gesture)) return;
+      if (gesture.ids?.length) select(gesture.ids);
+      if ('edits' in gesture) reveal(selectionBounds(shownPlaces(gesture.edits.flatMap(edit => edit.kind === 'create' ? [edit.object] : []))));
+      if (partial) say(t('Zone dupliquée sans le contenu que le plan masque.'));
+    } catch (error) { say(text(error)); }
   }
   function drop(sources: BoardObject[], translation: Point) {
     const { content, partial } = withContent(sources);

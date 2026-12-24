@@ -168,6 +168,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T82 Lot 67 : retours du propriétaire sur la cinquième préversion
 - [x] T83 Lot 68 : IA compatible OpenAI ; branchement, fonctions sur la sélection, création, compte rendu et questions au tableau
 - [x] T84 Lot 69 : langues de l’interface ; toute l’application se lit en anglais, ouvert d’après le navigateur
+- [ ] T85 Lot 70 : retours du propriétaire sur la septième préversion (Ctrl+D pose la copie à droite)
 
 ## Clôture
 

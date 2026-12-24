@@ -131,7 +131,7 @@ test.describe('sur un écran large', () => {
     const [, x, y] = rows.find(([name]) => name === 'Trois');
     await board.select({ x: x + 80, y: y + 120 });
     await page.keyboard.press('Control+d');
-    await board.expectContents([...rows, ['Trois', x + 28, y + 28, null]]);
+    await board.expectContents([...rows, ['Trois', -400 + 408 + 24, y, null]]);
   });
 });
 

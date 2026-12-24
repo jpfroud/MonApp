@@ -113,13 +113,13 @@ test('une cellule en grand agrandit sa ligne, et le champ prend son aspect', asy
   await page.screenshot({ path: test.info().outputPath('grande.png') });
 });
 
-test('un tableau dupliqué se pose à droite, à 28 px, et reste dans sa zone', async ({ page }) => {
+test('un tableau dupliqué se pose à droite, à 24 px, et reste dans sa zone', async ({ page }) => {
   const zone = item('frame', 'Suivi', -640, -300, 1280, 600);
   const table = item('table', text(grid), -600, -120, 450, 240, { frameParentId: zone.id, points: [{ x: address(1, 1) + 1, y: 1024 }] });
   const board = await areaBoard(page, { objects: [zone, table] }, { x: 0, y: 0, zoom: 1 });
   await page.mouse.click(...await board.point({ x: -590, y: -110 }));
   await page.keyboard.press('Control+d');
-  await board.expectContents([['Suivi', -640, -300, null], ['Tableau', -600, -120, 'Suivi', {}], ['Tableau', -122, -120, 'Suivi', {}]]);
+  await board.expectContents([['Suivi', -640, -300, null], ['Tableau', -600, -120, 'Suivi', {}], ['Tableau', -126, -120, 'Suivi', {}]]);
   const { objects } = await (await page.request.get(`/api/boards/${new URL(page.url()).searchParams.get('board')}`)).json();
   expect(objects.filter(({ type }) => type === 'table').map(({ points }) => points)).toEqual([table.points, table.points]);
   await board.undo();
