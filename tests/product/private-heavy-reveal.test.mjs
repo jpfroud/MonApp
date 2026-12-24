@@ -103,3 +103,43 @@ test('kept contents lie after every object, out of reach of any identifier', () 
   assert.throws(() => identifier(`${heldPrefix}manche:personne:note`));
   for (const id of ['zzzz', 'ZZZZ', '9', ':hold:zzz', ':highlight:zzz']) assert.ok(Buffer.compare(Buffer.from(heldPrefix), Buffer.from(id)) > 0);
 });
+
+test('asked together, the reveals of a board take turns, and nothing comes out twice', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, false);
+  assert.equal((await f.round(f.owner, { action: 'settings', roundId: f.roundId, allowSelfReveal: true })).status, 200);
+  const answers = await Promise.all([f.round(f.author, { action: 'reveal-own', roundId: f.roundId }), f.round(f.other, { action: 'reveal-own', roundId: f.roundId }),
+    ...[1, 2, 3].map(() => f.round(f.owner, { action: 'close', roundId: f.roundId }))]);
+  assert.equal(answers.slice(2).filter(({ status }) => status === 200).length, 1);
+  for (const { status, data } of answers) assert.ok(status === 200 || (status === 409 && data.code === 'private_round_changed'), JSON.stringify(data));
+  const { objects } = (await f.send(f.owner, f.path)).data;
+  assert.deepEqual(objects.map(({ y }) => y).sort((a, b) => a - b), [0, 400, 800, 1200, 1600, 2000, 2400, 2800]);
+  assert.equal((await f.round(f.owner)).data.round, null);
+});
+
+test('a refused reveal counts in the rate, and a reveal under way does not stop on it', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, true);
+  const refused = [];
+  for (let n = 0; n < 32; n++) refused.push((await f.round(f.author, { action: 'close', roundId: f.roundId })).status);
+  assert.equal(refused[0], 403);
+  assert.equal(refused.at(-1), 429);
+
+  const closing = f.round(f.owner, { action: 'close', roundId: f.roundId });
+  await f.live.next(({ type, active }) => type === 'private-workshop-changed' && active);
+  const meanwhile = await Promise.all(Array.from({ length: 40 }, () => f.round(f.owner, { action: 'delete-note', roundId: f.roundId, noteId: 'absente' })));
+  assert.ok(meanwhile.some(({ status }) => status === 429));
+  assert.equal((await closing).status, 200);
+  assert.equal((await f.send(f.owner, f.path)).data.objects.length, 8);
+});
+
+test('a right withdrawn between two parts leaves the rest private', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, false);
+  assert.equal((await f.round(f.owner, { action: 'settings', roundId: f.roundId, allowSelfReveal: true })).status, 200);
+  const revealing = f.round(f.author, { action: 'reveal-own', roundId: f.roundId });
+  await f.live.next(({ type }) => type === 'op');
+  assert.equal((await f.round(f.owner, { action: 'settings', roundId: f.roundId, allowSelfReveal: false })).status, 200);
+  assert.equal((await revealing).status, 403);
+  const { objects } = (await f.send(f.owner, f.path)).data;
+  assert.ok(objects.length > 0 && objects.length < 4, `${objects.length} parus`);
+  const left = (await Promise.all([f.author, f.other].map(user => f.round(user)))).flatMap(({ data }) => data.notes);
+  assert.equal(left.length + objects.length, 8);
+});

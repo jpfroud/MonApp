@@ -27,6 +27,12 @@ Ces corrections ont été relues à leur tour. Deux défauts importants y ont é
 
 **Lot 66, `ebb6c20d` à `7c6fb054`**, relu ensuite. Un défaut important, corrigé : une consigne d’étape vidée était refusée par le serveur et restait visible de tous (`presentation-outline-instructions.test`, `instruction-formatting`). Deux mineurs corrigés : une adresse à moitié en gras menait à un autre site ; la limite de 200 passages mis en forme n’était pas expliquée. Laissé, **à trancher par le propriétaire** : le PowerPoint modifiable contient aussi les étapes masquées, zones et planificateurs, pour un membre qui a le droit d’exporter. Ce membre reçoit déjà ce contenu avec le tableau ; le PDF par zones, lui, les retire.
 
+**Lot 63, `aba100b4` à `c90b1c3f`**, révélation par parts, relue le 24 décembre. Aucune fuite, perte ni double publication trouvée. Un défaut important, corrigé : demandées ensemble, plusieurs révélations se suivaient sans laisser passer le reste ; elles prennent maintenant leur tour, par tableau (14 demandes ensemble : pire attente du serveur de 295 à 80 ms, et de 762 à 97 ms pour « Tout révéler »). Deux mineurs corrigés : une demande refusée échappait à la limite de débit ; une révélation commencée pouvait s’arrêter sur cette limite. Laissés, mineurs :
+
+- une note écrite pendant une révélation lourde sans auteurs peut paraître hors de l’ordre des places ; cela dit quand elle a été écrite, pas par qui ;
+- les lignes `:private:` d’un commit intermédiaire ne sont pas reprises : aucune préversion publiée ne les a écrites ;
+- un visiteur d’un tableau trop lourd est prévenu à chaque part, au lieu d’une fois.
+
 **Pas vérifié** : dictée ou composition tenue pendant toute une manche privée ; manche avec un visiteur en lecture, et avec deux serveurs ; exports faits dans le navigateur pendant une manche ; onglet dupliqué pendant une connexion SSO ; la file des relectures des visiteurs est commune à toute l’instance.
 
 ### Rouges de la passe `51477997448` (`5ad53724`)

@@ -3515,14 +3515,17 @@ export function createMonAppServer({
             const laid = new Map();
             let resume;
             try {
-              for (;;) {
-                requirePrincipalSession(request, principal);
-                const part = store.privateWorkshop.revealPart(boardId, user.id, action, principal, laid);
-                if (!part) return json(response, 200, change(laid));
-                resume ??= visitorLive?.hold(boardId) ?? (() => {});
-                await live.publishRevealPart(boardId, part.commits, part.authors);
-                // Le reste demeure privé : la révélation se redemande au serveur suivant.
-                if (draining || closing) throw new RequestError(503, 'service_draining', 'Le serveur redémarre. Relancez la révélation dans un instant.');
+              for (let first = true; ; first = false) {
+                const state = await revealTurn(boardId, async () => {
+                  // Le reste demeure privé : la révélation se redemande au serveur suivant.
+                  if (draining || closing) throw new RequestError(503, 'service_draining', 'Le serveur redémarre. Relancez la révélation dans un instant.');
+                  requirePrincipalSession(request, principal);
+                  const part = store.privateWorkshop.revealPart(boardId, user.id, action, principal, laid, first);
+                  if (!part) return change(laid);
+                  resume ??= visitorLive?.hold(boardId) ?? (() => {});
+                  await live.publishRevealPart(boardId, part.commits, part.authors);
+                });
+                if (state) return json(response, 200, state);
               }
             } finally {
               resume?.();
@@ -3563,6 +3566,22 @@ export function createMonAppServer({
   }
 
   let draining = false;
+  const revealTurns = new Map();
+  /** Une part de révélation à la fois par tableau : demandées ensemble, elles se suivraient sans laisser passer le reste du travail. */
+  async function revealTurn(boardId, work) {
+    const before = revealTurns.get(boardId);
+    const { promise, resolve } = Promise.withResolvers();
+    revealTurns.set(boardId, promise);
+    if (before) {
+      await before;
+      await new Promise(next => setTimeout(next, 5));
+    }
+    try { return await work(); }
+    finally {
+      if (revealTurns.get(boardId) === promise) revealTurns.delete(boardId);
+      resolve();
+    }
+  }
   const responses = new Set();
   const handlers = new Set();
   const ready = () => !draining && !closing && store.isDatabaseReady();

@@ -373,12 +373,13 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     },
     /**
      * Publie la première part d’une révélation lourde, la manche restant ouverte ; `null` quand `change` peut publier le reste d’un bloc.
-     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant.
+     * Chaque part est complète : interrompue, la révélation se reprend en la redemandant. `first` : la demande compte une fois, même refusée ;
+     * ses parts et sa fin ne comptent plus, sinon une révélation commencée s’arrêterait en route.
      */
-    revealPart(boardId, userId, input, principal, laid) {
+    revealPart(boardId, userId, input, principal, laid, first) {
       return transaction(() => {
         const board = requireOwnPage(boardId, userId, canEdit, principal);
-        rateLimit(userId, false);
+        if (first) rateLimit(userId);
         const round = statement.round.get(boardId);
         if (round?.id !== input.roundId) throw roundChanged();
         const rows = rowsToReveal(board, round, userId, input);
@@ -397,7 +398,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     change(boardId, userId, input, principal, laid) {
       return transaction(() => {
         const board = requireOwnPage(boardId, userId, canEdit, principal);
-        rateLimit(userId);
+        if (!laid) rateLimit(userId);
         const result = apply(board, statement.round.get(boardId), userId, input, laid);
         return { ...result, state: state(board, userId) };
       });
