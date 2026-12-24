@@ -120,6 +120,12 @@ Une image ou un tableau posé pendant une manche occupe une ligne masquée de `b
 
 **Terminer les manches avant un retour arrière.** Les images `63cd2828` et `7fd81eda` ignorent ces lignes : elles montrent à l’auteur un post-it vide à la place et publient ce post-it vide si la manche s’y termine. Elles ne montrent jamais le contenu. Il est alors perdu, et la version récente en efface le reste à son prochain démarrage. Le contrôle préalable au retour annonce ces tableaux sous le code `private_contents_ignored`, sans refuser le retour. Essai : `node --test tests/product/private-contents.test.mjs`, qui relance les deux images depuis l’historique Git.
 
+### Dernier éditeur de tous les types
+
+La preuve de l’auteur d’un trait, d’une zone, d’une image ou d’un tableau se range dans les tables existantes, sans DDL ni option. Les images `7d206f30` et `7fd81eda` l’ignorent. Si elles modifient l’objet, la version récente affiche ensuite « Attribution indisponible ».
+
+Le premier démarrage ordinaire marque les objets nés d’une manche anonyme, en une transaction. Une bascule progressive ne le fait pas : la version récente relit alors le journal, et ne nomme personne non plus. Essai : `node --test tests/product/last-editor-transition.test.mjs`, qui relance les deux images depuis l’historique Git.
+
 ### Étapes masquées du plan de présentation
 
 Le masquage d'une étape est un champ `hidden` ajouté à l'entrée du plan, dans le JSON existant, sans DDL ni option. L'image `856a63a` lit ces entrées et ignore le champ. Elle ne le conserve pas : la première modification du plan faite par un ancien réplica (ajout, déplacement, retrait) enlève tous les caches de ce tableau, et ses clients voient le contenu. Pendant une bascule progressive ou un retour arrière, ne pas compter sur une étape masquée et remettre les caches après coup. Le contenu des objets n'est jamais modifié. Un cache est un rideau d'animation, pas un droit d'accès : les membres et les visiteurs qui contribuent reçoivent le contenu. Un lien visiteur en lecture, une publication en direct et les vignettes de l'accueil en sont privés par le serveur ; un ancien réplica l'y remet. Masquer et révéler ajoutent les types `board.outline_step.hidden` et `board.outline_step.revealed` à l'audit : une ancienne console les affiche sous ce nom technique.

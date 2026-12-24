@@ -211,6 +211,31 @@ test('texts, shapes and restored objects revealed by the previous server stay an
   author = await f.connect(f.author);
   for (const { id } of revealed) await author.update(id, { stroke: '#202020', opacity: 0.8 });
   await anonymous();
+
+  // Le même identifiant sur un autre tableau ne porte pas ce secret.
+  const text = revealed.find(({ type }) => type === 'text');
+  const { board: other } = await f.ok(f.author, '/api/boards/import', 'POST', { name: 'Voisin', objects: [{ id: 'ailleurs', type: 'text', text: 'Libre', x: 0, y: 0, w: 160, h: 60 }] });
+  const db = new DatabaseSync(f.database);
+  try {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('UPDATE board_objects SET id = ? WHERE board_id = ?').run(text.id, other.id);
+  } finally { db.close(); }
+  assert.deepEqual((await f.ok(f.author, `/api/boards/${other.id}/note-last-editors?objects=all`)).editors, []);
+
+  // Converti en post-it, il le reste ; ses réactions taisent aussi leurs noms, dont l’absence désignerait l’auteur.
+  await f.badges([text.id], false);
+  await f.restart(forget);
+  const { objects, revision, draftScope } = await f.ok(f.owner, f.path);
+  await f.ok(f.owner, `${f.path}/object-conversion/${text.id}`, 'POST', { requestId: randomUUID(), draftScope, observedRevision: revision,
+    currentObject: objects.find(({ id }) => id === text.id), currentFormat: null, target: 'sticky' });
+  await (await f.connect(f.author)).update(text.id, { text: 'Secret converti' });
+  assert.equal(JSON.stringify(await f.ok(f.viewer, `${f.path}/note-last-editors`)).includes(hiddenName), false);
+  const reactions = `${f.path}/sticky-reactions/${text.id}`;
+  const latest = await f.ok(f.owner, f.path);
+  await f.ok(f.owner, reactions, 'PATCH', { observedRevision: latest.revision, kind: 'love' });
+  const read = await f.ok(f.viewer, `${reactions}?revision=${latest.revision}&names=1`);
+  assert.equal(read.namesHidden, true);
+  assert.deepEqual(read.reactions.map(({ count, names }) => [count, names]), [[1, []]]);
 });
 
 test('a planner measured again keeps the editor of its columns, and a synchronised card has none', async t => {

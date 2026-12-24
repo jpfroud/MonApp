@@ -1,3 +1,4 @@
+import { createAnonymousObjects } from './anonymous-objects.mjs';
 import { identifier, invalid, RequestError } from './validation.mjs';
 
 const kinds = ['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate'];
@@ -70,7 +71,7 @@ export function createStickyReactions(db, { namesAvailable = true } = {}) {
         AND (:kind IS NULL OR r.kind = :kind)
         AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = r.user_id AND s.active = 0)
     ) WHERE position <= ${maxNamesPerKind} ORDER BY kind, position`);
-  const anonymousNote = db.prepare('SELECT 1 FROM board_anonymous_note_attributions WHERE board_id = ? AND object_id = ?');
+  const anonymousObjects = createAnonymousObjects(db);
   const item = db.prepare(`SELECT 1 FROM board_sticky_reactions
     WHERE board_id = ? AND object_id = ? AND created_revision = ? AND user_id = ? AND kind = ?`);
   const insert = db.prepare(`INSERT INTO board_sticky_reactions (board_id, object_id, created_revision, user_id, kind)
@@ -90,7 +91,7 @@ export function createStickyReactions(db, { namesAvailable = true } = {}) {
   /** `named` : `true` pour les personnes de chaque réaction, ou une seule réaction. */
   function read(boardId, objectId, createdRevision, userId, writable, named = false) {
     // Sur un post-it révélé sans auteur, qui n’a pas réagi désignerait qui l’a écrit : les nombres restent, pas les noms.
-    const namesHidden = Boolean(named && anonymousNote.get(boardId, objectId));
+    const namesHidden = Boolean(named && anonymousObjects.has(boardId, objectId));
     const people = named && !namesHidden
       ? names.all({ boardId, objectId, createdRevision, userId, kind: named === true ? null : named }) : [];
     const reactions = counts.all(userId, boardId, objectId, createdRevision)
