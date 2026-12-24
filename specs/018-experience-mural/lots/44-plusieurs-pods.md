@@ -439,6 +439,15 @@ C1 tenait déjà le but sur cette machine : les 163 à 523 ms relevés en C1 ven
 
 **Défaut trouvé en route, déjà livré en `9f7e95ae`, sous PostgreSQL seulement** : les repères d’auteur de « dernier éditeur » se calculaient avec une clé propre à chaque fil, donc différaient d’un poste à l’autre. Tous les fils partagent maintenant une clé tirée au démarrage (`server/process-keys.mjs`).
 
+**Preuves.**
+
+- `desks.test.mjs`, 25 essais ; `reads.test.mjs`, 5. Produit sur le vrai service, postes compris : 393 réussis, 15 ignorés, aucun échec.
+- Suite SQLite, avant les corrections de la relecture : 3 603 réussis, 67 ignorés ; `one-person-load` a échoué pendant que d’autres essais tournaient, puis passé seul. Après ces corrections, les domaines touchés : 687 réussis, 18 ignorés. Plafonds de `database-calls` inchangés.
+- Treize parcours sous trois moteurs : 371 réussis sur 372, 6 ignorés ; une fenêtre de propriétés de `languages-canvas` a dépassé son délai sous WebKit, puis passé deux fois seule.
+- Contrôle PostgreSQL de `9f7e95ae` rouge pour un seul essai, `one-person-load` : sur une machine lente, PostgreSQL ne rattrape pas assez vite pour que la limite serve. La lenteur était déjà dans la liste connue, mais son motif ne reconnaissait pas le texte du rapport ; corrigé.
+
+**Vu, pas corrigé, hors du lot.** `area-in-place:44` est tombé deux fois en CI sous WebKit, et passe ici cinq fois sur cinq. La trace montre un défaut de la page : `Maj`+clic sur un tableau de cellules, trois objets déjà choisis, garde le tableau seul au lieu de l’ajouter. À chercher dans `src/Canvas.tsx`.
+
 **Limites.**
 
 - Restent sur le fil principal : duplication, restauration d’une version, document exporté par le serveur, bibliothèque et modèles, lecture faite pour l’IA, quiz et activités, lecture des visiteurs.
