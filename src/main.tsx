@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { normalizeAudienceCode } from './activity-audience';
 import { startLanguage } from './i18n/language.ts';
+import { takeKept } from './i18n/reload-link.ts';
 import { t } from './i18n/text.ts';
 import './app.css';
 
@@ -13,7 +14,8 @@ if (!container) {
 const root = createRoot(container);
 if (/^\/participer\/?$/u.test(window.location.pathname)) {
   const readCode = () => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const kept = takeKept();
+    const fragment = new URLSearchParams(window.location.hash.slice(1) || (kept ?? ''));
     if (window.location.hash || window.location.search || window.location.pathname !== '/participer') {
       window.history.replaceState(window.history.state, '', '/participer');
     }
@@ -37,8 +39,10 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     .catch(() => root.render(<main className="loading-page"><p role="alert">{t('La participation n’a pas pu être chargée.')}</p><a href="/participer">{t('Réessayer')}</a></main>));
 } else if (/^\/visiteur\/?$/u.test(window.location.pathname)) {
   function readVisit() {
-    const receivedLink = Boolean(window.location.hash);
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const kept = takeKept();
+    const received = window.location.hash.slice(1) || kept;
+    const receivedLink = Boolean(window.location.hash || kept);
+    const fragment = new URLSearchParams(received ?? '');
     const tokens = fragment.getAll('visiteur');
     const token = tokens.length === 1 && /^[A-Za-z0-9_-]{43}$/u.test(tokens[0]) ? tokens[0] : null;
     if (receivedLink) window.history.replaceState({ ...window.history.state, canevifVisitorLink: null }, '', '/visiteur');

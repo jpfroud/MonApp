@@ -21714,7 +21714,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       </div>
       {!presenting && <div className="board-tools">
         <BoardToolbar ref={boardToolbar} surface={canvasArea.current} horizontal={compactBoard} focused={canvasOnlyActive} navigation={navigationTools} tools={creationTools}
-          more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
+          more={canEdit ? { expanded: toolPanel === 'more', extras: moreToolGroups().some(({ actions }) => actions.some(({ id }) => !overflowedTools.includes(id))),
+            close: () => setToolPanel(null), toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel figures={sync.drawingChoices && !privateRoundActive} place={placeShape} placeIcon={offered('icons') && !privateRoundActive ? placeIcon : undefined} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}

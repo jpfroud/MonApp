@@ -954,3 +954,29 @@ test('Maj + F met l’invité en mode concentration sans prendre l’outil Zone'
     await expect(active).toHaveCount(0);
   });
 });
+
+for (const width of [1440, 390]) test(`« Plus d’outils » ne se montre à un visiteur que s’il a quelque chose à offrir, à ${width} px`, async ({ browser }) => {
+  await visit(browser, { viewport: { width, height: width === 390 ? 844 : 900 } }, async ({ guest, panel }) => {
+    const more = guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button', { name: 'Plus d’outils', exact: true });
+    const offers = async () => {
+      await more.click();
+      await expect(panel.locator('.tool-panel__action').first()).toBeVisible();
+      await more.click();
+      await expect(panel).toHaveCount(0);
+    };
+    if (width === 390) return offers();
+    await expect(more).toHaveCount(0);
+    // Une fenêtre basse ou la concentration rangent des outils : le bouton revient, puis repart avec son panneau.
+    await guest.setViewportSize({ width, height: 420 });
+    await offers();
+    await more.click();
+    await guest.setViewportSize({ width, height: 900 });
+    await expect(more).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    await guest.setViewportSize({ width, height: 420 });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await guest.setViewportSize({ width, height: 900 });
+    await guest.getByRole('button', { name: 'Mode concentration', exact: true }).click();
+    await offers();
+  });
+});

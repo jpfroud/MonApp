@@ -81,6 +81,37 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     } finally { await board.close(); }
   });
 
+  test('a language change that fails to reload never leaves the link or the code in the address', async ({ browser }) => {
+    test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+    process.env.MONAPP_ACTIVITY_AUDIENCE = '1';
+    const board = await visitorBoard(browser, { name: 'Roadmap', viewport, objects: [note('Alpha', -150)] }).finally(() => { delete process.env.MONAPP_ACTIVITY_AUDIENCE; });
+    try {
+      const { address } = await board.link();
+      const guest = await board.open();
+      const chooser = () => guest.getByRole('combobox', { name: 'Langue (Language)', exact: true });
+      for (const [path, open] of [['/visiteur', `${address}&tableau=${board.boardId}`], ['/participer', '/participer#code=ABCDE23456']]) {
+        await guest.context().clearCookies({ name: 'canevif_language' });
+        await guest.goto(open);
+        await expect(chooser()).toBeVisible();
+        if (path === '/visiteur') await expect(button(guest, 'Entrer en visiteur')).toBeVisible();
+        // Une réponse vide : le navigateur reste sur la page, comme après un rechargement manqué.
+        const failing = url => url.pathname === path;
+        let asked = 0;
+        await guest.route(failing, route => { asked++; return route.fulfill({ status: 204 }); });
+        await chooser().selectOption({ label: 'English (in progress)' });
+        await expect.poll(() => asked).toBe(1);
+        expect(await guest.evaluate(() => location.href)).toBe(`${board.origin}${path}`);
+        await guest.unroute(failing);
+        // Rechargée à la main, la page garde ce qu’elle avait, une seule fois.
+        await guest.reload();
+        await expect(guest.locator('html')).toHaveAttribute('lang', 'en');
+        if (path === '/visiteur') await expect(button(guest, 'Enter as a visitor')).toBeVisible();
+        else await expect(guest.getByLabel('Participation code')).toHaveValue(/ABCDE.?23456/u);
+        expect(await guest.evaluate(() => [location.hash, JSON.stringify(history.state).includes('visiteur='), JSON.stringify(history.state).includes('code=')])).toEqual(['', false, false]);
+      }
+    } finally { await board.close(); }
+  });
+
   test('the menus, dialogs and people of a visit read in English, and each reads passing names in their language', async ({ browser }) => {
     test.setTimeout(90_000);
     test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');

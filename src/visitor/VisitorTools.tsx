@@ -178,7 +178,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
 
   return <div className="board-tools">
     <BoardToolbar ref={bar} surface={surface} horizontal={compact} focused={focused} navigation={navigation} tools={creation}
-      more={{ expanded: panel === 'more', toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
+      more={{ expanded: panel === 'more', extras: compact && Boolean(tools?.sticky), close: dismiss, toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
     <div className="tool-panel-host" ref={host}>
       {photoMenu && compact && <PhotoMenu anchor={photoMenu} pick={pickImage} close={restoreFocus => {
         setPhotoMenu(undefined);
