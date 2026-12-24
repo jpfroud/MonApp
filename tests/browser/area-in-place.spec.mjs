@@ -97,7 +97,7 @@ test.describe('sur un écran large', () => {
       await page.mouse.down();
       await page.mouse.up();
       await expect(several).toBeVisible();
-      expect(await chosen()).toEqual(['Post-it (2)', 'Tableau (1)']);
+      expect(await chosen()).toEqual(['Post-it (2)', 'Tableaux (1)']);
       await page.mouse.move(...at);
       await expect.poll(() => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, at)).toContain('table-tools__');
       await page.mouse.down();

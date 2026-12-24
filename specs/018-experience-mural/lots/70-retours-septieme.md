@@ -130,7 +130,7 @@ Au-delà de 120 post-it, une page relit au plus une fois par seconde pendant une
 
 **Limites.** Au-delà de 480 post-it à l’écran, les suivants n’ont pas de pastille. Vue de loin sur un grand tableau, une pastille à moitié recouverte se peint entière.
 
-**Autres repères qui s’effacent au dézoom, non changés** : le nom des étiquettes et celui du dernier éditeur sous 64 %, la couleur des étiquettes restant visible ; le titre d’une zone quand ses lettres feraient moins de 7 pixels. À trancher par le propriétaire.
+**Autres repères au dézoom.** Une première version de cette fiche disait que le nom des étiquettes et les titres de zone s’effaçaient plus tôt que le texte des post-it. C’était faux : ils suivent déjà sa règle, et s’écrivent encore à 22 %. Seuls leur survol et leur clic s’arrêtent plus tôt. Le nom du dernier éditeur s’efface sous 64 % ; la session parente a tranché : il reste ainsi. Essai permanent ajouté : `tests/browser/distant-labels.spec.mjs`.
 
 **Essais changés parce que le comportement voulu change** : `note-reaction-hover` (nom et place du bouton, palette dessous) et la limite de 120 dans `tests/product/sticky-reactions.test.mjs`. Essai permanent ajouté : `tests/browser/reaction-pills.spec.mjs`.
 
@@ -168,3 +168,5 @@ Ses mots : « Voici le comportement d'un mural quand on verrouille des tickets o
 **Cause.** Au survol, des traits à tirer se posent sur le bord d’un tableau de cellules. Un clic sur eux choisissait le tableau seul, sans regarder `Maj` ni `Ctrl`. `area-in-place:44` clique sur ce bord : selon la vitesse, l’appui tombait sur le tableau ou sur le trait. Le défaut touchait tous les navigateurs.
 
 **Correction** (`src/table-cells/TableTools.tsx`) : `Maj` ou `Ctrl`+clic y ajoute ou retire le tableau. Un essai permanent d’`area-in-place` attend que le trait soit sous la souris avant de cliquer.
+
+**Joué le 24 décembre 2026 pour ces deux points.** Sur les trois moteurs : `locked-objects`, `canvas-select-locks`, `canvas-selection-spacing`, `area-in-place`, `table-cells`, `shortcuts-panel` et `distant-labels`. Sous Chromium, 97 suites voisines : 876 essais passés, 2 échecs. L’un fixait l’ancien aspect des repères d’espacement ; l’autre a disparu avec la règle du cadre mêlé. Les deux suites repassent ; les autres n’ont pas toutes été rejouées après cette règle. Relecture indépendante : aucun défaut bloquant ; ses deux points importants ont donné la règle du cadre mêlé.

@@ -101,21 +101,21 @@ test('entourer des objets libres laisse le décor verrouillé ; Ctrl+Maj prend t
   await centred(page, [shape('rect', 'Décor', -320, { y: -120, w: 420, h: 240, locked: true }), shape('sticky', 'Un', -300), shape('sticky', 'Deux', -140)]);
   const at = await middle(page);
   await expect.poll(async () => (await colorAt(page, ...at(-290, 40)))[2]).toBeLessThan(200);
-  const surround = async (...keys) => {
+  const surround = async (decor, ...keys) => {
     for (const key of keys) await page.keyboard.down(key);
     await page.mouse.move(...at(-360, -160));
     await page.mouse.down();
     await page.mouse.move(...at(20, 80), { steps: 6 });
-    const during = await lockAt(page, at(100, 120));
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect.poll(() => lockAt(page, at(100, 120))).toBe(decor);
     await page.mouse.up();
     for (const key of keys.reverse()) await page.keyboard.up(key);
-    return during;
   };
-  expect(await surround('Shift')).toBe(false);
+  await surround(false, 'Shift');
   await expect(page.getByRole('button', { name: 'Aligner la sélection', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Filtrer par type', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  expect(await surround('Control', 'Shift')).toBe(true);
+  await surround(true, 'Control', 'Shift');
   await expect(page.getByRole('button', { name: 'Filtrer par type', exact: true })).toBeVisible();
 });
 
