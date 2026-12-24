@@ -30,11 +30,13 @@ async function run(page, name) {
 for (const width of [1440, 390]) test.describe(`${width} px`, () => {
   test.use({ viewport: { width, height: width === 390 ? 844 : 900 }, reducedMotion: 'reduce', actionTimeout: 5000 });
 
-  test('the tools of a workshop read in English', async ({ page }) => {
+  for (const [moment, names] of [
+    ['tools', ['Board chat', 'Timer', 'Private mode', 'Lock objects', 'Unlock objects', 'Participant tools', 'Start a voting session', 'Voting session results']],
+    ['panels', ['Multiple-choice question', 'Activities', 'Breakout groups', 'Preview the prototype', 'Outline', 'Comments', 'People']],
+  ]) test(`the ${moment} of a workshop read in English`, async ({ page }) => {
     test.setTimeout(60_000);
     await openBoard(page);
-    for (const name of ['Board chat', 'Timer', 'Private mode', 'Lock objects', 'Unlock objects', 'Participant tools', 'Start a voting session', 'Voting session results', 'Multiple-choice question',
-      'Activities', 'Breakout groups', 'Preview the prototype', 'Outline', 'Comments', 'People']) {
+    for (const name of names) {
       await run(page, name);
       await expect(page.locator('dialog[open], [role="dialog"]:visible, .side-panel:visible').first()).toBeVisible();
       await reads(page, own);
