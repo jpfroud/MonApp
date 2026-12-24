@@ -225,7 +225,7 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   await expand(plan, 'Idées');
   await order(plan, 'Suite', 'Note intégrée', 'Atelier', 'Idées', title, 'Bilan');
   await chooseOutlineAction(plan, title, 'Modifier la consigne', 'keyboard');
-  await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveValue(instruction);
+  await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveText(instruction);
 });
 
 test('un glissement garde les enfants avec leur branche et refuse un autre parent', async ({ page, board }, testInfo) => {
@@ -275,9 +275,9 @@ test('replier un parent ou passer aux tuiles conserve la consigne en cours de r�
   const draft = plan.getByRole('textbox', { name: 'Texte de la consigne' });
   await draft.fill(instruction);
   await button(plan, 'Replier Atelier').press('Enter');
-  await expect(draft).toHaveValue(instruction);
+  await expect(draft).toHaveText(instruction);
   await button(plan, 'Tuiles').press('Enter');
-  await expect(draft).toHaveValue(instruction);
+  await expect(draft).toHaveText(instruction);
   await board.legacyChange({ action: 'remove', objectId: board.root.id });
   await expect(draft).toHaveCount(0);
 });

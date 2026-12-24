@@ -126,13 +126,13 @@
   background: #e5f5f3;
 }
 .presentation-outline-panel-body .presentation-sequence-list button[aria-disabled='true'] { cursor: default; }
-.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li {
+.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) > li {
   gap: 3px;
   padding: 6px 5px;
   background: #fff;
   border-color: #e0e9ed;
 }
-.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li:is(:hover, :focus-within) {
+.presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) > li:is(:hover, :focus-within) {
   background: #f5fafb;
   border-color: #b8d3d5;
 }

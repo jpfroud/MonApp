@@ -81,13 +81,9 @@
   box-shadow: 0 10px 26px #182b4330, 0 1px 4px #182b4324;
 }
 
-.step-instruction p {
-  flex: 1;
-  margin: 0;
+.step-instruction .instruction-text {
   font-size: clamp(1rem, 1.25vw, 1.3rem);
   line-height: 1.4;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 .step-instruction:focus-visible { outline: 2px solid #287278; outline-offset: 2px; }
@@ -142,7 +138,7 @@
 .presenter-notes-conflict blockquote { max-height: 114px; overflow: auto; margin: 0; padding-inline-start: 7px; border-inline-start: 2px solid #7ab8b1; overflow-wrap: anywhere; white-space: pre-wrap; }
 .presentation-sequence { display: grid; gap: 8px; }
 .presentation-sequence-list { display: grid; max-height: 48dvh; gap: 5px; overflow: auto; padding: 0; list-style: none; }
-.presentation-sequence-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: #f8fbfc; }
+.presentation-sequence-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: #f8fbfc; }
 .presentation-sequence-name { display: flex; flex: 1 1 120px; flex-wrap: wrap; gap: 4px 8px; min-width: 0; color: var(--ink); font-size: .85rem; overflow-wrap: anywhere; }
 .presentation-sequence-name span { color: var(--muted); font-size: .72rem; }
 .presentation-sequence-controls { display: flex; align-items: center; gap: 5px; }
@@ -160,19 +156,15 @@
 .presentation-outline-instruction-heading h3 { margin: 0; font-size: .88rem; overflow-wrap: anywhere; }
 .presentation-outline-instruction form, .presentation-outline-instruction label { display: grid; gap: 7px; }
 .presentation-outline-instruction label { font-size: .82rem; }
-.presentation-outline-instruction button { justify-self: start; }
-.presentation-outline-instruction textarea {
-  width: 100%; min-width: 0; padding: 7px; resize: vertical; color: var(--ink);
-  border: 1px solid var(--border); border-radius: 6px; background: white;
-}
-.presentation-outline-instruction-text { margin: 0; font-size: .86rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.presentation-outline-instruction .button { justify-self: start; }
+.presentation-outline-instruction-text { font-size: .86rem; }
 .presentation-outline-title-editor input {
   width: 100%; padding: 7px; color: var(--ink); border: 1px solid var(--border); border-radius: 6px; background: white;
 }
 .presentation-outline-title-editor .presentation-sequence-controls { flex-wrap: wrap; }
 .presentation-outline-tile-title { max-width: 100%; color: var(--ink); font-size: .77rem; overflow-wrap: anywhere; }
 .presentation-outline-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 8px; }
-.presentation-outline-tiles li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
+.presentation-outline-tiles > li { display: grid; align-content: start; justify-content: stretch; min-width: 0; }
 .presentation-outline-tiles .presentation-sequence-controls { justify-content: flex-end; }
 .presentation-outline-tiles .presentation-sequence-controls:empty { display: none; }
 .presentation-outline-tile {

@@ -212,6 +212,7 @@ import Celebration from './Celebration';
 import Snow from './snow/Snow';
 import { sourceLabel, stepLabel } from './outline/step-label';
 import StepInstruction from './presentation/StepInstruction';
+import type { InstructionContent } from './presentation/instruction-text';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
 import type { DocumentSuggestionTransport } from './DocumentSuggestions';
@@ -5580,7 +5581,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const readOutlineInstruction = useCallback((id: string, generation: number, signal: AbortSignal) => {
     const target = new URLSearchParams({ objectId: id, generation: String(generation) });
     return request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions?${target}`, 'GET', undefined,
-      AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+      AbortSignal.any([signal, AbortSignal.timeout(8000)]), { ...outlineHeaders, 'X-MonApp-Outline-Marks': '1' });
   }, [presentationOutlinePath, outlineHeaders]);
 
   useLayoutEffect(() => () => { outlineAction.current?.controller.abort(); }, [activeOutlineScope]);
@@ -9715,7 +9716,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }, error => setOutlineOrderStatus(errorText(error)));
   }
 
-  async function saveOutlineInstruction(target: OutlineInstructionTarget, current: OutlineInstructionRecord, text: string, signal: AbortSignal) {
+  async function saveOutlineInstruction(target: OutlineInstructionTarget, current: OutlineInstructionRecord, { text, marks }: InstructionContent, signal: AbortSignal) {
     const scope = outlineScope.current;
     const draftScope = sync.draftScope;
     if (!scope || !canEditOutline || !draftScope || !sync.ready || !replication.current.allowed || !checkOrganizationProof.current()
@@ -9726,7 +9727,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const result = await onCurrentPlan(current.outlineVersion,
         async () => (await readOutlineInstruction(target.id, target.generation, signal)).outlineVersion,
         expectedOutlineVersion => request<OutlineInstructionRecord>(`${presentationOutlinePath}/instructions`, 'PATCH',
-          { objectId: target.id, generation: target.generation, text, expectedVersion: current.instruction.version,
+          { objectId: target.id, generation: target.generation, text, ...(current.instruction.marks && { marks }), expectedVersion: current.instruction.version,
             expectedOutlineVersion, observedRevision: sync.revision, draftScope },
           AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders));
       signal.throwIfAborted();
