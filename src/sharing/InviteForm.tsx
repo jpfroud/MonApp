@@ -160,7 +160,7 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     <p id={hint} className={composing ? 'field-hint' : 'sr-only'}>{directGrants ? 'Chaque personne doit avoir un compte Canevif.'
       : `${workspace ? 'Un membre de l’espace entre aussitôt. Pour toute autre adresse, Canevif' : 'Canevif'} prépare un lien à envoyer vous-même : aucun courriel ne part d’ici.`}<span className="sr-only"> Séparez plusieurs adresses par des virgules.</span></p>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {joined.length > 0 && <p className="field-hint" role="status">L’invitation précédente de {joined.join(', ')} avait déjà servi ou expiré.
+    {joined.length > 0 && <p className="field-hint" role="status">L’invitation précédente de {joined.join(', ')} n’était plus valable : utilisée, annulée ou expirée.
       Si cette personne a déjà accès, changez son droit dans la liste.</p>}
   </section>;
 }

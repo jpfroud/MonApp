@@ -130,14 +130,20 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }, [shown]);
 
   // Une autre personne ajoute ou retire une ligne ou une colonne : les cellules choisies et la saisie restent avec les leurs.
-  const seen = useRef({ id: object.id, text: object.text });
+  const asking = Boolean(table.style.dynamic?.asking);
+  const seen = useRef({ id: object.id, text: object.text, asking });
   const followed = useRef<TableCellSelection>(undefined);
   /** Une copie de ligne ou un collage choisit sa cellule avant d’arriver : ce choix se lit déjà dans le tableau d’après. */
   const awaited = useRef<{ selection: TableCellSelection; arrived: (rows: TableRows) => boolean }>(undefined);
   useLayoutEffect(() => {
-    const { id, text } = seen.current;
-    seen.current = { id: object.id, text: object.text };
+    const { id, text, asking: started } = seen.current;
+    seen.current = { id: object.id, text: object.text, asking };
     if (!selection || id !== object.id || text === object.text) return;
+    // Le modèle de départ remplace tout le tableau : la cellule choisie se lit déjà dans celui d’après.
+    if (started) {
+      if (draft.current) draft.current = { ...draft.current, base: object.text };
+      return;
+    }
     const before = parseTableText(text), after = parseTableText(object.text);
     if (awaited.current?.selection === selection && awaited.current.arrived(after)) {
       awaited.current = undefined;
@@ -150,7 +156,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const moved = current && follow(current);
     if (current && !(anchor && focus && moved)) {
       // Sa ligne a disparu : la saisie ne suit personne d’autre. La suite se compare encore au dernier tableau qui la contenait.
-      seen.current = { id, text };
+      seen.current = { id, text, asking: started };
       return;
     }
     if (!anchor || !focus || JSON.stringify([anchor, focus, more]) === JSON.stringify([selection.anchor, selection.focus, selection.more])) return;

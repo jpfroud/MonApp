@@ -81,8 +81,8 @@ export function createRoomNotes(db, { transaction, requireCurrentSession, requir
   };
 }
 
-/** Le nom reste obligatoire ; sans `description`, la page est plus ancienne et le texte ne bouge pas. */
+/** Un champ absent ne bouge pas : décrire un salon n’annule pas un renommage fait entre-temps. Sans description, le nom reste obligatoire. */
 export function roomSettingsInput(input) {
   const { name, description } = requireRecord(input);
-  return { name: nameText(name, 'Le nom du salon', 120), ...(description !== undefined && { description: roomDescription(description) }) };
+  return { ...((name !== undefined || description === undefined) && { name: nameText(name, 'Le nom du salon', 120) }), ...(description !== undefined && { description: roomDescription(description) }) };
 }

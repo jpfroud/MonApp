@@ -13,7 +13,7 @@ export function readLockLevel(input: unknown): LockLevel {
   return mode === 'ordinary' ? 'member' : mode;
 }
 
-type Request = { id: string; level: LockLevel; until: number; order: number; action: OpenAction; before?: LockMode; protection?: boolean; stepped?: boolean; revision?: number };
+type Request = { id: string; level: LockLevel; until: number; order: number; action: OpenAction; before?: LockMode; protection?: boolean; stepped?: boolean; written?: boolean; revision?: number };
 const patience = 10_000;
 
 /**
@@ -56,7 +56,8 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
     const finish = (after: LockMode) => {
       const { before } = change;
       if (change.protection && before) change.action.write(() => commands.current.settled(change.id, change.order, before, after, change.revision));
-      else if (!stepped) change.action.done(true);
+      // Un verrou ordinaire déjà écrit se clôt une fois ce changement retiré de l’écran, sinon « Annuler » attendrait encore.
+      else if (!stepped && !change.written) change.action.done(true);
       setWanted(undefined);
     };
 
@@ -74,6 +75,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
       if (level === (mode === 'ordinary' ? 'member' : mode)) { finish(mode); return; }
       change.before ??= mode;
       if (mode === 'ordinary' || mode === 'open' && level === 'member') {
+        change.written = true;
         change.action.write(() => commands.current.setLocked(mode === 'open'));
         // La confirmation relance l’étape ; relue au niveau demandé, elle clôt le changement.
         again();

@@ -6662,7 +6662,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
             const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
-            answered = true;
+            answered = response.status < 500;
             if (response.ok) {
               const { user: current } = await response.json() as { user: User | null };
               accountId = typeof current?.id === 'string' ? current.id : undefined;
@@ -6670,8 +6670,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (!answered && !navigator.onLine) {
-            // Sans réseau, un essai resté sans réponse ne compte pas : la session est peut-être toujours valable.
+          if (!answered) {
+            // Seul le serveur dit qu’une session est finie : ni une absence de réponse, ni une panne du relais ne comptent.
             renewalAttempt = 0;
             resumeRenewedSession(1000);
           } else if (accountId === user.id && !finalCheck) {

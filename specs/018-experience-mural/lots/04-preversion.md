@@ -8,6 +8,52 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Cinquième préversion : en préparation
+
+Commit à choisir une fois les lots 63 et 66 rendus. `PREVERSION_COMMIT`, le guide et la page de la quatrième ne changent pas d’ici là. La suite est dans [guide](../../../docs/operations/guide-preversion-suivante.md), [page](../../../docs/operations/page-preversion-suivante.md) et [contrôles](../../../docs/operations/controles-preversion-suivante.md) « suivante ». Au gel : remplacer `@COURT@`, `@COMMIT@` et les deux repères « À REMPLIR », puis copier ces fichiers sur ceux que lit le bouton.
+
+### Relecture de sécurité, `7fd81eda` à `ebb6c20d`
+
+Droits, mode privé, visiteurs, invitations et verrous, corrections finales des lots 58 à 65 comprises (`2bcd9d3e`, `089a9669`, `b4e07792`, `1542a753`, `d8dde43b`, `66c0f84e`, `5ed1e3b7`). Relecture par des agents : **aucun défaut bloquant ni important**. La relecture humaine reste à faire.
+
+| Défaut mineur | Suite |
+|---|---|
+| Une panne du relais pendant le renouvellement de la session déconnectait la personne | Corrigé : seule une réponse du serveur ferme la session (`together-accidents`) |
+| Changer la description d’un salon pouvait annuler le renommage fait par une autre personne | Corrigé (`room-notes.test`) |
+| Une invitation annulée était dite « déjà utilisée » | Corrigé : « utilisée, annulée ou expirée » |
+| Un visiteur en lecture peut recevoir l’identifiant, sans contenu, d’un objet créé puis supprimé sous une étape masquée (`server/visitor-links.mjs`, `projection.removed`) | Laissé : aucun contenu ne sort |
+
+**Pas vérifié** : dictée ou composition tenue pendant toute une manche privée ; manche avec un visiteur en lecture, et avec deux serveurs ; exports faits dans le navigateur pendant une manche ; onglet dupliqué pendant une connexion SSO ; la file des relectures des visiteurs est commune à toute l’instance.
+
+### Rouges de la passe `51477997448` (`5ad53724`)
+
+Lue pendant qu’elle tournait encore, WebKit surtout. Chaque rouge a été reproduit ici.
+
+| Rouge | Cause | Suite |
+|---|---|---|
+| `new-area-table-typing:231` | **Défaut du produit.** Après « Suivre des tâches », la frappe allait dans « Échéance » : la cellule choisie suivait l’ancienne colonne | Corrigé (`TableCellLayer.tsx`) |
+| `content-library:360` | L’essai ignorait le choix du niveau de verrou. Accordé, il a montré un **défaut du produit** sous Firefox : « Annuler » restait annoncé indisponible après un verrou posé par le menu | Les deux corrigés (`use-lock-level.ts`) |
+| `menu-lock-press:8`, `sticky-quick-actions:902` | Le propriétaire choisit maintenant le niveau du verrou pour tous les types | Essais accordés. Le premier passe par un éditeur, comme sa spécification |
+| `external-board-paste:271` | Une plage de tableur devient un tableau privé pendant une manche | Essai accordé ; il vérifie aussi que des lignes de texte restent refusées |
+| `table-view:60` | La barre du tableau, plus large, couvrait la cellule cliquée | L’essai clique dans la colonne voisine |
+| `canvas-position-publication:34` | Le texte des formes, affiché en entier, couvrait le pixel lu | L’essai lit sous le texte |
+| Détection de secrets | Fausse alerte connue, commit `846f5af3` | Aucune exception ajoutée |
+
+### Retours essayés avant le gel
+
+Avec l’image de `ebb6c20d` et les vraies images d’avant, `retour-verrous.mjs` : `7fd81eda` et `856a63a`, manche terminée puis ouverte ; `63cd2828`, `e45dd7c` et `21e63d8`, manche terminée. Base relue à l’identique, aucun contenu privé montré, aucune erreur de page. À rejouer sur l’image figée.
+
+- Sous une version d’avant, un membre peut lever le verrou d’animation d’un rectangle ou d’un tableau, pas celui d’un post-it. `managed-release-preflight` l’annonce avant le retour.
+- Sous `e45dd7c`, `21e63d8` et `856a63a`, les post-it publiés après une manche portent des caractères invisibles dans leur texte : le type, la taille et l’empreinte du contenu.
+
+### Décisions prises
+
+| Choix | Autre option | Raison | Revenir en arrière |
+|---|---|---|---|
+| Une panne ne déconnecte plus | Garder la déconnexion après un délai | La page réessaie ; le serveur reste seul juge de la session | Remettre la condition dans `resumeRenewedSession` |
+| Garder les réactions sur un post-it au verrou d’animation | Les bloquer | Le verrou protège le contenu et la place ; à confirmer par le propriétaire | Refuser la réaction côté serveur |
+| Laisser un membre récupérer un objet verrouillé que l’animation a supprimé | Le réserver à l’animation | Il revient verrouillé ; à confirmer par le propriétaire | Refuser la récupération côté serveur |
+
 ## Quatrième préversion : `7fd81eda`, 23 décembre 2026
 
 **Lecture de la passe `51322142261` (`f4b14aca`).** Deux rouges sur trois moteurs, deux essais en retard sur un choix du produit, aucun défaut :
@@ -105,6 +151,9 @@ Modèle à suivre : la préversion `7fd81eda`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/retour-lots.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-lien.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/retour-general.mjs <ancienne image> <nouvelle image> <captures>
+   for cas in terminee ouverte; do
+     node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
+   done
    node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
    node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>

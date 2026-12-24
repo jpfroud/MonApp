@@ -63,7 +63,7 @@ test('on a secure instance an address prepares a single-use invitation with its 
     await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
     await invite.getByLabel('Rôle', { exact: true }).selectOption({ label: 'Peut voir' });
     await button(invite, 'Inviter').click();
-    await expect(invite.getByText('L’invitation précédente de ines@example.test avait déjà servi ou expiré. Si cette personne a déjà accès, changez son droit dans la liste.', { exact: true })).toBeVisible();
+    await expect(invite.getByText('L’invitation précédente de ines@example.test n’était plus valable : utilisée, annulée ou expirée. Si cette personne a déjà accès, changez son droit dans la liste.', { exact: true })).toBeVisible();
     await sharingView(dialog, 'people');
     await expect(right).toHaveValue('editor');
 
@@ -74,7 +74,7 @@ test('on a secure instance an address prepares a single-use invitation with its 
     await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
     await button(invite, 'Inviter').click();
     await expect(prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true })).toBeVisible();
-    await expect(invite.getByText(/avait déjà servi/u)).toHaveCount(0);
+    await expect(invite.getByText(/n’était plus valable/u)).toHaveCount(0);
   });
 });
 

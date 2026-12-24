@@ -36,7 +36,7 @@ export function RenameRoomDialog({ room, accountId, restoreFocus, close, renamed
       const next = name.current?.value.trim();
       const text = described ? description.current?.value.trim().replace(/\s+/gu, ' ') ?? '' : undefined;
       if (!next || (next === room.name && text === room.description)) { if (next) close(); return; }
-      void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { name: next, ...(text !== undefined && text !== room.description && { description: text }) }),
+      void action.run(signal => accountRequest(accountId)<{ space: RoomRecord }>(spacePath(room.id), signal, 'PATCH', { ...(next !== room.name && { name: next }), ...(text !== undefined && text !== room.description && { description: text }) }),
         ({ space }) => { renamed(space); close(); });
     }}>
       <label>Nom du salon<input ref={name} required maxLength={120} defaultValue={room.name} autoComplete="off" onFocus={event => event.currentTarget.select()}/></label>

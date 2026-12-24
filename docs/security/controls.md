@@ -40,7 +40,7 @@ Le début, la fin et l’effacement d’un vote envoient un signal vide ; chaque
 
 ## Verrou d’animation de tous les types
 
-TM-043. Exécuté localement le 2026-12-23. [Verrous](../../tests/product/object-holds.test.mjs), [visiteurs](../../tests/product/visitor-edit-refusals.test.mjs) et [parcours](../../tests/browser/locked-objects.spec.mjs) : douze types refusés à un membre, seul ou en lot, et quatre à un visiteur ; déplacement, retrait et retour réservés à l’animation, verrous rendus au même niveau ; retour refusé si le contenu, le groupe ou le verrou diffère ; écriture directe arrêtée par un déclencheur propre à la connexion. **Versions `63cd2828` et `7fd81eda`** : elles ignorent ce niveau, un éditeur y lève le verrou ([guide](../operations/rolling.md#verrou-danimation-de-tous-les-types)). Le contrôle préalable au retour ne compte pas ces lignes : risque à accepter par une personne.
+TM-043. Exécuté localement le 2026-12-23. [Verrous](../../tests/product/object-holds.test.mjs), [visiteurs](../../tests/product/visitor-edit-refusals.test.mjs) et [parcours](../../tests/browser/locked-objects.spec.mjs) : douze types refusés à un membre, seul ou en lot, et quatre à un visiteur ; déplacement, retrait et retour réservés à l’animation, verrous rendus au même niveau ; retour refusé si le contenu, le groupe ou le verrou diffère ; écriture directe arrêtée par un déclencheur propre à la connexion. **Versions `63cd2828` et `7fd81eda`** : elles ignorent ce niveau, un éditeur y lève le verrou ([guide](../operations/rolling.md#verrou-danimation-de-tous-les-types)). Le contrôle préalable au retour nomme les tableaux concernés (`object_holds_ignored`) sans refuser le retour : risque à accepter par une personne.
 
 ## Mode privé d’un tableau
 
