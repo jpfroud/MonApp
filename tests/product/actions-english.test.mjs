@@ -22,7 +22,7 @@ const build = () => [
   ...createManyActions(kinds, nothing), commentAction(nothing),
   ...plain('Créer', [t('Post-it'), t('Texte'), t('Commentaire'), t('Rectangle'), t('Connecteur'), t('Zone'), t('Ligne'), t('Flèche'), t('Carte'), tc('à cases', 'Tableau'), t('Gomme'),
     t('Créer une carte mentale'), t('Importer un CSV'), t('Importer une image'), t('Icônes')]),
-  ...plain('Ranger', [t('Grouper'), t('Dissocier'), t('Mettre au premier plan'), t('Dupliquer la sélection')]),
+  ...plain('Ranger', [t('Dupliquer la sélection'), t('Dupliquer le tableau'), t('Renommer le tableau'), t('Grouper'), t('Dissocier'), t('Mettre au premier plan')]),
   ...lockActions({ selection: some, board: { all: some, sticky: some }, run: nothing }),
   ...timerActions('idle', 7200, nothing),
   ...plain('Animer', [t('Rassembler les participants ici'), t('Lancer des confettis'), t('Pointeur laser')]),
@@ -84,6 +84,13 @@ const expected = {
   'lock all': 'Lock everything',
   'unlock everything': 'Unlock everything',
   'duplicate': 'Duplicate the selection',
+  'duplicate the board': 'Duplicate board',
+  'duplicate board': 'Duplicate board',
+  'clone this board': 'Duplicate board',
+  'rename the board': 'Rename board',
+  'freeze the board': 'Lock everything',
+  'add 5 more minutes to the timer': 'Add 5 minutes to the timer',
+  'gather everyone': 'Summon participants here',
   'share the board': 'Share',
   'kanban': 'Kanban view',
   'minimap': 'Show the overview',
@@ -139,6 +146,10 @@ test('les actions récentes survivent au changement de langue, celles retenues a
   // Relancée en anglais : elle passe devant sans se répéter.
   rememberAction(recentActions(items, 'ana')[2], 'ana');
   assert.deepEqual(labels(), ['Group', 'Add 25 sticky notes', 'Text panel', 'Table', 'Show everything', 'Lock the selection']);
+  // Un libellé encore français en anglais se retrouve quand il sera traduit.
+  const later = { icon: 'more', group: 'Ranger', label: 'Libellé en attente', action: nothing };
+  rememberAction({ item: later, label: later.label }, 'bob');
+  assert.deepEqual(JSON.parse(kept.get('canevif.actions:bob'))[0].names, ['Libellé en attente']);
   french();
   try {
     const boardActions = await import('../../src/actions/board-actions.ts?fr');

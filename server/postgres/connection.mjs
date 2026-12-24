@@ -6,6 +6,7 @@
  * la suite du produit éprouve donc ce fichier. Les membres précédés de « _ » lui sont réservés.
  */
 import { databaseTaken } from './codes.mjs';
+import { requireWhole, shapeSql } from './shape.mjs';
 import { translate } from './dialect.mjs';
 import { announced } from './foresight.mjs';
 import { footprintsOf, requireInstalled, witness } from './frozen.mjs';
@@ -410,6 +411,7 @@ export class ServedDatabase extends PostgresDatabase {
       this.#witness = witness(installed.map(({ name }) => name));
       this._shadow = this.#witness.shadow;
       if (serves) this._call('serve', { id: this._id });
+      if (!readOnly) requireWhole(installed.map(({ name }) => name), this._run([{ text: shapeSql }])[0].rows);
       this._settle();
     } catch (error) {
       this._open = false;
@@ -421,6 +423,8 @@ export class ServedDatabase extends PostgresDatabase {
   #requireModestAccount() {
     const [{ rows: [[powerful]] }] = this._run([{ text: `SELECT r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
       OR has_schema_privilege('public', 'CREATE') OR has_database_privilege(current_database(), 'CREATE')
+      OR EXISTS (SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolcreaterole OR p.rolcreatedb OR p.rolbypassrls
+        OR p.rolname IN ('pg_execute_server_program', 'pg_write_server_files', 'pg_read_server_files')) AND pg_has_role(p.oid, 'MEMBER'))
       OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(c.relowner, 'MEMBER'))
       FROM pg_roles r WHERE r.rolname = current_user` }]);
     if (powerful) throw Object.assign(new Error('Le compte PostgreSQL de l’application a des droits d’administration. Utiliser le compte réservé au service (docs/operations/postgresql.md).'), { code: 'postgres_account_too_powerful' });

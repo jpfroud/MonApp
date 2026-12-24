@@ -48,9 +48,6 @@ Choix technique : [ADR-0008](../../../docs/adr/0008-langues-de-l-interface.md). 
 
 - **11 300 textes environ restent en français**, dans 620 fichiers. L’avis de la langue le dit.
 - Une langue de repli inconnue de l’installation laisse le français sans prévenir l’exploitation.
-- La recherche d’icônes et d’émojis ne connaît que les mots français.
-- Les actions récentes se retiennent par leur libellé : elles se perdent en changeant de langue.
-- `understand.ts` n’analyse que des demandes en français.
 - Canevif n’envoie aucun courriel : la tranche « courriels » se réduit au message préparé pour la messagerie de la personne, déjà traduit.
 - La traduction n’a pas été relue par une personne anglophone.
 - Ce lot n’a pas appelé de skill GStack de revue de plan ; la relecture passe par le profil de revue du dépôt.
@@ -66,7 +63,7 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | C. Animation, commentaires, présentation | `facilitation`, `board-panels`, `presentation`, `outline`, activités, ateliers, quiz, appels | 1 320 | `facilitation` |
 | D. Administration | `admin`, `application`, `people`, `activity-log`, `Organization*`, classification, jetons | 1 390 | `admin` |
 | E. Imports, exports, fichiers, versions | `board-export`, `versions`, `files`, `mural-import`, diagrammes, PDF, bureautique | 1 260 | `files` |
-| F. Aide, actions, clavier ; icônes, émojis, bibliothèque, modèles | `help`, `actions`, `first-steps`, `keyboard`, `icon-library`, `emoji`, `content-library`, `templates`, `shape-words` | 1 310 | `help` et `library` |
+| F. Aide, actions, clavier ; icônes, émojis, bibliothèque, modèles | `help`, `actions`, `first-steps`, `keyboard`, `icon-library`, `emoji`, `content-library`, `templates`, `shape-words` | 1 310 | `help` et `library`. Livrée : aucun texte en attente ; une action retenue l’est par sa phrase française ; l’aide nomme les commandes telles qu’affichées, en français là où une autre tranche les attend |
 | G. Serveur, visiteurs, IA | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
 
 **Ordre.** B, C et F d’abord, à trois sessions : c’est ce qu’un atelier voit. Puis A, D et E. G en dernier : `server/` et `ai` bougent encore. A demande une session seule sur `src/App.tsx`, à lancer quand les voisines n’y écrivent plus.

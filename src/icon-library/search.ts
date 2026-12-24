@@ -11,8 +11,7 @@ const weights = { label: 10, synonym: 7, french: 5, id: language === 'en' ? 8 : 
 /** Au-delà, c’est un texte collé : chaque mot de plus reparcourt tout l’index. */
 const longest = 12;
 // hors traduction : les mots de liaison d’une autre langue s’y ajoutent.
-const french = ('a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers '
-  + 'ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre').split(' ');
+const french = 'a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre'.split(' ');
 const small = new Set(language === 'en' ? [...french.filter(word => word.length > 1), ...englishSmallWords] : french);
 
 /** Sans casse, accent, ligature ni ponctuation : « Cœur brisé » devient « coeur brise ». */
@@ -89,6 +88,8 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
   const typedWords = query.normalize('NFC').toLowerCase().split(/[^\p{L}\p{N}-]+/u);
   // « back-up » se cherche d’un seul tenant quand une icône l’écrit « backup ».
   const useful = typedWords.flatMap(typed => {
+    // Seul, « or » est le métal du français ; entre deux mots anglais, une liaison.
+    if (language === 'en' && typed === 'or' && typedWords.filter(Boolean).length > 1) return [];
     const joined = typed.replaceAll('-', '');
     return joined !== typed && spelled(joined) ? joined : wordsOf(typed);
   });

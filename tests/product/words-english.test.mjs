@@ -56,6 +56,9 @@ test('la recherche d’icônes comprend l’anglais, singulier et pluriel, et le
   ]) for (const query of queries) assert.ok(labels(query).slice(0, 3).includes(label), `${query} : ${labels(query).slice(0, 5).join(', ')}`);
   // Tout nom français mène encore à son icône.
   const lost = french.iconCategories.flatMap(category => category.icons).filter(({ id, label }) => !searchIcons(label).icons.some(icon => icon.id === id));
+  // Les autres mots français aussi : « or » est un métal avant d’être une liaison.
+  assert.ok(searchIcons('or').icons.some(({ id }) => id === 'tb-treasure-chest'));
+  assert.deepEqual(labels('cat or dog').slice(0, 5), labels('cat dog').slice(0, 5));
   assert.deepEqual(lost.map(icon => icon.label), []);
   const unfound = icons.filter(({ id, label }) => !searchIcons(label).icons.slice(0, 12).some(icon => icon.id === id));
   assert.deepEqual(unfound.map(icon => icon.label), []);

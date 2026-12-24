@@ -9,6 +9,8 @@ import { Keys } from './Keys';
 import ScreenMap from './ScreenMap';
 import { helpSections, helpTopics, type HelpIcon, type HelpPart, type HelpTopic } from './topics';
 import './help-page.css';
+import { plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 const icons: Record<HelpIcon, LucideIcon> = {
   boards: LayoutGrid, screen: MapPin, move: Hand, note: StickyNote, text: Type, shapes: Shapes, arrows: Spline, pen: PencilLine, image: Image, icons: Smile, area: Frame, tables: Table2,
@@ -18,7 +20,7 @@ const icons: Record<HelpIcon, LucideIcon> = {
 };
 
 /** Les noms entre guillemets, tels qu’ils s’affichent dans l’application, ressortent du texte. */
-const Words = ({ value }: { value: string }) => value.split(/(«[^»]+»)/u).map((part, index) => index % 2
+const Words = ({ value }: { value: string }) => value.split(/(«[^»]+»|“[^”]+”)/u).map((part, index) => index % 2
   ? <strong key={index}>{part.slice(1, -1).trim()}</strong> : <Keys key={index} value={part}/>);
 
 const Found = ({ text, words }: { text: string; words: readonly string[] }) => highlighted(text, words).map(({ text: part, hit }, index) =>
@@ -54,7 +56,7 @@ export default function HelpPage() {
   const at = helpTopics.findIndex(topic => topic.id === id);
   const topic = helpTopics[at];
   const found = resultsOf(query);
-  const count = !found ? '' : found.length > 1 ? `${found.length} rubriques trouvées.` : found.length ? 'Une rubrique trouvée.' : 'Aucune rubrique ne correspond.';
+  const count = !found ? '' : found.length ? plural(found.length, 'Une rubrique trouvée.', '{count} rubriques trouvées.', { count: found.length }) : t('Aucune rubrique ne correspond.');
 
   function show(left?: Left) {
     setQuery(left?.query ?? '');
@@ -66,7 +68,7 @@ export default function HelpPage() {
     window.addEventListener('popstate', travel);
     return () => window.removeEventListener('popstate', travel);
   }, []);
-  useEffect(() => { document.title = `${topic ? `${topic.title} — ` : ''}Aide de Canevif`; }, [topic]);
+  useEffect(() => { document.title = topic ? t('{topic} — Aide de Canevif', { topic: topic.title }) : t('Aide de Canevif'); }, [topic]);
   // La liste de gauche défile à part : la rubrique ouverte y reste visible.
   useEffect(() => { opened.current?.scrollIntoView({ block: 'nearest' }); }, [topic]);
   useEffect(() => {
@@ -106,25 +108,25 @@ export default function HelpPage() {
   }
 
   return <div className="help-page">
-    <a className="help-skip" href="#contenu-aide" onClick={event => { event.preventDefault(); title.current?.focus(); }}>Aller au texte</a>
+    <a className="help-skip" href="#contenu-aide" onClick={event => { event.preventDefault(); title.current?.focus(); }}>{t('Aller au texte')}</a>
     <header className="help-header">
-      <a className="help-brand" {...link('')}><Mark/><span><strong>Canevif</strong> Aide</span></a>
+      <a className="help-brand" {...link('')}><Mark/><span>{rich('<strong>Canevif</strong> Aide', { strong: text => <strong>{text}</strong> })}</span></a>
       <div className="help-search" role="search">
         <Search size={18} aria-hidden="true"/>
-        <input ref={search} type="search" aria-label="Rechercher dans l’aide" placeholder="Que voulez-vous faire ?" value={query} onChange={event => look(event.target.value)}
+        <input ref={search} type="search" aria-label={t('Rechercher dans l’aide')} placeholder={t('Que voulez-vous faire ?')} value={query} onChange={event => look(event.target.value)}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === 'Escape' && query) { event.preventDefault(); look(''); }
             if (event.key === 'Enter' && found?.length) go(found[0].topic.id);
             browse(event);
           }}/>
-        {query && <button type="button" className="icon-button" aria-label="Effacer la recherche" onClick={() => { look(''); search.current?.focus(); }}>
+        {query && <button type="button" className="icon-button" aria-label={t('Effacer la recherche')} onClick={() => { look(''); search.current?.focus(); }}>
           <X size={16} aria-hidden="true"/></button>}
       </div>
-      <a className="button button-secondary help-home" href="/">Mes tableaux</a>
+      <a className="button button-secondary help-home" href="/">{t('Mes tableaux')}</a>
     </header>
 
-    <nav className="help-topics" aria-label="Rubriques">
+    <nav className="help-topics" aria-label={t('Rubriques')}>
       {helpSections.map(section => <section key={section.title}>
         <h2>{section.title}</h2>
         <ul role="list">{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)} ref={entry === topic ? opened : undefined}
@@ -135,14 +137,14 @@ export default function HelpPage() {
     <main className="help-main">
       {/* Toujours présent : une zone qui naît avec son texte n’est pas lue. */}
       <p className="sr-only" role="status">{count}</p>
-      {found ? <section aria-label="Résultats">
-        <h1 ref={title} tabIndex={-1}>{found.length ? 'Résultats' : 'Aucune rubrique ne correspond'}</h1>
-        {found.length ? <p className="help-summary" aria-hidden="true">{count}</p> : <p className="help-summary">Essayez un autre mot, ou parcourez les rubriques.</p>}
+      {found ? <section aria-label={t('Résultats')}>
+        <h1 ref={title} tabIndex={-1}>{found.length ? t('Résultats') : t('Aucune rubrique ne correspond')}</h1>
+        {found.length ? <p className="help-summary" aria-hidden="true">{count}</p> : <p className="help-summary">{t('Essayez un autre mot, ou parcourez les rubriques.')}</p>}
         <ul className="help-found" role="list" onKeyDown={browse}>{found.map(({ topic: entry, excerpt, words }) => <li key={entry.id}><a {...link(entry.id)}>
           <TopicIcon topic={entry}/><span><strong><Found text={entry.title} words={words}/></strong> <Found text={excerpt} words={words}/></span></a></li>)}</ul>
-        {!found.length && <p><button type="button" className="text-button" onClick={() => go('')}>Voir toutes les rubriques</button></p>}
+        {!found.length && <p><button type="button" className="text-button" onClick={() => go('')}>{t('Voir toutes les rubriques')}</button></p>}
       </section> : topic ? <article>
-        <p className="help-back"><a {...link('')}><ArrowLeft size={16} aria-hidden="true"/>Toutes les rubriques</a></p>
+        <p className="help-back"><a {...link('')}><ArrowLeft size={16} aria-hidden="true"/>{t('Toutes les rubriques')}</a></p>
         <h1 ref={title} tabIndex={-1}><TopicIcon topic={topic}/>{topic.title}</h1>
         <p className="help-summary"><Words value={topic.summary}/></p>
         {topic.id === 'ecran' && <ScreenMap/>}
@@ -151,17 +153,17 @@ export default function HelpPage() {
           {part.numbered ? <ol>{linesOf(part)}</ol> : <ul>{linesOf(part)}</ul>}
         </section>)}
         {topic.who && <p className="help-who"><Words value={topic.who}/></p>}
-        {topic.see && <p className="help-see">À lire aussi : {topic.see.map((other, index) => {
+        {topic.see && <p className="help-see">{rich('À lire aussi : {topics}.', { topics: topic.see.map((other, index) => {
           const entry = helpTopics.find(({ id: known }) => known === other)!;
           return <Fragment key={other}>{index > 0 && ', '}<a {...link(other)}>{entry.title}</a></Fragment>;
-        })}.</p>}
-        <nav className="help-next" aria-label="Rubriques voisines">
+        }) })}</p>}
+        <nav className="help-next" aria-label={t('Rubriques voisines')}>
           {helpTopics[at - 1] && <a {...link(helpTopics[at - 1].id)}><ArrowLeft size={16} aria-hidden="true"/>{helpTopics[at - 1].title}</a>}
           {helpTopics[at + 1] && <a className="help-next__after" {...link(helpTopics[at + 1].id)}>{helpTopics[at + 1].title}<ArrowRight size={16} aria-hidden="true"/></a>}
         </nav>
       </article> : <>
-        <h1 ref={title} tabIndex={-1}>Que voulez-vous faire ?</h1>
-        <p className="help-summary">{id ? 'Cette rubrique n’existe plus. Voici les autres.' : 'Choisissez une rubrique, ou cherchez un mot dans toute l’aide.'}</p>
+        <h1 ref={title} tabIndex={-1}>{t('Que voulez-vous faire ?')}</h1>
+        <p className="help-summary">{id ? t('Cette rubrique n’existe plus. Voici les autres.') : t('Choisissez une rubrique, ou cherchez un mot dans toute l’aide.')}</p>
         {helpSections.map(section => <section key={section.title}>
           <h2>{section.title}</h2>
           <ul className="help-cards" role="list">{section.topics.map(entry => <li key={entry.id}><a {...link(entry.id)}><TopicIcon topic={entry}/><span><strong>{entry.title}</strong> <Words value={entry.summary}/></span></a></li>)}</ul>

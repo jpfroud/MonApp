@@ -52,5 +52,7 @@ await writeFile(new URL('../src/i18n/en/words/emojis.json', import.meta.url),
   JSON.stringify(Object.fromEntries(signs.map(sign => [sign, englishNames.get(sign)])), null, 1) + '\n');
 await writeFile(new URL('../src/emoji/emoji-data.ts', import.meta.url), `// Écrit par scripts/generate-emoji-list.mjs, ne pas modifier. Noms : Unicode CLDR, par emojibase-data 18.0.0 (public/licenses).
 /** Une chaîne par famille, une ligne par émoji : signe, nom, autres mots, version récente et « t » s’il a des teintes. */
-export default ${JSON.stringify(lines, null, 1)};
+export default [
+${lines.map(family => ` // hors traduction : les autres langues ont leur liste, src/i18n/<code>/words/emojis.json.\n ${JSON.stringify(family)}`).join(',\n')}
+];
 `);
