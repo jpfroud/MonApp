@@ -20,6 +20,7 @@ import './presentation.css';
 import { shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import './outline-move.css';
 import './outline/outline-panel.css';
+import { t } from './i18n/text.ts';
 
 export type PresentationOutlineState = {
   version: string;
@@ -308,10 +309,10 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
     setCopy(current => current?.fallback ? current : undefined);
     dismissMove();
   }, [dismissMove, orderStatus]);
-  if (loading) return <p className="field-hint" role="status">Chargement du plan de présentation…</p>;
+  if (loading) return <p className="field-hint" role="status">{t('Chargement du plan de présentation…')}</p>;
   if (error) return <div className="presentation-sequence">
     <p className="form-error" role="alert">{error}</p>
-    <div><button type="button" className="button button-secondary" disabled={busy} onClick={onRetry}>Réessayer</button></div>
+    <div><button type="button" className="button button-secondary" disabled={busy} onClick={onRetry}>{t('Réessayer')}</button></div>
   </div>;
 
   // Geometry only, restricted to visible direct children already available in this view.
@@ -324,12 +325,11 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
       areas.set(child.frameParentId, members);
     }
   }
-  const action = present ? 'Présenter' : 'Cadrer';
   const titleEditor = titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
     sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
       outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={(text, restoreFocus) => {
       setCopy(undefined);
-      setTitleStatus(text ? 'Titre de l’étape enregistré.' : 'Titre de l’étape réinitialisé.');
+      setTitleStatus(text ? t('Titre de l’étape enregistré.') : t('Titre de l’étape réinitialisé.'));
       closeTitle(restoreFocus);
     }}/>;
   const instructionEditor = instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
@@ -340,30 +340,30 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
     && presentVeiled?.frameIds.includes(note.id);
   return <div className="presentation-sequence">
     {showCopy && copy?.fallback && <div className="outline-address">
-      <label>Adresse de l’étape<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
-      <span>Copiez ce lien pour une personne qui a déjà accès au tableau.</span>
+      <label>{t('Adresse de l’étape')}<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
+      <span>{t('Copiez ce lien pour une personne qui a déjà accès au tableau.')}</span>
       <button type="button" className="button button-secondary" onClick={() => {
         setCopy(undefined);
         (copy.trigger.isConnected ? copy.trigger : listButton.current)?.focus({ preventScroll: true });
-      }}>Fermer le lien</button>
+      }}>{t('Fermer le lien')}</button>
     </div>}
     {tiles && titleEditor}
     {instructionEditor && (tiles || !rows.some(row => row.id === instructionNote.id)) && <EditorSlot host={instructionHost}/>}
     {rows.length ? <>
       {presentVeiled && rows.some(({ note }) => canPresentFrameVeiled(note)) && <p className="field-hint">
-        Le voile concerne uniquement les personnes qui suivent la présentation commune.
+        {t('Le voile concerne uniquement les personnes qui suivent la présentation commune.')}
       </p>}
-      <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
+      <div className="presentation-outline-view" role="group" aria-label={t('Affichage du plan de présentation')}>
         {/* Une seule ligne réservée : un message qui pousserait la liste ferait manquer le second clic d’un double-clic. */}
-        <span className="presentation-outline-position" role="status" data-busy={busy || undefined}>{busy ? 'Mise à jour du plan…'
-          : order.message || (showCopy && !copy?.fallback ? 'Lien de l’étape copié.' : titleStatus || orderStatus)}</span>
-        <button ref={listButton} type="button" className="button button-secondary" aria-label="Liste" title="Liste" aria-pressed={!tiles}
+        <span className="presentation-outline-position" role="status" data-busy={busy || undefined}>{busy ? t('Mise à jour du plan…')
+          : order.message || (showCopy && !copy?.fallback ? t('Lien de l’étape copié.') : titleStatus || orderStatus)}</span>
+        <button ref={listButton} type="button" className="button button-secondary" aria-label={t('Liste')} title={t('Liste')} aria-pressed={!tiles}
           onClick={() => setTiles(false)}><List size={17} aria-hidden="true"/></button>
-        <button type="button" className="button button-secondary" aria-label="Tuiles" title="Tuiles" aria-pressed={tiles}
+        <button type="button" className="button button-secondary" aria-label={t('Tuiles')} title={t('Tuiles')} aria-pressed={tiles}
           onClick={() => setTiles(true)}><LayoutGrid size={16} aria-hidden="true"/></button>
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
-        aria-label="Étapes du plan de présentation" aria-busy={busy} onScroll={event => {
+        aria-label={t('Étapes du plan de présentation')} aria-busy={busy} onScroll={event => {
           // Le navigateur annonce un défilement après coup : celui d’avant l’ouverture du menu ne le ferme pas.
           if (menu && event.currentTarget.scrollTop !== menu.scrolled) closeMenu(true);
         }}>
@@ -371,8 +371,9 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
           const covered = covers?.hidden.has(id);
           const instructionPreview = concealed(id) ? undefined : written;
           const label = stepLabel({ note, title }, concealed(id));
+          const named = present ? t('Présenter {name}', { name: label }) : t('Cadrer {name}', { name: label });
           const editingTitle = !tiles && titleNote?.id === id && titleEditor;
-          const instructionAction = instructionAccess?.save ? instructionPreview ? 'Modifier' : 'Ajouter' : 'Lire';
+          const instructionAction = instructionAccess?.save ? instructionPreview ? t('Modifier la consigne') : t('Ajouter la consigne') : t('Lire la consigne');
           const canOpenInstruction = instructionAccess && !concealed(id) && (instructionAccess.save || instructionPreview);
           const canPresentVeiled = canPresentFrameVeiled(note);
           const hasMenu = Boolean(titleAccess || canOpenInstruction || stepAddress || canEdit || canPresentVeiled);
@@ -380,23 +381,23 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
           const actions: BoardContextAction[] = [];
           if (activeMenu) {
             const trigger = activeMenu.trigger;
-            if (canPresentVeiled) actions.push({ label: 'Présenter sous voile', icon: <EyeOff size={17} aria-hidden="true"/>,
+            if (canPresentVeiled) actions.push({ label: t('Présenter sous voile'), icon: <EyeOff size={17} aria-hidden="true"/>,
               run: () => presentVeiled?.open(id, generation) });
-            if (titleAccess) actions.push({ label: 'Renommer', icon: <OutlineIcon name="edit"/>, run: () => {
+            if (titleAccess) actions.push({ label: t('Renommer'), icon: <OutlineIcon name="edit"/>, run: () => {
               setTitleStatus('');
               setTitleTarget({ id, generation, trigger });
             } });
-            if (canOpenInstruction) actions.push({ label: `${instructionAction} la consigne`, icon: <OutlineIcon name="instruction"/>,
+            if (canOpenInstruction) actions.push({ label: instructionAction, icon: <OutlineIcon name="instruction"/>,
               run: () => setInstruction({ id, generation, trigger }) });
-            if (stepAddress) actions.push({ label: 'Copier le lien', icon: <OutlineIcon name="link"/>,
+            if (stepAddress) actions.push({ label: t('Copier le lien'), icon: <OutlineIcon name="link"/>,
               run: () => void copyLink(trigger, key, id, generation) });
             if (canEdit && onMove && siblings.length > 1) {
-              actions.push({ label: 'Monter', icon: <OutlineIcon name="up"/>, disabled: rank === 0,
+              actions.push({ label: t('Monter'), icon: <OutlineIcon name="up"/>, disabled: rank === 0,
                 run: () => move(trigger, index, -1) });
-              actions.push({ label: 'Descendre', icon: <OutlineIcon name="down"/>, disabled: rank === siblings.length - 1,
+              actions.push({ label: t('Descendre'), icon: <OutlineIcon name="down"/>, disabled: rank === siblings.length - 1,
                 run: () => move(trigger, index, 1) });
             }
-            if (canEdit) actions.push({ label: 'Retirer du plan', icon: <OutlineIcon name="remove"/>, danger: true, run: () => {
+            if (canEdit) actions.push({ label: t('Retirer du plan'), icon: <OutlineIcon name="remove"/>, danger: true, run: () => {
               const fallback = rows.length > 1 ? listButton.current
                 : panel?.closeButton.current ?? trigger.closest('dialog')?.querySelector<HTMLButtonElement>('.dialog-heading button');
               fallback?.focus({ preventScroll: true });
@@ -404,7 +405,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
             } });
           }
           const grip = onMove && canEdit && siblings.length > 1 && <button type="button" className="presentation-outline-grip"
-            aria-label={`Déplacer ${label}`} {...order.bind(index)}>
+            aria-label={t('Déplacer {label}', { label })} {...order.bind(index)}>
             <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
               <circle cx="5" cy="4" r="1.6"/><circle cx="11" cy="4" r="1.6"/>
               <circle cx="5" cy="10" r="1.6"/><circle cx="11" cy="10" r="1.6"/>
@@ -426,31 +427,31 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
             } : undefined,
           };
           const eye = covers && (covers.toggle && (covered || (drawings?.get(id)?.length ?? 0) < 2)
-            ? <button type="button" className="button button-secondary" aria-label={`${covered ? 'Révéler' : 'Masquer'} ${label}`}
-              title={covered ? 'Révéler l’étape sur le tableau' : 'Masquer l’étape sur le tableau'} aria-pressed={covered} aria-disabled={busy}
+            ? <button type="button" className="button button-secondary" aria-label={covered ? t('Révéler {name}', { name: label }) : t('Masquer {name}', { name: label })}
+              title={covered ? t('Révéler l’étape sur le tableau') : t('Masquer l’étape sur le tableau')} aria-pressed={covered} aria-disabled={busy}
               onClick={() => { if (!busy) covers.toggle?.(id, generation, !covered); }}>
               {covered ? <EyeOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>}
             </button>
-            : covered && <span className="outline-step-hidden" title="Étape masquée"><EyeOff size={17} aria-hidden="true"/></span>);
+            : covered && <span className="outline-step-hidden" title={t('Étape masquée')}><EyeOff size={17} aria-hidden="true"/></span>);
           return <li key={key} data-outline-index={index} aria-level={level}
             data-outline-source={order.marker?.source === index || undefined} data-insert={order.insertion(index)} data-covered={covered || undefined}>
             {!tiles && <span className="outline-step-number" aria-hidden="true">{number}</span>}
             {!tiles && grip}
             {expandable && <button type="button" className="presentation-branch-toggle" disabled={busy}
-              aria-label={`${expanded ? 'Replier' : 'Déplier'} ${label}`} aria-expanded={expanded} onClick={() => toggleBranch(key)}>
+              aria-label={expanded ? t('Replier {name}', { name: label }) : t('Déplier {name}', { name: label })} aria-expanded={expanded} onClick={() => toggleBranch(key)}>
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3.5 10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             </button>}
-            {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
+            {tiles ? <button type="button" className="presentation-outline-tile" aria-label={named}
               {...stepButton}>
               {covered || concealed(id) ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
                 : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} strokes={drawings?.get(id)} widthLimit={panel ? 88 : undefined}/>}
               {(title || covered || concealed(id) || note.type === 'frame' || (outlineObjectKinds.has(note.type) && !readableText(note))) && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
-              : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
+              : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={named}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}
-                title={present ? 'Présenter cette étape' : 'Cadrer sur le tableau'} {...stepButton}>
+                title={present ? t('Présenter cette étape') : t('Cadrer sur le tableau')} {...stepButton}>
                 <span className="presentation-row-label">
                   <strong>{label}</strong>
                   {instructionPreview && <span id={`${instructionId}-${index}`} className="presentation-outline-instruction-preview">{instructionPreview}</span>}
@@ -461,12 +462,12 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
               {tiles && grip}
               {eye}
               {!tiles && canPresentVeiled && <button type="button" className="button button-secondary"
-                aria-label={`Présenter ${label} sous voile`} title="Présenter sous voile dans la projection commune"
+                aria-label={t('Présenter {label} sous voile', { label })} title={t('Présenter sous voile dans la projection commune')}
                 aria-disabled={busy} onClick={() => { if (!busy) presentVeiled?.open(id, generation); }}>
                 <EyeOff size={17} aria-hidden="true"/>
               </button>}
-              {hasMenu && <button type="button" className="button button-secondary" aria-label={`Actions pour ${label}`}
-                title="Actions de l’étape" aria-haspopup="menu" aria-expanded={!!activeMenu} aria-disabled={busy}
+              {hasMenu && <button type="button" className="button button-secondary" aria-label={t('Actions pour {label}', { label })}
+                title={t('Actions de l’étape')} aria-haspopup="menu" aria-expanded={!!activeMenu} aria-disabled={busy}
                 onBlur={event => {
                   if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
                 }} onClick={event => {
@@ -477,21 +478,21 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
                 <OutlineIcon name="more"/>
               </button>}
               {activeMenu && !busy && <BoardContextMenu anchor={activeMenu.trigger}
-                label={`Actions pour ${label}`} actions={actions} close={closeMenu}/>}
+                label={t('Actions pour {label}', { label })} actions={actions} close={closeMenu}/>}
             </div>}
             {!tiles && instructionNote?.id === id && instructionEditor && <EditorSlot host={instructionHost}/>}
           </li>;
         })}
       </ol>
     </> : !busy && <div className="outline-empty">
-      <p className="field-hint" role="status">Aucune étape dans le plan de présentation.</p>
-      {canEdit && <p>Une étape est une zone ou un objet du tableau. Leur ordre ici est celui de la présentation, seul ou à plusieurs.</p>}
+      <p className="field-hint" role="status">{t('Aucune étape dans le plan de présentation.')}</p>
+      {canEdit && <p>{t('Une étape est une zone ou un objet du tableau. Leur ordre ici est celui de la présentation, seul ou à plusieurs.')}</p>}
     </div>}
     {instructionEditor && createPortal(instructionEditor, instructionHost)}
-    {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">Masquer cache une étape à l’écran seulement : les membres et les visiteurs qui peuvent modifier la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.</p>}
+    {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">{t('Masquer cache une étape à l’écran seulement : les membres et les visiteurs qui peuvent modifier la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.')}</p>}
     {(onPresent || additions) && <div className="outline-footer">
       {additions && <AddStep additions={additions} busy={busy}/>}
-      {onPresent && <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>}
+      {onPresent && <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>{t('Présenter')}</button>}
     </div>}
   </div>;
 }

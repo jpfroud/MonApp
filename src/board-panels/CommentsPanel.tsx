@@ -5,8 +5,9 @@ import CommentForm from './CommentForm';
 import CommentMessages from './CommentMessages';
 import { commentPlace, neighbourThread, type CommentThread } from './comment-threads';
 import type { BoardComments } from './use-board-comments';
+import { t } from '../i18n/text.ts';
 
-const tabs = [{ id: 'open', label: 'Ouverts' }, { id: 'resolved', label: 'Résolus' }] as const;
+const tabs = [{ id: 'open', label: t('Ouverts') }, { id: 'resolved', label: t('Résolus') }] as const;
 type Tab = typeof tabs[number]['id'];
 const tabOf = ({ root }: CommentThread): Tab => root.resolved ? 'resolved' : 'open';
 const interactive = 'button, a, input, textarea, label, form, [role="menu"]';
@@ -130,35 +131,35 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
 
   return <div className="comments-panel">
     <div className="comments-panel__bar">
-      <div className="comments-panel__tabs" role="tablist" aria-label="État des fils" ref={tabButtons} onKeyDown={navigateTabs}>
+      <div className="comments-panel__tabs" role="tablist" aria-label={t('État des fils')} ref={tabButtons} onKeyDown={navigateTabs}>
         {tabs.map(({ id, label }) => <button type="button" role="tab" key={id} id={`comments-tab-${id}`} data-tab={id} aria-selected={tab === id} aria-controls="comments-list"
           tabIndex={tab === id ? 0 : -1} onClick={() => chooseTab(id)}>{label} <span>{candidates.filter(thread => tabOf(thread) === id).length}</span></button>)}
       </div>
-      <IconButton icon="chevron" className="comments-panel__previous" label="Fil précédent" disabled={!listed.length} onClick={() => step(-1)}/>
-      <IconButton icon="chevron" className="comments-panel__next" label="Fil suivant" disabled={!listed.length} onClick={() => step(1)}/>
+      <IconButton icon="chevron" className="comments-panel__previous" label={t('Fil précédent')} disabled={!listed.length} onClick={() => step(-1)}/>
+      <IconButton icon="chevron" className="comments-panel__next" label={t('Fil suivant')} disabled={!listed.length} onClick={() => step(1)}/>
     </div>
     <div className="panel-body comments-list" ref={list} id="comments-list" role="tabpanel" aria-labelledby={`comments-tab-${tab}`}
       onFocus={followKeyboard} onBlur={loseKeyboard}>
-      {follows.error && <p className="form-error" role="alert">{follows.error} <button type="button" className="text-button" onClick={follows.retry}>Réessayer</button></p>}
-      {selectedId && <label className="checkbox-field selection-filter"><input type="checkbox" checked={onlySelection} onChange={event => setOnlySelection(event.target.checked)}/> Objet sélectionné uniquement</label>}
-      {!listed.length && <p className="panel-empty">{tab === 'resolved' ? 'Aucun fil résolu.' : filtered ? 'Aucun commentaire sur cet objet.' : 'Aucun commentaire pour le moment.'}</p>}
+      {follows.error && <p className="form-error" role="alert">{follows.error} <button type="button" className="text-button" onClick={follows.retry}>{t('Réessayer')}</button></p>}
+      {selectedId && <label className="checkbox-field selection-filter"><input type="checkbox" checked={onlySelection} onChange={event => setOnlySelection(event.target.checked)}/>{' '}{t('Objet sélectionné uniquement')}</label>}
+      {!listed.length && <p className="panel-empty">{tab === 'resolved' ? t('Aucun fil résolu.') : filtered ? t('Aucun commentaire sur cet objet.') : t('Aucun commentaire pour le moment.')}</p>}
       {listed.map(thread => {
         const { root } = thread;
         const open = active?.id === root.id;
-        return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} data-unread={comments.unread.has(root.id) || undefined} tabIndex={-1} aria-label={`Fil de ${root.authorName}`}
+        return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} data-unread={comments.unread.has(root.id) || undefined} tabIndex={-1} aria-label={t('Fil de {authorName}', { authorName: root.authorName })}
           onClick={event => visit(event, thread)}>
-          {comments.unread.has(root.id) && <span className="comment-thread__unread">Non lu</span>}
+          {comments.unread.has(root.id) && <span className="comment-thread__unread">{t('Non lu')}</span>}
           <CommentMessages thread={thread} comments={comments} linkedId={link?.id} linked={linked} resolved={() => leave(thread)}/>
-          {open && canComment ? <CommentForm name={root.id} comments={comments} label="Votre réponse" placeholder="Répondre…" members={members}
+          {open && canComment ? <CommentForm name={root.id} comments={comments} label={t('Votre réponse')} placeholder={t('Répondre…')} members={members}
             focus={active.focus && active} send={async draft => { await comments.send(root.id, { parentId: root.id }, draft); }}/>
-            : canComment ? <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>Répondre</button>
-              : commentPlace(root) && <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>Voir sur le tableau</button>}
+            : canComment ? <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>{t('Répondre')}</button>
+              : commentPlace(root) && <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>{t('Voir sur le tableau')}</button>}
         </article>;
       })}
     </div>
-    {canComment && privateRound && <p className="comments-panel__scope">Les commentaires restent signés et visibles par les membres du tableau pendant le mode privé.</p>}
-    {canComment && <CommentForm name="panel" comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} focus={composeRequest}
-      hint={selectedId ? 'Lié à l’objet' : privateRound ? 'Sans repère pendant le mode privé' : places ? 'Au centre de la vue' : undefined}
+    {canComment && privateRound && <p className="comments-panel__scope">{t('Les commentaires restent signés et visibles par les membres du tableau pendant le mode privé.')}</p>}
+    {canComment && <CommentForm name="panel" comments={comments} label={t('Commentaire')} placeholder={t('Écrivez un commentaire…')} members={members} focus={composeRequest}
+      hint={selectedId ? t('Lié à l’objet') : privateRound ? t('Sans repère pendant le mode privé') : places ? t('Au centre de la vue') : undefined}
       send={async draft => {
         const reading = tab === 'open' ? held : undefined;
         if (tab !== 'open') chooseTab('open');

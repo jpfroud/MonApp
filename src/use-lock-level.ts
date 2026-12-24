@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LockMode } from './lock-protection';
 import { parseLockState, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { OpenAction } from './command-queue';
+import { t } from './i18n/text.ts';
 
 /** Qui peut lever un verrou : tout membre, ou seulement l’animateur ; « open » le retire. */
 export type LockLevel = 'open' | 'member' | 'facilitator';
@@ -48,7 +49,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
     let next = 0;
     const expiry = window.setTimeout(() => {
       setWanted(undefined);
-      commands.current.report('Le verrou n’a pas été confirmé. Vérifiez son état avant de réessayer.');
+      commands.current.report(t('Le verrou n’a pas été confirmé. Vérifiez son état avant de réessayer.'));
     }, Math.max(0, until - performance.now()));
     const controller = new AbortController();
     const { signal } = controller;
@@ -67,7 +68,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
       // Un serveur antérieur ne connaît que le verrou ordinaire.
       if (input === undefined) {
         setWanted(undefined);
-        if (level === 'facilitator') commands.current.report('Ce serveur ne propose pas encore le verrou réservé aux animateurs.');
+        if (level === 'facilitator') commands.current.report(t('Ce serveur ne propose pas encore le verrou réservé aux animateurs.'));
         else change.action.write(() => commands.current.setLocked(level === 'member'));
         return;
       }
@@ -95,7 +96,7 @@ export function useLockLevel({ id, transport, setLocked, report, order, begin, s
       // Une écriture sans réponse a pu aboutir : relire l’état au lieu de conclure. Un refus du serveur porte un statut.
       if (stepped || change.protection && !(failure instanceof Error && 'status' in failure)) { again(); return; }
       setWanted(undefined);
-      commands.current.report(failure instanceof Error ? failure.message : 'L’état du verrou est indisponible.');
+      commands.current.report(failure instanceof Error ? failure.message : t('L’état du verrou est indisponible.'));
     });
     return () => {
       controller.abort();

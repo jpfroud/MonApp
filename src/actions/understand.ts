@@ -1,5 +1,10 @@
 import { foldSearch } from '../board-panels/fold-search.ts';
+import { frenchSources, language } from '../i18n/text.ts';
 import type { ActionItem } from './action-item';
+import * as english from './english-demand.ts';
+
+/** Le français se lit toujours, et l’anglais courant aussi. Le reste de l’anglais ne s’ajoute que dans cette langue : une demande française garde ses réponses. */
+const inEnglish = () => language === 'en';
 
 /** Une commande proposée, avec le nombre compris dans la demande. */
 export type OfferedAction = { item: ActionItem; label: string; amount?: number; unavailable?: string };
@@ -40,6 +45,8 @@ const synonyms = [
   ['participant', 'personne', 'people'],
 ];
 const canonical = new Map(synonyms.flatMap(words => words.map(word => [word, words[0]] as const)));
+const canonicalEnglish = new Map([...english.synonyms, ...canonical]);
+const meaningsOf = () => inEnglish() ? canonicalEnglish : canonical;
 
 /** Expressions lues comme un seul mot. */
 const phrases: ReadonlyArray<readonly [RegExp, string]> = [
@@ -58,8 +65,12 @@ const phrases: ReadonlyArray<readonly [RegExp, string]> = [
 const lockVerb = /^(?:tout )?(?:de)?(?:verrouill|bloqu|fige)|^(?:un)?lock\b|^liber/u;
 const oneObject = /\b(?:une?|cet?|cette|le|la|l|mon|this) (?:postit|note|objet|titre|texte|forme|zone|image|connecteur|carte)\b/gu;
 
+// hors traduction : mots d’une demande, jamais affichés.
 const emptyWords = new Set(('le la les l un une des de du d a au aux en et ou sur dans pour par avec ce cet cette ces mon ma mes je veux voudrais '
+  // hors traduction : suite de la même liste.
   + 'peux tu il moi svp stp merci the an of to in on my please').split(' '));
+
+const emptyEnglish = new Set([...emptyWords, ...english.emptyWords.split(' ')]);
 
 const smallNumbers: Record<string, number> = {
   zero: 0, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13,
@@ -67,7 +78,8 @@ const smallNumbers: Record<string, number> = {
   dizaine: 10, douzaine: 12, quinzaine: 15, vingtaine: 20, trentaine: 30, cinquantaine: 50, centaine: 100,
   two: 2, three: 3, four: 4, five: 5, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20,
 };
-const isNumberWord = (word: string) => word in smallNumbers || /^(?:cents?|mille)$/u.test(word);
+const numberOf = (word: string): number | undefined => smallNumbers[word] ?? (inEnglish() ? english.numbers[word] : undefined);
+const isNumberWord = (word: string) => numberOf(word) !== undefined || /^(?:cents?|mille)$/u.test(word);
 
 /** Écrit en chiffres les nombres en lettres : « vingt-cinq » devient 25. Un article seul, « un » ou « une », reste un mot. */
 function digits(text: string) {
@@ -80,7 +92,7 @@ function digits(text: string) {
     let part = 0;
     while (index < words.length) {
       const word = words[index];
-      const value = smallNumbers[word];
+      const value = numberOf(word);
       if (word === 'mille') { total += Math.max(part, 1) * 1000; part = 0; }
       else if (/^cents?$/u.test(word)) part = Math.max(part, 1) * 100;
       else if (value === 20 && part % 100 === 4) part += 76;
@@ -98,6 +110,7 @@ function digits(text: string) {
 /** Minuscules sans accents, expressions réunies, ponctuation retirée, sauf celle d’un nombre. */
 function plain(value: string) {
   let text = foldSearch(value).replace(/[’'`«»"()!?:;/…]/gu, ' ').replace(/−/gu, '-').replace(/\s+/gu, ' ').trim();
+  if (inEnglish()) for (const [phrase, word] of english.phrases) text = text.replace(phrase, word);
   for (const [phrase, word] of phrases) text = text.replace(phrase, word);
   if (lockVerb.test(text)) text = text.replace(oneObject, 'selection');
   return text.replace(/\s+/gu, ' ').trim();
@@ -106,9 +119,9 @@ function plain(value: string) {
 type Word = { raw: string; meaning: string };
 function toWord(value: string): Word {
   const raw = value.length > 3 ? value.replace(/[sx]$/u, '') : value;
-  return { raw, meaning: canonical.get(raw) ?? raw };
+  return { raw, meaning: meaningsOf().get(raw) ?? raw };
 }
-const toWords = (text: string) => text.split(/[\s,.-]+/u).filter(word => word && !emptyWords.has(word)).map(toWord);
+const toWords = (text: string) => text.split(/[\s,.-]+/u).filter(word => word && !(inEnglish() ? emptyEnglish : emptyWords).has(word)).map(toWord);
 
 const amount = String.raw`(\d+(?:[.,]\d+)?)`;
 const durationPatterns: ReadonlyArray<readonly [RegExp, number]> = [
@@ -120,7 +133,8 @@ const toNumber = (text: string) => Number(text.replace(',', '.'));
 
 /** « 1 h 30 », « 2 min 30 », « une heure et demie », « 90 secondes ». */
 function readDuration(text: string) {
-  let rest = text.replace(/\b(?:une? )?demi[ -]?(?:heures?|h)\b/gu, '30 minutes').replace(/\bquart d heure\b/gu, '15 minutes')
+  // hors traduction : durées réécrites en chiffres.
+  let rest = (inEnglish() ? english.durations(text) : text).replace(/\b(?:une? )?demi[ -]?(?:heures?|h)\b/gu, '30 minutes').replace(/\bquart d heure\b/gu, '15 minutes')
     .replace(/\bune? (?=(?:heures?|minutes?|secondes?)\b)/gu, '1 ').replace(/(\d)(?=[a-z])/gu, '$1 ').replace(/\bh(?=\d)/gu, 'h ');
   rest = rest.replace(new RegExp(String.raw`${amount} (heures?|h) et demie?\b`, 'gu'), '$1 h 30').replace(new RegExp(String.raw`${amount} (minutes?|min) et demie?\b`, 'gu'), '$1 min 30');
   let seconds: number | undefined;
@@ -160,15 +174,16 @@ function split(text: string): Reading {
 export function readDemand(query: string): Demand {
   const phrase = plain(query);
   // Le trait d’union de « vingt-cinq » sépare deux mots ; celui de « -5 » reste un signe.
-  const text = digits(phrase.replace(/([a-z])-(?=[a-z])/gu, '$1 ')).replace(/(\d) (?=\d{3}\b)/gu, '$1');
+  const spaced = phrase.replace(/([a-z])-(?=[a-z])/gu, '$1 ');
+  const text = digits(inEnglish() ? english.beforeNumbers(spaced) : spaced).replace(/(\d) (?=\d{3}\b)/gu, '$1');
   const { seconds, rest } = readDuration(text);
-  return { phrase, count: split(text), duration: { ...split(rest), seconds }, single: /\bune?\b/u.test(text) };
+  return { phrase, count: split(text), duration: { ...split(rest), seconds }, single: /\bune?\b/u.test(text) || inEnglish() && english.single.test(phrase) };
 }
 
 /** Sens que le mot commence à écrire : « chron » pour « chronomètre ». */
 function startedMeanings(word: Word) {
   const meanings = new Set([word.meaning]);
-  if (word.raw.length >= 3) for (const [known, meaning] of canonical) if (known.startsWith(word.raw)) meanings.add(meaning);
+  if (word.raw.length >= 3) for (const [known, meaning] of meaningsOf()) if (known.startsWith(word.raw)) meanings.add(meaning);
   return meanings;
 }
 
@@ -181,24 +196,26 @@ function likeness(asked: Word, meanings: ReadonlySet<string>, words: readonly Wo
 }
 
 /** Mots qui valent pour toute une catégorie. */
-const categoryWords: Record<ActionItem['group'], Word[]> = {
-  'Créer': toWords('creer'), 'Ranger': toWords('ranger'), 'Animer': toWords('animer lancer animation'), 'Ouvrir': toWords('ouvrir panneau'),
-  'Exporter': toWords('exporter'), 'Apprendre': toWords('apprendre aide'),
-};
+const categoryWords = (group: ActionItem['group']) => toWords({
+  // hors traduction : catégories et mots cherchés ; leurs synonymes servent aux autres langues.
+  'Créer': 'creer', 'Ranger': 'ranger', 'Animer': 'animer lancer animation', 'Ouvrir': 'ouvrir panneau', 'Exporter': 'exporter', 'Apprendre': 'apprendre aide',
+}[group]);
 
-type Lexicon = { label: string; title: Word[]; more: Word[] };
+type Lexicon = { label: string; title: Word[]; more: Word[]; category: Word[] };
 const lexicons = new WeakMap<ActionItem, Lexicon>();
 function lexicon(item: ActionItem) {
   let known = lexicons.get(item);
   if (!known) {
     const label = plain(item.label);
-    lexicons.set(item, known = { label, title: toWords(label), more: toWords(plain(item.words ?? '')) });
+    // Dans une autre langue, les mots français de la commande la trouvent encore.
+    const french = [item.label, item.words ?? ''].flatMap(frenchSources).filter(text => text !== item.label && text !== item.words);
+    lexicons.set(item, known = { label, category: categoryWords(item.group), title: toWords(label), more: [item.words ?? '', ...french].flatMap(text => toWords(plain(text))) });
   }
   return known;
 }
 
 function relevance(item: ActionItem, demand: Demand, { words, numbers }: Reading, numbered: boolean) {
-  const { label, title, more } = lexicon(item);
+  const { label, title, more, category } = lexicon(item);
   const whole = label === demand.phrase ? 100 : label.startsWith(demand.phrase) ? 30 : label.includes(` ${demand.phrase}`) ? 1 : 0;
   if (numbers.length && !numbered && !whole) return 0;
   // « 5 minutes », « 10 » : le nombre seul désigne ce qui se compte ainsi.
@@ -206,7 +223,7 @@ function relevance(item: ActionItem, demand: Demand, { words, numbers }: Reading
   let score = 0;
   for (const word of words) {
     const meanings = startedMeanings(word);
-    const found = Math.max(likeness(word, meanings, title), likeness(word, meanings, more) - 3, Math.min(1, likeness(word, meanings, categoryWords[item.group])));
+    const found = Math.max(likeness(word, meanings, title), likeness(word, meanings, more) - 3, Math.min(1, likeness(word, meanings, category)));
     if (found <= 0) return whole;
     score += found;
   }

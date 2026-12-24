@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import type { BranchRow as Step } from './outline-branches';
+import { t } from './i18n/text.ts';
 
 type MoveStep = (id: string, anchorId: string, side: 'before' | 'after', trigger: HTMLButtonElement) => void;
 type Gesture = {
@@ -65,7 +66,7 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
       if (!gesture.pointer && document.activeElement === gesture.handle) {
         gesture.handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
-      setMessage(commit && position === source ? 'L’étape reste à sa place.' : 'Déplacement annulé.');
+      setMessage(commit && position === source ? t('L’étape reste à sa place.') : t('Déplacement annulé.'));
       return;
     }
     setMessage('');
@@ -77,7 +78,7 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
     setMarker(last => last && last.position === position && last.source === gesture.source && last.dragging === dragging
       ? last : { position, source: gesture.source, dragging });
     const target = gesture.steps[position];
-    setMessage(target ? `Position ${target.rank + 1} sur ${target.siblings.length}` : 'Relâchez pour annuler.');
+    setMessage(target ? t('Position {number} sur {count}', { number: target.rank + 1, count: target.siblings.length }) : t('Relâchez pour annuler.'));
   }
   useLayoutEffect(() => {
     if (active.current && !valid(active.current)) finish(false);
@@ -134,8 +135,8 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
     return {
       'aria-pressed': marker?.source === index,
       'aria-disabled': !available,
-      'aria-description': 'Glissez, ou utilisez Entrée, les flèches puis Entrée. Échap pour annuler.',
-      title: 'Glisser pour déplacer ou cliquer puis utiliser les flèches',
+      'aria-description': t('Glissez, ou utilisez Entrée, les flèches puis Entrée. Échap pour annuler.'),
+      title: t('Glisser pour déplacer ou cliquer puis utiliser les flèches'),
       onPointerDown(event) {
         if (event.button !== 0 || !event.isPrimary || active.current?.pointer || !available) return;
         // A native mouse-down in WebKit would blur this button immediately after focus.

@@ -1,6 +1,7 @@
 import { stickyLockBatchLimit } from '../../server/sticky-lock-batch.mjs';
 import type { BoardObject } from '../model';
 import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../object-kinds';
+import { plural } from '../i18n/text.ts';
 
 export type LockScope = 'all' | ReadonlySet<ObjectKind> | { selected: ReadonlySet<string> };
 
@@ -24,7 +25,7 @@ export function protectionChunks<T>(items: readonly T[], limit = stickyLockBatch
 }
 
 export function lockQuantity(count: number) {
-  return `${count} objet${count > 1 ? 's' : ''}`;
+  return plural(count, '{count} objet', '{count} objets', { count });
 }
 
 /** « 2 Zones, 1 Images et icônes » : familles qui empêchent de réserver le verrou aux animateurs. */

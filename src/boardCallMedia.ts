@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export interface CallPeer {
   peerId: string;
   name: string;
@@ -105,17 +106,17 @@ type PeerLink = {
 const iceLimit = 48;
 const pendingLimit = 96;
 const displayGrantTimeout = 10_000;
-const sourceName = { microphone: 'le microphone', camera: 'la caméra', display: 'le partage d’écran' };
+const sourceName = { microphone: t('le microphone'), camera: t('la caméra'), display: t('le partage d’écran') };
 const inputSources = ['microphone', 'camera'] as const;
 const deviceKinds = { microphone: 'audioinput', camera: 'videoinput', output: 'audiooutput' } as const;
-const deviceNames = { microphone: 'Microphone', camera: 'Caméra', output: 'Sortie audio' };
+const deviceNames = { microphone: t('Microphone'), camera: t('Caméra'), output: t('Sortie audio') };
 
 function captureError(source: Source, error: unknown) {
   if (error instanceof DOMException) {
-    if (error.name === 'NotAllowedError') return `Autorisation refusée ou annulée pour ${sourceName[source]}.`;
-    if (error.name === 'NotFoundError') return `Aucun appareil disponible pour ${sourceName[source]}.`;
+    if (error.name === 'NotAllowedError') return t('Autorisation refusée ou annulée pour {sourceName}.', { sourceName: sourceName[source] });
+    if (error.name === 'NotFoundError') return t('Aucun appareil disponible pour {sourceName}.', { sourceName: sourceName[source] });
   }
-  return `Impossible d’activer ${sourceName[source]}.`;
+  return t('Impossible d’activer {sourceName}.', { sourceName: sourceName[source] });
 }
 
 function matchesMediaSlots(sdp: string) {
@@ -189,7 +190,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
     link.failed = true;
     closeLink(link);
     publish();
-    options.onError(`La connexion média avec ${link.peer.name} a échoué.`);
+    options.onError(t('La connexion média avec {name} a échoué.', { name: link.peer.name }));
   }
 
   function schedule(link: PeerLink, task: () => Promise<void>) {
@@ -215,7 +216,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
 
   function sendDescription(link: PeerLink, type: CallDescription['type']) {
     const sdp = link.connection.localDescription?.sdp;
-    if (!sdp || !matchesMediaSlots(sdp)) throw new Error('Invalid local description');
+    if (!sdp || !matchesMediaSlots(sdp)) throw new Error('Invalid local description'); // hors traduction : erreur interne, jamais affichée
     send(link, { description: { type, sdp } });
     link.sentDescription = true;
     for (const candidate of link.localIce.splice(0)) send(link, { candidate });
@@ -268,7 +269,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       if (link.closed || disposed || source !== outputSource(kind) || track !== (tracks[source] ?? null)) return;
       if (!track) throw error;
       endSource(source, true);
-      options.onError(`Impossible de transmettre ${sourceName[source]}.`);
+      options.onError(t('Impossible de transmettre {sourceName}.', { sourceName: sourceName[source] }));
     }
   }
 
@@ -302,7 +303,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       if (selected[source] && !hidden && !devices[source].some(device => device.id === selected[source])) {
         selected[source] = '';
         endSource(source);
-        options.onError(`Le périphérique choisi pour ${sourceName[source]} est indisponible.`);
+        options.onError(t('Le périphérique choisi pour {sourceName} est indisponible.', { sourceName: sourceName[source] }));
       }
     }
     publish();
@@ -314,7 +315,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
     for (const link of links.values()) {
       if (link.closed) continue;
       try { link.connection.setConfiguration({ ...link.connection.getConfiguration(), iceServers: [next] }); }
-      catch { options.onError('Le relais média est indisponible.'); }
+      catch { options.onError(t('Le relais média est indisponible.')); }
     }
   }
 
@@ -372,7 +373,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       }
     }
     if (!mediaSupported()) {
-      if (!unsupportedReported) options.onError('Les appels requièrent un navigateur compatible et une connexion sécurisée.');
+      if (!unsupportedReported) options.onError(t('Les appels requièrent un navigateur compatible et une connexion sécurisée.'));
       unsupportedReported = true;
       return;
     }
@@ -381,7 +382,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       if (link) link.peer = peer;
       else {
         try { createLink(peer, update.selfPeerId < peer.peerId); }
-        catch { options.onError(`La connexion média avec ${peer.name} est indisponible.`); }
+        catch { options.onError(t('La connexion média avec {name} est indisponible.', { name: peer.name })); }
       }
     }
     if (update.screenPeerId === update.selfPeerId && display === 'pending' && tracks.display) {
@@ -505,7 +506,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
         publish();
       } else {
         track.stop();
-        if (isCurrent()) options.onError(`Impossible de changer le périphérique pour ${sourceName[source]}.`);
+        if (isCurrent()) options.onError(t('Impossible de changer le périphérique pour {sourceName}.', { sourceName: sourceName[source] }));
       }
     } finally { decide(); }
     await Promise.all(jobs.map(job => job.done));
@@ -516,7 +517,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
   async function captureDevice(source: CallInput, id: string, previous?: MediaStreamTrack) {
     if (pendingDevices.has(source) || (source === 'camera' && display !== 'off')) return false;
     if (!mediaSupported() || typeof navigator.mediaDevices?.getUserMedia !== 'function') {
-      options.onError(`Le navigateur ne permet pas d’activer ${sourceName[source]} ici.`);
+      options.onError(t('Le navigateur ne permet pas d’activer {sourceName} ici.', { sourceName: sourceName[source] }));
       return false;
     }
     const request = ++requests[source];
@@ -577,7 +578,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
   async function chooseDisplay() {
     if (disposed || !roster || display !== 'off' || roster.screenPeerId !== null) return false;
     if (!mediaSupported() || typeof navigator.mediaDevices?.getDisplayMedia !== 'function') {
-      options.onError('Le partage d’écran est indisponible dans ce navigateur.');
+      options.onError(t('Le partage d’écran est indisponible dans ce navigateur.'));
       return false;
     }
     const request = ++requests.display;
@@ -598,7 +599,7 @@ export function createBoardCallMedia(options: CallMediaOptions): BoardCallMedia 
       displayTimer = setTimeout(() => {
         if (display !== 'pending' || requests.display !== request) return;
         endSource('display', true);
-        options.onError('Le tableau n’a pas confirmé le partage d’écran.');
+        options.onError(t('Le tableau n’a pas confirmé le partage d’écran.'));
       }, displayGrantTimeout);
       return true;
     } catch (error) {

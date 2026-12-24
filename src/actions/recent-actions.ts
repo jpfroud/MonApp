@@ -1,17 +1,19 @@
-import { t } from '../i18n/text.ts';
+import { frenchSources, t } from '../i18n/text.ts';
 import type { ActionItem } from './action-item';
 import { offer, type OfferedAction } from './understand.ts';
 
-type Used = { label: string; amount?: number };
+/** `names` : phrases françaises de la commande, les mêmes quelle que soit la langue affichée. Absentes de ce qui a été retenu avant les langues, en français. */
+type Used = { label: string; names?: string[]; amount?: number };
 const kept = 6;
 const key = (accountId: string) => `canevif.actions:${accountId}`;
 
 /** Proposées tant que la personne n’a encore rien lancé d’ici. */
-const starters: readonly Used[] = [{ label: 'Ajouter des post-it' }, { label: 'Lancer un minuteur' }, { label: t('Tout afficher') },
+const starters: readonly Used[] = [{ label: t('Ajouter des post-it') }, { label: t('Lancer un minuteur') }, { label: t('Tout afficher') },
   { label: t('Rechercher un objet') }, { label: t('Raccourcis clavier') }];
 
 const isUsed = (value: unknown): value is Used => typeof value === 'object' && value !== null && 'label' in value && typeof value.label === 'string'
-  && (!('amount' in value) || Number.isSafeInteger(value.amount));
+  && (!('amount' in value) || Number.isSafeInteger(value.amount))
+  && (!('names' in value) || Array.isArray(value.names) && value.names.every(name => typeof name === 'string'));
 
 function read(accountId: string): Used[] {
   try {
@@ -23,8 +25,10 @@ function read(accountId: string): Used[] {
 /** Dernières commandes de la personne dans ce navigateur, celles qui n’existent pas ici mises de côté. */
 export function recentActions(items: readonly ActionItem[], accountId: string): OfferedAction[] {
   const known = new Map(items.map(item => [item.label, item]));
-  const resolve = (used: readonly Used[]) => used.flatMap(({ label, amount }) => {
-    const item = known.get(label);
+  // Une commande retenue dans une autre langue se retrouve par ses phrases françaises.
+  const named = items.map(item => ({ item, names: frenchSources(item.label) }));
+  const resolve = (used: readonly Used[]) => used.flatMap(({ label, names = [label], amount }) => {
+    const item = known.get(label) ?? named.find(entry => entry.names.some(name => names.includes(name)))?.item;
     return item ? [offer(item, item.amount && amount)] : [];
   });
   const recent = resolve(read(accountId));
@@ -32,6 +36,8 @@ export function recentActions(items: readonly ActionItem[], accountId: string): 
 }
 
 export function rememberAction({ item: { label }, amount }: OfferedAction, accountId: string) {
-  const used = [{ label, amount }, ...read(accountId).filter(other => other.label !== label)].slice(0, kept);
+  const names = frenchSources(label);
+  const same = (other: Used) => other.label === label || (other.names ?? [other.label]).some(name => names.includes(name));
+  const used = [{ label, names, amount }, ...read(accountId).filter(other => !same(other))].slice(0, kept);
   try { window.localStorage.setItem(key(accountId), JSON.stringify(used)); } catch { /* Sans stockage, la liste de départ reste. */ }
 }

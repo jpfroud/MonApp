@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { requestVoting, type VotingAccess, type VotingResults, type VotingSummary } from './voting-api';
+import { t } from '../i18n/text.ts';
 
 /** Passe d’une session de vote terminée à l’autre sans quitter le tableau, de la plus ancienne à la plus récente. */
 export default function VotingSteps({ access, current, changes, show }: { access: VotingAccess; current: string; changes: number; show: (results: VotingResults) => void }) {
@@ -26,9 +27,9 @@ export default function VotingSteps({ access, current, changes, show }: { access
     requestVoting<{ session: VotingResults }>({ ...access, path: `${access.path}/${sessions[position + step].id}` }, controller.signal)
       .then(({ session }) => show(session), () => { if (!controller.signal.aborted) { setFailed(true); setAttempt(value => value + 1); } });
   }
-  return <span className="voting-steps" role="group" aria-label="Sessions de vote">
-    <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Vote précédent" title="Vote précédent" aria-disabled={position === 0} onClick={() => go(-1)}><ChevronLeft size={18} aria-hidden="true"/></button>
-    <span role="status" aria-label={failed ? 'Ce vote n’a pas pu être lu. Réessayez.' : `Vote ${position + 1} sur ${sessions.length}`}>{failed ? 'Réessayez' : `${position + 1}/${sessions.length}`}</span>
-    <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Vote suivant" title="Vote suivant" aria-disabled={position === sessions.length - 1} onClick={() => go(1)}><ChevronRight size={18} aria-hidden="true"/></button>
+  return <span className="voting-steps" role="group" aria-label={t('Sessions de vote')}>
+    <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label={t('Vote précédent')} title={t('Vote précédent')} aria-disabled={position === 0} onClick={() => go(-1)}><ChevronLeft size={18} aria-hidden="true"/></button>
+    <span role="status" aria-label={failed ? t('Ce vote n’a pas pu être lu. Réessayez.') : t('Vote {number} sur {count}', { number: position + 1, count: sessions.length })}>{failed ? t('Réessayez') : `${position + 1}/${sessions.length}`}</span>
+    <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label={t('Vote suivant')} title={t('Vote suivant')} aria-disabled={position === sessions.length - 1} onClick={() => go(1)}><ChevronRight size={18} aria-hidden="true"/></button>
   </span>;
 }

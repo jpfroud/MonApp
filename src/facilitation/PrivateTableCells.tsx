@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ke
 import type { BoardObject, Point } from '../model';
 import { parseTableText, serializeTableText, tableCellLimit } from '../table';
 import { layoutTable, nextCell, type TableCell } from '../table-style';
+import { t } from '../i18n/text.ts';
 
 /** Une cellule d’un tableau privé, écrite à sa place. Entrée ou Tab passe à la suivante, Échap rend la main au tableau. */
 export default function PrivateTableCells({ object, from, save, close, refuse }: {
@@ -40,7 +41,7 @@ export default function PrivateTableCells({ object, from, save, close, refuse }:
       if (next === last.current) return;
       last.current = next;
       save(next);
-    } catch (error) { refuse(error instanceof Error ? error.message : 'Cette cellule n’a pas pu être gardée.'); }
+    } catch (error) { refuse(error instanceof Error ? error.message : t('Cette cellule n’a pas pu être gardée.')); }
   }
   const committing = useRef(commit);
   committing.current = commit;
@@ -62,7 +63,7 @@ export default function PrivateTableCells({ object, from, save, close, refuse }:
   }
   const { x, y, width, height } = inner(box);
   const style: CSSProperties = { left: x, top: y, width, height, fontSize: box.font, fontWeight: box.look.weight, textAlign: box.look.align, lineHeight: 1.35, background: box.paper, color: box.look.color ?? '#20324a' };
-  return <textarea ref={field} className="private-cell" aria-label={`Cellule ligne ${box.row + 1}, colonne ${box.column + 1} du tableau privé`} value={draft} maxLength={tableCellLimit} spellCheck style={style}
+  return <textarea ref={field} className="private-cell" aria-label={t('Cellule ligne {row}, colonne {column} du tableau privé', { row: box.row + 1, column: box.column + 1 })} value={draft} maxLength={tableCellLimit} spellCheck style={style}
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={onKeyDown}
     onChange={event => setDraft(event.target.value)} onBlur={() => { if (document.hasFocus()) { commit(); close(false); } }}/>;
 }

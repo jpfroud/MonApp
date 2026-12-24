@@ -5,6 +5,7 @@ import type { ApiRequest, ReactionKind } from './model';
 import { ReactionPeople } from './StickyReactionNames';
 import type { StickyReaction } from './sticky-reaction-names';
 import './sticky-note-reactions.css';
+import { plural, t } from './i18n/text.ts';
 
 type State = { createdRevision: number; writable: boolean; reactions: StickyReaction[];
   /** Post-it révélé sans auteur : les nombres seulement. */
@@ -55,7 +56,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     }, failure => {
       if (read.signal.aborted) return;
       setState(undefined);
-      setError(failure instanceof Error ? failure.message : 'Les réactions de ce post-it sont indisponibles.');
+      setError(failure instanceof Error ? failure.message : t('Les réactions de ce post-it sont indisponibles.'));
     });
     return () => read.abort();
   }, [accountId, busy, named, observedRevision, path, refresh, request]);
@@ -78,7 +79,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     } catch (failure) {
       if (!controller.signal.aborted) {
         setState(undefined);
-        setError(failure instanceof Error ? failure.message : 'La réaction n’a pas pu être confirmée.');
+        setError(failure instanceof Error ? failure.message : t('La réaction n’a pas pu être confirmée.'));
       }
     } finally {
       if (write.current === controller) write.current = null;
@@ -95,11 +96,11 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     {error && <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => {
       setError('');
       setRefresh(previous => previous + 1);
-    }}>Réessayer</button></p>}
-    {!state && !error && <p className="field-hint" role="status">Chargement des réactions…</p>}
+    }}>{t('Réessayer')}</button></p>}
+    {!state && !error && <p className="field-hint" role="status">{t('Chargement des réactions…')}</p>}
     {state && <>
-      <p className={compact ? 'sr-only' : 'field-hint'} role="status">{count} {count === 1 ? 'réaction' : 'réactions'}</p>
-      <ul className={`sticky-note-reactions${compact ? ' sticky-note-reactions--compact' : ''}`} aria-label="Réactions et compteurs">
+      <p className={compact ? 'sr-only' : 'field-hint'} role="status">{plural(count, '1 réaction', '{count} réactions', { count })}</p>
+      <ul className={`sticky-note-reactions${compact ? ' sticky-note-reactions--compact' : ''}`} aria-label={t('Réactions et compteurs')}>
         {reactionChoices.map(({ kind, emoji, label }) => {
           const reaction = state.reactions.find(item => item.kind === kind);
           const total = reaction?.count ?? 0;
@@ -115,8 +116,8 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
       </ul>
       {compact && people.length > 0 ? <div className="sticky-note-reactions__people">
         {people.map(({ kind, emoji, id: rowId, names }) => <p key={kind}><span aria-hidden="true">{emoji}</span> <span id={rowId}>{names}</span></p>)}
-      </div> : named && state.writable && !state.namesHidden && <p className="sticky-note-reactions__names">Les membres du tableau voient qui a réagi.</p>}
-      {state.namesHidden && <p className="sticky-note-reactions__names">Post-it sans auteur : les noms restent cachés.</p>}
+      </div> : named && state.writable && !state.namesHidden && <p className="sticky-note-reactions__names">{t('Les membres du tableau voient qui a réagi.')}</p>}
+      {state.namesHidden && <p className="sticky-note-reactions__names">{t('Post-it sans auteur : les noms restent cachés.')}</p>}
     </>}
   </>;
 }
@@ -177,7 +178,7 @@ export function StickyReactionPicker({ anchor, close, ...props }: Props & {
     };
   }, [anchor]);
 
-  return createPortal(<div ref={root} className="sticky-reaction-picker" role="dialog" aria-label="Réactions du post-it" tabIndex={-1}
+  return createPortal(<div ref={root} className="sticky-reaction-picker" role="dialog" aria-label={t('Réactions du post-it')} tabIndex={-1}
     data-block-canvas-shortcuts onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape') {

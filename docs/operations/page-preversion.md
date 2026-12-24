@@ -1,10 +1,12 @@
-Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle n’est pas prête pour la production.** À essayer avec Chrome, Edge ou Firefox, sur un projet OpenShift de recette.
+Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle n’est pas prête pour la production.** À essayer avec Chrome, Edge ou Firefox, sur un projet OpenShift de recette ou sur un PC Windows avec Docker.
 
-**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-7d206f3/GUIDE-ESSAI-BASCULE.md)**
+**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-c0af0de/GUIDE-ESSAI-BASCULE.md)**
 
-**[Parcours de recette, à suivre pas à pas](https://github.com/jpfroud/MonApp/blob/7d206f30f0e80a5caf36fae0d96c4a90419657f6/docs/quality/recette-proprietaire.md)**
+**[Parcours de recette, à suivre pas à pas](https://github.com/jpfroud/MonApp/blob/c0af0de1b85708e399665373b2cee6321397c28f/docs/quality/recette-proprietaire.md)**
 
 ## Pourquoi mettre à jour
+
+Depuis `7d206f3` : une zone emporte une carte mentale, le dernier éditeur se lit sur tout objet, et une IA de votre choix peut aider. Aucun défaut de sécurité connu n’oblige à quitter `7d206f3`.
 
 Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se perdent plus au rechargement, les votes s’annoncent aussitôt, la frappe rapide arrive en entier. Aucun défaut de sécurité connu n’oblige à quitter `7fd81ed`.
 
@@ -12,22 +14,29 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 
 ## Ce qui change pour les participants
 
-- **Mode privé** : on peut y poser des images et des tableaux, gardés même si l’on recharge la page.
-- **Verrou réservé aux animateurs** : il s’étend aux images, tableaux, zones, traits, cartes et documents hors d’une zone ou d’un groupe.
-- **Vote** : début et fin presque immédiats chez tous.
-- **Trait coudé** : tirer un segment pour le façonner. Sinon, il contourne seul une forme.
-- **Invitation** : elle revient après la connexion, avec le compte utilisé, et attend **Rejoindre**.
+- **Zone** : elle emporte tout ce qu’elle entoure en entier, cartes mentales comprises.
+- **Dernier éditeur** : affichable sous tous les types d’objets, pas seulement les post-it.
+- **Clic droit** sur un trait, un bord ou un bouton d’un tableau : le menu de Canevif s’ouvre.
+- **Thèmes de couleurs** : aussi pour des textes.
+- **IA**, seulement si l’exploitation en branche une : résumer, regrouper, réécrire, traduire, créer des post-it, une carte ou un schéma, faire un compte rendu, poser une question au tableau. Rien ne se pose sans accord.
 
 ## À savoir avant un atelier
 
 - **Le texte de chacun se voit pendant qu’il l’écrit**, avec son nom, sauf en mode privé.
 - **Le mode privé** couvre aussi textes, formes, dessins, images et tableaux. Chaque personne valide une fenêtre d’explication avant de commencer.
+- **Avec une IA branchée, des textes du tableau partent vers elle** quand un membre le demande : la sélection, ou tout le tableau pour un compte rendu ou une question. Jamais un contenu de mode privé, ni une étape masquée à cette personne. Le dire à tous.
+- **Les liens visiteurs sont permis par défaut** dans le modèle OpenShift. Rien ne s’ouvre avant qu’un propriétaire crée un lien ; le guide dit comment les refuser.
 - **Tout éditeur peut déverrouiller un objet**, sauf si le verrou est réservé aux animateurs.
 - **Un document déposé est lisible par tous les membres du tableau.** Canevif ne cherche pas les virus.
 - **Un visiteur dont le lien dit « Peut modifier » a presque les mêmes outils qu’un membre.** Si vous venez de `21e63d8` ou de `856a63a`, retirer avant la mise à jour les liens déjà donnés qui permettent d’écrire.
 
 ## Changements depuis 7fd81ed
 
+- **Mode privé** : on peut y poser des images et des tableaux, gardés même si l’on recharge la page.
+- **Verrou réservé aux animateurs** : il s’étend aux images, tableaux, zones, traits, cartes et documents hors d’une zone ou d’un groupe.
+- **Vote** : début et fin presque immédiats chez tous.
+- **Trait coudé** : tirer un segment pour le façonner. Sinon, il contourne seul une forme.
+- **Invitation** : elle revient après la connexion, avec le compte utilisé, et attend **Rejoindre**.
 - **Formes** : texte toujours entier, taille **Auto**.
 - **Zone dans une sélection** : elle s’agrandit avec son contenu.
 - **Consignes du plan** : gras, italique, souligné et listes. **Thèmes de couleurs** pour formes et zones. **Planificateur** en PowerPoint modifiable.
@@ -71,25 +80,31 @@ Depuis `7fd81ed` : des ateliers plus sûrs. Les images et tableaux privés ne se
 
 ## Défauts connus
 
+- **IA** : elle se trompe parfois, et ne lit pas toujours un grand tableau en entier ; le volet le dit.
 - **Page rechargée pendant une saisie** : le texte est perdu pour un visiteur, et sur un tableau protégé par l’organisation.
-- **Verrou réservé aux animateurs, au retour** : les versions d’avant l’ignorent pour les nouveaux types d’objets ; tout éditeur peut alors le lever.
-- **Images et tableaux privés, au retour** : terminer les manches avant. Une manche terminée sous l’ancienne version perd leur contenu.
-- **Consignes mises en forme, au retour** : modifier le plan sous une version d’avant efface gras, italique et souligné. Le texte reste.
+- **Verrou réservé aux animateurs, au retour** : les versions d’avant `7d206f3` l’ignorent pour les nouveaux types d’objets ; tout éditeur peut alors le lever.
+- **Images et tableaux privés, au retour** : terminer les manches avant. Une manche terminée sous une version d’avant `7d206f3` perd leur contenu.
+- **Consignes mises en forme, au retour** : modifier le plan sous une version d’avant `7d206f3` efface gras, italique et souligné. Le texte reste.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
 ## OpenShift
 
-L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Pour revenir à `21e63d8` ou à `856a63a`, couper aussi les liens visiteurs : ces versions leur montrent le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
+L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Pour revenir à `21e63d8` ou à `856a63a`, couper aussi les liens visiteurs : ces versions leur montrent le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
 
 La mise à jour sans interruption reste à vérifier sur votre cluster ; le guide donne un essai de cinq minutes.
 
+## Sur un PC Windows, avec Docker
+
+Le guide donne les commandes à copier dans PowerShell : charger l’image, garder vos données du volume `canevif-donnees`, revenir en arrière, brancher une IA. Elles ont été essayées dans PowerShell sous Linux, **pas sous Windows**.
+
 ## Vérifications
 
-- **Parcours automatiques** : aucun échec avec Chromium (2 537 réussis) ni Firefox (2 502). Un seul avec WebKit (2 503 réussis) : l’essai visait la séparation entre deux lignes d’un tableau, où se trouve la poignée de redimensionnement. Un essai du serveur sur 3 386 a échoué aussi : il dépendait de la vitesse de la machine. La [passe du commit](https://github.com/jpfroud/MonApp/actions/runs/51501400060) est donc rouge, sans défaut du produit.
+- **Parcours automatiques** : passe complète en cours, résultats à écrire avant la mise en ligne.
 - **Détection de secrets** : rouge pour une fausse alerte connue, dans un ancien commit.
-- **Image** : mise à jour depuis `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
+- **Image** : mise à jour depuis `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`, et retour à chacune, essayés avec les vraies images.
 - **Sécurité de l’image** : aucune alerte critique, une haute (CVE-2026-146838) sans correctif, acceptée par le propriétaire du projet pour la recette jusqu’au 21 janvier 2027.
-- **Pas essayé** : vrai cluster OpenShift, vrai Safari, vrai téléphone, vrai fournisseur d’identité.
+- **IA** : essayée avec une IA imitée, pas avec un vrai modèle.
+- **Pas essayé** : Windows, vrai cluster OpenShift, vrai Safari, vrai téléphone, vrai fournisseur d’identité.
 
-Commit 7d206f30f0e80a5caf36fae0d96c4a90419657f6
+Commit c0af0de1b85708e399665373b2cee6321397c28f

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePressAction } from './use-press-action';
 import './facilitator-selection.css';
+import { plural, t } from './i18n/text.ts';
 
 type Preview = { open: number; ordinary: number; facilitator: number; version: string };
 type Change = { mode: 'open' | 'facilitator'; version: string; requestId: string };
@@ -24,7 +25,7 @@ export type ProtectionIntent = {
   refused: (failure: unknown) => string | undefined;
 };
 
-const stale = 'La sélection a changé. Rouvrez le verrou d’animation.';
+const stale = t('La sélection a changé. Rouvrez le verrou d’animation.');
 
 function validPreview(preview: Preview, total: number) {
   return preview && typeof preview.version === 'string' && /^[a-f0-9]{64}$/.test(preview.version)
@@ -32,7 +33,7 @@ function validPreview(preview: Preview, total: number) {
     && preview.open + preview.ordinary + preview.facilitator === total;
 }
 
-const unreadable = 'Le décompte des verrous est illisible.';
+const unreadable = t('Le décompte des verrous est illisible.');
 const affectedBy = (mode: Change['mode'], preview: Preview) => mode === 'facilitator' ? preview.open : preview.facilitator;
 
 async function confirmProtection(intent: ProtectionIntent, change: Change, preview: Preview, signal: AbortSignal) {
@@ -42,11 +43,10 @@ async function confirmProtection(intent: ProtectionIntent, change: Change, previ
   if (receipt?.requestId !== change.requestId || receipt.changed !== count
     || !Number.isSafeInteger(receipt.firstRevision) || !Number.isSafeInteger(receipt.lastRevision)
     || receipt.firstRevision <= intent.observedRevision || receipt.lastRevision - receipt.firstRevision + 1 !== count) {
-    throw new Error('Reçu incohérent.');
+    throw new Error(t('Reçu incohérent.'));
   }
-  const plural = count > 1 ? 's' : '';
-  return { receipt, message: change.mode === 'facilitator' ? `${count} objet${plural} protégé${plural} pour l’animation.`
-    : `Protection retirée sur ${count} objet${plural}.` };
+  return { receipt, message: change.mode === 'facilitator' ? plural(count, '{count} objet protégé pour l’animation.', '{count} objets protégés pour l’animation.', { count })
+    : plural(count, 'Protection retirée sur {count} objet.', 'Protection retirée sur {count} objets.', { count }) };
 }
 
 /** Applique un niveau de verrou sans étape intermédiaire ; « false » si aucun objet n’est concerné. */
@@ -83,7 +83,7 @@ export default function FacilitatorSelection({ intent, complete, close, render }
         else if (!validPreview(data?.preview, intent.size)) setError(unreadable);
         else setPreview(data.preview);
       } catch (failure) {
-        if (!signal.aborted) setError(intent.refused(failure) ?? 'Impossible de vérifier les verrous. Rouvrez la sélection.');
+        if (!signal.aborted) setError(intent.refused(failure) ?? t('Impossible de vérifier les verrous. Rouvrez la sélection.'));
       } finally {
         if (flight.current === controller) flight.current = null;
       }
@@ -122,28 +122,29 @@ export default function FacilitatorSelection({ intent, complete, close, render }
   const warning = error || (!retry && !busy && !intent.current() ? stale : '');
   return render(<div className="facilitator-selection stack-form">
     {warning ? <p role="alert" className="form-error">{warning}</p>
-      : retry ? <p role="alert">La réponse manque. Reprenez la demande initiale pour {retry.mode === 'facilitator'
-        ? 'protéger' : 'retirer la protection de'} {affected} objet{affected > 1 ? 's' : ''}.</p>
-      : !preview ? <p role="status">Vérification des verrous…</p>
+      : retry ? <p role="alert">{retry.mode === 'facilitator'
+        ? plural(affected, 'La réponse manque. Reprenez la demande initiale pour protéger {count} objet.', 'La réponse manque. Reprenez la demande initiale pour protéger {count} objets.', { count: affected })
+        : plural(affected, 'La réponse manque. Reprenez la demande initiale pour retirer la protection de {count} objet.', 'La réponse manque. Reprenez la demande initiale pour retirer la protection de {count} objets.', { count: affected })}</p>
+      : !preview ? <p role="status">{t('Vérification des verrous…')}</p>
       : <>
-        <p>Seules les personnes qui animent le tableau peuvent retirer cette protection.</p>
-        <dl>{([['Libres', preview.open], ['Verrous ordinaires', preview.ordinary], ['Protégés', preview.facilitator]] as const)
+        <p>{t('Seules les personnes qui animent le tableau peuvent retirer cette protection.')}</p>
+        <dl>{([[t('Libres'), preview.open], [t('Verrous ordinaires'), preview.ordinary], [t('Protégés'), preview.facilitator]] as const)
           .map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-        {preview.ordinary > 0 && <p className="field-hint">Les verrous ordinaires restent en place.</p>}
-        {preview.open + preview.facilitator > 0 && <p className="field-hint">Chaque action concerne tous les objets indiqués. Pour agir sur une partie du lot, sélectionnez-la séparément.</p>}
+        {preview.ordinary > 0 && <p className="field-hint">{t('Les verrous ordinaires restent en place.')}</p>}
+        {preview.open + preview.facilitator > 0 && <p className="field-hint">{t('Chaque action concerne tous les objets indiqués. Pour agir sur une partie du lot, sélectionnez-la séparément.')}</p>}
       </>}
-    {busy && <p role="status">Confirmation en cours…</p>}
+    {busy && <p role="status">{t('Confirmation en cours…')}</p>}
     <div className="dialog-actions">
       <button type="button" className="button button-secondary" disabled={busy} onClick={close}>
-        {warning || retry || preview?.ordinary === intent.size ? 'Fermer' : 'Annuler'}
+        {warning || retry || preview?.ordinary === intent.size ? t('Fermer') : t('Annuler')}
       </button>
       {retry && <button type="button" className="button button-primary" disabled={busy}
-        {...press(() => void apply(retry.mode), busy)}>Reprendre la confirmation</button>}
+        {...press(() => void apply(retry.mode), busy)}>{t('Reprendre la confirmation')}</button>}
       {preview && !warning && !retry && <>
         {preview.facilitator > 0 && <button type="button" disabled={busy} className="button button-secondary"
-          {...press(() => void apply('open'), busy)}>Retirer la protection ({preview.facilitator})</button>}
+          {...press(() => void apply('open'), busy)}>{t('Retirer la protection ({facilitator})', { facilitator: preview.facilitator })}</button>}
         {preview.open > 0 && <button type="button" disabled={busy} className="button button-primary"
-          {...press(() => void apply('facilitator'), busy)}>Protéger ({preview.open})</button>}
+          {...press(() => void apply('facilitator'), busy)}>{t('Protéger ({open})', { open: preview.open })}</button>}
       </>}
     </div>
   </div>, busy);

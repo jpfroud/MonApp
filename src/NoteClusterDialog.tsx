@@ -3,6 +3,7 @@ import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { BoardObject } from './model';
 import type { AreaMember } from './frame-layout';
 import './note-cluster-dialog.css';
+import { locale, plural, t } from './i18n/text.ts';
 
 type Frame = Pick<BoardObject, 'id' | 'type' | 'x' | 'y' | 'w' | 'h' | 'text'>;
 export type NoteClusterInput = { title: string; requestId: string; parentArea?: true; addToOutline?: true };
@@ -54,15 +55,15 @@ export type ClusterMode = Prepared['mode'];
 type Activity = { kind: 'preview'; controller: AbortController } | { kind: 'apply' };
 
 const titleLimit = 120;
-const dimensions = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+const dimensions = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const hexColor = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/u;
 const importedColor = /^imported-[0-9a-f]{64}$/u;
 const explanations: Record<ClusterMode, (noteCount: number) => string> = {
-  manual: count => `La zone entourera les ${count} notes sélectionnées à leurs positions actuelles.`,
-  color: count => `Les ${count} notes sélectionnées seront déplacées dans une zone par couleur.`,
-  tag: () => 'Une note ayant plusieurs étiquettes est déplacée dans une zone et copiée dans les autres.',
-  author: count => `Les ${count} notes sélectionnées seront réparties d’après leur auteur sur ce tableau.`,
-  keyword: () => 'L’aperçu propose des zones d’après les termes partagés dans les notes sélectionnées.',
+  manual: count => t('La zone entourera les {count} notes sélectionnées à leurs positions actuelles.', { count }),
+  color: count => t('Les {count} notes sélectionnées seront déplacées dans une zone par couleur.', { count }),
+  tag: () => t('Une note ayant plusieurs étiquettes est déplacée dans une zone et copiée dans les autres.'),
+  author: count => t('Les {count} notes sélectionnées seront réparties d’après leur auteur sur ce tableau.', { count }),
+  keyword: () => t('L’aperçu propose des zones d’après les termes partagés dans les notes sélectionnées.'),
 };
 
 function errorDetails(error: unknown) {
@@ -78,14 +79,14 @@ function checkPreview(preview: NoteClusterPreview, input: NoteClusterInput, note
     || (input.addToOutline && (typeof preview.nestedStepCount !== 'number' || !Number.isSafeInteger(preview.nestedStepCount)
       || preview.nestedStepCount < 0 || preview.nestedStepCount > noteCount)) || typeof preview.token !== 'string' || !preview.token
     || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0) {
-    throw new Error('Aperçu incomplet');
+    throw new Error(t('Aperçu incomplet'));
   }
   return preview;
 }
 
 function checkColorPreview(preview: NoteColorClusterPreview, input: NoteColorClusterInput, noteCount: number) {
   if (!preview?.token || typeof preview.token !== 'string' || !Array.isArray(preview.groups) || !Array.isArray(preview.notes)
-    || preview.groups.length < 2 || preview.groups.length > 8 || preview.notes.length !== noteCount) throw new Error('Aperçu incomplet');
+    || preview.groups.length < 2 || preview.groups.length > 8 || preview.notes.length !== noteCount) throw new Error(t('Aperçu incomplet'));
   const frames = new Map<string, ColorClusterGroup>();
   const colors = new Set<string>();
   for (const group of preview.groups) {
@@ -94,7 +95,7 @@ function checkColorPreview(preview: NoteColorClusterPreview, input: NoteColorClu
       || typeof frame.id !== 'string' || !frame.id || frames.has(frame.id) || frame.type !== 'frame' || !frame.text?.trim()
       || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0
       || !Number.isSafeInteger(count) || count < 1 || (input.titles && input.titles.find(title => title.color === color)?.title !== frame.text)) {
-      throw new Error('Aperçu incomplet');
+      throw new Error(t('Aperçu incomplet'));
     }
     colors.add(color);
     frames.set(frame.id, group);
@@ -103,23 +104,23 @@ function checkColorPreview(preview: NoteColorClusterPreview, input: NoteColorClu
   const notes = new Set<string>();
   for (const note of preview.notes) {
     if (!note.id || notes.has(note.id) || frames.get(note.parentId)?.color !== note.color
-      || ![note.x, note.y, note.w, note.h].every(Number.isFinite) || note.w < 0 || note.h < 0) throw new Error('Aperçu incomplet');
+      || ![note.x, note.y, note.w, note.h].every(Number.isFinite) || note.w < 0 || note.h < 0) throw new Error(t('Aperçu incomplet'));
     counts.set(note.parentId, (counts.get(note.parentId) ?? 0) + 1);
     notes.add(note.id);
   }
-  if (preview.groups.some(group => counts.get(group.frame.id) !== group.noteCount)) throw new Error('Aperçu incomplet');
+  if (preview.groups.some(group => counts.get(group.frame.id) !== group.noteCount)) throw new Error(t('Aperçu incomplet'));
   return preview;
 }
 
 function checkTagPreview(preview: NoteTagClusterPreview, noteCount: number) {
   if (typeof preview?.token !== 'string' || !preview.token || !Array.isArray(preview.groups) || !preview.groups.length
-    || !Array.isArray(preview.notes) || preview.notes.length !== noteCount || !Array.isArray(preview.copies)) throw new Error('Aperçu incomplet');
+    || !Array.isArray(preview.notes) || preview.notes.length !== noteCount || !Array.isArray(preview.copies)) throw new Error(t('Aperçu incomplet'));
   const counts = new Map<string, { originals: number; copies: number }>();
   const originalParents = new Map<string, string>();
   const ids = new Set<string>();
   for (const { frame, tag } of preview.groups) {
     if (!frame?.id || ids.has(frame.id) || frame.type !== 'frame' || !frame.text?.trim() || (tag !== null && typeof tag !== 'string')
-      || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0) throw new Error('Aperçu incomplet');
+      || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0) throw new Error(t('Aperçu incomplet'));
     ids.add(frame.id);
     counts.set(frame.id, { originals: 0, copies: 0 });
   }
@@ -127,56 +128,56 @@ function checkTagPreview(preview: NoteTagClusterPreview, noteCount: number) {
   for (const note of [...preview.notes, ...preview.copies]) {
     const count = counts.get(note.parentId);
     if (!note.id || ids.has(note.id) || !count || ![note.x, note.y, note.w, note.h].every(Number.isFinite) || note.w < 0 || note.h < 0) {
-      throw new Error('Aperçu incomplet');
+      throw new Error(t('Aperçu incomplet'));
     }
     ids.add(note.id);
     if ('sourceId' in note) {
       const parent = originalParents.get(note.sourceId);
-      if (!parent || parent === note.parentId) throw new Error('Aperçu incomplet');
+      if (!parent || parent === note.parentId) throw new Error(t('Aperçu incomplet'));
       count.copies += 1;
     } else count.originals += 1;
   }
   if (preview.groups.some(({ frame, originalCount, copyCount }) => {
     const count = counts.get(frame.id);
     return count?.originals !== originalCount || count?.copies !== copyCount || originalCount + copyCount === 0;
-  })) throw new Error('Aperçu incomplet');
+  })) throw new Error(t('Aperçu incomplet'));
   return preview;
 }
 
 function checkPartitionPreview<Group extends PartitionGroup>(preview: PartitionPreview<Group>, noteCount: number) {
   if (typeof preview?.token !== 'string' || !preview.token || !Array.isArray(preview.groups) || !preview.groups.length
     || !Array.isArray(preview.notes) || preview.notes.length !== noteCount || !Array.isArray(preview.copies) || preview.copies.length) {
-    throw new Error('Aperçu incomplet');
+    throw new Error(t('Aperçu incomplet'));
   }
   const counts = new Map<string, number>();
   const ids = new Set<string>();
   for (const { frame } of preview.groups) {
     if (!frame?.id || ids.has(frame.id) || frame.type !== 'frame' || !frame.text?.trim()
-      || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0) throw new Error('Aperçu incomplet');
+      || ![frame.x, frame.y, frame.w, frame.h].every(Number.isFinite) || frame.w <= 0 || frame.h <= 0) throw new Error(t('Aperçu incomplet'));
     ids.add(frame.id);
     counts.set(frame.id, 0);
   }
   for (const note of preview.notes) {
     const count = counts.get(note.parentId);
     if (!note.id || ids.has(note.id) || count === undefined || ![note.x, note.y, note.w, note.h].every(Number.isFinite)
-      || note.w < 0 || note.h < 0) throw new Error('Aperçu incomplet');
+      || note.w < 0 || note.h < 0) throw new Error(t('Aperçu incomplet'));
     ids.add(note.id);
     counts.set(note.parentId, count + 1);
   }
-  if (preview.groups.some(({ frame, noteCount }) => noteCount < 1 || counts.get(frame.id) !== noteCount)) throw new Error('Aperçu incomplet');
+  if (preview.groups.some(({ frame, noteCount }) => noteCount < 1 || counts.get(frame.id) !== noteCount)) throw new Error(t('Aperçu incomplet'));
   return preview;
 }
 
 function checkAuthorPreview(preview: NoteAuthorClusterPreview, noteCount: number) {
   const checked = checkPartitionPreview(preview, noteCount);
   if (checked.groups.some(({ kind, displayName }) => (kind !== 'active' && kind !== 'anonymous' && kind !== 'unknown')
-    || (displayName !== undefined && (kind !== 'active' || typeof displayName !== 'string' || !displayName.trim())))) throw new Error('Aperçu incomplet');
+    || (displayName !== undefined && (kind !== 'active' || typeof displayName !== 'string' || !displayName.trim())))) throw new Error(t('Aperçu incomplet'));
   return checked;
 }
 
 function checkKeywordPreview(preview: NoteKeywordClusterPreview, noteCount: number) {
   const checked = checkPartitionPreview(preview, noteCount);
-  if (checked.groups.some(({ keyword }) => keyword !== null && (typeof keyword !== 'string' || !keyword.trim()))) throw new Error('Aperçu incomplet');
+  if (checked.groups.some(({ keyword }) => keyword !== null && (typeof keyword !== 'string' || !keyword.trim()))) throw new Error(t('Aperçu incomplet'));
   return checked;
 }
 
@@ -203,34 +204,34 @@ function ClusterLayout({ frames, notes }: { frames: Frame[]; notes: Array<Placem
 function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMode, parentArea?: boolean, addToOutline?: boolean) {
   const { status, code } = errorDetails(error);
   if (parentArea) {
-    if (addToOutline && code === 'presentation_outline_limit') return 'Le plan est plein. Retirez une étape avant de créer cette zone.';
+    if (addToOutline && code === 'presentation_outline_limit') return t('Le plan est plein. Retirez une étape avant de créer cette zone.');
     if (addToOutline && (code === 'presentation_outline_replication_restricted' || status === 401 || status === 403 || status === 404)) {
-      return 'Vous ne pouvez plus modifier le plan de présentation. Vérifiez vos droits avant de réessayer.';
+      return t('Vous ne pouvez plus modifier le plan de présentation. Vérifiez vos droits avant de réessayer.');
     }
-    if (code === 'parent_area_out_of_bounds') return 'Il manque de la place autour des objets. Laissez au moins 32 unités entre la sélection et chaque bord du canevas.';
-    if (code === 'object_locked') return 'Un objet est verrouillé. Vérifiez aussi le contenu des zones.';
-    if (code === 'parent_area_workshop') return 'Attendez la fin des sous-groupes ou de la présentation avant de créer une zone.';
-    if (code === 'frame_drop_private_workshop') return 'Terminez la réflexion privée avant de créer une zone.';
-    if (code === 'area_selection_changed') return 'Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
-    if (addToOutline && status === 409) return 'Le plan ou la sélection a changé. Vérifiez les objets et prévisualisez à nouveau la zone.';
-    if (status === 409) return 'Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
+    if (code === 'parent_area_out_of_bounds') return t('Il manque de la place autour des objets. Laissez au moins 32 unités entre la sélection et chaque bord du canevas.');
+    if (code === 'object_locked') return t('Un objet est verrouillé. Vérifiez aussi le contenu des zones.');
+    if (code === 'parent_area_workshop') return t('Attendez la fin des sous-groupes ou de la présentation avant de créer une zone.');
+    if (code === 'frame_drop_private_workshop') return t('Terminez la réflexion privée avant de créer une zone.');
+    if (code === 'area_selection_changed') return t('Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.');
+    if (addToOutline && status === 409) return t('Le plan ou la sélection a changé. Vérifiez les objets et prévisualisez à nouveau la zone.');
+    if (status === 409) return t('Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.');
     if (status === 400 && error instanceof Error) return error.message;
   }
-  if (code === 'object_locked') return 'Une note est verrouillée. Déverrouillez-la ou choisissez d’autres notes, puis créez un nouvel aperçu.';
-  if (status === 409) return 'La sélection ou l’aperçu a changé. Prévisualisez de nouveau le regroupement.';
-  if (mode === 'tag' && code === 'board_replication_restricted') return 'La création de copies est réservée au propriétaire de ce tableau.';
-  if (status === 401 || status === 403 || status === 404) return 'Le regroupement n’est plus accessible. Rouvrez le tableau avec les droits d’édition.';
+  if (code === 'object_locked') return t('Une note est verrouillée. Déverrouillez-la ou choisissez d’autres notes, puis créez un nouvel aperçu.');
+  if (status === 409) return t('La sélection ou l’aperçu a changé. Prévisualisez de nouveau le regroupement.');
+  if (mode === 'tag' && code === 'board_replication_restricted') return t('La création de copies est réservée au propriétaire de ce tableau.');
+  if (status === 401 || status === 403 || status === 404) return t('Le regroupement n’est plus accessible. Rouvrez le tableau avec les droits d’édition.');
   if (mode !== 'manual') {
     if (status === 400 && error instanceof Error) return error.message;
-    return kind === 'preview' ? 'L’aperçu des zones n’a pas pu être chargé. Réessayez.' : 'La création des zones a été refusée. Prévisualisez de nouveau le regroupement.';
+    return kind === 'preview' ? t('L’aperçu des zones n’a pas pu être chargé. Réessayez.') : t('La création des zones a été refusée. Prévisualisez de nouveau le regroupement.');
   }
-  return kind === 'preview' ? 'L’aperçu de la zone n’a pas pu être chargé. Réessayez.' : 'La création de la zone a été refusée. Prévisualisez de nouveau le regroupement.';
+  return kind === 'preview' ? t('L’aperçu de la zone n’a pas pu être chargé. Réessayez.') : t('La création de la zone a été refusée. Prévisualisez de nouveau le regroupement.');
 }
 
 export default function NoteClusterDialog({ noteCount, initialMode = 'manual', parentArea, addToOutline, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
   onTagPreview, onTagApply, onAuthorPreview, onAuthorApply, onKeywordPreview, onKeywordApply, onClose }: Props) {
   const [mode, setMode] = useState<ClusterMode>(parentArea ? 'manual' : initialMode);
-  const [title, setTitle] = useState(parentArea ? 'Nouvelle zone' : 'Notes regroupées');
+  const [title, setTitle] = useState(parentArea ? t('Nouvelle zone') : t('Notes regroupées'));
   const [colorTitles, setColorTitles] = useState<ColorTitle[] | null>(null);
   const [colorGroups, setColorGroups] = useState<ColorClusterGroup[]>([]);
   const [publishNames, setPublishNames] = useState(false);
@@ -345,7 +346,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       const temporary = status === undefined || status >= 500 || status === 408 || status === 425 || status === 429;
       setUncertain(temporary);
       if (temporary) {
-        setIssue('La confirmation n’a pas été reçue. Réessayez la même création pour vérifier son résultat.');
+        setIssue(t('La confirmation n’a pas été reçue. Réessayez la même création pour vérifier son résultat.'));
       } else {
         setPrepared(null);
         setIssue(explainFailure(error, 'apply', mode, parentArea, addToOutline));
@@ -375,10 +376,10 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
   const authorPreview = review?.mode === 'author' ? review.preview : null;
   const keywordPreview = review?.mode === 'keyword' ? review.preview : null;
   const groupCount = review && review.mode !== 'manual' ? review.preview.groups.length : 1;
-  const confirmLabel = addToOutline ? 'Créer la zone et ajouter au plan' : parentArea ? 'Créer la zone' : groupCount === 1 ? 'Créer la zone'
-    : tagPreview?.copies.length ? 'Créer les zones et les copies' : 'Créer les zones';
+  const confirmLabel = addToOutline ? t('Créer la zone et ajouter au plan') : parentArea ? t('Créer la zone') : groupCount === 1 ? t('Créer la zone')
+    : tagPreview?.copies.length ? t('Créer les zones et les copies') : t('Créer les zones');
   return <form className="stack-form note-cluster-dialog" onSubmit={event => { event.preventDefault(); void makePreview(); }}>
-    {!parentArea && <label>Répartition des notes
+    {!parentArea && <label>{t('Répartition des notes')}
       <select ref={modeInput} value={mode} disabled={pending !== null || uncertain} onChange={event => {
         const selected = event.currentTarget.value;
         if (selected !== 'manual' && selected !== 'color' && selected !== 'tag' && selected !== 'author' && selected !== 'keyword') return;
@@ -387,18 +388,18 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
         setPrepared(null);
         setIssue('');
       }}>
-        <option value="manual">Dans une seule zone</option>
-        <option value="color">Par couleur</option>
-        <option value="tag">Par étiquette</option>
-        <option value="author">Par auteur</option>
-        <option value="keyword">Par mots-clés</option>
+        <option value="manual">{t('Dans une seule zone')}</option>
+        <option value="color">{t('Par couleur')}</option>
+        <option value="tag">{t('Par étiquette')}</option>
+        <option value="author">{t('Par auteur')}</option>
+        <option value="keyword">{t('Par mots-clés')}</option>
       </select>
     </label>}
     <p className="dialog-subtitle">{parentArea
-      ? `La zone entourera les ${noteCount} objets sélectionnés sans les déplacer.`
+      ? t('La zone entourera les {noteCount} objets sélectionnés sans les déplacer.', { noteCount })
       : explanations[mode](noteCount)}</p>
-    {addToOutline && <p className="field-hint">La nouvelle zone sera ajoutée à la fin du plan de présentation.</p>}
-    {parentArea && includesFrames && <p className="field-hint">Les zones incluses conservent leur contenu. Elles ne seront plus des pages indépendantes du plan de présentation.</p>}
+    {addToOutline && <p className="field-hint">{t('La nouvelle zone sera ajoutée à la fin du plan de présentation.')}</p>}
+    {parentArea && includesFrames && <p className="field-hint">{t('Les zones incluses conservent leur contenu. Elles ne seront plus des pages indépendantes du plan de présentation.')}</p>}
     {mode === 'author' && <div className="note-author-options">
       <label className="note-author-publish">
         <input type="checkbox" checked={publishNames} disabled={pending !== null || uncertain} aria-describedby={publishNamesHint}
@@ -407,11 +408,11 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
             setPrepared(null);
             setIssue('');
           }}/>
-        Inscrire les noms dans les titres
+        {t('Inscrire les noms dans les titres')}
       </label>
-      <p id={publishNamesHint} className="field-hint">Les noms inscrits dans les titres seront visibles dans les exports et les vues de lecture.</p>
+      <p id={publishNamesHint} className="field-hint">{t('Les noms inscrits dans les titres seront visibles dans les exports et les vues de lecture.')}</p>
     </div>}
-    {mode === 'manual' && <label htmlFor={titleField}>Titre de la zone
+    {mode === 'manual' && <label htmlFor={titleField}>{t('Titre de la zone')}
       <input ref={titleInput} id={titleField} autoFocus required maxLength={titleLimit} value={title} readOnly={pending !== null || uncertain} onChange={event => {
         setTitle(event.currentTarget.value);
         setPrepared(null);
@@ -419,90 +420,89 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       }}/>
     </label>}
     {review?.mode === 'manual' && <section className="note-cluster-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu de la zone</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu de la zone')}</h3>
       <strong>{review.preview.frame.text || review.input.title}</strong>
       <dl>
-        <div><dt>{parentArea ? 'Objets à rattacher' : 'Notes à rattacher'}</dt><dd>{review.preview.noteCount}</dd></div>
-        <div><dt>Largeur</dt><dd>{dimensions.format(review.preview.frame.w)} unités</dd></div>
-        <div><dt>Hauteur</dt><dd>{dimensions.format(review.preview.frame.h)} unités</dd></div>
+        <div><dt>{parentArea ? t('Objets à rattacher') : t('Notes à rattacher')}</dt><dd>{review.preview.noteCount}</dd></div>
+        <div><dt>{t('Largeur')}</dt><dd>{t('{w} unités', { w: dimensions.format(review.preview.frame.w) })}</dd></div>
+        <div><dt>{t('Hauteur')}</dt><dd>{t('{h} unités', { h: dimensions.format(review.preview.frame.h) })}</dd></div>
       </dl>
       {addToOutline && <>
-        <p>{review.preview.nestedStepCount === 0 ? 'Toutes les étapes actuelles resteront visibles.'
-          : review.preview.nestedStepCount === 1 ? '1 étape ne sera plus affichée séparément.'
-          : `${review.preview.nestedStepCount} étapes ne seront plus affichées séparément.`}</p>
-        <p className="field-hint">Pour annuler le regroupement, retirez d’abord l’étape du plan. Rétablir recréera seulement la zone.</p>
+        <p>{review.preview.nestedStepCount === 0 ? t('Toutes les étapes actuelles resteront visibles.')
+          : plural(review.preview.nestedStepCount ?? 0, '1 étape ne sera plus affichée séparément.', '{count} étapes ne seront plus affichées séparément.', { count: review.preview.nestedStepCount ?? 0 })}</p>
+        <p className="field-hint">{t('Pour annuler le regroupement, retirez d’abord l’étape du plan. Rétablir recréera seulement la zone.')}</p>
       </>}
     </section>}
     {mode === 'color' && colorGroups.length > 0 && <section className="note-cluster-preview note-color-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu des zones')}</h3>
       {prepared?.mode === 'color' && <ClusterLayout frames={prepared.preview.groups.map(group => group.frame)} notes={prepared.preview.notes}/>}
       <ul className="note-color-groups" role="list">
         {colorGroups.map(({ color, frame, noteCount: count }, index) => <li key={color}>
           <label>
             <span className="note-color-label">
               <span className="note-color-swatch" aria-hidden="true" style={{ backgroundColor: hexColor.test(color) ? color : undefined }}/>
-              <span>{hexColor.test(color) ? `Titre pour la couleur ${color}` : `Titre pour la couleur importée ${index + 1}`}</span>
-              <small>{count} {count === 1 ? 'note' : 'notes'}</small>
+              <span>{hexColor.test(color) ? t('Titre pour la couleur {color}', { color }) : t('Titre pour la couleur importée {number}', { number: index + 1 })}</span>
+              <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
             </span>
             <input required maxLength={titleLimit} value={colorTitles?.find(current => current.color === color)?.title ?? frame.text}
               readOnly={pending !== null || uncertain} onChange={event => updateColorTitle(color, event.currentTarget.value)}/>
           </label>
         </li>)}
       </ul>
-      {!review && <p className="field-hint">Actualisez l’aperçu avant de confirmer.</p>}
+      {!review && <p className="field-hint">{t('Actualisez l’aperçu avant de confirmer.')}</p>}
       {issue && <button type="button" className="button button-secondary note-color-refresh"
-        disabled={pending !== null || uncertain || !canEdit} onClick={() => void makePreview(true)}>Recalculer les couleurs</button>}
+        disabled={pending !== null || uncertain || !canEdit} onClick={() => void makePreview(true)}>{t('Recalculer les couleurs')}</button>}
     </section>}
     {tagPreview && <section className="note-cluster-preview note-tag-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par étiquette</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu des zones par étiquette')}</h3>
       <ClusterLayout frames={tagPreview.groups.map(group => group.frame)} notes={[...tagPreview.notes, ...tagPreview.copies]}/>
       <dl>
-        <div><dt><span aria-hidden="true" className="note-cluster-legend"/>Notes d’origine déplacées</dt><dd>{tagPreview.notes.length}</dd></div>
-        <div><dt><span aria-hidden="true" className="note-cluster-legend is-copy"/>Copies à créer</dt><dd>{tagPreview.copies.length}</dd></div>
+        <div><dt><span aria-hidden="true" className="note-cluster-legend"/>{t('Notes d’origine déplacées')}</dt><dd>{tagPreview.notes.length}</dd></div>
+        <div><dt><span aria-hidden="true" className="note-cluster-legend is-copy"/>{t('Copies à créer')}</dt><dd>{tagPreview.copies.length}</dd></div>
       </dl>
       <ul className="note-tag-groups" role="list">
         {tagPreview.groups.map(({ tag, frame, originalCount, copyCount }) => <li className="note-tag-group" key={frame.id}>
-          <strong>{tag === null ? 'Sans étiquette' : frame.text}</strong>
-          <small>{originalCount} {originalCount === 1 ? 'note d’origine' : 'notes d’origine'}</small>
-          <small>{copyCount} {copyCount === 1 ? 'copie' : 'copies'}</small>
+          <strong>{tag === null ? t('Sans étiquette') : frame.text}</strong>
+          <small>{plural(originalCount, '1 note d’origine', '{count} notes d’origine', { count: originalCount })}</small>
+          <small>{plural(copyCount, '1 copie', '{count} copies', { count: copyCount })}</small>
         </li>)}
       </ul>
     </section>}
     {authorPreview && <section className="note-cluster-preview note-author-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par auteur</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu des zones par auteur')}</h3>
       <ClusterLayout frames={authorPreview.groups.map(group => group.frame)} notes={authorPreview.notes}/>
       <ul className="note-author-groups" role="list">
         {authorPreview.groups.map(({ kind, displayName, frame, noteCount: count }, index) => {
           const homonym = kind === 'active' && authorPreview.groups.some(other => other.frame.id !== frame.id && other.frame.text === frame.text);
           return <li className="note-author-group" key={frame.id}>
             <strong>{frame.text}</strong>
-            {homonym && <small>Auteur {index + 1}</small>}
+            {homonym && <small>{t('Auteur {number}', { number: index + 1 })}</small>}
             {kind === 'active' && displayName && displayName !== frame.text && <small>{displayName}</small>}
-            <small>{count} {count === 1 ? 'note' : 'notes'}</small>
+            <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
           </li>;
         })}
       </ul>
     </section>}
     {keywordPreview && <section className="note-cluster-preview note-keyword-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par mots-clés</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{t('Aperçu des zones par mots-clés')}</h3>
       <ClusterLayout frames={keywordPreview.groups.map(group => group.frame)} notes={keywordPreview.notes}/>
       <ul className="note-keyword-groups" role="list">
         {keywordPreview.groups.map(({ keyword, frame, noteCount: count }) => <li className="note-keyword-group" key={frame.id}>
-          <strong>{keyword === null ? 'Aucun mot-clé commun' : frame.text}</strong>
-          <small>{count} {count === 1 ? 'note' : 'notes'}</small>
+          <strong>{keyword === null ? t('Aucun mot-clé commun') : frame.text}</strong>
+          <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
         </li>)}
       </ul>
     </section>}
-    {pending && <p role="status" className="field-hint">{pending === 'preview' ? 'Calcul de l’aperçu…'
-      : mode === 'manual' ? 'Création de la zone en cours…' : 'Création des zones en cours…'}</p>}
-    {!canEdit && <p role="status" className="field-hint">Le regroupement attend que le tableau soit disponible en édition.</p>}
+    {pending && <p role="status" className="field-hint">{pending === 'preview' ? t('Calcul de l’aperçu…')
+      : mode === 'manual' ? t('Création de la zone en cours…') : t('Création des zones en cours…')}</p>}
+    {!canEdit && <p role="status" className="field-hint">{t('Le regroupement attend que le tableau soit disponible en édition.')}</p>}
     {issue && <p className="form-error" role="alert">{issue}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" disabled={pending === 'apply'} onClick={cancel}>Annuler</button>
+      <button type="button" className="button button-secondary" disabled={pending === 'apply'} onClick={cancel}>{t('Annuler')}</button>
       {review ? <button ref={confirmButton} type="button" className="button button-primary" disabled={pending !== null || !canEdit || !selectionReady}
         onClick={() => void apply()}>{confirmLabel}</button>
         : <button type="submit" className="button button-primary" disabled={pending !== null || !canEdit || !selectionReady || !validTitles || uncertain}>
-          {parentArea ? 'Prévisualiser la zone' : 'Prévisualiser le regroupement'}
+          {parentArea ? t('Prévisualiser la zone') : t('Prévisualiser le regroupement')}
         </button>}
     </div>
   </form>;

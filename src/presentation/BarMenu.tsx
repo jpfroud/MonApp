@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
+import { t } from '../i18n/text.ts';
 
 export interface BarCommand {
   label: string;
@@ -32,12 +33,12 @@ export default function BarMenu({ button, commands, host, onOpen }: {
     run: () => { if (button.current) run(button.current); },
   }));
   return <>
-    <button ref={button} className="presentation__button" type="button" title="Autres commandes" aria-label="Autres commandes de présentation"
+    <button ref={button} className="presentation__button" type="button" title={t('Autres commandes')} aria-label={t('Autres commandes de présentation')}
       aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
     </button>
-    {open && button.current && <BoardContextMenu anchor={button.current} label="Autres commandes de présentation" actions={actions}
-      header={host && <p className="presentation__menu-host">Présenté par {host}</p>} close={restoreFocus => {
+    {open && button.current && <BoardContextMenu anchor={button.current} label={t('Autres commandes de présentation')} actions={actions}
+      header={host && <p className="presentation__menu-host">{t('Présenté par {host}', { host })}</p>} close={restoreFocus => {
         setOpen(false);
         if (restoreFocus) button.current?.focus({ preventScroll: true });
       }}/>}

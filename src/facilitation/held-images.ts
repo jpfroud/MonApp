@@ -1,5 +1,6 @@
 import type { BoardObject } from '../model';
 import type { RecoveredScene } from '../versions/recovered-scene';
+import { plural, t } from '../i18n/text.ts';
 
 /** Images et tableaux demandés pendant une manche privée. Ils restent dans cette page : la personne les posera à la fin. */
 export function holdImages(held: RecoveredScene | undefined, images: readonly BoardObject[]): RecoveredScene {
@@ -21,20 +22,22 @@ export function holdImages(held: RecoveredScene | undefined, images: readonly Bo
 /** Ce qui attend la fin d’une manche : une image ou un tableau ne tient pas dans une note privée. */
 export const waitsForRound = (object: BoardObject) => object.type === 'image' && Boolean(object.url) || object.type === 'table';
 
-/** Nom de ce qui attend : « image », « tableau », ou « objet » s’il y a des deux. */
-export function heldNames(objects: readonly BoardObject[]) {
+/** Nature de ce qui attend : des images, des tableaux à cases, ou les deux. */
+export function heldKind(objects: readonly BoardObject[]) {
   const tables = objects.filter(({ type }) => type === 'table').length;
-  const [one, many] = !tables ? ['image', 'images'] : tables === objects.length ? ['tableau', 'tableaux'] : ['objet', 'objets'];
-  return { one, many, feminine: !tables };
+  return !tables ? 'image' : tables === objects.length ? 'table' : 'mixed';
 }
 
 export function afterRound(objects: readonly BoardObject[]) {
-  const { many, feminine } = heldNames(objects);
-  const what = many === 'objets' ? 'Les images et les tableaux' : `Les ${many}`;
-  const kept = objects.length > 1 ? `Les vôtres sont ${feminine ? 'gardées' : 'gardés'} : vous pourrez les poser`
-    : feminine ? 'La vôtre est gardée : vous pourrez la poser' : 'Le vôtre est gardé : vous pourrez le poser';
-  return `${what} se posent après le mode privé. ${kept} à la fin, sans fermer cette page.`;
+  const count = objects.length;
+  switch (heldKind(objects)) {
+    case 'image': return plural(count, 'Les images se posent après le mode privé. La vôtre est gardée : vous pourrez la poser à la fin, sans fermer cette page.',
+      'Les images se posent après le mode privé. Les vôtres sont gardées : vous pourrez les poser à la fin, sans fermer cette page.');
+    case 'table': return plural(count, 'Les tableaux se posent après le mode privé. Le vôtre est gardé : vous pourrez le poser à la fin, sans fermer cette page.',
+      'Les tableaux se posent après le mode privé. Les vôtres sont gardés : vous pourrez les poser à la fin, sans fermer cette page.');
+    default: return t('Les images et les tableaux se posent après le mode privé. Les vôtres sont gardés : vous pourrez les poser à la fin, sans fermer cette page.');
+  }
 }
 /** Ce qu’un ajout refusé contenait d’autre. */
-export const restAfterRound = 'Le reste de l’ajout n’a pas été gardé.';
-export const mixedAfterRound = 'Les images et les tableaux se posent après le mode privé : rien n’a été ajouté. Recommencez sans eux, ou à la fin.';
+export const restAfterRound = t('Le reste de l’ajout n’a pas été gardé.');
+export const mixedAfterRound = t('Les images et les tableaux se posent après le mode privé : rien n’a été ajouté. Recommencez sans eux, ou à la fin.');

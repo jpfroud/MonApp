@@ -16,9 +16,10 @@ import PrivatePicture, { PrivateHitArea, useWorldZoom, type PrivateDrawing } fro
 import { asObject, isPrivateLine, isPrivateTable, isTraced, isWritable, privateKind, privateName, privateWords, scaledObject, tracedBox } from './private-object';
 import PrivateTableCells from './PrivateTableCells';
 import './private-mode.css';
+import { t } from '../i18n/text.ts';
 
 const dragThreshold = 4;
-const copyRefused = 'Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.';
+const copyRefused = t('Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.');
 const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 type Box = Pick<PrivateNote, 'x' | 'y' | 'w' | 'h'>;
 
@@ -197,7 +198,9 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     event.stopPropagation();
   }
 
-  return <div ref={root} className="private-note" role="group" tabIndex={0} aria-label={`${privateName(note)}${privateWords(note) ? ` : ${privateWords(note)}` : isTraced(note) || holdsContent(note) ? '' : ', vide'}${saved ? '' : ', enregistrement en attente'}`}
+  const spoken = privateWords(note) ? t('{name} : {words}', { name: privateName(note), words: privateWords(note) })
+    : isTraced(note) || holdsContent(note) ? privateName(note) : t('{name}, vide', { name: privateName(note) });
+  return <div ref={root} className="private-note" role="group" tabIndex={0} aria-label={saved ? spoken : t('{name}, enregistrement en attente', { name: spoken })}
     data-private-note={note.id} data-selected={selected || undefined} data-round={note.round || undefined} data-unsaved={!saved || undefined} data-kind={note.object?.type} data-traced={isTraced(note) || undefined}
     style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...(!note.object && { background: note.color, color: textStyle(object).textColor }) }}
     onPointerDown={event => down(event)} onPointerMove={event => { const next = target(event); if (next) setMoving(next); }} onPointerUp={up}
@@ -208,12 +211,12 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     {isTraced(note) && <PrivateHitArea object={shown}/>}
     {editing && isPrivateTable(note) ? <PrivateTableCells object={shown} from={cellAt.current} close={endEditing} refuse={mode.setError}
       save={text => mode.change(note.id, { object: { ...note.object!, text, content: undefined } })}/>
-      : editing ? <textarea ref={field} aria-label={`Texte ${note.object ? note.object.type === 'text' ? 'privé' : 'de la forme privée' : 'du post-it privé'}`} value={note.text} maxLength={privateNoteLimits.text} spellCheck
+      : editing ? <textarea ref={field} aria-label={!note.object ? t('Texte du post-it privé') : note.object.type === 'text' ? t('Texte privé') : t('Texte de la forme privée')} value={note.text} maxLength={privateNoteLimits.text} spellCheck
       style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onChange={event => mode.change(note.id, { text: event.target.value }, true)}
       onBlur={event => { if (event.relatedTarget !== root.current && document.hasFocus()) endEditing(false); }}/>
       : !note.object && <p aria-hidden="true" style={type}>{layout.lines.join('\n')}</p>}
-    {!saved && mode.offline && <span className="private-note__state" title="Enregistrement en attente"><CloudOff size={14} aria-hidden="true"/></span>}
+    {!saved && mode.offline && <span className="private-note__state" title={t('Enregistrement en attente')}><CloudOff size={14} aria-hidden="true"/></span>}
     {selected && !readOnly && isPrivateLine(note) && shown.points?.map((point, index) => <span key={index} className="private-note__corner" data-end={index} aria-hidden="true"
       style={{ left: point.x, top: point.y, cursor: 'move' }} onPointerDown={event => down(event, undefined, index)}/>)}
     {selected && !editing && !readOnly && !isPrivateLine(note) && corners.map(corner => <span key={corner.join()} className="private-note__corner" aria-hidden="true"
@@ -301,11 +304,11 @@ export function PrivateNoteBar({ mode, focusCanvas }: { mode: PrivateMode; focus
   const object = asObject(note);
   const image = note.object?.type === 'image';
   const closing = <BarGroup>
-    <BarAction label="Dupliquer" icon={<Copy size={17} aria-hidden="true"/>} run={() => duplicate(mode, note)}/>
-    <BarAction label="Supprimer" icon={<Trash2 size={17} aria-hidden="true"/>} run={() => { mode.remove(note.id); focusCanvas(); }}/>
+    <BarAction label={t('Dupliquer')} icon={<Copy size={17} aria-hidden="true"/>} run={() => duplicate(mode, note)}/>
+    <BarAction label={t('Supprimer')} icon={<Trash2 size={17} aria-hidden="true"/>} run={() => { mode.remove(note.id); focusCanvas(); }}/>
   </BarGroup>;
   if (image || isPrivateTable(note)) return <div ref={bar} className="private-note-bar">
-    <ObjectBar label={image ? 'Image privée' : 'Tableau privé'} owner={note.id} focusCanvas={focusCanvas}>{closing}</ObjectBar>
+    <ObjectBar label={image ? t('Image privée') : t('Tableau privé')} owner={note.id} focusCanvas={focusCanvas}>{closing}</ObjectBar>
   </div>;
   if (note.object) {
     const { object: kept } = note;
@@ -317,23 +320,23 @@ export function PrivateNoteBar({ mode, focusCanvas }: { mode: PrivateMode; focus
     return <div ref={bar} className="private-note-bar">
       <ObjectBar label={`${privateKind(note).charAt(0).toUpperCase()}${privateKind(note).slice(1)}`} owner={note.id} focusCanvas={focusCanvas}>
         <BarGroup>
-          {shape && <ColorControl id="private-fill" label="Couleur de fond" kind="fill" value={kept.fill ?? '#ffffff'} choose={fill => paint({ fill })}/>}
-          <ColorControl id="private-ink" label={written ? 'Couleur du texte' : shape ? 'Couleur du contour' : 'Couleur du trait'} kind={written ? 'ink' : 'stroke'} value={ink}
-            automatic={written ? { label: 'Automatique', active: hasAutomaticInk(object), choose: () => paint({ textColor: canvasInk }) } : undefined}
+          {shape && <ColorControl id="private-fill" label={t('Couleur de fond')} kind="fill" value={kept.fill ?? '#ffffff'} choose={fill => paint({ fill })}/>}
+          <ColorControl id="private-ink" label={written ? t('Couleur du texte') : shape ? t('Couleur du contour') : t('Couleur du trait')} kind={written ? 'ink' : 'stroke'} value={ink}
+            automatic={written ? { label: t('Automatique'), active: hasAutomaticInk(object), choose: () => paint({ textColor: canvasInk }) } : undefined}
             choose={color => paint(written ? { textColor: color } : shape ? { stroke: color } : { color, stroke: undefined })}/>
         </BarGroup>
-        <BarGroup>{written ? <FontSizeControl label="Taille du texte" value={fontSize} change={size => { if (size) paint({ fontSize: size }); }}
+        <BarGroup>{written ? <FontSizeControl label={t('Taille du texte')} value={fontSize} change={size => { if (size) paint({ fontSize: size }); }}
           step={direction => { const size = steppedFontSize(fontSize, direction); if (size) paint({ fontSize: size }); }}/>
-          : <WidthControl label={shape ? 'Épaisseur du contour' : 'Épaisseur du trait'} value={kept.strokeWidth ?? 2.5} change={strokeWidth => paint({ strokeWidth })}/>}</BarGroup>
+          : <WidthControl label={shape ? t('Épaisseur du contour') : t('Épaisseur du trait')} value={kept.strokeWidth ?? 2.5} change={strokeWidth => paint({ strokeWidth })}/>}</BarGroup>
         {closing}
       </ObjectBar>
     </div>;
   }
   const format = stickyFormat(object);
-  const formats: [StickyFormat, string, number, number][] = [['square', 'Post-it carré', 1, 1], ['rectangle', 'Post-it rectangulaire', 5, 3], ['round', 'Post-it rond', 1, 1]];
+  const formats: [StickyFormat, string, number, number][] = [['square', t('Post-it carré'), 1, 1], ['rectangle', t('Post-it rectangulaire'), 5, 3], ['round', t('Post-it rond'), 1, 1]];
   return <div ref={bar} className="private-note-bar">
-    <ObjectBar label="Post-it privé" owner={note.id} focusCanvas={focusCanvas}>
-      <BarGroup><ColorControl id="private-fill" label="Couleur du post-it" kind="fill" value={note.color} choose={color => mode.change(note.id, { color: color.slice(0, 7) })}/></BarGroup>
+    <ObjectBar label={t('Post-it privé')} owner={note.id} focusCanvas={focusCanvas}>
+      <BarGroup><ColorControl id="private-fill" label={t('Couleur du post-it')} kind="fill" value={note.color} choose={color => mode.change(note.id, { color: color.slice(0, 7) })}/></BarGroup>
       <BarGroup>
         <TypeControl choices={formats.map(([value, label, w, h]) => ({ label, group: 'format', checked: value === format, icon: typeIcon(value === 'round' ? 'ellipse' : 'rectangle', w, h),
           run: () => {

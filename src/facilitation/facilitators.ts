@@ -1,4 +1,5 @@
 import { getApiError, type Member, type Role } from '../model';
+import { t } from '../i18n/text.ts';
 
 /** Vrai pour une personne à qui le propriétaire a donné ce rôle. Lui-même anime toujours. */
 export function isFacilitator(members: readonly Member[], userId: string) {
@@ -17,6 +18,6 @@ export async function designateFacilitator(boardId: string, accountId: string, u
     headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId }, body: JSON.stringify({ facilitator }),
   });
   const data: { members: Member[] } | null = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(getApiError(data, 'Le rôle n’a pas pu être modifié. Réessayez.'));
+  if (!response.ok || !data) throw new Error(getApiError(data, t('Le rôle n’a pas pu être modifié. Réessayez.')));
   return data.members;
 }
