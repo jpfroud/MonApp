@@ -14,7 +14,7 @@ import { call, docker, note, remove, sticky } from './banc.mjs';
 const [files, older] = process.argv.slice(2);
 if (!files || !older) throw new Error('Usage : guide-windows.mjs <dossier> <ancienne image>');
 const containers = () => docker('ps', '-aq', '--filter', 'name=^/?canevif');
-const volumes = ['canevif-donnees', 'canevif-https-donnees'];
+const volumes = ['canevif-donnees'];
 if (containers() || volumes.some(name => docker('volume', 'ls', '-q', '--filter', `name=^${name}$`))) throw new Error('Un Canevif existe déjà sur cette machine : rien n’a été touché.');
 const project = 'label=com.docker.compose.project=canevif-postgres';
 if (docker('ps', '-aq', '--filter', project) || docker('volume', 'ls', '-q', '--filter', project)) throw new Error('Un essai « canevif-postgres » existe déjà : rien n’a été touché.');
@@ -47,11 +47,11 @@ try {
   await new Promise(resolve => relay.listen(11434, '0.0.0.0', resolve));
   cpSync(files, work, { recursive: true });
   execFileSync('cp', [execFileSync('which', ['docker'], { encoding: 'utf8' }).trim(), join(work, 'docker')]);
-  const [install, back, network, shut, close, prepare, key, address, assistant, verify, pause, postgres, resume, ...others] = blocks.map(linux);
-  check('treize blocs dans le guide', resume && !others.length, blocks.length);
+  const [install, back, network, shut, close, key, address, assistant, verify, pause, postgres, resume, ...others] = blocks.map(linux);
+  check('douze blocs dans le guide', resume && !others.length, blocks.length);
   const folder = join(work, readdirSync(work).find(name => name.endsWith('.zip')).replace('canevif-essai-', 'canevif-').replace('.zip', ''));
   const inside = script => `Set-Location '${folder}'\n${script}`;
-  const ports = () => docker('port', 'canevif-https');
+  const ports = () => docker('port', 'canevif');
 
   docker('run', '-d', '--name', 'canevif', '-p', '127.0.0.1:4173:4173', '-v', 'canevif-donnees:/var/lib/monapp', '-e', 'MONAPP_SECURE_COOKIES=0', older);
   check('ancienne version : prête', await ready(plain));
@@ -79,10 +79,8 @@ try {
   check('ouvert sous le nom du PC', opened.includes('https://pc-essai:8443') && ports().includes('0.0.0.0:8443'), `${opened}\n${ports()}`);
   await play('fermer l’inscription', inside(shut));
   await play('refermer', inside(close));
-  check('ce PC seulement', ports() === '8443/tcp -> 127.0.0.1:8443', ports());
+  check('ce PC seulement', ports() === '4173/tcp -> 127.0.0.1:8443', ports());
   check('inscription toujours fermée', (await call(secure, 'POST', '/api/auth/register', { body: { name: 'Autre', email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } })).status === 403);
-  await play('préparer un PC sans Internet', inside(prepare));
-  check('le fichier du serveur HTTPS est là', readdirSync(folder).includes('canevif-https-linux-amd64.tar'));
   await play('écrire la clé', inside(key));
   for (const [name, given] of [['sur ce PC', address], ['par une adresse du réseau', address.replace('host.docker.internal', docker('network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'))]]) {
     await play(`IA ${name} : démarrer`, inside(given + assistant));
@@ -105,7 +103,6 @@ try {
   for (const kind of ['container', 'volume', 'network']) for (const id of docker(kind, 'ls', ...(kind === 'container' ? ['-a'] : []), '-q', '--filter', project).split('\n').filter(Boolean)) remove(kind, 'rm', '--force', id);
   remove('rmi', 'canevif-postgres-monapp');
   for (const name of volumes) remove('volume', 'rm', name);
-  remove('network', 'rm', 'canevif-reseau');
   relay.close();
   await llm.close();
   rmSync(work, { recursive: true, force: true });

@@ -1,36 +1,13 @@
 # Surcharge de compose.yaml, avec ou sans compose.postgres.yaml : HTTPS sur ce PC, visiteurs et administration générale. Rien n'est désigné.
 #   docker compose -f compose.yaml -f compose.postgres.yaml -f compose.https.yaml up --detach --wait
-# Demande Compose 2.24 ou plus récent. Le certificat est fabriqué au premier démarrage ; le navigateur avertit qu'il ne le connaît pas.
+# Demande Compose 2.24.4 ou plus récent. Canevif fabrique son certificat au premier démarrage ; le navigateur avertit qu'il ne le connaît pas.
 services:
   monapp:
-    # Canevif n'est plus joignable que par le serveur HTTPS.
-    ports: !reset []
+    ports: !override
+      - "${CANEVIF_ECOUTE:-127.0.0.1}:${CANEVIF_PORT:-8443}:4173"
     environment:
+      MONAPP_HTTPS: "1"
       MONAPP_SECURE_COOKIES: "1"
       MONAPP_PUBLIC_ORIGIN: "https://${CANEVIF_HOTE:-localhost}:${CANEVIF_PORT:-8443}"
       MONAPP_VISITOR_LINKS: "1"
       MONAPP_VISITOR_CONTRIBUTION: "1"
-    networks:
-      default: { aliases: [canevif] }
-
-  https:
-    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9
-    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
-    restart: unless-stopped
-    depends_on:
-      monapp: { condition: service_healthy }
-    environment:
-      CANEVIF_HOTE: "${CANEVIF_HOTE:-localhost}"
-      CANEVIF_ORIGINE: "https://${CANEVIF_HOTE:-localhost}:${CANEVIF_PORT:-8443}"
-    ports:
-      - "${CANEVIF_ECOUTE:-127.0.0.1}:${CANEVIF_PORT:-8443}:${CANEVIF_PORT:-8443}"
-    volumes:
-      - ./scripts/windows/Caddyfile:/etc/caddy/Caddyfile:ro
-      - https-data:/data
-    tmpfs: [/tmp, /config]
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-
-volumes:
-  https-data:
