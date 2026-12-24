@@ -295,7 +295,6 @@
   "src/pptx-objects.ts": 4,
   "src/pptx-package.ts": 7,
   "src/pptx-scene.ts": 11,
-  "src/use-command-queue.ts": 12,
   "src/useLiveBoardEmbed.ts": 3,
   "src/versions/PlaceRecovered.tsx": 4,
   "src/versions/VersionDialogs.tsx": 10,

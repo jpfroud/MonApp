@@ -5685,8 +5685,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Les gestes des visiteurs se préparent plus bas : cette règle ne se lit qu’à l’envoi.
   const typingTargets = createTypingTargets(db, { ...liveTargets, visitorWrites: (...place) => visitorEdits.writesText(...place) });
   const motionTargets = createMotionTargets(db, { ...liveTargets, 
-    // Un post-it de grille ne se déplace pas depuis un lien : son enregistrement serait refusé.
-    visitorMoves: (boardId, object) => isVisitorEditable(object) && !object.gridArea && !managedByGrid(boardId, object) });
+    visitorMoves: (boardId, object) => isVisitorEditable(object) && !isPlanner(object) && !isPlannerColumn(object),
+    // Depuis un lien, une grille et ce qu’elle range ne bougent qu’avec une zone qui les emporte.
+    visitorCarried: (boardId, object) => Boolean(object.gridArea) || inGrid(boardId, object) });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
@@ -5752,6 +5753,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
     areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
+    withGridPermits: (...writes) => gridAreas.withPermits(...writes),
     coverGuard: presentationOutline.coverGuard,
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });

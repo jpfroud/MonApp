@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { blankBoardChart, encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, item } from './area-board-support.mjs';
-import { english, fits, shoot } from './languages-support.mjs';
+import { english, fits, french, shoot } from './languages-support.mjs';
 import { createBoardByApi, registerByApi, withoutGuides } from './support.mjs';
 
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -14,7 +13,9 @@ const catalogue = JSON.parse(readFileSync(new URL('../../src/i18n/en/canvas.json
 const phrases = Object.entries(catalogue).flatMap(([key, value]) => {
   const forms = key.split(' | '), translated = typeof value === 'string' ? [value] : Object.values(value);
   return forms.map(form => form.replace(/ ⟦[^⟧]*⟧$/u, '')).filter(form => !translated.includes(form));
-}).map(form => `^${form.split(/\{\w+\}/u).map(part => part.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&')).join('.+')}$`).filter(source => /\p{L}{2}/u.test(source));
+}).map(form => `^${form.split(/\{\w+\}/u).map(part => part.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&')).join('.+')}$`)
+  // Un format s’écrit en capitales : « Image PNG » se cherche, l’anglais « Image description » non.
+  .map(source => source.replace(/^\^Image \.\+\$$/u, '^Image [A-Z]+$')).filter(source => /\p{L}{2}/u.test(source));
 
 /** Textes et noms accessibles montrés en ce moment. */
 const texts = page => page.evaluate(() => {
@@ -32,12 +33,16 @@ const pattern = new RegExp(phrases.join('|'), 'u');
 // Un même mot écrit dans un fichier qui attend sa traduction reste français jusqu’à elle : l’exception tombe quand le fichier quitte la liste.
 const waiting = Object.keys(JSON.parse(readFileSync(new URL('../../src/i18n/pending.json', import.meta.url), 'utf8'))).filter(name => name.startsWith('src/'))
   .map(name => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8')).join('\n');
-const late = text => ["'", '"', '`', '>'].some(mark => waiting.includes(mark + text));
+const late = text => [["'", "'"], ['"', '"'], ['`', '`'], ['>', '<']].some(([start, end]) => waiting.includes(start + text + end));
+// Ce que « late » ne reconnaît pas : un refus de server/connector-step-layout.mjs, à retirer avec la seconde moitié de la tranche G.
+const later = [/^Choisissez un connecteur attaché à deux formes distinctes\.$/u];
 const seen = new Set();
 async function reads(page, where) {
   const shown = await texts(page);
   for (const text of shown) seen.add(text);
   expect.soft(shown.filter(text => text !== 'Zones de recette' && pattern.test(text) && !late(text)), `${where} : textes de App.tsx restés en français`).toEqual([]);
+  const others = (await french(page.locator('body'), ['Zones de recette'])).map(found => found.replace(/^[^:]+: /u, ''));
+  expect.soft(others.filter(text => !late(text) && !later.some(form => form.test(text))), `${where} : français sans fichier en attente`).toEqual([]);
   await fits(page, page.locator('body'));
 }
 
