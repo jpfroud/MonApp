@@ -1,14 +1,14 @@
 # Runbook exploitation — MonApp
 
-La recette locale utilise un processus Node et un fichier SQLite en mode WAL. La préproduction partagée et la production restent à configurer.
+Canevif est un processus Node et une base PostgreSQL : [installer, sauvegarder, restaurer](postgresql.md). La préproduction partagée et la production restent à configurer.
 
 ## Configuration locale
 
-`pnpm start` sert `dist/` et les API. `PORT` vaut `4173`, `HOST` vaut `127.0.0.1` et `MONAPP_DB` vise `.local/monapp.sqlite` par défaut. Les tests démarrent leurs propres bases et serveurs. Pour arrêter l’instance locale, utiliser `Ctrl+C` dans son terminal.
+`pnpm start` sert `dist/` et les API. `PORT` vaut `4173`, `HOST` vaut `127.0.0.1`. `MONAPP_DB` est l’adresse de la base, obligatoire. Sur un poste de développement, `pnpm dev` démarre une base dans `.local/postgres` ; `scripts/dev-database.sh` fait de même et écrit son adresse. Les tests démarrent leurs propres bases et serveurs. Pour arrêter l’instance locale, utiliser `Ctrl+C` dans son terminal.
 
 Les images importées depuis l’app sont intégrées au tableau. L’application refuse les nouvelles URL d’images distantes. Le stockage actuel est conçu pour une seule instance applicative sur un volume local. Avant un accès partagé, définir le volume persistant, les plafonds de stockage et la rotation des historiques, vérifier TLS et la politique d’identité, puis activer `MONAPP_SECURE_COOKIES=1`. Le partage direct par adresse est réservé au mode local avec identités de test. En mode cookie sécurisé, utiliser des invitations à usage unique.
 
-Le serveur regroupe par défaut les modifications WebSocket individuelles de texte ou de position des notes à la racine dans les salles d’au moins 24 connexions. Il suspend le regroupement pendant une présentation partagée, un atelier privé ou une session en sous-groupes. Il vérifie la session, les droits et la preuve SSO requise pour chaque écriture. SQLite garde `WAL/FULL` et le serveur confirme les opérations après la validation de la transaction. Pour revenir aux écritures unitaires, définir `MONAPP_CANVAS_WRITE_BATCHING=0` et redémarrer le service. Retirer cette variable puis redémarrer rétablit le regroupement sans migration.
+Le serveur regroupe par défaut les modifications WebSocket individuelles de texte ou de position des notes à la racine dans les salles d’au moins 24 connexions. Il suspend le regroupement pendant une présentation partagée, un atelier privé ou une session en sous-groupes. Il vérifie la session, les droits et la preuve SSO requise pour chaque écriture. Le serveur confirme les opérations après la validation de la transaction, écrite sur disque. Pour revenir aux écritures unitaires, définir `MONAPP_CANVAS_WRITE_BATCHING=0` et redémarrer le service. Retirer cette variable puis redémarrer rétablit le regroupement sans migration.
 
 Les membres d’un tableau voient qui a réagi à un post-it. `MONAPP_STICKY_REACTION_NAMES=0` retire ces noms au prochain démarrage ; les réactions et leurs nombres restent.
 
@@ -16,11 +16,7 @@ Les membres d’un tableau voient qui a réagi à un post-it. `MONAPP_STICKY_REA
 
 ## Installer le paquet de livraison
 
-Vérifier l’inventaire SHA-256 de `monapp-production`, puis installer ses dépendances avec `pnpm install --prod --frozen-lockfile --ignore-scripts`. Le paquet contient `dist`, `server`, les scripts de sauvegarde et de contrôle du retour arrière ainsi que les fichiers pnpm. Lancer la CLI avec `NODE_ENV=production`, `MONAPP_DB` sur le volume persistant et l’écoute sur l’interface privée du proxy. Le contrôle `runtime-package` de la CI vérifie le paquet depuis un dossier vierge, le lance et exerce les scripts livrés.
-
-Sur le Windows de recette, le paquet `733b765d` et sa copie portable sont qualifiés avec Node.js 24.22.3 x64. La copie utilise des fichiers de dépendances ordinaires avec les mêmes entrées pnpm verrouillées que le paquet. Son inventaire SHA‑256 est livré à côté du dossier d’exécution. Le démarrage local avec `node server/index.mjs` utilise ces dépendances sans nouvelle installation. La recette inscrit un compte synthétique, confirme une note WebSocket, la retrouve dans la sauvegarde et exerce les deux contrôles de retour. [Inventaire portable](../../.local/recette-paquet-portable-t201-inventaire-reprise.log) · [Vérification locale](../../.local/recette-paquet-portable-t201-runtime-reprise.log)
-
-La recette de transport relit les 11 078 empreintes dans le dossier d’origine et dans la copie locale renommée. Elle redémarre le processus sur la sauvegarde et retrouve la session d’origine. Une écriture WebSocket amène la copie à la révision 2 tandis que la base d’origine reste à la révision 1. La cohérence SQLite est vérifiée des deux côtés. La recette partagée doit répéter les contrôles sur le poste cible et avec son accès TLS. [Transport et restauration](../../.local/recette-transport-local-t201-avec-restauration.log)
+Vérifier l’inventaire SHA-256 de `monapp-production`, puis installer ses dépendances avec `pnpm install --prod --frozen-lockfile --ignore-scripts`. Le paquet contient `dist`, `server`, les fichiers pnpm et l’outil du schéma, `server/postgres/manage.mjs`. Installer le schéma avec `manage.mjs migrate`, puis lancer Canevif avec `NODE_ENV=production`, `MONAPP_DB` sur l’adresse de la base et l’écoute sur l’interface privée du proxy. Le contrôle `runtime-package` de la CI vérifie le paquet depuis un dossier vierge, installe le schéma d’une base neuve et le lance.
 
 Configurer `MONAPP_PUBLIC_ORIGIN` avec l’origine HTTPS canonique de l’installation. Inclure le port uniquement s’il diffère de 443. Le proxy termine TLS, conserve l’en-tête `Host` et transmet `Origin` et la mise à niveau WebSocket. L’API et WebSocket contrôlent l’hôte et l’origine déclarée. Un client natif peut omettre `Origin` et conserve l’obligation d’utiliser l’hôte public. Les en-têtes d’hôte et de schéma transmis par un proxy restent hors de la décision d’origine.
 
@@ -28,7 +24,7 @@ Pour appliquer les limites de connexion par adresse client derrière le proxy, c
 
 Pour ouvrir la lecture par lien visiteur sur les tableaux personnels, configurer `MONAPP_VISITOR_LINKS=1` avec l’origine HTTPS canonique et `MONAPP_SECURE_COOKIES=1`. Le propriétaire peut donner un lien pour une durée ou jusqu’à une date, un an au plus, et le retirer depuis **Partager**. Sur le tableau d’une organisation, la durée reste sous le maximum de celle-ci, sept jours au départ. Avec la connexion obligatoire, une installation de plus est nécessaire : [les trois gestes](administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Le retrait, l’expiration, le transfert et l’archivage ferment les sessions visiteur correspondantes. Le contrôle local vérifie le refus intersite et la séparation du cookie de membre. [Recette visiteurs](../../.local/recette-visiteurs-entete-corrige.log)
 
-Le propriétaire retrouve l’adresse du lien à chaque ouverture de **Partager**. Elle n’est jamais enregistrée : le serveur la recalcule avec une clé qu’il crée au premier lien, dans le fichier `<base>.visitor-link-key`, à côté de la base et lisible par son seul compte. La sauvegarde ne l’emporte pas, pour qu’une copie de la base ne donne aucun lien. Il n’y a rien à gérer : si ce fichier manque, après une restauration par exemple, les liens en service continuent d’ouvrir et la fenêtre propose d’en créer un nouveau pour pouvoir le copier. Ne pas joindre ce fichier à une copie de la base confiée à quelqu’un. S’il a pu être lu avec la base : retirer les liens en service, arrêter l’instance, supprimer le fichier, relancer. Le serveur garde la clé en mémoire et une clé neuve ne ferme pas les liens déjà donnés : les deux étapes comptent.
+Le propriétaire retrouve l’adresse du lien à chaque ouverture de **Partager**. Elle n’est jamais enregistrée : le serveur la recalcule avec une clé qu’il crée au premier lien, dans le fichier `visitor-link-key` du volume de Canevif, lisible par son seul compte. La sauvegarde ne l’emporte pas, pour qu’une copie de la base ne donne aucun lien. Il n’y a rien à gérer : si ce fichier manque, après une restauration par exemple, les liens en service continuent d’ouvrir et la fenêtre propose d’en créer un nouveau pour pouvoir le copier. Ne pas joindre ce fichier à une copie de la base confiée à quelqu’un. S’il a pu être lu avec la base : retirer les liens en service, arrêter l’instance, supprimer le fichier, relancer. Le serveur garde la clé en mémoire et une clé neuve ne ferme pas les liens déjà donnés : les deux étapes comptent.
 
 Le modèle OpenShift standard active cette option par défaut depuis le 24 décembre 2026. Le serveur seul, hors du modèle, la garde éteinte. Après la mise à jour du Deployment, créer un lien sur un tableau personnel, vérifier la lecture dans une fenêtre sans session membre, retirer le lien et vérifier que l’accès est fermé. Pour désactiver l’option à l’échelle du projet, rendre et appliquer le modèle avec `-p MONAPP_VISITOR_LINKS=0 -p MONAPP_VISITOR_CONTRIBUTION=0`. Révoquer les liens à retirer durablement avant cette désactivation, car les liens encore valides restent enregistrés. [Modèle OpenShift](../../openshift/README.md#paramètres-du-projet)
 
@@ -78,7 +74,7 @@ Pour qualifier l’apparence, sélectionner un connecteur autorisé en tant que 
 
 Le visiteur contributeur peut retirer un post-it autonome. La récupération native garde la note et son format jusqu’à 30 minutes selon les budgets applicables. Un membre éditeur peut retrouver la suppression dans le journal après avoir fermé le lien. Vérifier la révision, le contenu et la génération restaurée sur la sauvegarde, puis le refus d’une récupération expirée. [Parcours de vérification](../../specs/015-contribution-visiteur/quickstart.md#t008c3h--supprimer-un-post-it-pendant-une-visite)
 
-Les quatre réglages d’apparence V13 disposent de leur propre commutateur `MONAPP_VISITOR_HISTORY_V13_STYLES`, à 0 par défaut pendant la transition. Une suspension de ce commutateur préserve la contribution visiteur, la consultation des styles confirmés, les reçus, l’annulation et le rétablissement. Seule la pose initiale des quatre champs est suspendue. La [procédure V13 consolidée](rolling.md#transition-v13-consolidée-de-lapparence-des-post-it-visiteurs) décrit la qualification et le retour vers le même paquet.
+Les quatre réglages d’apparence V13 disposent de leur propre commutateur `MONAPP_VISITOR_HISTORY_V13_STYLES`, à 0 par défaut pendant la transition. Une suspension de ce commutateur préserve la contribution visiteur, la consultation des styles confirmés, les reçus, l’annulation et le rétablissement. Seule la pose initiale des quatre champs est suspendue. La [procédure V13 consolidée](../../specs/015-contribution-visiteur/history-v13-transition.md) décrit la qualification et le retour vers le même paquet.
 
 Avant un retour d’image, sauvegarder la base et retirer les liens contributeurs à fermer durablement depuis le candidat qui les gère. Vérifier qu’une session visiteur ouverte perd son accès et que les post-it confirmés sont toujours présents. Régénérer le modèle avec `MONAPP_VISITOR_CONTRIBUTION=0` pour suspendre cette fonction. Une suspension conserve les liens contributeurs encore valides. Une réactivation peut rouvrir leur accès, d’où le retrait préalable des liens concernés. [Contrat de contribution](../../specs/015-contribution-visiteur/contracts/contribution.md)
 
@@ -92,17 +88,9 @@ Le choix occupe une ligne réservée de `board_invites`, jeton `general:members:
 
 ## Sauvegarde et restauration
 
-Cette section vaut pour SQLite, la base par défaut. Avec PostgreSQL : [installer, sauvegarder, restaurer, reprendre une base](postgresql.md).
+Commandes et précautions : [PostgreSQL](postgresql.md#sauvegarder-et-restaurer). La sauvegarde se fait en service et l’archive est relue en entier. La restauration remplit une base neuve et garde l’ancienne à côté. Aucune sauvegarde n’est planifiée : la fréquence, la durée, le lieu et les objectifs de reprise reviennent au propriétaire du service.
 
-```powershell
-pnpm backup --db .local/monapp.sqlite --out .local/backups/monapp-reprise.sqlite
-```
-
-La sauvegarde utilise l’API de copie SQLite et exécute `PRAGMA quick_check`. Elle publie un seul fichier après vérification et refuse une destination existante. Sur Windows, le volume peut imposer un déplacement sans écrasement à la place du lien physique. Tester une restauration en démarrant une instance isolée avec `MONAPP_DB` pointant vers une copie de la sauvegarde et en vérifiant les tableaux et les droits. Pour un basculement réel, arrêter l’instance active, préserver l’ancienne base et ses fichiers WAL associés, démarrer sur la copie approuvée et comparer l’état avant de rouvrir l’accès. La rétention et les objectifs de reprise dépendent du propriétaire du service.
-
-Le contrôle local sur `D:` a utilisé un proxy TLS de boucle locale et une autorité de test fournie uniquement au client de recette. Il a vérifié les cookies sécurisés, les invitations, les refus interorigines, la convergence de deux éditeurs et la restauration des droits. Une installation partagée doit aussi qualifier le certificat et son renouvellement, la configuration réseau, l’accès à la base et la restauration hors machine. [Rapport](../../.local/recette-tls-locale.json)
-
-La recette de livraison sur deux versions a installé leurs dépendances de production hors du dépôt et lancé chaque version dans son propre processus. Le proxy TLS a gardé la même adresse pendant les bascules. Après sauvegarde et arrêt des écritures, le retour à la première version a conservé les révisions confirmées jusqu’à la révision 3 et a permis une nouvelle écriture en révision 4. Les deux sauvegardes sont restées intègres et inchangées. Les temps mesurés concernent la boucle locale. [Livraison et retour arrière](../../.local/preuve-livraison-c2ca66cb/qualification.md)
+Une installation partagée doit aussi qualifier le certificat et son renouvellement, la configuration réseau, l’accès à la base et la restauration hors de la machine.
 
 Qualifier le paquet de secours avec les formats susceptibles d’être écrits dans la base et dans les brouillons locaux. Un paquet antérieur aux blocs de code garde leurs lignes en base, mais la recette isolée a observé le refus de leur import, l’absence de recherche et l’absence de garde de concurrence. Dès qu’un format nouveau est utilisé, assurer la reprise par une version qui le comprend et rejouer son parcours complet. Une restauration à une sauvegarde antérieure impose d’identifier les révisions postérieures et de valider leur récupération avant la réouverture du service.
 
@@ -115,67 +103,28 @@ Sur des copies synthétiques, le retour de `d94b3b0` à `1c84572` conserve les d
 Un paquet qui précède les couleurs d’étiquettes accepte 8 étiquettes par post-it au lieu de 20. Avant d’y revenir, chercher ces post-it sur une copie en lecture seule, dans les tableaux puis dans les zones publiées, qui gardent leur propre copie :
 
 ```sql
-SELECT board_id, COUNT(*) AS post_it FROM board_objects
-WHERE deleted = 0 AND json_array_length(payload, '$.tags') > 8 GROUP BY board_id;
+SELECT board_id, count(*) AS post_it FROM board_objects
+WHERE deleted = 0 AND jsonb_array_length(payload::jsonb -> 'tags') > 8 GROUP BY board_id;
 
 SELECT e.board_id, e.version_id, s.frame_id FROM board_version_embeds e
 JOIN board_version_embed_scopes s ON s.embed_id = e.id
 JOIN board_versions v ON v.id = e.version_id AND v.board_id = e.board_id
-WHERE e.retired_at IS NULL AND e.expires_at > unixepoch() * 1000 AND EXISTS (
-  SELECT 1 FROM json_each(v.snapshot) o WHERE json_array_length(o.value, '$.tags') > 8);
+WHERE e.retired_at IS NULL AND e.expires_at > extract(epoch FROM now()) * 1000 AND EXISTS (
+  SELECT 1 FROM jsonb_array_elements(v.snapshot::jsonb) o WHERE jsonb_array_length(o -> 'tags') > 8);
 ```
 
 Sans résultat aux deux, rien à faire : l’ancien paquet ignore les couleurs et les laisse intactes. Une zone publiée trouvée par la seconde requête peut devenir indisponible sous l’ancien paquet, même si le tableau a changé depuis : publier d’abord une version où ces post-it ont 8 étiquettes au plus, ou accepter l’interruption, limitée à 7 jours par l’expiration du lien.
 
 Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
 
-## Précontrôle du paquet de retour
+## Revenir à la version précédente
 
-Arrêter les écrivains et conserver une sauvegarde vérifiée avant la bascule. Le registre opérateur est un objet JSON dont chaque clé est le SHA‑256 exact du manifeste `.local/build-record/sha256.txt` du paquet approuvé. Le registre réside hors du paquet et son écriture est réservée à l’exploitation.
+1. Sauvegarder la base et noter l’empreinte de l’image en service.
+2. Arrêter Canevif, puis démarrer l’image précédente sur la même base.
+3. **Si elle refuse de démarrer** parce qu’une étape de schéma lui est inconnue, reprendre la version récente, ou [restaurer la sauvegarde](postgresql.md#sauvegarder-et-restaurer) faite avant la mise à jour. Ce qui a été écrit depuis se perd alors : le dire aux personnes avant.
+4. Vérifier un tableau, les droits et une écriture avant de rouvrir l’accès.
 
-- `pre-sso` autorise le retour tant que la base ne porte aucune politique SSO active.
-- `organization-sso-registry-v1` accepte une base sans registre ou un registre v1 valide, y compris avec une politique active. Inscrire ce contrat après recette du paquet exact avec le fournisseur OIDC prévu, une base protégée représentative et des accès refusés sans preuve. Conserver cette preuve avec l’empreinte approuvée. Pour un conteneur, rattacher aussi la preuve au digest de l’image qualifiée.
-- Le champ `facilitatorLock` du registre vaut `sqlite-v1` pour les verrous d’animation de notes. Le contrat `sqlite-v2` couvre aussi les textes et ellipses à la racine. Le contrat `sso` conserve ses conditions. Le manifeste doit contenir le module de verrouillage et le précontrôle. Enregistrer chaque capacité après une recette du paquet exact sur un verrou actif.
-
-```text
-node scripts/managed-release-preflight.mjs --release <paquet> --registry <registre> --db <base> --stopped-db-sha256 <empreinte-de-la-base>
-```
-
-Exécuter la commande depuis le paquet courant qualifié. Arrêter tous les écrivains du volume et garder cette exclusivité jusqu’au démarrage du paquet de retour. Calculer le SHA-256 du fichier exact à reprendre après arrêt, puis fournir cette empreinte. Sous Windows, utiliser `Get-FileHash -Algorithm SHA256 -LiteralPath <base>`. Sous Linux, utiliser `sha256sum -- <base>`. Si un fichier `-wal`, `-shm` ou `-journal` existe encore, le précontrôle bloque. Utiliser un arrêt propre ou une sauvegarde SQLite neuve et vérifiée qui intègre les transactions validées. Préserver la base et ses fichiers auxiliaires d’origine.
-
-Le code 0 en mode `stopped-immutable` atteste les octets du paquet et de la base arrêtée, ainsi que l’état compatible avec le registre opérateur. Un paquet sans capacité de verrouillage exige un registre vide, archives comprises. Tout paquet v1 exige le schéma SQLite v1 ou une base antérieure à ce schéma. Avec le schéma v2, utiliser le préparateur avant de revenir à un paquet v1. Les autres contrôles de retour, dont celui de classification automatique lorsqu’il s’applique, restent requis. La recette couvre séparément l’installation des dépendances, l’admission du registre par le serveur et le retour effectif.
-
-Le mode de diagnostic sans empreinte conserve la lecture SQLite des données validées dans le WAL. Il ne délivre pas d’attestation hors ligne. Le code 1 indique un `reason` à résoudre avant toute bascule. Conserver le rapport et les empreintes avec la preuve de l’arrêt des écrivains. [Contrôle d’un paquet durable](../../.local/recette-prevol-lancement-paquet-8dd4ae60.json)
-
-### Précontrôle de capacité du volume
-
-Avant de couper le service, relever en lecture seule la taille de la base, de son WAL et de ses autres fichiers auxiliaires, ainsi que l’espace libre effectivement disponible sur le système de fichiers de données avec le compte qui exécutera la reprise. Sur OpenShift, vérifier le montage `/var/lib/monapp` et consigner le projet, les identifiants du PVC et du PV et la capacité effective du système de fichiers. Sur Docker, relever la source et la destination du montage du conteneur. Dimensionner la marge selon la croissance et le pic WAL mesurés sur une base représentative, les copies de travail et les archives conservées. Préparer une sauvegarde indépendante du volume de reprise et en vérifier la restauration.
-
-Après l’arrêt de tous les écrivains, vérifier l’exclusivité, le même volume et sa capacité montée, puis mesurer de nouveau l’espace libre et la taille du fichier SQLite fermé. Relever les fichiers auxiliaires et appliquer le contrôle immuable ci-dessus avant toute copie ou publication. Mesurer aussi la destination si elle se trouve sur un autre système de fichiers. Consigner les mesures datées et le seuil du workflow dans le dossier d’intervention.
-
-Pour le retour v2 vers v1 avec publication sur le même volume et conservation d’une archive v2, prévoir un espace libre strictement supérieur à **deux fois la taille de la base SQLite arrêtée plus 32 Mio**. Ce seuil est propre au workflow qui crée une copie v1 préparée et une copie de sauvegarde v2 en plus du fichier original. Pour les autres workflows, dimensionner l’espace selon leurs copies, leurs fichiers temporaires et leurs destinations. L’archive v2 locale reste complémentaire à la sauvegarde indépendante.
-
-Si la marge manque, suspendre la bascule. Sur OpenShift, suivre la procédure d’extension de la StorageClass et du pilote pour le même PVC, conserver les identifiants PVC/PV et répéter la mesure sur le système de fichiers effectivement agrandi. Reporter la nouvelle demande dans `DATA_SIZE` pour les prochaines générations du manifeste. [Paramètres OpenShift](../../openshift/README.md#génération-et-vérification)
-
-### Retour du registre de verrous d’animation de v2 vers v1
-
-Lever les verrous d’animation des textes et ellipses avec la version qui les a posés. Les verrous de notes peuvent rester actifs si le paquet de retour accepte le contrat v1. Arrêter les écrivains, conserver la base v2 et calculer son empreinte sur le fichier fermé. Utiliser un chemin de sortie neuf.
-
-```text
-node scripts/prepare-facilitator-lock-return.mjs --db <base-fermee> --out <copie-v1-neuve> --stopped-db-sha256 <empreinte-source>
-```
-
-Le préparateur vérifie le schéma source, les revendications et l’intégrité de la copie. Il publie la copie préparée avec son empreinte. Exécuter le précontrôle immuable sur cette copie avec le paquet de retour et le registre opérateur. Le précontrôle courant accepte les deux contrats dans le registre. Pour répéter le contrôle avec l’outil du paquet v1, utiliser un registre d’approbation compatible v1 validé par l’exploitation. Utiliser l’empreinte de sortie, conserver les deux fichiers et vérifier les révisions après démarrage. Sur OpenShift, garder le Deployment à zéro jusqu’à la préparation et au précontrôle du volume de reprise.
-
-Sur un volume Linux, le préparateur crée la copie avec les droits `0600`. Avant la reprise, attribuer la copie au groupe de données du Pod et appliquer le mode `0660`. Vérifier que le compte de service peut lire et écrire le fichier et que le dossier autorise la création des fichiers auxiliaires. Réutiliser l’empreinte de sortie pour le contrôle final.
-
-### Index de recherche au démarrage
-
-Le premier démarrage sur une base remplie crée l’index SQLite `library_search_documents_first_by_board` avant l’écoute. Cet index est additif. Les documents FTS, leurs identifiants et la version de leur format restent en place. Les démarrages suivants réutilisent l’index existant.
-
-Avant la mise à niveau, démarrer le paquet sur une copie sauvegardée représentative avec le volume et les ressources du déploiement. Mesurer le délai jusqu’à la première sonde réussie, la hausse de taille de la base et le pic du WAL pendant la création. Comparer ces valeurs à la marge du volume et au budget de démarrage. Mesurer aussi des insertions et suppressions de documents sur cette copie. L’index est entretenu lors de ces mutations.
-
-Pour revenir au paquet précédent, appliquer les précontrôles habituels sur la base arrêtée. Ce paquet conserve sa requête de recherche et SQLite continue à maintenir l’index. Laisser l’index en place pendant le retour et vérifier la recherche et une nouvelle écriture avant de rouvrir le service.
+Une version d’avant PostgreSQL ne lit pas cette base : elle ne retrouve que son ancien fichier SQLite, tel qu’il était.
 
 ## Connexion d’organisation OpenID Connect
 
@@ -209,20 +158,9 @@ Un propriétaire suspendu par l’annuaire n’arrête pas l’installation. Le 
 
 L’espace rouvre sans redémarrage dès que la cause a disparu. Surveiller ces codes après chaque relance : la sonde de santé reste verte. Une suspension prononcée pendant que le serveur tourne ne ferme pas l’espace tout de suite ; elle le ferme à la relance suivante. Une image antérieure à cette règle refuse encore de démarrer dans ce cas.
 
-### Préparer le registre sur une nouvelle copie hors ligne
+### Préparer le registre
 
-Exécuter le script avec Node 24 depuis l’image ou les sources qualifiées de la version cible. Avec les sources, installer les dépendances verrouillées avant la préparation. Prendre un instantané détaché après l’arrêt des écrivains. La commande accepte une sauvegarde produite par `scripts/backup.mjs`, ou un instantané arrêté constitué du fichier SQLite et de son WAL s’il existe. Garder les deux fichiers ensemble. Un journal de retour SQLite résiduel demande une récupération préalable sur une copie de travail. Utiliser un répertoire de destination privé sur un volume local, avec assez d’espace pour la copie de travail et le résultat. Appliquer les ACL du répertoire avant de traiter une sauvegarde sous Windows.
-
-```text
-node scripts/prepare-organization-sso.mjs --source <instantane.sqlite> --out <candidat-neuf.sqlite> --organization <id-organisation> --owner <id-proprietaire> --max-auth-age-seconds <secondes> --expected-version <version>
-```
-
-Utiliser le profil et les variables OIDC du démarrage décrit ci-dessus. L’opérateur indique les identifiants exacts et la version de politique attendue. La version zéro désigne une politique absente. Une politique désactivée exige sa version courante. Une politique déjà active est refusée. L’âge maximal accepté va de 1 à 604 800 secondes. La préparation fixe le seuil d’authentification à la seconde de la transaction. Prévoir une nouvelle vérification du propriétaire dans la recette du candidat.
-
-La commande ouvre SQLite sur une copie de travail. Elle vérifie les empreintes des fichiers sources au début et avant la publication, utilise le Backup API SQLite pour inclure les transactions WAL validées et vérifie l’intégrité, les clés étrangères et l’admission du registre avant de publier le résultat. L’index partagé `-shm` est reconstruit dans l’espace privé. La détection d’un changement observé ne suffit pas à vérifier l’arrêt des écrivains. Les fichiers sources doivent être ordinaires et dépourvus de liens multiples. Le résultat tient dans un fichier neuf et la commande refuse une destination existante, y compris un fichier compagnon.
-
-Conserver l’instantané de départ pour le retour et qualifier le démarrage du candidat, l’accès effectif chez le fournisseur et le refus par mot de passe seul sur une installation isolée. L’outil vérifie le profil déclaré et le propriétaire courant. Il ne contacte pas le fournisseur et ne démarre pas le serveur. Le résultat JSON contient les états du contrôle sans les identifiants ni le secret OIDC. Après une interruption ou un résultat `workspaceRemoved: false`, contrôler dans le répertoire de destination l’espace privé portant le préfixe `.monapp-sso-prepare-`. Ce dossier peut contenir des copies sensibles. [SQLite WAL](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite Backup API](https://www.sqlite.org/backup.html)
-
+La politique s’écrit dans la base, Canevif arrêté et base sauvegardée, après un essai à blanc : [commandes et refus possibles](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation). L’outil vérifie le profil déclaré et le propriétaire actuel ; il ne contacte pas le fournisseur. Éprouver ensuite l’accès réel chez le fournisseur et le refus par mot de passe seul, sur une installation isolée.
 
 ### Recette HTTPS locale
 
@@ -258,7 +196,7 @@ node server/manage-accounts.mjs directory --attach <identifiant>     # un compte
 
 Le compte est reconnu par l’identité qu’un jeton SSO vérifié lui a liée, jamais par son adresse. Sauvegarder la base et lire la liste d’abord. Le rattachement ne donne aucun droit et ne fait entrer dans aucun espace. Le nom et l’état du compte dépendent ensuite de l’annuaire, son mot de passe local ne sert plus, et aucune commande ne le détache. **Ne pas rattacher le compte de secours** ; un compte marqué « propriétaire d’un espace » reste hors de `--attach-all` et se désigne un par un : si l’annuaire le suspend, l’espace n’a plus de propriétaire actif, et l’installation refuse de redémarrer si le SSO y est obligatoire. Le journal d’annuaire inscrit un rattachement comme une création de compte : noter la date de la commande. L’annuaire retrouve ces comptes par `externalId`, égal au `sub` du fournisseur ; relancer ensuite sa synchronisation. Un compte à mot de passe jamais lié au SSO n’apparaît pas dans la liste : la personne associe d’abord son identité, ou l’exploitant remplace son mot de passe sans le transmettre, ce qui ferme l’accès.
 
-La suspension ferme les sessions et les liens visiteurs émis par le compte. Elle invalide les modifications mises en file. Les tableaux et leurs propriétaires restent conservés. La réactivation permet une nouvelle connexion et crée de nouveaux périmètres d’écriture. Le journal SQLite d’annuaire conserve les 10 000 derniers événements d’identité de service par annuaire. La base refuse une insertion de session pour un compte suspendu. Le paquet de secours doit comprendre la suspension et le cycle des brouillons. Retirer la configuration d’annuaire désactive son API tout en conservant les comptes gérés et leur état.
+La suspension ferme les sessions et les liens visiteurs émis par le compte. Elle invalide les modifications mises en file. Les tableaux et leurs propriétaires restent conservés. La réactivation permet une nouvelle connexion et crée de nouveaux périmètres d’écriture. Le journal d’annuaire conserve les 10 000 derniers événements d’identité de service par annuaire. La base refuse une insertion de session pour un compte suspendu. Le paquet de secours doit comprendre la suspension et le cycle des brouillons. Retirer la configuration d’annuaire désactive son API tout en conservant les comptes gérés et leur état.
 
 **Ce que gardent les journaux.** Le journal d’un espace garde sept réserves de 10 000 actions : cessions de l’espace, retraits de membres, nominations et désactivations, autres gestes d’administration, partage des tableaux, classification des tableaux, contenus. Répéter une action ne chasse donc que celles de sa réserve. Le journal de l’annuaire garde 10 000 suspensions et réactivations d’un côté, 10 000 créations et changements de nom de l’autre ; celui des groupes sépare de même créations et suppressions des mises à jour. L’effacement va par paquets de 100. La lecture par programme (`/audit/changes`) répond 409 `audit_checkpoint_changed` dès qu’une réserve a perdu une action depuis le repère : reprendre alors un export CSV et une nouvelle fenêtre. **Retour arrière** : un paquet antérieur ramène chaque journal à 10 000 actions, toutes réserves confondues, à sa première écriture. Exporter le CSV avant.
 
@@ -284,9 +222,7 @@ Une fois une restriction de réplication publiée, utiliser un paquet de secours
 
 La planification se règle sous **Détection des informations**, puis **Analyses planifiées**. Une activation rend les tableaux actifs disponibles pour le premier passage. Après un résultat, le tableau redevient éligible après 45 minutes. Une modification des règles ou une publication du catalogue rouvre l’échéance. Une instance traite au plus une tâche de fond à la fois dans le budget commun de trois analyses. La base conserve le dernier résultat, son instantané et le bail de travail. Lors d’un arrêt, le worker se ferme et un bail inachevé devient réutilisable à son échéance. La désactivation et l’archivage retirent leurs travaux et résultats.
 
-En cas de retard, contrôler sur une copie SQLite en lecture seule l’âge de l’échéance disponible la plus ancienne dans `board_discovery_jobs`, puis vérifier les erreurs de planification et la durée des analyses. Vérifier la capacité avant de promettre une cadence horaire pour plusieurs organisations. Lors d’un retour à un paquet qui précède la planification, désactiver d’abord cette fonction avec le paquet courant. Une réactivation après mise à niveau reconstruit les échéances à partir des tableaux actifs. Le niveau appliqué reste géré par la classification des tableaux.
-
-Pour revenir à un paquet qui précède la classification automatique, arrêter les écrivains, conserver une sauvegarde vérifiée et lancer `node scripts/check-classification-rollback.mjs --db <base>` avec le paquet courant sur la base destinée au redémarrage. Un code 1 bloque ce démarrage. Une politique active ou un niveau automatique encore attaché à un tableau actif ou récupérable exige un paquet de secours compatible. La désactivation de la politique conserve les niveaux en place et ne suffit donc pas à rendre un ancien paquet compatible.
+En cas de retard, contrôler l’âge de l’échéance disponible la plus ancienne dans `board_discovery_jobs`, puis vérifier les erreurs de planification et la durée des analyses. Vérifier la capacité avant de promettre une cadence horaire pour plusieurs organisations. Lors d’un retour à un paquet qui précède la planification, désactiver d’abord cette fonction avec le paquet courant. Une réactivation après mise à niveau reconstruit les échéances à partir des tableaux actifs. Le niveau appliqué reste géré par la classification des tableaux.
 
 Après un retour autorisé, rétablir la version qui comprend la classification automatique avec les écritures fermées. Procéder à une nouvelle publication après revue si l’organisation réactive cette politique. Les anciennes dérogations sont alors rattachées à la génération de politique précédente. Contrôler les fichiers et les exports sur un compte propriétaire et un compte éditeur avant de rouvrir l’accès.
 
@@ -322,19 +258,17 @@ Après restauration d’une sauvegarde antérieure à un retrait, conserver ce c
 
 Sauvegarder avant d’activer le classement invité sur une image qui groupe les preuves de bonus. Un retour à `1c84572` laisse les classements figés consultables tant que l’invitation reste valide. Pour publier un brouillon qui contient déjà des preuves groupées, reprendre sur une image capable de les lire. Si le binaire précédent a accepté un bulletin avec une preuve manquante ou périmée, une nouvelle correction doit respecter les droits et l’échéance de la manche pour produire une preuve valide. Après l’échéance, le classement invité reste privé. [Recette sur les images exactes](https://github.com/jpfroud/monapp/blob/70040ccd/docs/plans/current.md#préversion-02bba30-pour-la-recette-en-parallèle)
 
-Avant un retour à une version antérieure aux invitations sans compte, clore avec le binaire actuel les activités ouvertes qui ont reçu des réponses invitées. Retirer ensuite leurs invitations et vérifier que `board_activity_audiences` ne contient plus d’accès actif. La garde SQLite refuse une clôture qui omettrait les bulletins invités. Le binaire de secours doit savoir lire les formats d’activité employés. Sauvegarder avant le retour et vérifier le décompte restitué.
+Avant un retour à une version antérieure aux invitations sans compte, clore avec le binaire actuel les activités ouvertes qui ont reçu des réponses invitées. Retirer ensuite leurs invitations et vérifier que `board_activity_audiences` ne contient plus d’accès actif. La base refuse une clôture qui omettrait les bulletins invités. Le binaire de secours doit savoir lire les formats d’activité employés. Sauvegarder avant le retour et vérifier le décompte restitué.
 
 ## Service partagé sur Docker ou OpenShift
 
-L’image de production installe les dépendances verrouillées et compile l’interface dans une étape distincte. Le conteneur écoute sur le port 4173 avec un UID non privilégié. La base et son journal résident dans le volume monté sur `/var/lib/monapp`. Le serveur crée une nouvelle base avec les droits `0660` et un umask de `0007`. SQLite applique les droits de la base aux fichiers WAL et SHM. Le groupe du volume doit conserver l’accès en écriture après un changement d’UID. [Images et UID OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html-single/images/images#images-create-guide-openshift_create-images)
+L’image de production installe les dépendances verrouillées et compile l’interface dans une étape distincte. Le conteneur écoute sur le port 4173 avec un UID non privilégié. PostgreSQL garde les données dans son propre volume. Le volume monté sur `/var/lib/monapp` ne contient que la clé des liens visiteurs. Le groupe du volume doit conserver l’accès en écriture après un changement d’UID. [Images et UID OpenShift](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html-single/images/images#images-create-guide-openshift_create-images)
 
 Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Configurer `MONAPP_PUBLIC_ORIGIN` avec l’origine HTTPS canonique et `MONAPP_SECURE_COOKIES=1`. Les requêtes du proxy, les WebSockets et les sondes de disponibilité préservent le `Host` canonique. La configuration Docker Compose de recette locale publie le port uniquement sur la boucle locale. [Modèle OpenShift](../../openshift/README.md)
 
 Le serveur garde une connexion HTTP inactive 310 secondes. Le relais d’OpenShift garde les siennes 300 secondes, plus 5 secondes d’inspection : il ferme donc le premier, sans risquer de réutiliser une connexion que le serveur ferme au même instant et de répondre 502. Devant un autre relais, garder son délai d’inactivité sous 310 secondes. Un client dispose toujours de 60 secondes pour envoyer ses en-têtes. À l’arrêt, le serveur termine les requêtes en cours, puis ferme aussitôt les connexions restantes. [Délais du relais OpenShift](https://docs.okd.io/latest/networking/networking_operators/ingress-operator.html)
 
-SQLite WAL utilise un système de fichiers POSIX sur un volume local ou bloc. Déployer une seule réplique et remplacer le processus lors de la mise à jour avant de remonter le même volume. Une sauvegarde indépendante est nécessaire pour la reprise sur un deuxième volume. Qualifier les performances et le cycle sauvegarde, restauration et retour sur le stockage choisi avant l’ouverture du service partagé. [SQLite WAL](https://www.sqlite.org/wal.html)
-
-Depuis le conteneur, `node scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out /var/lib/monapp/sauvegarde.sqlite` réalise la sauvegarde SQLite. Utiliser un nom dédié à chaque capture et copier le résultat vers le stockage de sauvegarde protégé. Rejouer la restauration dans un volume distinct avant de démarrer le service dessus. La copie restaurée `monapp.sqlite` doit être en mode `0660` avec le groupe du volume cible. Vérifier la cohérence et les accès avant de rediriger le trafic.
+Déployer un seul Canevif par base : un second refuse de servir. Qualifier les performances et le cycle sauvegarde, restauration et retour sur le stockage choisi avant l’ouverture du service partagé. [Sauvegarder et restaurer](postgresql.md#sauvegarder-et-restaurer)
 
 Le workflow conteneur lance la construction Linux puis la recette de l’image avec un UID arbitraire, un répertoire racine en lecture seule et un volume de test. La recette couvre l’API, WebSocket, un redémarrage avec changement d’UID, la reprise après arrêt forcé et la restauration d’une sauvegarde sur un autre volume. L’admission SCC, la classe de stockage et la Route sont à vérifier sur le cluster cible. [Workflow Linux](../../.github/workflows/container.yml)
 
@@ -373,7 +307,7 @@ Le propriétaire de l’organisation utilise une session active, l’en-tête `X
 
 Le gel protège les pièces jointes et les versions déjà stockées, y compris les versions automatiques. Une suppression antérieure reste définitive. Les droits et l’échéance ordinaire de restauration s’appliquent toujours. La procédure conserve le gel après une restauration et journalise sa pose ou sa levée. L’appel de levée n’efface aucune donnée. La maintenance ordinaire peut ensuite reprendre pour les contenus qui dépassent leur échéance. Les quotas de versions et de fichiers continuent de compter les données conservées.
 
-Pour revenir à un paquet précédent avec un gel actif, garder un volume sauvegardé et isolé. Les gardes SQLite font échouer un ancien nettoyage qui toucherait une archive gelée. Le paquet compatible reprend les nettoyages en sautant les données protégées. [Parcours de référence des archives](https://help.miro.com/hc/en-us/articles/38445082353426-Manage-boards-in-the-Trash-view)
+Pour revenir à un paquet précédent avec un gel actif, garder un volume sauvegardé et isolé. Les gardes de la base font échouer un ancien nettoyage qui toucherait une archive gelée. Le paquet compatible reprend les nettoyages en sautant les données protégées. [Parcours de référence des archives](https://help.miro.com/hc/en-us/articles/38445082353426-Manage-boards-in-the-Trash-view)
 
 ## Modèles de tableaux
 

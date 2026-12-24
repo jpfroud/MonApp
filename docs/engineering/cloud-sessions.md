@@ -32,7 +32,7 @@ Consigne du propriétaire, 22 décembre 2026 au soir : sept sessions en parallè
 
 - Une zone par lot, écrite dans la consigne. Hors de sa zone, une session ne fait que le minimum et le dit.
 - `src/App.tsx`, `src/Canvas.tsx` et `server/store.mjs` servent à tous : code nouveau dans ses propres fichiers, simple branchement ici, aucun déplacement ni reformatage.
-- Un seul lot à la fois fait évoluer le schéma SQLite.
+- Un seul lot à la fois fait évoluer le schéma de la base.
 - Un push par tranche complète et vérifiée, après fusion de la branche. Garder les deux intentions en cas de conflit.
 - **Gel** : seulement le temps de choisir le commit d’une préversion. Seuls les lots désignés poussent alors, les autres enregistrent en local jusqu’au message « Dégel ». La préversion se prépare ensuite sur ce commit, fixé par son étiquette `recette-canevif-<sha7>`, et la branche commune reste ouverte.
 - `docs/plans/current.md`, `docs/project/decisions.md` et le tableau des lots de `tasks.md` ne sont écrits que par la session parente.
@@ -42,7 +42,7 @@ Consigne du propriétaire, 22 décembre 2026 au soir : sept sessions en parallè
 
 Une préversion sert à la recette du propriétaire : la publier souvent, avec ses limites écrites, plutôt qu’attendre un état parfait.
 
-- Exigé sur le commit publié : Chromium et tous les jobs hors navigateur verts, aucune alerte haute ou critique de l’image hors exception acceptée, bascule et retour vérifiés ([exploitation](../operations/rolling.md)), guide relu.
+- Exigé sur le commit publié : Chromium et tous les jobs hors navigateur verts, aucune alerte haute ou critique de l’image hors exception acceptée, retour à la version d’avant vérifié ([exploitation](../operations/runbook.md#revenir-à-la-version-précédente)), guide relu.
 - Les échecs Firefox et WebKit qui restent n’empêchent pas de publier. Le guide donne leur nombre, ceux dont la cause n’est pas établie et les défauts connus.
 - Les trois moteurs verts redeviennent obligatoires à la clôture (lot 12).
 

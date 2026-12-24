@@ -65,7 +65,7 @@
 - Une cellule trop petite pour être lue, un visiteur et la vue Colonnes relient le tableau entier. Pas de liaison d’une cellule à une autre du même tableau.
 - La ligne visée est supprimée : la liaison revient au tableau entier. Écarté : la supprimer aussi.
 
-**Retour à la version précédente** ([procédure](../../../docs/operations/rolling.md)). Joué sur `63cd2828` et `e45dd7c` : le service démarre, un grand tableau garde son texte et ses objets, une liaison vers une cellule reste accrochée au tableau. Sur `63cd2828`, la suppression d’un grand tableau ne s’annule pas : il se reprend dans Versions, ou depuis une version récente dans les 30 minutes.
+**Retour à la version précédente** (procédure). Joué sur `63cd2828` et `e45dd7c` : le service démarre, un grand tableau garde son texte et ses objets, une liaison vers une cellule reste accrochée au tableau. Sur `63cd2828`, la suppression d’un grand tableau ne s’annule pas : il se reprend dans Versions, ou depuis une version récente dans les 30 minutes.
 
 **Limites, suite.**
 - Un visiteur qui colore une cellule depuis une page ancienne perd les couleurs et les tailles d’un grand tableau, jamais le texte.

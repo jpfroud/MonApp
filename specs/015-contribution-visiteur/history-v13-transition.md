@@ -12,7 +12,7 @@ Le paquet consolidé réunit les quatre contrats V13 qualifiés dans un seul art
 
 Qualification synthétique consolidée : 52 tests produit passés, dont le paquet exact antérieur `2c14539` (protection des écritures après V13 et disponibilité avant la transition), les quatre générations de contrat, les rendus OpenShift, SSO et l’égalité du profil de bascule entre les deux réglages. Deux scénarios de transfert réel Linux sont ignorés sur cet hôte Windows. Les 27 tests HTTPS ciblés passent sur Chromium, Firefox et WebKit, y compris les quatre capacités en mode 1, leur absence en mode 0, l’annulation/rétablissement et le remplacement réel des instances sur une même base avec perte de reçu. Les schémas SQLite sont inchangés durant ces bascules.
 
-Les descriptions de jalons et d’anciens bridges ci-dessous conservent leurs preuves de compatibilité. Pour une installation, la [procédure consolidée](../../docs/operations/rolling.md#transition-v13-consolidée-de-lapparence-des-post-it-visiteurs) remplace la succession des paquets intermédiaires. Le même artefact, configuré à 0, est le retour après activation physique. Le déploiement des images intermédiaires n’est plus nécessaire.
+Les descriptions de jalons et d’anciens bridges ci-dessous conservent leurs preuves de compatibilité. Pour une installation, la procédure consolidée remplace la succession des paquets intermédiaires. Le même artefact, configuré à 0, est le retour après activation physique. Le déploiement des images intermédiaires n’est plus nécessaire.
 
 ## Schémas compatibles
 

@@ -2,12 +2,16 @@
 
 Mesures du lot 43, 23 décembre 2026. **Elles ne valent pas mesure sur l’OpenShift du propriétaire** : conteneur de session, 4 processeurs Intel Xeon à 2,30 GHz, 16 Gio, Node 24.24, disque local dont `fsync` prend 0,16 ms (médiane). Le serveur, le poste de mesure et la base partagent cette machine. Aucun réseau ni routeur entre eux.
 
+> Mesuré sur SQLite, que Canevif n’emploie plus. Sur PostgreSQL, une confirmation à 120 éditeurs prend 0,5 s environ, contre 0,1 s ([détail](postgresql.md)) ; les autres chiffres restent à mesurer.
+
 ## Rejouer
 
+`tests/postgres/with.sh bash` ouvre un terminal avec un PostgreSQL jetable, où `/tmp/organisation` désigne une base :
+
 ```bash
-node scripts/organization-fixture.mjs --database /tmp/organisation.sqlite --accounts 45000 --boards 200000
-node scripts/load-organization.mjs --database /tmp/organisation.sqlite --repeats 6
-node scripts/load-organization-live.mjs --database /tmp/organisation.sqlite --people 1000,2000,4000
+node scripts/organization-fixture.mjs --database /tmp/organisation --accounts 45000 --boards 200000
+node scripts/load-organization.mjs --database /tmp/organisation --repeats 6
+node scripts/load-organization-live.mjs --database /tmp/organisation --people 1000,2000,4000
 ```
 
 La base est inventée. Les mesures y ajoutent des sessions et des écritures : ne jamais viser une base réelle. Une vraie base garde beaucoup plus d’écritures par tableau ; celle-ci n’en garde qu’une, avec huit notes par tableau.

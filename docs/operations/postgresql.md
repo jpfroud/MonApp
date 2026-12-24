@@ -1,32 +1,33 @@
 # Canevif sur PostgreSQL
 
-SQLite reste la base par défaut. PostgreSQL se choisit par un réglage, `MONAPP_DB`. **Un seul Canevif sert une base à la fois** ; plusieurs pods viendront avec les étapes C et D du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md).
+PostgreSQL est la seule base de Canevif ([ADR 0007](../adr/0007-postgresql-et-plusieurs-pods.md)). **Un seul Canevif sert une base à la fois** ; plusieurs pods viendront avec les étapes C et D du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md).
 
-À savoir avant de choisir : à 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms), contre 0,1 s avec SQLite. Rien ne se perd, mais SQLite reste plus rapide jusqu’à l’étape C.
+À 120 éditeurs sur un tableau, une modification est confirmée en 0,5 s environ (p95, réseau de 1 ms).
+
+**Une installation sur SQLite ne se reprend pas** : la base part vide. L’ancien volume, par exemple `canevif-donnees`, n’est ni lu, ni modifié, ni effacé ; seule l’ancienne version le relit.
 
 ## Essayer sur un poste
 
 ```bash
-docker compose -f compose.yaml -f compose.postgres.yaml up --build
+docker compose up --build
 ```
 
 Les mots de passe et le certificat se fabriquent au premier démarrage, dans des volumes. La base n’a aucun port ouvert sur le poste.
 
-**Avec l’IA et le SSO**, ajouter leurs surcharges, dans cet ordre : `-f compose.yaml -f compose.postgres.yaml -f compose.ai.yaml -f compose.oidc.yaml`. Leurs réglages sont ceux de [l’IA](ia-installation.md) et du [SSO](sso-installation.md). Garder la même liste pour toutes les commandes qui suivent.
+**Avec l’IA et le SSO**, ajouter leurs surcharges, dans cet ordre : `-f compose.yaml -f compose.ai.yaml -f compose.oidc.yaml`. Leurs réglages sont ceux de [l’IA](ia-installation.md) et du [SSO](sso-installation.md). Garder la même liste pour toutes les commandes qui suivent.
 
 **Mémoire**, mesurée le 24 décembre 2026 sur un poste de quatre cœurs, donc trois postes. L’usage : vingt personnes connectées, cinq tableaux de 2 000 objets relus sans cesse pendant trente secondes, sans écriture. C’est une mesure courte, pas une limite.
 
 | | Au repos | Au plus haut |
 |---|---|---|
-| Canevif sur PostgreSQL | 450 Mio | 900 Mio |
+| Canevif | 450 Mio | 900 Mio |
 | PostgreSQL | 60 Mio | 80 Mio |
-| Pour comparer, Canevif sur SQLite | 90 Mio | 280 Mio |
 
 Prévoir 2 Gio libres pour Docker. `MONAPP_BOARD_DESKS=1` réduit la mémoire de Canevif sur un petit poste, au prix d’un seul tableau à la fois.
 
 ## OpenShift
 
-Le rendu s’applique **en dernier**, après ceux du SSO et de l’IA. Il refuse le mode roulant, qui partage un fichier SQLite.
+Le rendu est **obligatoire** et s’applique **en dernier**, après ceux du SSO et de l’IA. Sans lui, Canevif refuse de démarrer et le dit.
 
 ```bash
 # Une fois : deux mots de passe distincts, d’au moins 24 caractères. Ils ne s’affichent pas et ne passent pas en argument.
@@ -86,7 +87,7 @@ postgres://COMPTE@HÔTE:5432/BASE?passwordFile=/…&ca=/…&files=/var/lib/monap
 
 ## Les postes
 
-Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil d’exécution qui enregistre les gestes et ouvre les tableaux. Deux tableaux avancent ainsi en même temps ; sur un même tableau, les gestes gardent leur ordre. SQLite n’a pas de poste.
+Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil d’exécution qui enregistre les gestes et ouvre les tableaux. Deux tableaux avancent ainsi en même temps ; sur un même tableau, les gestes gardent leur ordre.
 
 | Réglage | Sens |
 |---|---|
@@ -98,7 +99,7 @@ Le service ouvre plusieurs connexions : la sienne et une par « poste », un fil
 
 ## Sauvegarder et restaurer
 
-La sauvegarde se fait en service. `scripts/backup.mjs` ne concerne que SQLite. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
+La sauvegarde se fait en service. Copier aussi `visitor-link-key`, du volume `monapp-data` : sans elle, les liens visiteurs restent valables, mais leur adresse ne se réaffiche plus.
 
 ### Avec Compose, Windows compris
 
@@ -129,7 +130,7 @@ docker compose exec postgres psql canevif -c "SELECT organization_id, enforced, 
 docker compose exec postgres psql canevif_avant_… -c "SELECT organization_id, enforced, version FROM organization_sso_policies ORDER BY 1"
 ```
 
-Refaire les retraits et la [préparation du SSO](sso-installation.md#sur-postgresql) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
+Refaire les retraits et la [préparation du SSO](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation) qui manquent, puis `docker compose up -d`. Sans SSO obligatoire dans l’installation, ces deux commandes répondent que la table n’existe pas.
 
 La restauration refuse une base en service. Elle remplit une base neuve, puis échange les noms : une archive abîmée ne change rien, et l’ancienne base reste sous le nom `canevif_avant_…`, affiché à la fin. La supprimer, une fois la restauration vérifiée : `docker compose exec postgres dropdb canevif_avant_…`. Pour y revenir, par exemple si Canevif refuse une archive d’une version plus récente, l’arrêter puis échanger les noms :
 
@@ -166,21 +167,21 @@ oc scale deployment/monapp --replicas=1   # l’init « schema » rend ses droit
 
 La base doit appartenir à `canevif_proprietaire`, sinon les clés étrangères se vérifient sans droit de lecture. Pour revenir : arrêter Canevif et échanger les deux noms.
 
-## Reprendre une base SQLite
+## Installer une fonction facultative
 
-À sens unique : une base passée à PostgreSQL ne revient pas à SQLite. **Garder l’original.** Une vraie base se reprend sur décision du propriétaire seulement.
+Certaines fonctions demandent des tables de plus, absentes par défaut : leur seule présence les allume. Elles s’installent Canevif arrêté, base sauvegardée, et ne s’enlèvent pas.
 
-1. Ouvrir une fois la base SQLite avec **cette même version** de Canevif, puis l’arrêter.
-2. Jouer à blanc. Tout est copié et comparé, puis annulé :
-   ```bash
-   node server/postgres/manage.mjs import --database "$ADRESSE_PROPRIETAIRE" --account canevif --from /chemin/monapp.sqlite
-   ```
-3. Recommencer avec `--apply`.
-4. Copier `monapp.sqlite.visitor-link-key` sous le nom `visitor-link-key`, dans le dossier `files`.
+```bash
+docker compose stop monapp
+docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract application-administration
+docker compose up -d
+```
 
-La connexion d’organisation obligatoire se reprend avec la base. Elle se prépare aussi sur une base PostgreSQL déjà en service : [SSO obligatoire](sso-installation.md#sur-postgresql).
-
-Chaque valeur est comparée, fichiers joints compris, dans une seule transaction : au premier écart, rien ne reste. La commande refuse une base qui n’est pas vide, un Canevif en marche et un schéma d’une autre version. Elle travaille sur une copie, dans le dossier temporaire : prévoir la place de la base. Tuée net (`kill -9`), elle y laisse un dossier `canevif-reprise-…` qui contient toute la base : l’effacer. La commande suivante le signale. L’index de recherche se refait au premier démarrage.
+| `--contract` | Ce qu’il allume |
+|---|---|
+| `workspace-administration`, `visitor-options`, `space-openings`, `application-administration` | L’[administration](administration-avancee.md) ; chacun entraîne les précédents |
+| `organization-sso` | Le registre du [SSO obligatoire](sso-installation.md#6-rendre-le-sso-obligatoire-pour-une-organisation), à préparer ensuite |
+| `sticky-reaction-counters`, `sticky-reaction-compensation`, `visitor-history-v13`, `facilitator-lock-v3` | Sur décision du propriétaire seulement |
 
 ## Quand quelque chose ne va pas
 
@@ -196,11 +197,11 @@ Chaque valeur est comparée, fichiers joints compris, dans une seule transaction
 - **Arrêt de PostgreSQL**, pour sa mise à jour par exemple : Canevif répond 503, puis reprend seul. Avec un seul pod de base, cette coupure est inévitable.
 - **Changer un mot de passe** : modifier le Secret, redémarrer `monapp-postgres`, puis `monapp`.
 - **Certificat** : le cluster le renouvelle environ un an avant sa fin. PostgreSQL ne le relit qu’à son redémarrage : le redémarrer au moins une fois par an.
-- **Image de PostgreSQL** : l’empreinte se change dans `openshift/render-postgres.mjs` et `compose.postgres.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
+- **Image de PostgreSQL** : l’empreinte se change dans `openshift/render-postgres.mjs` et `compose.yaml` ; un essai vérifie qu’elles restent égales. Dependabot ne suit pas cette image : surveiller ses correctifs. Une version majeure demande une sauvegarde puis une restauration.
 
 ## Changer le schéma
 
-Pour qui développe. Le schéma PostgreSQL est figé dans `server/postgres/schema/`, à partir de celui que `server/store.mjs` donne à une base SQLite neuve.
+Pour qui développe. Le schéma PostgreSQL est figé dans `server/postgres/schema/`, à partir de celui que `server/store.mjs` déclare.
 
 ```bash
 node scripts/postgres-schema.mjs           # compare ; la suite du produit le vérifie aussi

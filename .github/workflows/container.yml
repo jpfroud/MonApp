@@ -27,7 +27,7 @@ jobs:
         run: docker compose config --quiet
       - name: Build the Linux image
         run: docker build --target production --tag monapp-container:ci .
-      - name: Verify the non-root runtime, persisted data and backup restoration
+      - name: Verify the non-root runtime, persisted data and forced restart
         run: node scripts/check-container.mjs monapp-container:ci
       - name: Run Compose with its own PostgreSQL, then back it up and restore it
         run: scripts/check-compose-postgres.sh monapp-container:ci

@@ -7,7 +7,7 @@ Date : 2026-12-22 ; auteur : agent de développement ; validateur : à compléte
 
 Seul le propriétaire anime : minuteur, votes, verrous d’animation, outils des participants, groupes. Mural permet au propriétaire de donner ce rôle à d’autres membres. Le propriétaire a accepté le 22 décembre 2026 d’ajouter un rôle et des champs, sans migration de données réelles.
 
-La bascule entre deux images compare le schéma SQLite exact (`docs/operations/rolling.md`). `board_members.role` n’accepte que quatre valeurs. Le déclencheur des outils d’atelier ne connaît que le propriétaire.
+La bascule entre deux images compare le schéma SQLite exact. `board_members.role` n’accepte que quatre valeurs. Le déclencheur des outils d’atelier ne connaît que le propriétaire.
 
 ## Options et compromis
 
@@ -43,4 +43,4 @@ Revenir en arrière : remettre l’image précédente, sans geste sur la base. P
 
 ## Liens
 
-[Fiche du lot 14](../../specs/018-experience-mural/lots/14-droits-animation.md) · [ADR-0003](0003-votes-sur-les-objets.md) · [Bascule](../operations/rolling.md) · [Menaces](../security/threat-model.md)
+[Fiche du lot 14](../../specs/018-experience-mural/lots/14-droits-animation.md) · [ADR-0003](0003-votes-sur-les-objets.md) · [Menaces](../security/threat-model.md)

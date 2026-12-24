@@ -1,7 +1,7 @@
 /**
  * Mesure des lectures d’une grande organisation sur une base produite par organization-fixture.mjs.
  *
- *   node scripts/load-organization.mjs --database /tmp/organisation.sqlite [--only accueil,recherche] [--output rapport.json]
+ *   node scripts/load-organization.mjs --database /tmp/organisation [--only accueil,recherche] [--output rapport.json]
  *
  * Pour chaque lecture : sa durée, et le retard subi au même moment par une autre personne qui demande une réponse triviale
  * toutes les cinq millisecondes. La base reçoit des sessions d’essai : ne jamais viser une base réelle.

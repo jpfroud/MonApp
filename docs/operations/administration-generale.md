@@ -6,10 +6,10 @@ Un contrat de base de données facultatif, `sqlite-application-administration-v1
 
 ## Activer
 
-Suivre les étapes de [l’administration avancée](administration-avancee.md#activer) : sauvegarde, essai sur une copie, image à jour partout. Ajouter `--application` ; sans cette option, la commande n’installe pas ce contrat.
+Suivre les étapes de [l’administration avancée](administration-avancee.md#activer) : sauvegarde, essai sur une copie, image à jour partout. Seul le nom du contrat change ; il entraîne les trois autres.
 
 ```sh
-node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-generale.sqlite --legacy-drained --rollback-ready --application
+docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract application-administration
 ```
 
 Puis désigner une personne qui a déjà un compte :

@@ -1,7 +1,7 @@
 /**
  * Import d’un annuaire, puis connexions du matin, et le retard infligé pendant ce temps aux autres personnes.
  *
- *   node scripts/load-organization-arrivals.mjs --database /tmp/organisation.sqlite --accounts 1000 --signins 500
+ *   node scripts/load-organization-arrivals.mjs --database /tmp/organisation --accounts 1000 --signins 500
  *
  * La base est modifiée : travailler sur une copie. Le fournisseur de connexion d’essai signe dans le processus du serveur,
  * qui paie donc aussi son travail.

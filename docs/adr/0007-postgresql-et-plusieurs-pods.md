@@ -3,6 +3,8 @@
 Statut : accepté. Le propriétaire a donné son accord le 24 décembre 2026, par écrit : « je donne bien sûr mon accord pour PostgreSQL dès maintenant ». Le bail est retenu. Les durées de perte et de reprise restent des hypothèses
 Date : 2026-12-24 ; auteur : agent de développement ; validateur : propriétaire du projet
 
+> **Fait** : PostgreSQL est la seule base du service (étape B2). Les bases SQLite d’avant ne se reprennent pas. Le bail et plusieurs pods restent à faire (étape D).
+
 ## Contexte et contraintes
 
 Canevif tient dans un processus et un fichier SQLite. Le propriétaire demande PostgreSQL dans son propre pod, des pods ajoutés ou retirés pendant l’usage, et des mises à jour sans coupure. Cible à confirmer : 3 000 personnes connectées, 500 tableaux ouverts, 120 éditeurs sur un tableau. Aucune modification confirmée ne doit se perdre.

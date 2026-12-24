@@ -2,7 +2,7 @@
  * Base d’essai d’une grande organisation : comptes, espaces, salons, tableaux, annuaire. Tout est inventé et rejouable ;
  * la même graine redonne les mêmes identifiants. Les lignes sont écrites directement, au format exact du serveur.
  *
- *   node scripts/organization-fixture.mjs --database /tmp/organisation.sqlite --accounts 5000 --boards 20000
+ *   node scripts/organization-fixture.mjs --database /tmp/organisation --accounts 5000 --boards 20000
  */
 import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';

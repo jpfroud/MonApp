@@ -59,7 +59,7 @@ La qualification locale sur SQLite synthétique vérifie le passage V2, la migra
 
 La procédure hors ligne de retour à V2 est complémentaire. Elle ne résout pas à elle seule une revendication V3 encore active si le service capable de la lever est indisponible.
 
-[Transition de palette](palette-personnelle-transition.md) · [Déploiement roulant](../../docs/operations/rolling.md) · [Précontrôle d’exploitation](../../docs/operations/runbook.md)
+[Transition de palette](palette-personnelle-transition.md) · Déploiement roulant · [Précontrôle d’exploitation](../../docs/operations/runbook.md)
 
 ## Vérifications et suite
 

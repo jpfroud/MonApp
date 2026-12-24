@@ -1,6 +1,6 @@
 # Recette privée Canevif sur Red Hat OpenShift Local
 
-Cette préversion privée sert à recetter le tableau collaboratif Canevif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. Le modèle standard utilise une image Linux amd64, une réplique et un PVC SQLite dédié. Les appels sont désactivés pour cette recette. La qualification d’OpenShift partagé, du SSO et du média suit des recettes distinctes. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
+Cette préversion privée sert à recetter le tableau collaboratif Canevif. Utiliser une instance OpenShift Local dédiée, deux comptes de test et des données inventées. Le modèle standard utilise une image Linux amd64, une réplique et une base PostgreSQL dédiée. Les appels sont désactivés pour cette recette. La qualification d’OpenShift partagé, du SSO et du média suit des recettes distinctes. [Modèle OpenShift](README.md) · [Périmètre fonctionnel](../docs/project/feature-parity.md)
 
 ## Démarrage rapide pour un agent
 
@@ -174,7 +174,7 @@ Le client envoie l’image par la Route TLS, puis le Pod la lit par le Service i
 
 ## 3. Déployer par digest avec la Route HTTPS et le PVC
 
-Renseigner `STORAGE_CLASS` avec une classe exploitable par ce projet. L’autodétection ci-dessous accepte une seule classe par défaut. Confirmer que le pilote fournit un montage de type système de fichiers POSIX sur stockage local ou bloc, compatible avec SQLite WAL, les verrous et le `fsGroup`. La classe par défaut seule ne démontre pas ces propriétés. Utiliser le modèle standard, avec `TRUSTED_PROXY_IPS` vide pour cette recette locale. [Paramètres du modèle](README.md#paramètres-du-projet) · [Stockage et sauvegarde](../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift)
+Renseigner `STORAGE_CLASS` avec une classe exploitable par ce projet. L’autodétection ci-dessous accepte une seule classe par défaut. Confirmer que le pilote fournit un montage de type système de fichiers POSIX sur stockage local ou bloc, compatible avec le `fsGroup`. La classe par défaut seule ne démontre pas ces propriétés. Utiliser le modèle standard, avec `TRUSTED_PROXY_IPS` vide pour cette recette locale. [Paramètres du modèle](README.md#paramètres-du-projet) · [Stockage et sauvegarde](../docs/operations/runbook.md#service-partagé-sur-docker-ou-openshift)
 
 Avec une image et un modèle compatibles, les liens visiteurs sont permis par défaut. Pour une recette limitée à la lecture, utiliser `MONAPP_VISITOR_CONTRIBUTION=0` ; pour les couper, mettre les deux à `0`. Pour recetter le tag épinglé, laisser les deux non définies. [Paramètres de partage](README.md#recette-du-partage-dun-tableau-sans-compte)
 
@@ -222,8 +222,16 @@ jq -e '
   ((.initContainers // []) | length) == 0
   and all(.containers[]?.env[]?; .name != "MONAPP_BOARD_CALLS" and .name != "MONAPP_BOARD_GROUP_CALLS")
 ' "$OUT/monapp-resources.json" > /dev/null
-oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f "$OUT/monapp-resources.json"
-oc -n "$OPENSHIFT_PROJECT" apply -f "$OUT/monapp-resources.json"
+# Une fois : les deux mots de passe de la base, qui ne s’affichent pas.
+umask 077
+openssl rand -hex 32 | tr -d '\n' > "$OUT/owner-password"
+openssl rand -hex 32 | tr -d '\n' > "$OUT/service-password"
+oc -n "$OPENSHIFT_PROJECT" create secret generic canevif-base --from-file="$OUT/owner-password" --from-file="$OUT/service-password"
+rm "$OUT/owner-password" "$OUT/service-password"
+node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 10Gi --memory 4Gi \
+  < "$OUT/monapp-resources.json" > "$OUT/monapp-postgres-resources.json"
+oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f "$OUT/monapp-postgres-resources.json"
+oc -n "$OPENSHIFT_PROJECT" apply -f "$OUT/monapp-postgres-resources.json"
 oc -n "$OPENSHIFT_PROJECT" rollout status deployment/monapp --timeout=5m
 test "$(oc -n "$OPENSHIFT_PROJECT" get deployment monapp \
   -o jsonpath='{.spec.template.spec.containers[0].image}')" = "$IMAGE_REPOSITORY@sha256:$IMAGE_SHA256"
@@ -294,33 +302,17 @@ curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/
 
 ## 5. Sauvegarder et préparer le retour
 
-Le script livré utilise la copie en ligne SQLite et vérifie l’intégrité. Choisir un nom dédié et copier le résultat hors du PVC. L’image d’exécution n’a besoin que de Node pour les commandes suivantes. Le dossier `OUT` est local, privé et temporaire. Conserver la sauvegarde et son empreinte sur le stockage privé prévu pour la recette avant un changement d’image ou la suppression du bac. [Sauvegarde et restauration](../docs/operations/runbook.md#sauvegarde-et-restauration)
+La sauvegarde se fait en service. La conserver avec son empreinte sur le stockage privé de la recette avant un changement d’image ou la suppression du bac. [Restaurer](../docs/operations/postgresql.md#sur-openshift)
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
-BACKUP_NAME="monapp-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
-POD_BACKUP="/var/lib/monapp/$BACKUP_NAME"
-oc -n "$OPENSHIFT_PROJECT" exec deployment/monapp -- node scripts/backup.mjs \
-  --db /var/lib/monapp/monapp.sqlite --out "$POD_BACKUP"
-
-POD_SUM="$(oc -n "$OPENSHIFT_PROJECT" exec deployment/monapp -- node --input-type=module -e '
-  import { createReadStream } from "node:fs";
-  import { createHash } from "node:crypto";
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(process.argv[1])) hash.update(chunk);
-  console.log(hash.digest("hex"));
-' "$POD_BACKUP")"
-oc -n "$OPENSHIFT_PROJECT" exec deployment/monapp -- node --input-type=module -e '
-  import { createReadStream } from "node:fs";
-  import { pipeline } from "node:stream/promises";
-  await pipeline(createReadStream(process.argv[1]), process.stdout);
-' "$POD_BACKUP" > "$OUT/$BACKUP_NAME"
-LOCAL_SUM="$(sha256sum "$OUT/$BACKUP_NAME" | cut -d' ' -f1)"
-test "$LOCAL_SUM" = "$POD_SUM"
-printf '%s  %s\n' "$LOCAL_SUM" "$BACKUP_NAME" > "$OUT/backup.sha256"
+umask 077
+BACKUP_NAME="canevif-$(date -u +%Y%m%dT%H%M%SZ).dump"
+oc -n "$OPENSHIFT_PROJECT" exec monapp-postgres-0 -- pg_dump --format=custom --no-owner --no-privileges canevif > "$OUT/$BACKUP_NAME"
+(cd "$OUT" && sha256sum "$BACKUP_NAME" > backup.sha256)
 ~~~
 
-Pour un retour d’image, choisir le dernier digest déjà qualifié pour les données en place, vérifier le précontrôle avec une base arrêtée et tester d’abord la reprise sur un PVC distinct. Conserver la sauvegarde complète, la référence actuelle et le PVC. Si l’image précédente est compatible et que le contrôle sur la copie est vert, arrêter le Deployment avant de changer son image. Pendant l’arrêt, garder le volume hors écriture. Si le format exige une restauration, suivre le runbook sur un nouveau PVC et conserver le volume d’origine. [Précontrôle de retour et conditions de capacité](../docs/operations/runbook.md#précontrôle-du-paquet-de-retour)
+Pour un retour d’image, choisir le dernier digest déjà qualifié pour les données en place, sauvegarder, puis arrêter Canevif avant de changer son image. Une image qui ne connaît pas le schéma en place refuse de démarrer : reprendre alors l’image récente, ou restaurer la sauvegarde. [Revenir à la version précédente](../docs/operations/runbook.md#revenir-à-la-version-précédente)
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'
@@ -334,7 +326,7 @@ oc -n "$OPENSHIFT_PROJECT" wait --for=delete "pod/$POD" --timeout=120s
 test -z "$(oc -n "$OPENSHIFT_PROJECT" get pod -l app.kubernetes.io/name=monapp -o name)"
 ~~~
 
-Pendant l’arrêt, effectuer le précontrôle et confirmer que le PVC est hors écriture. Reprendre le bloc suivant après succès du précontrôle sur la base immobilisée et de la reprise isolée.
+Canevif arrêté, changer l’image.
 
 ~~~bash
 test "$(oc whoami --show-server)" = 'https://api.crc.testing:6443'

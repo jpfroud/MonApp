@@ -1,7 +1,7 @@
 /**
  * Combien de personnes une instance tient en même temps, sur des tableaux différents de cinq personnes.
  *
- *   node scripts/load-organization-live.mjs --database /tmp/organisation.sqlite --people 500,1000,2000 [--profile soutenu]
+ *   node scripts/load-organization-live.mjs --database /tmp/organisation --people 500,1000,2000 [--profile soutenu]
  *
  * « ordinaire » : une écriture toutes les cinq secondes et deux positions de curseur par seconde, en moyenne par personne connectée.
  * « soutenu » : le rythme de scripts/load.mjs, deux écritures et dix positions par seconde, sans pause.

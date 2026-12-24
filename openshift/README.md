@@ -1,12 +1,10 @@
 # Déployer Canevif sur OpenShift
 
-Le [guide de bascule sur un même nœud](../docs/operations/rolling.md#openshift) décrit le mode expérimental sur un volume Linux `ReadWriteOnce` et la transition depuis `0acebfd`. Le [rendu roulant optionnel](render-rolling.mjs) s’applique après le rendu OIDC et exclut le relais des appels de groupe. Amorcer avec `--phase bootstrap` et utiliser `--phase update` pour les versions compatibles suivantes. Indiquer le même nom de nœud Kubernetes avec `--node` aux deux étapes.
+Canevif a besoin de PostgreSQL, dans son propre pod ou fourni par l’organisation. Le rendu [`render-postgres.mjs`](render-postgres.mjs) est obligatoire et passe après tous les autres : [Canevif sur PostgreSQL](../docs/operations/postgresql.md#openshift).
 
 Avec le fournisseur d’identité de votre organisation, suivre le [guide SSO OpenID Connect](../docs/operations/sso-installation.md). Appliquer le rendu OIDC après celui des appels le cas échéant. Les identifiants techniques du service et du volume restent inchangés.
 
 Pour brancher une IA compatible OpenAI, suivre [Brancher une IA](../docs/operations/ia-installation.md). Son rendu s’applique après ceux du SSO et des appels.
-
-Pour remplacer SQLite par PostgreSQL, dans son propre pod ou fourni par l’organisation, suivre [Canevif sur PostgreSQL](../docs/operations/postgresql.md). Ce rendu passe après tous les autres.
 
 Pour tester la préversion privée du tableau sur un poste dédié, suivre le [guide de recette Canevif sur OpenShift Local](apercu-local.md).
 
@@ -18,23 +16,19 @@ Le [modèle JSON](monapp-template.json) crée un Deployment, un PVC, un Service 
 - `ROUTE_HOST` est le nom DNS public en minuscules, sans schéma ni port. Le certificat du routeur doit couvrir ce nom. Le routeur termine TLS et redirige HTTP vers HTTPS. Le Service interne reçoit HTTP avec le `Host` d’origine. Le serveur emploie cette même origine HTTPS et marque le cookie `Secure`. [Routes sécurisées](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/ingress_and_load_balancing/routes#secured-routes)
 - `MONAPP_VISITOR_LINKS` vaut `1` par défaut depuis le 24 décembre 2026, à la demande du propriétaire : les liens de lecture sans compte sont permis. Pour les couper, ajouter `-p MONAPP_VISITOR_LINKS=0 -p MONAPP_VISITOR_CONTRIBUTION=0` à `oc process --local`. Rien ne s’ouvre tant que le propriétaire d’un tableau n’a pas créé de lien. Les tableaux d’organisation demandent aussi l’autorisation du propriétaire de l’organisation pour la classification effective. Vérifier le certificat de la Route et ouvrir le lien dans une fenêtre sans session membre pour la recette. [Liens visiteurs](../docs/operations/runbook.md)
 - `MONAPP_VISITOR_CONTRIBUTION` vaut `1` par défaut : un lien peut permettre de modifier sans compte. Pour s’en tenir à la lecture, rendre le modèle avec `-p MONAPP_VISITOR_CONTRIBUTION=0`. Sur un tableau éligible, vérifier dans un navigateur sans compte la création, la modification et le déplacement d’un post-it, le format du texte et la révocation. Dans une organisation, la politique doit autoriser la contribution pour la classification du tableau. La qualification sur OpenShift partagé reste à faire. [Recette et retour arrière de la contribution](../docs/operations/runbook.md#contribution-visiteur-par-lien)
-- `MONAPP_VISITOR_HISTORY_V13_STYLES` vaut `0` par défaut. L’image consolidée peut être utilisée ainsi pour la transition V13 et le retour arrière, sans nouvelles poses d’étiquettes, de contour, de largeur et de silhouette. Après qualification de la reprise, retrait des anciennes versions et migration V13 explicite, le paramètre `-p MONAPP_VISITOR_HISTORY_V13_STYLES=1` ouvre ces quatre réglages. [Procédure de transition et de retour V13](../docs/operations/rolling.md#transition-v13-consolidée-de-lapparence-des-post-it-visiteurs)
-- `MONAPP_MIND_MAP_BRANCH_STYLES` vaut `0` par défaut. Après qualification de la reprise et retrait des versions incompatibles, `-p MONAPP_MIND_MAP_BRANCH_STYLES=1` ouvre les réglages de style des liaisons de carte mentale. [Transition](../docs/operations/rolling.md#style-des-liaisons-de-carte-mentale)
+- `MONAPP_VISITOR_HISTORY_V13_STYLES` vaut `0` par défaut. L’image consolidée peut être utilisée ainsi pour la transition V13 et le retour arrière, sans nouvelles poses d’étiquettes, de contour, de largeur et de silhouette. Après qualification de la reprise, retrait des anciennes versions et migration V13 explicite, le paramètre `-p MONAPP_VISITOR_HISTORY_V13_STYLES=1` ouvre ces quatre réglages. [Procédure de transition et de retour V13](../specs/015-contribution-visiteur/history-v13-transition.md)
+- `MONAPP_MIND_MAP_BRANCH_STYLES` vaut `0` par défaut. Après qualification de la reprise et retrait des versions incompatibles, `-p MONAPP_MIND_MAP_BRANCH_STYLES=1` ouvre les réglages de style des liaisons de carte mentale.
 - Le propriétaire sélectionne **120 invités** dans **Capacité du lien** pour un grand atelier. La recette derrière la Route contrôle l’adresse client effective, la cadence d’arrivée, les droits et la convergence. Pour une phrase secrète, étaler les admissions avant de commencer l’atelier. [Recette grand atelier](../specs/015-contribution-visiteur/quickstart.md#t011b--ouvrir-un-atelier-de-120-invités)
-- `STORAGE_CLASS` désigne un volume de stockage bloc monté en système de fichiers POSIX avec prise en charge du `fsGroup` du projet. `DATA_SIZE` vaut `10Gi` par défaut. Le répertoire monté `/var/lib/monapp` contient la base et ses fichiers WAL et SHM. SQLite WAL exige un système de fichiers accessible localement avec des verrous et une mémoire partagée fiables. [SQLite WAL](https://www.sqlite.org/wal.html)
+- `STORAGE_CLASS` désigne un volume de stockage bloc monté en système de fichiers POSIX avec prise en charge du `fsGroup` du projet. `DATA_SIZE` vaut `10Gi` par défaut. Le répertoire monté `/var/lib/monapp` ne contient que la clé des liens visiteurs ; la base a son propre volume, réglé par `render-postgres.mjs`.
 - `TRUSTED_PROXY_IPS` peut contenir les adresses exactes des routeurs observées comme pairs directs par le Pod, séparées par une virgule. La Route remplace `X-Forwarded-For` et retire `Forwarded` et `X-Real-IP` de la requête transmise. Avec le paramètre vide, MonApp applique les limites de trafic à l’adresse du pair direct. **Pour une organisation, régler ce paramètre** : laissé vide, toutes les personnes comptent pour une seule adresse, celle du routeur, et partagent ensemble 510 débuts de connexion SSO et 500 essais de mot de passe en cinq minutes. Vérifier depuis deux adresses clientes que la limitation les distingue avant de régler ce paramètre en production. [Configuration des en-têtes transférés](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html/ingress_and_load_balancing/routes#nw-route-specific-annotations_configuring-routes)
 
 La liste `spec.httpHeaders.actions.response` est explicitement vide. L’API MicroShift 4.20 a accepté le modèle avec cette liste après avoir rejeté la valeur `null` déduite du champ omis.
 
 Le conteneur est compatible avec le SCC `restricted-v2` et l’UID attribué par le projet. L’image doit autoriser l’accès du groupe `0` à ses fichiers exécutables et lisibles. Le PVC doit être accessible en écriture au groupe attribué au volume. La racine du conteneur est en lecture seule. Les montages applicatifs en écriture sont le PVC et `/tmp`. [Images OpenShift et UID arbitraires](https://docs.redhat.com/en/documentation/openshift_container_platform/4.18/html-single/images/index#images-create-guide-openshift_create-images)
 
-Le rendu roulant applique `fsGroupChangePolicy: OnRootMismatch` pour préserver les permissions privées de la coordination lorsque la racine du volume a déjà les droits attendus. Vérifier ce comportement lors du deuxième montage sur une copie de recette, y compris si le pilote CSI applique lui-même les permissions. [Politique de changement des permissions du volume](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#configure-volume-permission-and-ownership-change-policy-for-pods)
-
-En mode roulant, la sonde de démarrage interroge `/api/health` et la sonde de disponibilité interroge `/api/ready` avec le `Host` de la Route. La sonde de vie vérifie l’écoute TCP du Pod pour qu’un incident sur le successeur ne déclenche pas le redémarrage du relais sortant. [Sondes Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
-
 ## Génération et vérification
 
-Depuis la racine du dépôt, avec les paramètres du projet fournis par l’opérateur. Renseigner explicitement `DATA_SIZE` avec la capacité demandée pour ce projet, en tenant compte des mesures de croissance et de l’espace de retour. [Dimensionnement du volume](../docs/operations/runbook.md#précontrôle-de-capacité-du-volume)
+Depuis la racine du dépôt, avec les paramètres du projet fournis par l’opérateur. Renseigner explicitement `DATA_SIZE` avec la capacité demandée pour ce projet.
 
 ```bash
 oc process --local -f openshift/monapp-template.json \
@@ -45,8 +39,12 @@ oc process --local -f openshift/monapp-template.json \
   -p DATA_SIZE="$DATA_SIZE" \
   -o json > monapp-resources.json
 
-oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f monapp-resources.json
+node openshift/render-postgres.mjs --secret-name canevif-base --storage-class "$STORAGE_CLASS" --data-size 50Gi --memory 4Gi \
+  < monapp-resources.json > monapp-postgres-resources.json
+oc -n "$OPENSHIFT_PROJECT" apply --dry-run=server -f monapp-postgres-resources.json
 ```
+
+Le Secret `canevif-base` se crée une fois : [mots de passe de la base](../docs/operations/postgresql.md#openshift). Sans ce dernier rendu, Canevif refuse de démarrer.
 
 Pour un PVC existant, comparer la taille générée à la demande effective avant d’appliquer le manifeste.
 
@@ -59,14 +57,14 @@ Après une extension prise en charge par la StorageClass et le pilote, reporter 
 Dans le projet de préproduction choisi, l’application des ressources se vérifie avec l’état du Deployment et l’URL HTTPS canonique.
 
 ```bash
-oc -n "$OPENSHIFT_PROJECT" apply -f monapp-resources.json
+oc -n "$OPENSHIFT_PROJECT" apply -f monapp-postgres-resources.json
 oc -n "$OPENSHIFT_PROJECT" rollout status deployment/monapp
 curl --fail --silent --show-error "https://${ROUTE_HOST}/api/health"
 ```
 
 Les sondes interrogent directement le Pod avec le `Host` canonique attendu par MonApp. La recette en préproduction doit aussi confirmer l’admission SCC, l’écriture sur le PVC, une session WebSocket via la Route et la restauration après redémarrage du Pod. Vérifier la réécriture des en-têtes à la sortie du routeur avec la topologie réseau du cluster. [Sondes HTTP Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
 
-En mode standard, conserver un seul processus MonApp utilisant cette base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
+Garder un seul Canevif par base. `Recreate` arrête le Pod de l’ancienne révision avant une mise à jour du Deployment. Une suppression manuelle du Pod peut déclencher son remplacement pendant l’arrêt. Pour une maintenance avec accès au volume, mettre le Deployment à zéro et attendre la fin du Pod. Retenir le PVC pendant les mises à jour et conserver une sauvegarde compatible avant tout retour d’image. [Stratégie Recreate](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment) · [Modes d’accès du volume](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
 
 ## Recette du partage d’un tableau sans compte
 
@@ -119,7 +117,7 @@ jq -e '.items[] | select(.kind == "Deployment" and .metadata.name == "monapp")
 
 Le Pod associe `media` à `127.0.0.1` pour garder `http://media:7880` privé. Pendant la recette, vérifier l’écoute sur la boucle locale et le refus sur l’adresse du Pod, l’accès au socket `0660`, le démarrage du tableau lorsque le relais est indisponible et le chemin WSS via la Route. Configurer séparément le Service L4 autorisé pour les ports ICE. L’API RoomService reste hors des Services et des Routes. [Recette des appels sur OpenShift](../specs/006-appels-groupe/quickstart.md#5-qualification-openshift-distincte) · [Ports média LiveKit](https://docs.livekit.io/transport/self-hosting/ports-firewall/)
 
-Si le superviseur perd son processus ou que le socket du Pod devient périmé, fermer les admissions et confirmer l’arrêt du relais avant de remplacer le Pod. Le nouveau Pod reçoit un `emptyDir` neuf et conserve le PVC SQLite. Pour revenir au direct, reprendre le modèle avec `MONAPP_BOARD_CALLS=1` et le groupe désactivé après confirmation de l’arrêt. [Retour au direct](../specs/006-appels-groupe/quickstart.md#3-démarrage-depuis-le-cmd-normal)
+Si le superviseur perd son processus ou que le socket du Pod devient périmé, fermer les admissions et confirmer l’arrêt du relais avant de remplacer le Pod. Le nouveau Pod reçoit un `emptyDir` neuf et conserve les volumes. Pour revenir au direct, reprendre le modèle avec `MONAPP_BOARD_CALLS=1` et le groupe désactivé après confirmation de l’arrêt. [Retour au direct](../specs/006-appels-groupe/quickstart.md#3-démarrage-depuis-le-cmd-normal)
 
 ## Reprise automatique du relais en recette
 

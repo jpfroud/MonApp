@@ -10,7 +10,7 @@ Docker et OpenShift sont les cibles principales. L’image OCI Linux amd64 embar
 docker compose up --build
 ```
 
-Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique avec SQLite WAL et un volume persistant. Pour recetter le partage sans compte, utiliser une image et un modèle compatibles et activer les liens visiteurs sur la Route HTTPS. [Guide OpenShift](openshift/README.md) · [Essayer sur OpenShift Local](openshift/apercu-local.md) · [Activation du partage sans compte](openshift/README.md#recette-du-partage-dun-tableau-sans-compte) · [Exploitation](docs/operations/runbook.md)
+Le modèle OpenShift attend une image identifiée par digest, un nom d’hôte TLS et une classe de stockage bloc. Le service utilise une réplique et sa base PostgreSQL. Pour recetter le partage sans compte, utiliser une image et un modèle compatibles et activer les liens visiteurs sur la Route HTTPS. [Guide OpenShift](openshift/README.md) · [Essayer sur OpenShift Local](openshift/apercu-local.md) · [Activation du partage sans compte](openshift/README.md#recette-du-partage-dun-tableau-sans-compte) · [Exploitation](docs/operations/runbook.md)
 
 ## Démarrer en local
 
@@ -21,7 +21,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm dev
 ```
 
-Ouvrir `http://127.0.0.1:5173`. Pour servir le build local, exécuter `pnpm build` puis `pnpm start` et ouvrir `http://127.0.0.1:4173`. Les deux modes écoutent sur la boucle locale par défaut. La base SQLite locale est `.local/monapp.sqlite`. [Exploitation et sauvegarde](docs/operations/runbook.md)
+Ouvrir `http://127.0.0.1:5173`. Pour servir le build local, exécuter `pnpm build` puis `pnpm start` et ouvrir `http://127.0.0.1:4173`. Les deux modes écoutent sur la boucle locale par défaut. `pnpm dev` démarre une base PostgreSQL dans `.local/postgres` ; il faut PostgreSQL 16 sur le poste, ou Docker avec `docker compose up --build`. [Exploitation et sauvegarde](docs/operations/runbook.md)
 
 Ouvrir l’application puis créer un compte ou choisir **Essayer avec un tableau exemple** pour essayer le parcours avec des données synthétiques. L’interface et le serveur partagent une origine.
 
@@ -125,6 +125,6 @@ La version locale passe 658 tests Node. Les 33 scénarios ciblés sur Chromium, 
 Sur le gel `26b54b94`, 120 éditeurs WebSocket simulés ont acquitté leurs 289 440 écritures en vingt minutes, avec un aller-retour simulé de 80 ms. Après redémarrage, le contrôle retrouve le tableau final et restaure une version intermédiaire. Le p95 du lot de 200 objets dépasse légèrement la cible. La fluidité sur plusieurs postes, le déploiement partagé et la parité fonctionnelle complète restent à qualifier. [Banc d’endurance](.local/recette-charge-endurance-26b54b94-120-10000-1200.json) · [Plan et preuves](docs/plans/current.md)
 ## Exploitation
 
-La commande `pnpm backup` produit une sauvegarde SQLite vérifiée et laisse l’original en service. Le fichier contient des données privées du projet. Les exigences d’identité, de TLS, de restauration et de capacité d’une installation partagée sont décrites dans le runbook. [Runbook](docs/operations/runbook.md)
+La [sauvegarde](docs/operations/postgresql.md#sauvegarder-et-restaurer) se fait en service et se vérifie. Le fichier contient des données privées du projet. Les exigences d’identité, de TLS, de restauration et de capacité d’une installation partagée sont décrites dans le runbook. [Runbook](docs/operations/runbook.md)
 
 [Règles du projet](AGENTS.md) · [Rapport de bootstrap](docs/quality/bootstrap-report.md)

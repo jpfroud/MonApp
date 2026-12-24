@@ -37,6 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Un essai de droits relit d’anciennes versions dans l’historique ; sans elles, il serait ignoré.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-monapp
       - run: tests/postgres/run.sh

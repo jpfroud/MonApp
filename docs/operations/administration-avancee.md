@@ -4,28 +4,27 @@ Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`,
 
 Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il range aussi les couleurs de l’espace, proposées dans ses tableaux. Aucune table existante n’est modifiée.
 
-La même commande installe un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que ce qui manque.
+`--contract space-openings` installe avec lui un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que ce qui manque.
 
 Elle installe enfin un troisième contrat, `sqlite-space-openings-v1` : quatre tables, pour [les espaces à rejoindre](#laisser-rejoindre-un-espace) et les notifications que chacun coupe. L’installer ne rend aucun espace visible et ne coupe aucun avis. Il ajoute trois avis dans la cloche : première entrée dans un de ses tableaux, arrivée par son invitation, animation confiée.
 
-Avec l’option `--application`, elle installe aussi l’[administration générale](administration-generale.md), pour toute l’installation. Sans cette option, elle ne l’installe pas.
+`--contract application-administration` installe ces trois contrats et l’[administration générale](administration-generale.md), pour toute l’installation.
 
 ## Activer
 
 C’est à l’exploitant de le décider et de le lancer.
 
-1. Déployer partout une image qui connaît ce contrat, et attendre la fin de tous les processus antérieurs. L’image de retour doit le connaître aussi, si le mode est roulant.
-2. Essayer d’abord sur une copie, sauvegarde et restauration comprises.
-3. En mode classique, arrêter l’instance. En mode roulant, les processus à jour peuvent continuer à servir.
-4. Lancer, avec le compte de service et le montage habituels :
+1. [Sauvegarder](postgresql.md#sauvegarder-et-restaurer), et essayer d’abord sur une copie. L’image de retour doit connaître ces contrats : une image plus ancienne refuse la base.
+2. Arrêter Canevif.
+3. Installer les trois contrats, avec le compte propriétaire du schéma. Avec Compose :
 
 ```sh
-node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-administration.sqlite --legacy-drained --rollback-ready
+docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract space-openings
 ```
 
-`--backup` désigne un fichier qui n’existe pas encore. La commande sauvegarde la base et vérifie son intégrité avant d’écrire. Relancée sur une base qui porte les trois contrats, elle ne change rien. `--legacy-drained` et `--rollback-ready` attestent les étapes 1 et 2 : ne pas les ajouter sans les avoir faites.
+4. Redémarrer. Dans **Administration › Membres**, le menu d’une personne propose « Nommer administrateur ».
 
-5. Redémarrer en mode classique, puis vérifier les sondes. Dans **Administration › Membres**, le menu d’une personne propose « Nommer administrateur ».
+Relancée, la commande n’installe que ce qui manque. Elle ne sauvegarde pas la base et n’enlève jamais un contrat.
 
 Une fois le contrat actif, le serveur exige sur les écritures de l’administration l’en-tête `X-MonApp-Account`, et l’accès affiché (`expectedRole`) pour changer un rôle dans un salon. L’interface les envoie toujours ; un script maison doit les ajouter.
 

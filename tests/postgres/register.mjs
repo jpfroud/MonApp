@@ -14,13 +14,15 @@ const own = name => new URL(`./${name}.mjs${search}`, import.meta.url).href;
 const product = name => new URL(`../../server/${name}.mjs`, import.meta.url).href;
 /** Module demandé, depuis tel module du produit seulement. */
 const replaced = new Map([
-  [`./postgres/connection.mjs ${product('database')}`, own('served-path')],
-  [`./postgres/location.mjs ${product('database')}`, own('served-path')],
-  [`./board-desks.mjs ${product('index')}`, own('served-desks')],
+  [`${product('postgres/connection')} ${product('database')}`, own('served-path')],
+  [`${product('postgres/location')} ${product('database')}`, own('served-path')],
+  [`${product('board-desks')} ${product('index')}`, own('served-desks')],
 ]);
+// Playwright donne déjà l’adresse complète, Node le chemin écrit dans le module.
+const target = (specifier, from) => (from && /^(?:\.|file:)/u.test(specifier) ? new URL(specifier, from).href : specifier);
 registerHooks({
   resolve(specifier, context, next) {
-    const url = specifier === 'node:sqlite' ? own('sqlite') : replaced.get(`${specifier} ${context.parentURL}`);
+    const url = specifier === 'node:sqlite' ? own('sqlite') : replaced.get(`${target(specifier, context.parentURL)} ${context.parentURL}`);
     return url ? { url, shortCircuit: true } : next(specifier, context);
   },
 });
