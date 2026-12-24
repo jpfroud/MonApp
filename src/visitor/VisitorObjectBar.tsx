@@ -5,6 +5,7 @@ import { arrange, arrangementUnitCount, type Arrangement } from '../arrange';
 import { boardBackgrounds, type BoardBackground } from '../board-background';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout';
 import { isBpmnShape } from '../bpmn-shape';
+import { takesAutomaticSize } from '../shape-text-size.ts';
 import { canonicalFillColor, hasAutomaticInk, labelInkAppearance, objectBodyFill, paintedAreas, paperUnder, textStyle } from '../canvas-object-style';
 import { connectionLabelStyle, isConnectionLine } from '../connection-line';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from '../image-caption';
@@ -150,7 +151,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   }
 
   const labelControls = (target: BoardObject) => <TextControls objectId={target.id} whole={label(target)} ink={canonicalFillColor(ink(target).foreground)}
-    size={<FontSizeControl label="Taille du texte" value={textStyle(target).fontSize} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}
+    size={<FontSizeControl label="Taille du texte" auto={takesAutomaticSize(target)} value={takesAutomaticSize(target) ? target.fontSize : textStyle(target).fontSize} shown={textStyle(target).fontSize}
+      change={fontSize => { if (fontSize !== null || takesAutomaticSize(target)) update({ fontSize } as VisitorPatch); }}/>}
     align={<AlignControl value={textStyle(target, isBpmnShape(target.shape)).textAlign} change={textAlign => update({ textAlign })}/>}/>;
 
   const shapeControls = (target: BoardObject) => <>
@@ -231,7 +233,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const outlined = selection.every(isShape);
     const drawn = selection.every(target => target.type === 'pen' || isConnectionLine(target));
     const shownSize = (target: BoardObject) => target.type === 'sticky' ? target.fontSize ?? noteSize(target, editing.formats.get(target.id)) : textStyle(target).fontSize;
-    const size = common(notes ? target => target.fontSize : shownSize);
+    const automaticSizes = selection.every(target => target.type === 'sticky' || takesAutomaticSize(target));
+    const size = common(automaticSizes ? target => target.fontSize : shownSize);
     return <>
       <BarGroup>
         <FilterControl objects={selection} choose={select}/>
@@ -241,8 +244,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       {written && <TextControls ink={noted ? undefined : common(target => canonicalFillColor(ink(target).foreground))}
         whole={styledTextTarget({ bold: common(target => target.fontWeight === 'bold') ?? 'mixed', italic: common(target => target.fontStyle === 'italic') ?? 'mixed',
           color: noted ? undefined : selection.every(hasAutomaticInk) ? '' : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
-        size={<FontSizeControl label={notes ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte'} auto={notes} value={size ?? undefined} mixed={size === null}
-          change={fontSize => { if (fontSize !== null || notes) update({ fontSize } as VisitorPatch); }}
+        size={<FontSizeControl label={notes ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte'} auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null}
+          change={fontSize => { if (fontSize !== null || automaticSizes) update({ fontSize } as VisitorPatch); }}
           step={direction => change(target => {
             const fontSize = steppedFontSize(shownSize(target), direction);
             return fontSize === undefined ? undefined : { fontSize };

@@ -274,7 +274,7 @@ import type { BoardClassification, ClassificationLabel } from './board-classific
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
-import { fitsShapeText } from './shape-text-size.ts';
+import { fitsShapeText, takesAutomaticSize } from './shape-text-size.ts';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { accountSections, type AccountSection } from './account/account-place';
@@ -19822,7 +19822,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function labelControls(object: BoardObject, size: string) {
     const label = wholeLabel(object);
     return <TextControls objectId={object.id} whole={label}
-      size={<FontSizeControl label={size} maximum={textSizeLimit} value={textStyle(object).fontSize} busy={labelSizePending} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
+      size={<FontSizeControl label={size} maximum={textSizeLimit} auto={takesAutomaticSize(object)} value={takesAutomaticSize(object) ? object.fontSize : textStyle(object).fontSize} shown={textStyle(object).fontSize} busy={labelSizePending}
+        change={fontSize => { if (fontSize !== null || takesAutomaticSize(object)) updateObject({ fontSize }); }}/>}
       ink={canonicalFillColor(object.type === 'text' && selectedParagraphInk || label.ink?.foreground || canvasInk)}
       align={<AlignControl value={textStyle(object, isBpmnShape(object.shape)).textAlign} change={textAlign => updateObject({ textAlign })}/>}/>;
   }
@@ -20070,7 +20071,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const drawn = objects.every(object => object.type === 'pen' || isConnectionLine(object) && !object.cardDependency);
     const noted = objects.some(object => object.type === 'sticky');
     const shownSize = (object: BoardObject) => object.type === 'sticky' ? stickyFontSize(object) : textStyle(object).fontSize;
-    const size = common(shownSize);
+    const automaticSizes = objects.every(object => object.type === 'sticky' || takesAutomaticSize(object));
+    const size = common(automaticSizes ? object => object.fontSize : shownSize);
     const color = common(object => canonicalFillColor(labelInkAppearance(object, paperOf(object)).foreground));
     const bold = common(object => object.fontWeight === 'bold');
     const italic = common(object => object.fontStyle === 'italic');
@@ -20081,8 +20083,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (patch.family) applyObjectFamily(patch.family);
           else formatObjects(() => labelStylePatch(patch));
         } })}
-        size={<FontSizeControl label="Taille du texte" value={size ?? undefined} mixed={size === null} busy={groupBusy}
-          change={fontSize => { if (fontSize !== null) formatObjects(() => ({ fontSize })); }}
+        size={<FontSizeControl label="Taille du texte" auto={automaticSizes} value={size ?? undefined} shown={common(shownSize) ?? undefined} mixed={size === null} busy={groupBusy}
+          change={fontSize => { if (fontSize !== null || automaticSizes) formatObjects(() => ({ fontSize })); }}
           step={direction => formatObjects(object => {
             const fontSize = steppedFontSize(shownSize(object), direction);
             return fontSize === undefined ? undefined : { fontSize };

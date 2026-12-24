@@ -9,6 +9,7 @@ import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontF
 import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
   type BoardRichTextLine, type BoardRichTextListParagraph, type BoardRichTextSegmentStyle } from './board-rich-text-layout.ts';
+import { keepSigns } from './french-signs.ts';
 import { drawLineMark, remember, writesText } from './distant-text.ts';
 import { graphemes, plainCanvasLines, visibleLines } from './plain-text-lines.ts';
 import { fitsShapeText, smallestShapeTextSize } from './shape-text-size.ts';
@@ -84,7 +85,10 @@ function wrapRichLines(source: string, paragraphs: Paragraph[], availableWidth: 
       lines.push({ paragraph, start, end: start + source.slice(start, end).trimEnd().length, marker });
       marker = undefined;
     };
-    for (const { start: from, end: to, whitespace, boundaries } of paragraph.tokens) {
+    const tokens = keepSigns(paragraph.tokens, token => source.slice(token.start, token.end), (word, space, sign) =>
+      measure(paragraph, word.start, sign.end) <= width
+        ? { start: word.start, end: sign.end, whitespace: false, boundaries: [...word.boundaries, ...space.boundaries.slice(1), ...sign.boundaries.slice(1)] } : undefined);
+    for (const { start: from, end: to, whitespace, boundaries } of tokens) {
       if (measure(paragraph, start, to) <= width) { end = to; continue; }
       if (source.slice(start, end).trimEnd()) {
         emit();

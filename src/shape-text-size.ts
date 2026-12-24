@@ -1,5 +1,6 @@
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
+import { keepSigns } from './french-signs.ts';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { graphemes, visibleLines } from './plain-text-lines.ts';
 import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
@@ -12,7 +13,11 @@ const smallestWholeWordSize = 10;
 const leading = 1.35;
 
 /** Sans taille choisie, le texte d’une forme rétrécit pour se voir en entier. Un nœud de carte mentale grandit, lui. */
-export const fitsShapeText = (object: BoardObject) => object.fontSize === undefined && object.mindMapParentId === undefined && centersShapeLabel(object);
+export const fitsShapeText = (object: BoardObject) => object.fontSize === undefined && takesAutomaticSize(object);
+
+/** Une forme dont la taille « Auto » suit la place ; un libellé écrit hors de sa forme n’en a pas besoin. */
+export const takesAutomaticSize = (object: BoardObject) => (object.type === 'rect' || object.type === 'ellipse')
+  && object.mindMapParentId === undefined && centersShapeLabel(object);
 
 type Word = { text: string; width: number; letters?: number[] };
 type Context = Pick<CanvasRenderingContext2D, 'font' | 'measureText'> | null;
@@ -25,6 +30,11 @@ function measureText(text: string) {
   return context?.measureText(text).width ?? [...text].length * shapeTextSize * 0.55;
 }
 
+function joined(parts: Word[], width: number): Word | undefined {
+  const total = parts.reduce((sum, part) => sum + part.width, 0);
+  return total <= width ? { text: parts.map(({ text }) => text).join(''), width: total } : undefined;
+}
+
 /** Une ligne par retour choisi ; largeurs à la taille de base, les autres s’en déduisent. */
 function wrap(paragraphs: Word[][], width: number, limit: number) {
   let lines = 0;
@@ -32,7 +42,7 @@ function wrap(paragraphs: Word[][], width: number, limit: number) {
   for (const words of paragraphs) {
     let used = 0;
     lines += 1;
-    for (const word of words) {
+    for (const word of keepSigns(words, ({ text }) => text, (...parts) => joined(parts, width))) {
       const space = !word.text.trim();
       if (used + word.width <= width) { used += word.width; continue; }
       if (used > 0) { lines += 1; used = 0; }

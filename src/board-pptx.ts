@@ -1,3 +1,4 @@
+import { withFixedSigns } from './french-signs.ts';
 import { boardImageSides } from './board-export/largest-image.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
 import { editablePresentationLimits } from '../server/presentation-limits.mjs';
@@ -271,7 +272,7 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     hyperlink = `<a:hlinkClick r:id="${id}"/>`;
   }
   return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${highlight}${typeface}${hyperlink}</a:rPr>`
-    + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
+    + `<a:t>${escapeXml(withFixedSigns(run.text))}</a:t></a:r>`;
 }
 
 function editableParagraphProperties(list: BoardRichTextListParagraph | undefined, align: keyof typeof paragraphAlignment,
@@ -329,7 +330,7 @@ function editableTextBody(shape: EditableBoardPresentationShape, scale: number, 
     paragraphs = markup.join('') + '</a:p>';
   } else {
     paragraphs = text.split('\n').map(line => `<a:p><a:pPr algn="${paragraphAlignment[align]}"/><a:r>`
-      + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(line).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
+      + `<a:rPr sz="${fontSize}">${ink}</a:rPr><a:t>${escapeXml(withFixedSigns(line)).replaceAll('\r', '&#13;')}</a:t></a:r></a:p>`).join('');
   }
   const anchor = shape.textAnchor === 'center' ? ' anchor="ctr"' : '';
   return `<p:txBody><a:bodyPr lIns="${inset}" tIns="${inset}" rIns="${inset}" bIns="${inset}"${anchor} vertOverflow="clip" horzOverflow="clip"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody>`;

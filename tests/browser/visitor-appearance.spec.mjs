@@ -206,3 +206,18 @@ test('a guest sees the colour of each tag as it changes, and leaves the list of 
     expect((await note(source.id)).tags).toEqual(['Client']);
   });
 });
+
+test('la taille « Auto » d’une forme se rend aussi depuis un lien invité', async ({ browser }) => {
+  const shape = { id: newId(), type: 'rect', shape: 'rounded-rectangle', text: 'Forme', x: -100, y: -60, w: 200, h: 120, fontSize: 40, fill: '#ffffff' };
+  await visit(browser, { objects: [shape] }, async ({ guest, note, stage }) => {
+    await stage.click(0, 40);
+    const field = guest.getByRole('spinbutton', { name: 'Taille du texte', exact: true });
+    await expect(field).toHaveValue('40');
+    await field.click();
+    await guest.getByRole('menuitemradio', { name: 'Ajuster automatiquement la taille du texte', exact: true }).click();
+    await expect.poll(async () => (await note(shape.id)).fontSize).toBe(undefined);
+    await expect(field).toHaveAttribute('placeholder', 'Auto');
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await note(shape.id)).fontSize).toBe(40);
+  });
+});

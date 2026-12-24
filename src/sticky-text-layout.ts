@@ -1,3 +1,4 @@
+import { keepTextSigns } from './french-signs.ts';
 import { textStyle } from './canvas-object-style.ts';
 import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
@@ -84,7 +85,7 @@ function wrapLines(paragraphs: string[][], width: number, limit: number, breakWo
   for (const paragraph of paragraphs) {
     if (lines.length === limit) return { lines, complete: false };
     let line = '';
-    for (const token of paragraph) {
+    for (const token of keepTextSigns(paragraph, value => measure(value) <= width)) {
       if (measure(line + token) <= width) {
         line += token;
         continue;
