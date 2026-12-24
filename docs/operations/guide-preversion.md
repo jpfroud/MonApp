@@ -1,6 +1,6 @@
 # Essayer la nouvelle interface de Canevif sur OpenShift
 
-Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad) et s’installe aussi bien par-dessus [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
+Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [7fd81ed](https://github.com/jpfroud/MonApp/commit/7fd81edab864a8f4429dacb93a30301cb92013e5) et s’installe aussi bien par-dessus [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad), [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
 
 Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, WebKit.
 
@@ -11,7 +11,19 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 ## Ce qui change pour les participants
 
-Par rapport à `63cd282`, six points à dire au début d’un atelier :
+Par rapport à `7fd81ed`, sept points à dire au début d’un atelier :
+
+- **En mode privé, on peut aussi poser des images et des tableaux.** Ils sont enregistrés tout de suite : recharger la page ne les perd pas. Les autres membres voient un contour gris, sans contenu ni nom. Cartes, zones et fichiers attendent toujours la fin.
+- **L’animateur peut réserver le déverrouillage de presque tout objet**, plus seulement des post-it, textes et ellipses. Au clic droit, il peut le déplacer ou le supprimer sans lever le verrou. Un objet déjà rangé dans une zone ou un groupe garde le verrou ordinaire.
+- **Un vote s’ouvre et se ferme chez tout le monde presque aussitôt.** S’il est effacé, les totaux affichés disparaissent aussi.
+- **Un trait coudé se façonne** : le choisir, puis tirer l’un de ses segments. Tant que personne ne l’a façonné, il contourne seul une forme placée sur son chemin.
+- **Le texte d’une forme rétrécit pour tenir en entier**, si personne n’a choisi sa taille.
+- **Une coupure de réseau se voit aussitôt**, et le tableau repart dès le retour. Un visiteur retrouve le texte refusé dans une fenêtre, avec **Remettre dans l’objet** si personne n’a changé cet objet entre-temps.
+- **Une invitation survit à la connexion.** Après s’être connectée, la personne voit le nom du tableau, son rôle et le compte utilisé, puis choisit **Rejoindre**.
+
+## Si vos participants viennent d’une version plus ancienne
+
+**Si vous venez de `63cd282` ou d’avant**, ceci était déjà dans `7fd81ed` :
 
 - **On voit bouger les objets des autres** pendant qu’ils les déplacent, et plus seulement quand ils les lâchent. Rien ne s’enregistre avant le lâcher. Un visiteur dont le lien dit **Peut voir** ne voit pas ces gestes, ni personne pendant un mode privé.
 - **Un post-it de texte simple glissé sur un tableau dynamique devient une ligne de ce tableau.** Un seul `Ctrl+Z` le rend. Un post-it vide, verrouillé, relié, étiqueté ou mis en forme reste un post-it.
@@ -20,19 +32,17 @@ Par rapport à `63cd282`, six points à dire au début d’un atelier :
 - **Un lien visiteur peut durer plus longtemps.** Sur un tableau personnel : un mois si l’on ne choisit rien, un an au plus. Dans une organisation : sept jours au plus, tant que son propriétaire n’a pas relevé ce maximum. Vérifier la date dans **Partager**.
 - **Des points paraissent autour d’un objet choisi**, même pendant qu’on y écrit. En tirer un relie l’objet à un autre ; `Ctrl+Z` retire la liaison et garde le texte. Pour ne plus les voir, aller dans le panneau **Formes**.
 
-## Si vos participants viennent d’une version plus ancienne
-
-Ce qui suit était déjà dans `63cd282`.
+**Si vous venez d’une version encore plus ancienne**, ceci était déjà dans `63cd282` :
 
 **Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
 
-**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Une image ou un tableau de cellules ajouté pendant la manche est gardé : à la fin, un bandeau propose de le poser ou de l’abandonner. Il se perd si l’on ferme l’onglet avant.
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, et maintenant images et tableaux de cellules, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Images et tableaux comptent pour 8 Mo par personne et 32 Mo par manche. Si l’un d’eux n’a pas pu partir avant la fin, un bandeau propose de le poser ou de l’abandonner.
 
 **Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
 
 **L’animateur peut retenir les vues sur la sienne.** Chacun peut en sortir par **Quitter**, ou en appuyant deux fois sur `Échap`.
 
-**Un objet verrouillé porte un petit cadenas, et tout éditeur peut le déverrouiller**, ou choisir **Tout déverrouiller** au clic droit. Seuls les verrous réservés aux animateurs résistent. Avant un atelier, les poser dans **Animer › Verrouillage**.
+**Un objet verrouillé porte un petit cadenas, et tout éditeur peut le déverrouiller**, ou choisir **Tout déverrouiller** au clic droit. Seul le verrou réservé aux animateurs résiste : au clic droit sur l’objet, **Verrouiller › Seuls les animateurs peuvent déverrouiller**.
 
 **Déposer un document le partage.** PDF, Word, Excel, PowerPoint et sons deviennent des tuiles que les membres du tableau peuvent ouvrir ou télécharger. Canevif ne cherche pas les virus. Les documents à macros sont refusés. Un visiteur sans compte n’ouvre aucun fichier.
 
@@ -45,6 +55,8 @@ Ce qui suit était déjà dans `63cd282`.
 **Si vous venez de `856a63a`** : le menu « Animer » est réservé au propriétaire du tableau et aux animateurs qu’il désigne (**Personnes**, son nom, **Peut animer**), pour ce tableau seulement. Les réactions posées sur les post-it deviennent signées, y compris celles d’avant ; le réglage qui retire ces noms est dans les [consignes d’exploitation](runbook.md).
 
 ## Pourquoi mettre à jour
+
+**`7fd81ed` n’a pas de défaut de sécurité connu qui oblige à la quitter.** Cette version corrige surtout des gênes d’atelier : images privées perdues si l’onglet se fermait, vote annoncé avec deux à trois secondes de retard, frappe rapide qui se perdait, coupures de réseau muettes.
 
 **`63cd282` laisse voir trois textes pendant un mode privé** : celui d’une grille liée, les sous-titres d’une vidéo, et une zone préparée que l’on révèle. Corrigé ici. D’ici là, ne rien y écrire de sensible pendant une manche.
 
@@ -164,7 +176,7 @@ verifier "$(sha256sum "$NOM" | cut -d' ' -f1)" "${EMPREINTE:-absente}" 'la copie
 
 ### 5. Remplacer l’image
 
-Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c` et de `63cd282` installées avec leur guide :
+Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c`, de `63cd282` et de `7fd81ed` installées avec leur guide :
 
 ```bash
 node openshift/render-rolling.mjs --phase update --node "${NODE:?}" < "$BASE" > canevif-roulant.json
@@ -200,7 +212,7 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Sur une machine d’essai, avec les deux vraies images et une sonde dix fois par seconde : aucun refus de `63cd282` vers cette version, ni au retour. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
+Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : aucun refus de `7fd81ed` ou de `63cd282` vers cette version, ni au retour. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
 
 Ce que ce mode ne couvre pas :
 
@@ -224,7 +236,7 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 9. **À deux.** Déplacer un post-it lentement : l’autre personne le voit avancer. Écrire chacun dans un post-it : le texte de l’autre paraît pendant qu’il tape. Écrire en même temps dans le même : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
 10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
 11. **Plan et présentation.** Ouvrir le plan, choisir un objet, **Ajouter la sélection**, puis recommencer avec un autre objet. Masquer une étape, la révéler, puis **Présenter**. Appuyer sur **Faire suivre** : l’autre personne rejoint. Essayer **Passer la main**.
-12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Poser un texte, une forme et un dessin. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
+12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Poser un texte, une forme, une image et un tableau ; double-cliquer dans une case pour y écrire. Recharger la page : tout est encore là. L’autre personne ne voit que des contours. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
 13. **Vote.** **Animer › Vote › Lancer un vote**, essayer **Une partie du tableau**, voter, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
 14. **Exporter et retrouver.** `Ctrl+E` ouvre toutes les formes d’export. Dans **Options du tableau › Historique des versions**, enregistrer une version, supprimer un objet, puis le récupérer depuis cette version.
 15. **Dessiner et tourner.** Dessiner (`D`), effacer une partie d’un trait à la gomme, terminer. Tourner le croquis, puis une forme, en tirant juste à l’extérieur d’un coin.
@@ -233,12 +245,38 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 18. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un vrai téléphone : aucun n’a servi pendant nos essais. Laisser le doigt appuyé sur un objet, puis choisir **Choisir plusieurs**. Ajouter une photo.
 19. **Relier en écrivant.** Écrire dans un post-it et, sans en sortir, tirer un des points qui l’entourent vers un autre objet. Le texte reste, la liaison se pose.
 20. **Administration générale**, si l’exploitation l’a installée : [les étapes](#administration-générale).
+21. **Verrou réservé aux animateurs.** Au clic droit sur une image, **Verrouiller › Seuls les animateurs peuvent déverrouiller**. L’autre personne ne peut plus la libérer. Chez vous, essayer **Déplacer sans déverrouiller**, puis **Supprimer malgré le verrou** et `Ctrl+Z` : elle revient verrouillée.
+22. **Façonner un trait.** Relier deux formes par un trait coudé, le choisir et tirer un segment. **Tracé automatique** lui rend son premier dessin. Poser une forme sur le chemin d’un trait non façonné : il la contourne.
+23. **Écrire vite.** Créer des post-it à la suite avec `Tab`, en écrivant sans attendre, accents compris : rien ne doit manquer.
+24. **Invitation.** Ouvrir un lien d’invitation dans un navigateur sans session, se connecter : l’écran **Votre invitation** revient, et rien n’est accepté avant **Rejoindre**.
+25. **Coupure.** Couper le réseau quelques secondes : la page le dit aussitôt, puis repart seule.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
 ## Ce qui change à l’écran
 
-**Nouveau depuis `63cd282`**
+**Nouveau depuis `7fd81ed`**
+
+- **Mode privé** : images et tableaux de cellules, gardés par le serveur jusqu’à la révélation. Dans un tableau privé, on écrit le texte des cases ; couleurs, liens et colonnes se règlent après.
+- **Verrou des animateurs** sur presque tous les types d’objets, avec **Déplacer sans déverrouiller** et **Supprimer malgré le verrou**.
+- **Traits coudés façonnés à la main**, à la souris, au doigt ou avec les flèches du clavier ; bouts attachés n’importe où sur le bord ; angles arrondis ; contournement automatique d’une forme.
+- **Texte des formes** toujours entier, et taille **Auto**. « ? », « ! », « : » et « ; » ne restent plus seuls sur une ligne.
+- **Sélection qui contient une zone** : une seule poignée agrandit la zone et tout son contenu.
+- **Frappe** : accent composé, dictée, émoji ou collage commencés pendant un enregistrement arrivent en entier.
+- **Points de liaison** : un clic propose la forme suivante ; un glisser relie, comme avant.
+- **Gomme** : le trait disparaît pendant le geste. **Molette** : elle fait avancer le tableau même au-dessus d’un texte ou d’un tableau dynamique.
+- **Planificateur** : une seule étape dans la présentation, et une diapositive entièrement modifiable en PowerPoint.
+- **Consigne d’une étape du plan** : gras, italique, souligné, listes à puces ou numérotées, par les boutons au-dessus du champ ou `Ctrl+B`, `Ctrl+I`, `Ctrl+U`. Les participants la voient mise en forme. Un collage n’y garde que son texte.
+- **Thèmes de couleurs** : aussi pour des formes et des zones, mêlées ou non à des post-it. Un seul `Ctrl+Z` les rend. Pas proposés si la sélection contient un texte.
+- **Icônes** : une seule liste, avec ses titres de catégorie, et les chiffres de 0 à 9 en carré. **Importer** : une recherche, par nom de fichier, extension ou mot voisin (« photo », « tableur »).
+- **Images** : un SVG collé reste net jusqu’à 400 %. L’export PNG va jusqu’à 14 000 pixels de côté sous Chrome et Edge, avec au moins 8 Go de mémoire ; 8 192 ailleurs.
+- **Export Visio** : traits coudés acceptés. **Copie liée** d’une zone : courbes, bouts et tirets fidèles.
+- **Salons** : étoile de favori, filtre **Favoris**, et une description de 300 caractères.
+- **Partager › Réglages avancés** en trois onglets : **Lien visiteur**, **Invitations**, **Tableau**.
+- **À plusieurs** : couleurs différentes pour les personnes présentes, tant qu’il en reste.
+- **Session finie** : la page de connexion le dit. Une coupure pendant son renouvellement ne déconnecte plus.
+
+**Déjà dans `7fd81ed`, nouveau si vous venez de `63cd282`**
 
 - **À plusieurs** : les objets bougent en direct chez tout le monde. Ce qu’on ajoute sans viser se pose à côté de l’existant, plus dessus.
 - **Tableau dynamique** : départ guidé (tâches, décisions, idées, ou vide), colonnes de type texte, choix, case, date ou personne, tri, vue **Colonnes** où l’on glisse les cartes d’un état à l’autre.
@@ -311,7 +349,7 @@ Sur les tableaux venus de `856a63a`, les textes courts des post-it en taille aut
 
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 
-**Nouveau dans cette préversion.** Ces étapes ne servent que si un espace impose la connexion d’entreprise. Sans cela, un tableau personnel n’a besoin que de l’étape 5. À faire dans cet ordre :
+**Nouveau depuis `63cd282`.** Ces étapes ne servent que si un espace impose la connexion d’entreprise. Sans cela, un tableau personnel n’a besoin que de l’étape 5. À faire dans cet ordre :
 
 | | Qui | Où | Quoi |
 |---|---|---|---|
@@ -367,7 +405,17 @@ Il n’est pas utile de les signaler.
 
 **Une commande surprend**
 
-- **Vote** : son début et sa fin arrivent chez les autres après deux à trois secondes.
+- **Nombre de votants** : il se met à jour chez les autres en une à deux secondes. Le début et la fin du vote, eux, arrivent presque aussitôt.
+- **Verrou des animateurs** : une grille verrouillée ne se supprime pas sans être déverrouillée ; un document ou un tableau au texte mis en forme non plus.
+- **Même compte sur deux appareils, hors ligne** : si chacun écrit dans le même tableau privé, le dernier envoi l’emporte.
+- **Images privées** : au-delà de 8 Mo par personne ou de 32 Mo pour toute la manche, elles sont refusées avec un message.
+- **Révéler une manche pleine d’images** : elles arrivent en plusieurs fois, en quelques secondes. Si le serveur s’arrête au milieu, le reste demeure privé et la manche ouverte. *En attendant* : cliquer de nouveau **Tout révéler**, rien ne se perd ni ne se double.
+- **Visiteur et tableau très lourd** : au-delà de 16 Mo de contenu, un tableau ne s’ouvre plus par lien visiteur. Une manche pleine d’images, une fois révélée, suffit à le dépasser.
+- **Grande image recadrée** : au-delà de 1 400 points, élargir de nouveau le cadre plus tard n’est pas possible. `Ctrl+Z` juste après rend l’image entière.
+- **Frappe très rapide** : ce qui est tapé pendant un enregistrement ne s’affiche qu’une fois la réponse arrivée. S’il ne peut aller nulle part, il revient dans **Texte non ajouté**.
+- **Réseau annoncé présent mais qui ne passe plus** : la page l’apprend toujours tard.
+- **Planificateur en PowerPoint modifiable** : le contour tireté ou pointillé d’une colonne devient plein. Une colonne retirée du plan part quand même avec son planificateur.
+- **Consigne d’une étape** : pas de liste dans une liste. Une consigne déjà écrite dont les lignes commencent par « 1. » s’affiche en liste. Sous Firefox, un style coupé juste avant Entrée peut revenir à la ligne suivante.
 - **Long texte d’un visiteur** : au-delà d’environ 1 000 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
 - **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
 - **Molette sur un tableau de cellules** : elle ne fait rien quand le pointeur est juste sur la ligne qui sépare deux rangées. *En attendant* : déplacer un peu le pointeur.
@@ -383,13 +431,15 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
+**Corrigé depuis `7fd81ed`** : la page qui ralentissait au fil d’une longue séance ; le tableau figé plusieurs secondes quand on révélait beaucoup d’images ; l’image ou le tableau ajouté pendant une manche, perdu si l’onglet se fermait ; le vote annoncé en retard ; le texte coupé dans une forme ; la liaison qui traversait une forme ; la phrase d’un visiteur invisible après une manche ; la deuxième coche dans le menu des espaces.
+
 **Corrigé depuis `63cd282`** : pendant un mode privé, le texte d’une grille liée, des sous-titres d’une vidéo et d’une zone préparée que l’on révèle ne se voit plus avant la fin de la manche.
 
 **Corrigé depuis `e45dd7c`** : les textes qui disparaissaient en dézoomant, le texte illisible sur un papier foncé, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
 
 ## Pendant la mise à jour
 
-Pendant quelques instants, les deux images servent le même tableau. Une personne encore reliée à l’ancienne peut se voir refuser une modification, par exemple sur une grille qui contient autre chose que des post-it. Elle peut aussi voir une étape masquée du plan.
+Pendant quelques instants, les deux images servent le même tableau. **Le verrou réservé aux animateurs n’y tient pas pour les nouveaux types** : une personne encore reliée à `7fd81ed` ou à une version d’avant peut lever celui d’une image, d’un tableau ou d’une zone. Une personne encore reliée à l’ancienne peut se voir refuser une modification, par exemple sur une grille qui contient autre chose que des post-it. Elle peut aussi voir une étape masquée du plan.
 
 Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. Pendant ce temps, éviter de lancer un vote ou un mode privé, et de changer les fonds d’un tableau de cellules ou le plan de présentation.
 
@@ -397,17 +447,19 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 
 Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
 
-1. **Ne plus lancer de mode privé sensible après le retour.** Les quatre versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés dans celle-ci seulement.
-2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
+1. **Ne plus lancer de mode privé sensible après le retour.** `63cd282` et les versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés depuis.
+2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine. **Une image ou un tableau privé y devient un post-it vide.** Terminer la manche sous l’ancienne version perd son contenu pour de bon ; la laisser ouverte le garde, et la nouvelle version le rend.
 3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
 4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
 
+5. **Noter les objets au verrou réservé aux animateurs.** Aucune version d’avant ne connaît ce verrou pour une image, un tableau, une zone, un rectangle, un trait, une carte ou un document : tout éditeur peut le lever. Pour protéger un tableau pendant le retour, passer les éditeurs en lecture dans **Partager**.
+
 Pour revenir à `21e63d8` ou à `856a63a`, faire aussi ceci :
 
-5. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
-6. **Accès par le lien, « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
-7. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
-8. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
+6. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
+7. **Accès par le lien, « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
+8. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
+9. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
 
 Ensuite :
 
@@ -422,9 +474,23 @@ Ensuite :
 
 3. Refaire les étapes 3 et 5 dans ce dossier. **Vers `21e63d8` ou `856a63a`, écrire à l’étape 3 `MONAPP_VISITOR_LINKS=0` et `MONAPP_VISITOR_CONTRIBUTION=0`** pour couper tous les liens visiteurs : essayé, un visiteur ne reçoit alors plus rien. Les liens encore valables remarchent quand ces réglages repassent à 1.
 
-Le retour a été essayé avec les vraies images, dans les deux sens, vers `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
+Le retour a été essayé avec les vraies images, dans les deux sens, vers `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
 
-**Vers les quatre versions, `63cd282` comprise**
+**Vers les cinq versions, `7fd81ed` comprise**
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Verrou réservé aux animateurs, sur une image, un tableau, une zone, un rectangle, un trait, une carte ou un document | Verrou ordinaire : **tout éditeur peut le lever** | Il retrouve son niveau s’il n’a pas été levé. Levé là-bas, l’objet reste libre |
+| Même verrou sur un post-it, un texte ou une ellipse | Il tient | Il tient |
+| Image ou tableau privé, manche laissée ouverte | Post-it vide chez son auteur, contour chez les autres. Le contenu ne se montre à personne | Le contenu revient à son auteur, puis se révèle |
+| Image ou tableau privé, texte écrit là-bas dans le post-it vide qui le remplace | Un post-it ordinaire, toujours privé | Le texte reste, **l’image ou le tableau est perdu** |
+| Image ou tableau privé, manche terminée là-bas | Post-it vide, publié ainsi | **Contenu perdu.** Les post-it vides restent |
+| Trait coudé façonné | Tracé ordinaire | Le tracé façonné revient, même si un objet relié a bougé |
+| Salon décrit ou favori | Ni description, ni étoile | Tout revient |
+| Consigne d’étape mise en forme | Texte simple ; les listes se lisent, avec leurs « • » et leurs numéros | La mise en forme revient, **sauf si le plan a été modifié là-bas** : ajouter, retirer ou déplacer une seule étape efface gras, italique et souligné de toutes les consignes. Le texte et les listes restent |
+| Chiffre en carré posé depuis les icônes | Montré, sans pouvoir changer sa couleur | Sa couleur se change de nouveau |
+
+**Vers `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`**
 
 | Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
 |---|---|---|
@@ -498,13 +564,15 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
 - **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
-- **Mode privé** : les images et les tableaux de cellules attendent la fin de la manche.
+- **Mode privé** : dans un tableau privé, on écrit le texte des cases ; leurs couleurs et leurs liens se règlent après la révélation.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
 - **PDF** : le texte y est une image ; il ne se cherche pas et ne se copie pas.
 
 ## Taille d’une installation
+
+Cent vingt personnes ont travaillé ensemble sur un tableau de 5 000 objets, avec 20 visiteurs, pendant cinq minutes : aucune modification perdue, et chacune arrivait chez les autres en moins d’un dixième de seconde, dix-neuf fois sur vingt. C’étaient des clients d’essai et une seule vraie page, sur une même machine, sans réseau.
 
 Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l’annuaire, 2 000 groupes de 2 000 membres. Une base inventée de 45 000 comptes et 200 000 tableaux a été mesurée : la recherche répond en moins de 40 millisecondes, et une instance est à l’aise jusqu’à 1 000 personnes connectées ensemble. Ces mesures viennent d’une machine d’essai, pas de votre OpenShift : commencer par un groupe pilote. [Détail des mesures](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/capacite.md).
 
