@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { downloadFile } from './board-files';
 import { AttachmentError, attachmentRequest, sendBoardAttachment } from './board-attachment-request';
-import { attachmentAccept, attachmentFormatOf, refusedAttachmentName, tidyAttachmentName } from '../server/attachment-kinds.mjs';
+import { attachmentAccept, tidyAttachmentName } from '../server/attachment-kinds.mjs';
 import AttachmentPdfPages, { type AttachmentPageAnchor, type PlacePdfPages } from './AttachmentPdfPages';
-import { blockedFileMessage, byteSize } from './files/file-tiles';
+import { attachmentRefusal, blockedFileMessage, byteSize, formatOfFile } from './files/file-tiles';
 import AttachmentVideo from './AttachmentVideo';
 import type { AttachmentTranscript, PublishedTranscript, TranscriptAccess, TranscriptCue } from './attachment-transcript';
 import './board-attachments.css';
@@ -220,10 +220,10 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
   const choose = useCallback((file: File) => {
     if (!writable || !list || acting.current || confirm) return;
     setNotice('');
-    const refusal = refusedAttachmentName(tidyAttachmentName(file.name));
+    const refusal = attachmentRefusal(tidyAttachmentName(file.name));
     if (refusal || !file.size || file.size > list.quota.maxFileBytes) {
       clearSelection();
-      setActionError(refusal ? `« ${file.name} » : ${refusal}` : file.size ? t('Choisissez un fichier de {byteSize} maximum.', { byteSize: byteSize(list.quota.maxFileBytes) }) : t('Choisissez un fichier non vide.'));
+      setActionError(refusal ? t('« {name} » : {reason}', { name: file.name, reason: refusal }) : file.size ? t('Choisissez un fichier de {byteSize} maximum.', { byteSize: byteSize(list.quota.maxFileBytes) }) : t('Choisissez un fichier non vide.'));
       return;
     }
     setActionError('');
@@ -405,7 +405,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       {!!list?.files.length && <ul>{list.files.map(file => <li key={file.id}>
         <div className="board-attachments-file">
           <strong><bdi>{file.name}</bdi></strong>
-          <small>{attachmentFormatOf(file.mediaType)?.label ?? t('Fichier')} · {byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time>{placedIds.has(file.id) && <> · {t('Posé sur le tableau')}</>}{file.blocked && <> · {t('Bloqué pour les invités')}</>}</small>
+          <small>{formatOfFile(file.mediaType)?.label ?? t('Fichier')} · {byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time>{placedIds.has(file.id) && <> · {t('Posé sur le tableau')}</>}{file.blocked && <> · {t('Bloqué pour les invités')}</>}</small>
         </div>
         <div className="board-attachments-actions">
           {!file.blocked && videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary"

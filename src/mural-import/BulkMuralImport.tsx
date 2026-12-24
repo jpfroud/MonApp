@@ -9,6 +9,7 @@ import { readMuralFolder, type MuralEntry, type MuralFolder } from './mural-fold
 import { prepareBoard, type PreparedBoard } from './prepare-board';
 import { reportOf, saveReports } from './reports';
 import './mural-import.css';
+import { rich } from '../i18n/rich';
 import { locale, plural, t } from '../i18n/text.ts';
 
 type Checked = { entry: MuralEntry; emails: string[]; counts: PreparedBoard['report']['counts']; problem: string; report: string };
@@ -175,7 +176,7 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
     {outcome && <SettingsBlock title={t('Résultat de l’import')} titleRef={resultTitle}>
       <p>{plural(outcome.created, '{count} tableau importé', '{count} tableaux importés', { count: shown(outcome.created) })}{outcome.already > 0 && `, ${plural(outcome.already, '{count} déjà présent', '{count} déjà présents', { count: shown(outcome.already) })}`}{outcome.failed.length > 0 && `, ${plural(outcome.failed.length, '{count} refusé', '{count} refusés', { count: shown(outcome.failed.length) })}`}.</p>
       {outcome.stopped && <p className="workspace-error" role="alert">{t('{stopped} Ce qui est importé est gardé : relancer l’import reprend le reste, sans doublon.', { stopped: outcome.stopped })}</p>}
-      {outcome.failed.length > 0 && <ul className="mural-list">{outcome.failed.map(({ title, reason }, index) => <li key={index}><bdi>{title}</bdi> : {reason}</li>)}</ul>}
+      {outcome.failed.length > 0 && <ul className="mural-list">{outcome.failed.map(({ title, reason }, index) => <li key={index}>{rich('{title} : {reason}', { title: <bdi>{title}</bdi>, reason })}</li>)}</ul>}
     </SettingsBlock>}
 
     {trial && view && <SettingsBlock title={t('Essai à blanc')} titleRef={outcome ? undefined : resultTitle}>
@@ -192,13 +193,13 @@ export default function BulkMuralImport({ organizationId, accountId, refreshRoom
       </ul>}
       {trial.checked.some(({ entry }) => entry.archived) && <label className="mural-check"><input type="checkbox" checked={archived} disabled={busy} onChange={event => setArchived(event.currentTarget.checked)}/>
         {t('Reprendre aussi les tableaux archivés dans Mural ({count})', { count: trial.checked.filter(({ entry }) => entry.archived).length })}</label>}
-      {view.broken.length > 0 && <details><summary>{t('Tableaux impossibles à reprendre')}</summary><ul className="mural-list">{view.broken.map(({ entry, problem }) => <li key={entry.id}><bdi>{entry.title}</bdi> : {problem}</li>)}</ul></details>}
+      {view.broken.length > 0 && <details><summary>{t('Tableaux impossibles à reprendre')}</summary><ul className="mural-list">{view.broken.map(({ entry, problem }) => <li key={entry.id}>{rich('{title} : {reason}', { title: <bdi>{entry.title}</bdi>, reason: problem })}</li>)}</ul></details>}
 
       {view.groups.length > 0 && <>
         <h3>{t('Propriétaires')}</h3>
         <ul className="mural-list">
-          {view.owners.map(({ name, count }) => <li key={name + count}><bdi>{name}</bdi> : {plural(count, '{count} tableau', '{count} tableaux', { count: shown(count) })}</li>)}
-          {view.strangers.map(([email, count]) => <li key={email}><bdi>{email}</bdi> : {plural(count, '{count} tableau, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', '{count} tableaux, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', { count: shown(count) })}</li>)}
+          {view.owners.map(({ name, count }) => <li key={name + count}>{rich('{name} : {boards}', { name: <bdi>{name}</bdi>, boards: plural(count, '{count} tableau', '{count} tableaux', { count: shown(count) }) })}</li>)}
+          {view.strangers.map(([email, count]) => <li key={email}>{rich('{name} : {boards}', { name: <bdi>{email}</bdi>, boards: plural(count, '{count} tableau, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', '{count} tableaux, sans compte dans cet espace. Vous en serez propriétaire, dans un salon à part.', { count: shown(count) }) })}</li>)}
         </ul>
         <h3>{t('Salons')}</h3>
         <ul className="mural-rooms">{view.groups.map(group => {

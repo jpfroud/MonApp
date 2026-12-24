@@ -9,6 +9,8 @@ export type Destination = `new:${string}` | 'none' | 'skip' | (string & {});
 export type Group = { key: string; name: string; apart: boolean; muralIds: string[] };
 
 export const apartName = t('Mural · propriétaire inconnu');
+// hors traduction : un import précédent, fait dans une autre langue, a pu nommer ce salon.
+const apartNames = ['Mural · propriétaire inconnu', 'Mural · unknown owner'];
 export const bulkLimits = { boards: 200, spaces: 20, boardsPerSpace: 100 };
 
 /** Un groupe par salon de Mural, plus un groupe à part pour les tableaux dont personne n’a de compte ici. */
@@ -31,7 +33,7 @@ export function defaultDestinations(groups: readonly Group[], spaces: readonly P
       const name = rank === 1 ? group.name : `${group.name} (Mural${rank === 2 ? '' : ` ${rank - 1}`})`;
       const key = name.toLocaleLowerCase(locale);
       if (chosen.has(key)) continue;
-      const space = taken.get(key);
+      const space = taken.get(key) ?? (group.apart && rank === 1 ? apartNames.map(other => taken.get(other.toLocaleLowerCase(locale))).find(Boolean) : undefined);
       if (space && space.people > 0) continue;
       chosen.add(key);
       return [group.key, space ? space.id : `new:${name}`];

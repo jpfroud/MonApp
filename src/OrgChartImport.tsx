@@ -111,7 +111,7 @@ export default function OrgChartImport({ close, setImporting, insert }: Props) {
           <summary>{t('Lire les relations hiérarchiques')}</summary>
           <ul aria-label={t('Relations hiérarchiques')} tabIndex={0}>{preview.people.map(person => <li key={person.id}>
             {names.get(person.id)}{person.title ? ' · ' + person.title : ''}
-            {person.managerId && ' · Responsable ' + names.get(person.managerId)}
+            {person.managerId && <> · {t('Responsable {name}', { name: names.get(person.managerId) ?? '' })}</>}
           </li>)}</ul>
         </details>
       </figure>}

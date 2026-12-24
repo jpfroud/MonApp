@@ -5,7 +5,7 @@ import { visioExportSelection } from './fixtures/visio-export.mjs';
 import { button, english, reads, shoot } from './languages-support.mjs';
 import { chooseLibraryImport, registerByApi } from './support.mjs';
 
-const own = ['Ana Stone', 'Roadmap'];
+const own = ['Ana Stone', 'Max Reed', 'Roadmap'];
 test.use({ actionTimeout: 10_000, acceptDownloads: true });
 const json = async (response, status = 200) => { expect(response.status(), response.url()).toBe(status); return response.json(); };
 async function look(page, name, scope, written = own) {
@@ -64,9 +64,11 @@ test('board import windows read in English', async ({ page }) => {
     const dialog = page.getByRole('dialog', { name: title });
     await expect(dialog).toBeVisible();
     if (title.endsWith('org chart')) {
-      await dialog.getByRole('textbox').fill('Nom;Fonction;Responsable;Identifiant\nAna Stone;Roadmap;;a');
+      await dialog.getByRole('textbox').fill('Nom;Fonction;Responsable;Identifiant\nAna Stone;Roadmap;;a\nMax Reed;Roadmap;a;b');
       await button(dialog, 'Preview').click();
-      await expect(dialog.getByText('1 person', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('2 people', { exact: true })).toBeVisible();
+      await dialog.getByText('Read who reports to whom').click();
+      await expect(dialog.getByText('Supervisor: Ana Stone')).toBeVisible();
     }
     await look(page, title, dialog);
     await page.keyboard.press('Escape');
@@ -91,9 +93,12 @@ test('files, versions and exports read in English, and an English file opens in 
   await setting(page, 'Insert and import', 'Board files');
   const files = page.locator('.board-attachments').first();
   await expect(page.getByText('No files on this board.')).toBeVisible();
+  await page.locator('input[type=file]').last().setInputFiles({ name: 'Roadmap.docm', mimeType: 'application/octet-stream', buffer: Buffer.from('Roadmap') });
+  await expect(page.getByRole('alert')).toHaveText('“Roadmap.docm”: Documents with macros are refused. Save a copy without macros, then add that.');
   await page.locator('input[type=file]').last().setInputFiles({ name: 'Roadmap.txt', mimeType: 'text/plain', buffer: Buffer.from('Roadmap') });
   await button(page, 'Add file').click();
   await expect(page.getByText('File added.')).toBeVisible();
+  await expect(page.getByText(/^Text · 7 B · /u)).toBeVisible();
   await look(page, 'attachments', await files.count() ? files : page.getByRole('dialog'));
   await page.keyboard.press('Escape');
 
@@ -144,5 +149,40 @@ test('files, versions and exports read in English, and an English file opens in 
       const texts = list => list.filter(({ type, text }) => type !== 'frame' && text).map(({ text }) => text).sort();
       expect(texts(back)).toEqual(texts(objects));
     }
+  } finally { await context.close(); }
+});
+
+test('an editable PowerPoint exported in English opens in a French Canevif', async ({ page, browser, baseURL }) => {
+  await english(page);
+  await registerByApi(page, 'Ana Stone');
+  const [frame, untitled] = [randomUUID(), randomUUID()];
+  const shape = { type: 'rect', shape: 'rectangle', w: 200, h: 100, fill: '#d6f2ee', stroke: '#176b5b' };
+  const { board } = await json(await page.request.post('/api/boards/import', { data: { name: 'Roadmap', objects: [
+    { id: frame, type: 'frame', x: 0, y: 0, w: 640, h: 360, text: 'Kickoff', fill: '#ffffff' }, { ...shape, id: randomUUID(), x: 80, y: 120, text: 'Ship it', frameParentId: frame },
+    { id: untitled, type: 'frame', x: 800, y: 0, w: 640, h: 360, fill: '#ffffff' }, { ...shape, id: randomUUID(), x: 880, y: 120, text: 'Next', frameParentId: untitled },
+  ] } }), 201);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('Live');
+  await option(page, /^Export/u);
+  const window = page.getByRole('dialog', { name: 'Export', exact: true });
+  await window.getByRole('radio', { name: 'Editable PowerPoint', exact: true }).check();
+  await look(page, 'export-PowerPoint', window);
+  const [download] = await Promise.all([page.waitForEvent('download'), window.getByRole('button', { name: 'Export as Editable PowerPoint' }).click()]);
+  const buffer = await readFile(await download.path());
+  const context = await browser.newContext({ baseURL });
+  try {
+    const french = await context.newPage();
+    await registerByApi(french, 'Ana Stone');
+    await french.goto('/');
+    await chooseLibraryImport(french, 'PowerPoint');
+    const dialog = french.getByRole('dialog', { name: 'Importer une présentation PowerPoint' });
+    await dialog.getByLabel('Fichier PowerPoint').setInputFiles({ name: 'Roadmap.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer });
+    await expect(dialog.getByText('2 diapositives', { exact: true })).toBeVisible();
+    const created = french.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boards/import');
+    await button(dialog, 'Créer le tableau').click();
+    const { board: imported } = await json(await created, 201);
+    const back = (await json(await french.request.get(`/api/boards/${imported.id}`))).objects;
+    expect(back.filter(({ type }) => type === 'frame').map(({ text }) => text)).toEqual(['Kickoff', 'Area 2']);
+    expect(back.flatMap(({ text }) => text ? [text] : [])).toEqual(expect.arrayContaining(['Ship it', 'Next']));
   } finally { await context.close(); }
 });

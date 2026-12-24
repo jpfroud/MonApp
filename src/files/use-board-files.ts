@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { attachmentFormat, refusedAttachmentName, tidyAttachmentName } from '../../server/attachment-kinds.mjs';
+import { attachmentFormat, tidyAttachmentName } from '../../server/attachment-kinds.mjs';
 import { attachmentRequest, AttachmentError } from '../board-attachment-request';
 import type { BoardObject, Point } from '../model';
-import { byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
-import { t } from '../i18n/text.ts';
+import { attachmentRefusal, byteSize, hasPicture, knowFiles, knownFile, knowPicture, knowSentFile, knowTiles, sideBySide, tileSize, type BoardFile } from './file-tiles';
+import { serverText, t } from '../i18n/text.ts';
 
 /** Un fichier en route vers le tableau, montré à la place où sa tuile viendra. */
 export type FileUpload = {
@@ -39,7 +39,7 @@ function sendFile(path: string, name: string, file: File, headers: Record<string
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) { resolve(); return; }
       const body = request.response as { code?: string; message?: string } | null;
-      reject(new AttachmentError(request.status, body?.code, request.status < 500 && body?.message || t('Le serveur n’a pas pu enregistrer ce fichier.')));
+      reject(new AttachmentError(request.status, body?.code, request.status < 500 && serverText(body) || t('Le serveur n’a pas pu enregistrer ce fichier.')));
     };
     if (signal.aborted) { reject(signal.reason); return; }
     signal.addEventListener('abort', abort);
@@ -217,7 +217,7 @@ export function useBoardFiles(options: {
     const places = sideBySide(named.map(({ name }) => tileSize(attachmentFormat(name)?.kind ?? 'text')), point);
     const { maxFileBytes } = quota.current;
     change(list => [...list, ...named.map(({ file, name }, index): FileUpload => {
-      const message = refusedAttachmentName(name) ?? (!file.size ? t('Ce fichier est vide.')
+      const message = attachmentRefusal(name) ?? (!file.size ? t('Ce fichier est vide.')
         : file.size > maxFileBytes ? t('Ce fichier dépasse la limite de {byteSize} par fichier.', { byteSize: byteSize(maxFileBytes) }) : undefined);
       return { id: crypto.randomUUID(), file, name, aimed, ...places[index], state: message ? 'refused' : 'waiting', progress: 0, message };
     })]);

@@ -45,5 +45,5 @@ export async function downloadLibraryNativeArchives(boardIds: string[], accountI
   }
   if (received !== length) throw invalid();
   signal.throwIfAborted();
-  downloadFile(new Blob(chunks, { type: 'application/zip' }), 'sauvegardes-canevif.zip');
+  downloadFile(new Blob(chunks, { type: 'application/zip' }), t('sauvegardes-canevif.zip'));
 }

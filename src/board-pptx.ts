@@ -122,7 +122,7 @@ function slideMaster() {
 
 function slideLayout() {
   return `${xml}<p:sldLayout ${namespaces} type="blank" preserve="1">
-  <p:cSld name="Vierge"><p:spTree>${group}</p:spTree></p:cSld>${colorMapOverride}
+  <p:cSld name="${escapeXml(t('Vierge'))}"><p:spTree>${group}</p:spTree></p:cSld>${colorMapOverride}
 </p:sldLayout>`;
 }
 

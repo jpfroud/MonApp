@@ -1,4 +1,4 @@
-import { attachmentExtension, attachmentFormat, attachmentFormatOf, type AttachmentFormat, type AttachmentKind } from '../../server/attachment-kinds.mjs';
+import { attachmentExtension, attachmentFormat, attachmentFormatOf, refusedAttachmentName, type AttachmentFormat, type AttachmentKind } from '../../server/attachment-kinds.mjs';
 import type { BoardObject } from '../model';
 import { locale, t } from '../i18n/text.ts';
 
@@ -36,10 +36,30 @@ export const knownFile = (id: string | null | undefined) => id ? known.files?.ge
 export const knowPicture = (id: string, picture: HTMLImageElement) => { known.pictures.set(id, picture); };
 export const hasPicture = (id: string) => known.pictures.has(id);
 
+/** Le nom du type vient du serveur en français : la page le redit dans la langue de la personne. */
+const formatNames: Record<string, string> = {
+  'image/png': t('Image PNG'), 'image/jpeg': t('Image JPEG'), 'image/webp': t('Image WebP'), 'text/plain': t('Texte'),
+  'application/vnd.oasis.opendocument.text': t('Texte OpenDocument'), 'application/vnd.oasis.opendocument.spreadsheet': t('Classeur OpenDocument'),
+  'application/vnd.oasis.opendocument.presentation': t('Présentation OpenDocument'), 'application/zip': t('Archive ZIP'),
+  'audio/mpeg': t('Son MP3'), 'audio/wav': t('Son WAV'), 'audio/mp4': t('Son M4A'), 'video/mp4': t('Vidéo MP4'), 'video/webm': t('Vidéo WebM'),
+};
+const named = (format: AttachmentFormat | undefined) => format && { ...format, label: formatNames[format.mediaType] ?? format.label };
+/** Le même refus que le serveur, dans la langue de la personne. */
+export function attachmentRefusal(name: string): string | undefined {
+  if (!refusedAttachmentName(name)) return undefined;
+  const extension = attachmentExtension(name);
+  const current = { doc: 'docx', xls: 'xlsx', ppt: 'pptx' }[extension];
+  if (current) return t('L’ancien format .{extension} peut cacher des macros. Enregistrez le document en .{current}, puis ajoutez-le.', { extension, current });
+  if (macroDocument.test(extension)) return t('Les documents avec macros sont refusés. Enregistrez une copie sans macros, puis ajoutez-la.');
+  return t('Ce type de fichier est refusé. Choisissez un fichier PDF, Word, Excel, PowerPoint, OpenDocument, texte, CSV, Markdown, ZIP, image, son (MP3, WAV, M4A) ou vidéo (MP4, WebM).');
+}
+const macroDocument = /^(?:do[ct]m|xl(?:sm|tm|sb|am)|p(?:ptm|otm|psm|pam)|sldm)$/u;
+export const formatOfFile = (mediaType: string) => named(attachmentFormatOf(mediaType));
+
 const video: AttachmentFormat = { mediaType: 'video/mp4', kind: 'video', label: t('Vidéo') };
 export function fileFormat(object: Pick<BoardObject, 'attachmentId' | 'text'>): AttachmentFormat {
   const file = knownFile(object.attachmentId);
-  return file && attachmentFormatOf(file.mediaType) || attachmentFormat(object.text ?? '') || video;
+  return file && formatOfFile(file.mediaType) || named(attachmentFormat(object.text ?? '')) || video;
 }
 /** Une tuile de fichier ; une vidéo garde la sienne. */
 export const isFileTile = (object: BoardObject) => object.type === 'video' && fileFormat(object).kind !== 'video';
@@ -65,7 +85,7 @@ export function reattachTiles(objects: readonly BoardObject[], sourceOf: (id: st
 
 const quantity = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 export function byteSize(bytes: number) {
-  if (bytes < 1024) return `${quantity.format(bytes)} o`;
+  if (bytes < 1024) return t('{value} o', { value: quantity.format(bytes) });
   if (bytes < 1024 ** 2) return t('{value} Kio', { value: quantity.format(bytes / 1024) });
   return t('{value} Mio', { value: quantity.format(bytes / 1024 ** 2) });
 }

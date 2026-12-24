@@ -19,6 +19,12 @@ const { boardSelectionMermaid } = await import('../../src/board-mermaid-export.t
 const { boardMindmapSelectionMermaid } = await import('../../src/board-mindmap-mermaid-export.ts');
 const { prepareMermaidScene } = await import('../../src/mermaid-scene.ts');
 const { stickyNotesCsv } = await import('../../src/board-text-csv.ts');
+const { attachmentRefusal } = await import('../../src/files/file-tiles.ts');
+const { defaultDestinations, groupMurals } = await import('../../src/mural-import/bulk-plan.ts');
+const { refusedAttachmentName } = await import('../../server/attachment-kinds.mjs');
+// Les libellés de module se lisent au chargement, une fois la langue installée, comme dans la page.
+speak('en');
+const { boardTextCsv } = await import('../../src/board-text-csv.ts?en');
 hook.deregister();
 after(() => speak('fr'));
 
@@ -52,4 +58,25 @@ test('un fichier et un refus suivent la langue de la personne', () => {
   assert.deepEqual(header('en').slice(0, 5), ['ID', 'Text', 'Color', 'Width', 'Height']);
   assert.throws(() => prepareMermaidScene('classDiagram\nclass'), /^Error: Line 2 — /u);
   assert.equal(prepareMermaidScene('mindmap\n  Root\n    One').summary, '2 nodes, 1 branch');
+});
+
+test('le type d’un objet dans le CSV suit la langue de la page', () => {
+  assert.match(boardTextCsv([{ id: 'n', type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'Hello' }]), /Note/u);
+  assert.doesNotMatch(boardTextCsv([{ id: 't', type: 'text', x: 0, y: 0, w: 160, h: 160, text: 'Hello' }]), /Texte/u);
+});
+
+test('un fichier refusé donne la raison du serveur, mot pour mot en français, traduite en anglais', () => {
+  for (const name of ['a.doc', 'a.xls', 'a.ppt', 'a.docm', 'a.dotm', 'a.xlsm', 'a.xltm', 'a.xlsb', 'a.xlam', 'a.pptm', 'a.potm', 'a.ppsm', 'a.ppam', 'a.sldm', 'a.exe', 'a', 'a.pdf']) {
+    speak('fr');
+    assert.equal(attachmentRefusal(name), refusedAttachmentName(name));
+    speak('en');
+    assert.doesNotMatch(attachmentRefusal(name) ?? '', /[éê]|macros sont|Choisissez/u);
+  }
+});
+
+test('un import Mural en masse retrouve le salon à part, nommé dans l’autre langue', () => {
+  const groups = groupMurals([{ id: 'm', room: { key: 'r', name: 'Room' }, owner: null }]);
+  for (const name of ['Mural · propriétaire inconnu', 'Mural · unknown owner']) {
+    assert.equal(defaultDestinations(groups, [{ id: 'apart', name, people: 0 }]).get(''), 'apart');
+  }
 });

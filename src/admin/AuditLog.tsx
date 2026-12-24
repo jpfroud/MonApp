@@ -112,7 +112,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
       if (!response.headers.get('Content-Type')?.toLowerCase().startsWith('text/csv;')) throw new Error(t('Le fichier d’audit est indisponible.'));
       const blob = await response.blob();
       if (!controller.signal.aborted && downloading.current === controller) {
-        downloadFile(blob, `journal-audit-${new Date().toISOString().slice(0, 10)}.csv`);
+        downloadFile(blob, t('journal-audit-{day}.csv', { day: new Date().toISOString().slice(0, 10) }));
       }
     } catch (error) {
       if (!controller.signal.aborted) setExportError(error instanceof Error && error.name === 'Error' ? error.message : t('L’export du journal est indisponible.'));
