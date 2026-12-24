@@ -1,33 +1,34 @@
 import { useLayoutEffect, useRef, type ClipboardEvent } from 'react';
-import type { ConnectorDrop } from '../server/connected-shape.mjs';
-import type { BoardObject, Point } from './model';
+import { navigateByPlace } from './board-shell/grid-navigation';
+import ShapeIcon from './board-shell/ShapeIcon';
+import { linkedShapes, linkedStickies, plainShapes, type LinkedChoice } from './linked-choices';
+import type { BoardObject, DrawnShape, Point, Tool } from './model';
 import './connector-drop-palette.css';
 import { t } from './i18n/text.ts';
 
-type Target = ConnectorDrop['target'];
-const labels = { sticky: t('Post-it'), rect: t('Rectangle'), ellipse: t('Ellipse') };
+const plainSizes = { rect: { shape: 'rectangle', w: 184, h: 104 }, ellipse: { shape: 'ellipse', w: 1, h: 1 } } as const;
 
 function ignoreClipboard(event: ClipboardEvent) {
   event.stopPropagation();
   event.preventDefault();
 }
 
-function sourceChoice(source: BoardObject) {
-  if (source.type === 'sticky' || source.type === 'ellipse') return source.type;
-  return !source.shape || source.shape === 'rectangle' ? 'rect' : 'shape';
-}
+/** Dessin de l’objet de départ : sa forme, sinon le cadre de ses proportions. */
+const sourceShape = ({ type, shape }: BoardObject) => (type === 'ellipse' ? 'ellipse' : type === 'rect' && shape || 'rectangle') as DrawnShape;
 
-export function ConnectorDropPalette({ source, stickies, screen, canvas, close, choose }: {
+export function ConnectorDropPalette({ source, allows = () => true, more, figures = false, screen, canvas, close, choose }: {
   source: BoardObject;
-  /** Faux quand l’animation a retiré les post-it. */
-  stickies: boolean;
+  /** Outils que l’animation laisse aux participants. */
+  allows?: (tool: Tool) => boolean;
+  /** Tous les formats de post-it et toutes les formes ; sinon, les trois que connaît la commande du serveur. */
+  more: boolean;
+  figures?: boolean;
   screen: Point;
   canvas: HTMLCanvasElement;
   close: () => void;
-  choose: (target: Target | 'free') => void;
+  choose: (target: LinkedChoice | 'free') => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const same = sourceChoice(source);
   useLayoutEffect(() => {
     const menu = panel.current!;
     const place = () => {
@@ -43,15 +44,24 @@ export function ConnectorDropPalette({ source, stickies, screen, canvas, close, 
     const outside = (event: Event) => {
       if (event.target instanceof Node && event.target !== canvas && !menu.contains(event.target)) close();
     };
+    const grid = menu.querySelector('.connector-drop__grid')!;
+    let touch: { x: number; y: number; scrolled: number } | undefined;
+    function press(event: TouchEvent) {
+      const [point] = event.touches;
+      touch = event.touches.length === 1 ? { x: point.clientX, y: point.clientY, scrolled: grid.scrollTop } : undefined;
+    }
     // Chromium can suppress the click immediately after a touch drag. Consume a tap only on its original button.
     function tap(event: TouchEvent) {
       if (event.touches.length || event.changedTouches.length !== 1 || !(event.target instanceof Element)) return;
       const button = event.target.closest('button');
       const point = event.changedTouches[0];
+      // Faire défiler les formes n’en choisit aucune.
+      if (!touch || touch.scrolled !== grid.scrollTop || Math.hypot(point.clientX - touch.x, point.clientY - touch.y) > 10) return;
       if (!button?.contains(document.elementFromPoint(point.clientX, point.clientY))) return;
       event.preventDefault();
       button.click();
     }
+    menu.addEventListener('touchstart', press, { passive: true });
     menu.addEventListener('touchend', tap, { passive: false });
     menu.showPopover();
     place();
@@ -63,6 +73,7 @@ export function ConnectorDropPalette({ source, stickies, screen, canvas, close, 
     window.addEventListener('blur', close);
     return () => {
       observer.disconnect();
+      menu.removeEventListener('touchstart', press);
       menu.removeEventListener('touchend', tap);
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', outside, true);
@@ -79,17 +90,22 @@ export function ConnectorDropPalette({ source, stickies, screen, canvas, close, 
         || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') event.preventDefault();
     }}
     onMouseDown={event => event.preventDefault()}>
-    {(stickies || same !== 'sticky') && <button type="button" onClick={() => choose('same')} title={t('Reprendre les dimensions et le style de l’objet de départ')}>
-      <span aria-hidden="true" data-kind={same} style={{ background: source.fill ?? source.color,
-        borderColor: source.stroke, borderRadius: source.shape === 'ellipse' ? '50%' : undefined }}/>
-      {same === 'shape' ? t('Même forme') : labels[same]}
+    {allows(source.type as Tool) && <button type="button" className="connector-drop__same" onClick={() => choose('same')} title={t('Reprendre les dimensions et le style de l’objet de départ')}>
+      <span aria-hidden="true" data-kind={source.type === 'sticky' ? 'sticky' : undefined} style={source.type === 'sticky' ? { background: source.color,
+        borderRadius: source.shape === 'ellipse' ? '50%' : undefined } : undefined}>
+        {source.type !== 'sticky' && <ShapeIcon shape={sourceShape(source)} w={source.w} h={source.h}/>}</span>
+      {t('Même objet')}
     </button>}
-    {(['sticky', 'rect', 'ellipse'] as const).filter(type => type !== same && (stickies || type !== 'sticky')).map(type =>
-      <button key={type} type="button" onClick={() => choose(type)}>
-        <span aria-hidden="true" data-kind={type}/>{labels[type]}
-      </button>)}
-    <button type="button" onClick={() => choose('free')}>{t('Garder libre')}</button>
+    <div className="connector-drop__grid" onKeyDown={navigateByPlace}>
+      {allows('sticky') && linkedStickies.filter(([kind]) => more || kind === 'sticky').map(([kind, label]) =>
+        <button key={kind} type="button" aria-label={label} title={label} onClick={() => choose(kind)}><span aria-hidden="true" data-kind={kind}/></button>)}
+      {plainShapes.filter(([kind]) => allows(kind)).map(([kind, label]) => <button key={kind} type="button" aria-label={label} title={label} onClick={() => choose(kind)}>
+        <ShapeIcon {...plainSizes[kind]}/></button>)}
+      {more && allows('rect') && linkedShapes(figures).map(choice => <button key={choice.shape} type="button" aria-label={choice.label} title={choice.label} onClick={() => choose(choice)}>
+        <ShapeIcon shape={choice.shape} w={choice.w} h={choice.h}/></button>)}
+    </div>
+    <div className="connector-drop__end"><button type="button" onClick={() => choose('free')}>{t('Garder libre')}</button>
     <button type="button" aria-label={t('Abandonner la liaison')} title={t('Abandonner la liaison (Échap)')}
-      onClick={() => { close(); canvas.focus({ preventScroll: true }); }}>×</button>
+      onClick={() => { close(); canvas.focus({ preventScroll: true }); }}>×</button></div>
   </div>;
 }

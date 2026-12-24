@@ -96,15 +96,18 @@ export function removalGesture(objects: readonly BoardObject[], ids: readonly st
     ? { refusal: t('Supprimez au plus {visitorRemovalLimit} objets à la fois : au-delà, la suppression ne pourrait pas être annulée.', { visitorRemovalLimit }) } : { edits };
 }
 
-const creatable = (object: BoardObject) => visitorCreationFields.has(object.type) && !isGridArea(object);
+export const creatable = (object: BoardObject) => visitorCreationFields.has(object.type) && !isGridArea(object);
+
+/** Un objet réduit aux champs qu’un invité peut donner. */
+export const visitorCopy = (object: BoardObject) => Object.fromEntries(Object.entries(object)
+  .filter(([field, value]) => value != null && visitorCreationFields.get(object.type)?.has(field) || field === 'mindMapParentId')) as unknown as BoardObject;
 
 /** Copies prêtes à poser : une zone emporte son contenu, une fonction réservée aux membres reste sur l’original. */
 export function copyGesture(objects: readonly BoardObject[], source: readonly BoardObject[], formats: Formats, point?: Point, shift?: Point): VisitorGesture & { ids?: string[] } {
   if (!source.length) return { edits: [] };
   if (!source.every(creatable)) return { refusal: t('Cette sélection contient un objet que les visiteurs ne peuvent pas copier.') };
   if (source.length > visitorEditLimit) return { refusal: t('Copiez au plus {visitorEditLimit} objets à la fois.', { visitorEditLimit }) };
-  const plain = source.map(object => Object.fromEntries(Object.entries(object)
-    .filter(([field, value]) => value != null && visitorCreationFields.get(object.type)?.has(field) || field === 'mindMapParentId')) as unknown as BoardObject);
+  const plain = source.map(visitorCopy);
   const copies = copyObjects(plain, point, { shift });
   // `copyObjects` réordonne les objets : l’original de chacun se retrouve par sa place dans la liste triée.
   const copiedIds = copies.map(({ id }) => id).sort();

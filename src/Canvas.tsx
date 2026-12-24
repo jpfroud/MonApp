@@ -6,8 +6,10 @@ import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, DrawnShape, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool, BoardView } from './model';
-import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
+import { shownPlaces } from './copy-place';
+import { isDropTarget, linkedChoiceObject, type LinkedChoice } from './linked-choices';
+import { blankCopy, droppedObject } from './linked-object';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import type { PrivateDrawing } from './facilitation/PrivatePicture';
@@ -209,8 +211,8 @@ function hoveredLine(line: BoardObject, zoom: number) {
   hoveredLines.set(line, { zoom, line: shown });
   return shown;
 }
-/** Écart entre un objet et la forme proposée d’un clic sur son point de liaison. */
-const clickedPointStep = 96;
+/** Objets dont le texte s’écrit dès qu’une flèche lâchée dans le vide les pose. */
+const writtenAtOnce: ReadonlySet<string> = new Set(['sticky', 'text', 'rect', 'ellipse', 'card']);
 const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
@@ -1963,7 +1965,9 @@ type Interaction =
       memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean; pressed?: Point;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number }; areas?: AreaScene };
 
-type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
+type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; cell?: TableCell; point: Point; screen: Point; temporary: boolean };
+/** Ce qu’un clic sur le point survolé créerait. */
+type LinkAhead = { source: BoardObject; side: ConnectionSide; pair?: [BoardObject, BoardObject] };
 type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
 /** Gestes qui écrivent sur le tableau une fois relâchés. */
 type WritingGesture = Extract<Interaction, { kind: 'move' | 'resize' | 'spacing' | 'erase' | 'create' }>;
@@ -2706,6 +2710,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const chosenSegment = useRef<{ id: string; index: number } | undefined>(undefined);
   const hoverLine = useRef<string | undefined>(undefined);
   const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
+  const linkAhead = useRef<LinkAhead>(undefined);
   const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
   const spacingBoxes = useRef<SpacingBoxes>({});
   // Un curseur qui vient d’apparaître n’existait pas au moment du dessin : il se pose ici.
@@ -3313,6 +3318,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (pendingSuggestion.current) {
       context.globalAlpha = 0.72;
       drawObject(context, { ...pendingSuggestion.current.object, lineAnchors: 'outline' }, objects, false, makeImage);
+    } else if (linkAheadShown(objects)) {
+      const { source, pair: [copy, line] = [] } = linkAhead.current!;
+      const scene = new Map([[source.id, source], [copy!.id, copy!]]);
+      context.globalAlpha = 0.4;
+      drawObject(context, copy!, scene, false, makeImage, camera.zoom, paperUnder(source, areas, appearance));
+      drawObject(context, line!, scene, false, makeImage, camera.zoom);
     } else if (action?.kind === 'create') {
       const from = action.connector && objects.get(action.connector.from.objectId);
       const to = action.connector?.to && objects.get(action.connector.to.objectId);
@@ -7976,16 +7987,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function suggestionCurrent(draft: ConnectorDropDraft) {
-    return current.current.prepareConnectorDrop && canHoldConnector() && draft.current()
-      && !current.current.linkedCopyIds?.has(draft.source.id);
+    return canHoldConnector() && draft.current()
+      && (draft.commit ? current.current.prepareConnectorDrop && !current.current.linkedCopyIds?.has(draft.source.id) : current.current.linkedObjects);
   }
 
-  function chooseSuggestion(target: ConnectorDrop['target'] | 'free') {
+  /** Suite d’un objet que la commande des formes et des post-it ne connaît pas, ou d’un visiteur. */
+  function linkedDraft(source: BoardObject): ConnectorDropDraft | undefined {
+    if (!current.current.linkedObjects || source.locked || current.current.linkedCopyIds?.has(source.id) || typeof HTMLElement.prototype.showPopover !== 'function') return;
+    const seen = JSON.stringify(source);
+    return { source, current: () => { const now = objectsById.current.get(source.id); return now === source || JSON.stringify(now) === seen; } };
+  }
+
+  function chooseSuggestion(target: LinkedChoice | 'free') {
     const chosen = pendingSuggestion.current;
     closeSuggestion();
     if (!chosen || !suggestionCurrent(chosen.draft)) return;
     const { onOperation, onSelection, onToolChange } = current.current;
-    const { object, side, point, draft, temporary } = chosen;
+    const { object, side, cell, point, draft, temporary } = chosen;
+    let created: boolean | BoardObject = false;
     if (hitTest(point, true)) {
       current.current.onInteractionError?.(t('Un objet vient d’être placé ici. Reprenez la liaison.'));
       return;
@@ -7993,10 +8012,20 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (target === 'free') {
       if (onOperation({ id: crypto.randomUUID(), kind: 'create', object }) === false) return;
       onSelection([object.id]);
-    } else if (!draft.commit({ x: point.x, y: point.y, target, line: { route: object.lineRoute ?? 'straight',
-      endArrow: object.lineEndArrow === 'none' ? 'none' : 'arrow', ...(side && { side }) } })) return;
+    } else if (draft.commit && isDropTarget(target) && (draft.ready?.() !== false || !current.current.linkedObjects) && !(target === 'same' && shapeRotationDegrees(draft.source))) {
+      created = draft.commit({ x: point.x, y: point.y, target, line: { route: object.lineRoute ?? 'straight',
+        endArrow: object.lineEndArrow === 'none' ? 'none' : 'arrow', ...(side && { side }) } });
+      if (!created) return;
+    } else {
+      const source = objectsById.current.get(draft.source.id)!;
+      created = droppedObject(source, side, target === 'same' ? blankCopy(source) : linkedChoiceObject(target), point);
+      if (!current.current.linkedObjects?.create([created, connectorBetween(source, created, { sourceSide: side, sourceCell: cell })])) return;
+      onSelection([created.id]);
+    }
     if (!temporary) onToolChange('select');
     surface.current?.focus({ preventScroll: true });
+    // C tenu, on enchaîne les flèches : la touche répétée s’écrirait dans l’objet.
+    if (typeof created === 'object' && !temporary && writtenAtOnce.has(created.type)) beginEditing(created);
   }
 
   function toggleCommentTool() {
@@ -8514,6 +8543,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       hoverLine.current = line?.id;
       requestDraw();
     }
+    const grip = !space.current && hover && !touched.current ? connectionGripAt(hover.screen) : undefined;
+    if (linkAhead.current?.source !== grip?.object || linkAhead.current?.side !== grip?.side) {
+      const pair = grip && linkedPair(grip.object, grip.side);
+      linkAhead.current = grip && { source: grip.object, side: grip.side, pair: typeof pair === 'string' ? undefined : pair };
+      requestDraw();
+    }
     const segment = line && hover && !hover.shift && lineSegmentAt(line, toWorld(hover.screen, viewport.current));
     const turning = hover && (rotationGripAt(hover.screen) ?? turnGripAt(hover.screen)?.box);
     const cursor = laserKey.current && laserKey.current.timer === undefined ? 'crosshair'
@@ -8627,7 +8662,41 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return undefined;
   }
 
-  function connectorAnchors({ sourceId, sourceSide, sourceCell, targetId, targetSide, targetCell }: Extract<Interaction, { kind: 'create' }>, line: BoardObject): Partial<BoardObject> {
+  /** Le même objet, vide, de ce côté de l’original, et la flèche qui y mène ; ou ce qui l’empêche. */
+  function linkedPair(source: BoardObject, side: ConnectionSide): [BoardObject, BoardObject] | string | undefined {
+    const copy = current.current.linkedObjects?.beside(source, side);
+    return copy && typeof copy !== 'string' ? [copy, connectorBetween(source, copy, { sourceSide: side })] : copy;
+  }
+
+  function connectorBetween(source: BoardObject, target: BoardObject, from: { sourceSide?: ConnectionSide; sourceCell?: TableCell }) {
+    const line = makeObject('connector', crypto.randomUUID(), center(source), center(target), [], false);
+    Object.assign(line, current.current.connectorStyle);
+    return Object.assign(line, connectorAnchors({ ...from, sourceId: source.id, targetId: target.id }, line));
+  }
+
+  function createLinked(source: BoardObject, side: ConnectionSide) {
+    const pair = linkedPair(source, side);
+    linkAhead.current = undefined;
+    if (typeof pair === 'string') return current.current.onInteractionError?.(pair);
+    if (!pair || !current.current.linkedObjects!.create(pair)) return;
+    current.current.onSelection([pair[0].id]);
+    if (revealBox(shownPlaces([pair[0]])[0])) current.current.onManualNavigate?.();
+  }
+
+  /** L’aperçu reste pendant un appui immobile ; tirer montre la flèche qui suit le pointeur. */
+  function linkAheadShown(objects: ReadonlyMap<string, BoardObject>) {
+    const { source, pair } = linkAhead.current ?? {};
+    const action = interaction.current;
+    return Boolean(source && pair && objects.get(source.id) === source && canStartConnector(source)
+      && (!action || action.kind === 'create' && action.fromPoint && action.pressed && isPointClick(action.pressed, action.end)));
+  }
+
+  /** Un doigt tremble plus qu’une souris. */
+  function isPointClick(pressed: Vector, end: Vector) {
+    return distance(pressed, end) * viewport.current.zoom < (touched.current ? 12 : 6);
+  }
+
+  function connectorAnchors({ sourceId, sourceSide, sourceCell, targetId, targetSide, targetCell }: Pick<Extract<Interaction, { kind: 'create' }>, 'sourceId' | 'sourceSide' | 'sourceCell' | 'targetId' | 'targetSide' | 'targetCell'>, line: BoardObject): Partial<BoardObject> {
     if (!sourceId && !targetId) return {};
     const sides = attachmentPoints(connectorSidePoints(sourceId ? sourceSide : undefined, targetId ? targetSide : undefined), [sourceId ? sourceCell : undefined, targetId ? targetCell : undefined]);
     return { ...(sourceId && { fromId: sourceId }), ...(targetId && { toId: targetId }), lineAnchors: 'outline',
@@ -10206,21 +10275,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (permissions && basicShape(action.type) && (!action.shapeEpoch || action.shapeEpoch !== permissions.basicShapesEpoch)) return;
       if (permissions && action.type === 'pen' && (!action.penEpoch || action.penEpoch !== permissions.penEpoch)) return;
       if (action.rawLineEnd) updateLineEnd(action, toWorld(localPoint(event, canvas), viewport.current), event.shiftKey);
-      let click = isCreationClick(action.pressed ? { start: action.pressed, end: action.end } : action, released.zoom);
+      const click = action.pressed ? isPointClick(action.pressed, action.end) : isCreationClick(action, released.zoom);
       // Le libellé écrit sous un symbole passe sous son point : y cliquer vise le texte.
       const onOwnText = action.pressed && hitTest(action.pressed, true)?.id !== action.sourceId && hitTest(action.pressed)?.id === action.sourceId;
       const extended = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
-      if (click && !onOwnText && extended && action.fromPoint && action.memberDrop && action.sourceSide) {
-        // Un clic sur un point, sans tirer : les mêmes choix, à un pas de ce côté. Rien si la place est prise.
-        const [step] = connectorSidePoints(action.sourceSide);
-        const middle = sideMiddle(extended, action.sourceSide);
-        const away = (gap: number) => rotateShapePoint(extended, { x: middle.x + step.x * gap, y: middle.y + step.y * gap });
-        action.end = away(clickedPointStep);
-        // La forme proposée commence à ce point et s’étend au-delà.
-        const depth = step.x ? extended.w : extended.h;
-        if ([0, .5, 1].some(part => hitTest(away(clickedPointStep + depth * part), true))) return;
-        click = false;
-      }
+      // Un clic sur un point, sans tirer : le même objet, relié, de ce côté.
+      if (click && !onOwnText && extended && action.fromPoint && action.sourceSide) return createLinked(extended, action.sourceSide);
       if ((temporaryConnector || action.fromPoint) && click) return;
       if (action.type === 'sticky') {
         if (current.current.tool !== 'sticky' || action.stickyEpoch !== permissions?.stickyEpoch
@@ -10269,12 +10329,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
         if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
         Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side, targetCell: target?.cell }, object));
-        if (action.memberDrop) {
-          if (!suggestionCurrent(action.memberDrop) || from?.id !== action.memberDrop.source.id) return;
+        const draft = action.memberDrop ?? (from && !action.connector ? linkedDraft(from) : undefined);
+        if (draft) {
+          if (!suggestionCurrent(draft) || from?.id !== draft.source.id) return;
           const screen = toScreen(action.end, viewport.current);
           const { width, height } = dimensions.current;
           if (!to && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, screen)) {
-            setSuggestion({ draft: action.memberDrop, object, side: action.sourceSide, point: action.end, screen, temporary: temporaryConnector });
+            setSuggestion({ draft, object, side: action.sourceSide, cell: action.sourceCell, point: action.end, screen, temporary: temporaryConnector });
             return;
           }
         }
@@ -11126,7 +11187,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }}
       />
       <span className="sr-only" role="status">{suggestion && t('Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.')}</span>
-      {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} stickies={props.workshopCreation?.allows('sticky') !== false} screen={suggestion.screen}
+      {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} allows={props.workshopCreation?.allows} more={Boolean(props.linkedObjects)} figures={props.linkedObjects?.figures} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <div className="moving-images" ref={movingControls}/>
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>

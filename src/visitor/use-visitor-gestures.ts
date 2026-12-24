@@ -17,15 +17,17 @@ import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
 import { settleTable } from '../table-size';
 import { besideSelection, shownPlaces } from '../copy-place';
+import { linkedCopy } from '../linked-object';
 import { selectionBounds } from '../selection-scale';
 import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import { joinSketch, type Sketch } from '../drawing/sketch';
 import { capGroups, closedAreas } from '../drawing/cut-guards';
 import { strokePieces } from '../drawing/stroke-cut';
+import { fitsOnCanvas } from '../../server/canvas-area.mjs';
 import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
 import { visitorEditLimit, type VisitorEdit } from './edits';
-import { branchGesture, copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
+import { branchGesture, copyGesture, creatable, creationGesture, removalGesture, visitorCopy, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
 import { roomForText } from '../canvas-object-style';
 import { canvasSize, fitToView, keepInView, type PhoneView } from '../view-fit';
@@ -471,9 +473,27 @@ export function useVisitorGestures({ landing, editing, objects, covered, selecti
     }, changes.length === 1 ? changes[0].text : undefined);
   }
 
+  /** Suite d’un objet depuis ses points de connexion, comme pour un membre. */
+  const linkedObjects: CanvasProps['linkedObjects'] = {
+    figures: editing.looks,
+    beside: (source, side) => {
+      if (!creatable(source)) return t('Cette sélection contient un objet que les visiteurs ne peuvent pas copier.');
+      if (!creationAllowed(editing.hiddenTools, source)) return workshopToolUnavailable;
+      const copy = linkedCopy(source, side, { grid: objects.find(({ id }) => id === source.frameParentId), bounds: editing.canvasBounds });
+      return copy ? visitorCopy(copy) : t('Il n’y a pas la place de ce côté du tableau.');
+    },
+    create: ([object, line]) => {
+      if (editing.canvasBounds && !fitsOnCanvas(editing.canvasBounds, object)) {
+        say(t('Relâchez la liaison plus loin du bord pour placer cet objet dans le tableau.'));
+        return false;
+      }
+      return create([visitorCopy(object), line]);
+    },
+  };
+
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: changeTable, duplicate };
   return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, prepareCopy, importImages, arrangeSelection, growMindMap, changeTable,
-    duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
+    duplicate, linkedObjects, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
     externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste,
     pasteAsImage: externalPaste?.images && creationAllowed(editing.hiddenTools, { type: 'image' }) ? () => {

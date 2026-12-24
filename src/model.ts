@@ -746,7 +746,19 @@ export type StickyGeometry = { w: number; h: number; shape?: 'ellipse' };
 export interface ConnectorDropDraft {
   source: BoardObject;
   current: () => boolean;
-  commit: (drop: ConnectorDrop) => boolean;
+  /** L’objet créé s’il est déjà posé, sinon si la commande est partie. Absent : le canevas crée lui-même l’objet et sa flèche. */
+  commit?: (drop: ConnectorDrop) => boolean | BoardObject;
+  /** Faux tant que l’objet de départ attend le serveur : `commit` devrait patienter, et la frappe irait dans le départ. */
+  ready?: () => boolean;
+}
+
+/** Suite d’un objet depuis ses points de connexion : l’objet neuf et sa flèche partent et s’annulent ensemble. */
+export interface LinkedObjects {
+  /** Le même objet, vide, à côté de ce côté ; ou la raison pour laquelle il ne peut pas s’y poser. */
+  beside: (source: BoardObject, side: 'n' | 'e' | 's' | 'w') => BoardObject | string;
+  create: (objects: [BoardObject, BoardObject]) => boolean;
+  /** Bulles, cylindre et nuage : le serveur les annonce. */
+  figures: boolean;
 }
 
 /** Pastille d’un fil ouvert. */
@@ -1011,6 +1023,7 @@ export interface CanvasProps {
   onTemporaryLaser?: (active: boolean) => void;
   onTemporaryConnector?: (active: boolean) => void;
   prepareConnectorDrop?: (source: BoardObject) => ConnectorDropDraft | undefined;
+  linkedObjects?: LinkedObjects;
   toolBeforeConnector?: Tool;
   /** Trajet et extrémité choisis dans le panneau « Formes et connecteurs ». */
   connectorStyle?: Partial<Pick<BoardObject, 'lineRoute' | 'lineEndArrow'>>;
