@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { LocateFixed } from 'lucide-react';
 import type { AiRewriteDraft } from './ai-kept';
 import type { AiRewrite } from './ai-request';
+import { plural, t } from '../i18n/text.ts';
 
 /** Avant et après, objet par objet. On corrige, on écarte, puis tout ce qui reste coché change en une fois. */
 export default function AiRewrites({ rewrites, draft, unchanged, blocked, current, show, apply, close, children }: {
@@ -27,9 +28,9 @@ export default function AiRewrites({ rewrites, draft, unchanged, blocked, curren
     .map(rewrite => ({ ...rewrite, text: texts.get(rewrite.id)!.trim() })).filter(({ before, text }) => text !== before);
 
   if (!rewrites.length) return <>
-    <p>L’IA ne propose aucun changement.</p>
+    <p>{t('L’IA ne propose aucun changement.')}</p>
     {children}
-    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={close}>Fermer</button></div>
+    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={close}>{t('Fermer')}</button></div>
   </>;
   return <>
     <ul className="ai-panel__groups">{rewrites.map((rewrite, index) => {
@@ -37,24 +38,24 @@ export default function AiRewrites({ rewrites, draft, unchanged, blocked, curren
       const gone = stale(rewrite);
       return <li key={id} className="ai-panel__card">
         <div className="ai-panel__row">
-          <label><input type="checkbox" checked={!gone && !refused.has(id)} disabled={gone} aria-label={`Remplacer le texte ${index + 1}`}
+          <label><input type="checkbox" checked={!gone && !refused.has(id)} disabled={gone} aria-label={t('Remplacer le texte {number}', { number: index + 1 })}
             onChange={event => { const next = new Set(refused); if (event.target.checked) next.delete(id); else next.add(id); setRefused(next); }}/>
           <span className="ai-panel__before">{before}</span></label>
-          {current(id) !== undefined && <button type="button" className="icon-button" aria-label={`Montrer l’objet ${index + 1} sur le tableau`} onClick={() => show(id, { texts, refused })}><LocateFixed size={14} aria-hidden="true"/></button>}
+          {current(id) !== undefined && <button type="button" className="icon-button" aria-label={t('Montrer l’objet {number} sur le tableau', { number: index + 1 })} onClick={() => show(id, { texts, refused })}><LocateFixed size={14} aria-hidden="true"/></button>}
         </div>
-        {gone ? <p className="field-hint">Ce texte a changé depuis la demande : il reste tel quel.</p>
-          : <textarea className="ai-panel__after" aria-label={`Nouveau texte ${index + 1}, modifiable`} rows={Math.min(6, Math.max(2, Math.ceil((texts.get(id)?.length ?? 0) / 34)))} maxLength={8000}
+        {gone ? <p className="field-hint">{t('Ce texte a changé depuis la demande : il reste tel quel.')}</p>
+          : <textarea className="ai-panel__after" aria-label={t('Nouveau texte {number}, modifiable', { number: index + 1 })} rows={Math.min(6, Math.max(2, Math.ceil((texts.get(id)?.length ?? 0) / 34)))} maxLength={8000}
             value={texts.get(id)} disabled={refused.has(id)} onChange={event => setTexts(new Map(texts).set(id, event.target.value))}/>}
       </li>;
     })}</ul>
-    {unchanged > 0 && <p className="field-hint">{unchanged > 1 ? `${unchanged} autres textes restent tels quels.` : 'Un autre texte reste tel quel.'}</p>}
+    {unchanged > 0 && <p className="field-hint">{plural(unchanged, 'Un autre texte reste tel quel.', '{unchanged} autres textes restent tels quels.', { unchanged })}</p>}
     {children}
     {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
     <div className="ai-panel__actions">
       <button type="button" className="button button-primary" disabled={Boolean(blocked) || !kept.length}
         onClick={() => { const refusal = apply(kept); if (refusal) setProblem(refusal); else close(); }}>
-        {kept.length > 1 ? `Remplacer ${kept.length} textes` : 'Remplacer le texte'}</button>
-      <button type="button" className="button button-secondary" onClick={close}>Ne rien changer</button>
+        {plural(Math.max(1, kept.length), 'Remplacer le texte', 'Remplacer {count} textes', { count: kept.length })}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Ne rien changer')}</button>
     </div>
   </>;
 }

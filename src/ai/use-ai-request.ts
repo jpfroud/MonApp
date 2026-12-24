@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { aiUnreachable, askAi, type AiAnswer } from './ai-request';
+import { t } from '../i18n/text.ts';
 
 export type AiState = { kind: 'idle' } | { kind: 'asking'; text: string; progress?: string } | { kind: 'failed'; message: string } | { kind: 'ready'; answer: AiAnswer };
 export type AiQuery = Pick<Parameters<typeof askAi>[0], 'feature' | 'objectIds' | 'prompt' | 'options'>;
@@ -18,7 +19,7 @@ export function useAiRequest({ boardId, accountId, scope, blocked, known }: { kn
       const draftScope = scope();
       if (!draftScope) throw new Error(blocked);
       const answer = await askAi({ boardId, accountId, draftScope, ...query, signal, onText: text => { if (!signal.aborted) setState({ kind: 'asking', text }); },
-        onProgress: (step, steps) => { if (!signal.aborted) setState({ kind: 'asking', text: '', progress: step < steps ? `Lecture du tableau : partie ${step} sur ${steps - 1}…` : 'L’IA réunit ce qu’elle a relevé…' }); } });
+        onProgress: (step, steps) => { if (!signal.aborted) setState({ kind: 'asking', text: '', progress: step < steps ? t('Lecture du tableau : partie {step} sur {parts}…', { step, parts: steps - 1 }) : t('L’IA réunit ce qu’elle a relevé…') }); } });
       if (signal.aborted) return undefined;
       setState({ kind: 'ready', answer });
       return answer;
@@ -29,7 +30,7 @@ export function useAiRequest({ boardId, accountId, scope, blocked, known }: { kn
   }
   return {
     state, ask,
-    stop() { request.current?.abort(); setState({ kind: 'failed', message: 'Demande annulée. Rien n’a changé sur le tableau.' }); },
+    stop() { request.current?.abort(); setState({ kind: 'failed', message: t('Demande annulée. Rien n’a changé sur le tableau.') }); },
     reset() { request.current?.abort(); setState({ kind: 'idle' }); },
   };
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BoardEmbedState, PublishedBoard } from './BoardEmbed';
-import { languageHeader } from './i18n/text.ts';
+import { languageHeader, t } from './i18n/text.ts';
 
 const readInterval = 4_000;
 const maximumLease = 8_000;
@@ -57,13 +57,13 @@ export function useLiveBoardEmbed(id: string | undefined, token: string, attempt
         const label = response.headers.get('etag');
         const duration = Number(response.headers.get('x-monapp-view-lease-ms'));
         if ((!response.ok && response.status !== 304) || !label || !etagFormat.test(label) ||
-          !Number.isSafeInteger(duration) || duration <= 0 || duration > maximumLease) throw new Error('Bail de publication invalide.');
+          !Number.isSafeInteger(duration) || duration <= 0 || duration > maximumLease) throw new Error(t('Bail de publication invalide.'));
         const unchanged = response.status === 304;
-        if (unchanged && (!observed || etag !== label)) throw new Error('Réponse conditionnelle invalide.');
+        if (unchanged && (!observed || etag !== label)) throw new Error(t('Réponse conditionnelle invalide.'));
         const content: PublishedBoard = unchanged ? observed! : await response.json();
         if (request !== owner || lifetime.signal.aborted) return;
         if (typeof content?.title !== 'string' || !Array.isArray(content.objects) || !Array.isArray(content.frameIds)
-          || !Number.isFinite(Date.parse(content.expiresAt))) throw new Error('La publication est illisible.');
+          || !Number.isFinite(Date.parse(content.expiresAt))) throw new Error(t('La publication est illisible.'));
         deadline = { wall: started.wall + duration, monotonic: started.monotonic + duration };
         if (deadline.wall <= Date.now() || deadline.monotonic <= performance.now()) { hide('retry'); return; }
         checkLease();

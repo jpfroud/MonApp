@@ -11,6 +11,7 @@ import { editedObject, projectVisitorEdits, visitorEditLimit, visitorEditOperati
   type VisitorEditReceipt, type VisitorHistoryHeads, type VisitorScene } from './edits';
 import { highlightedFormats } from './highlighted-formats';
 import { visitorView } from './scene';
+import { t } from '../i18n/text.ts';
 
 type EntryKind = 'edit' | 'undo' | 'redo';
 interface Entry {
@@ -383,7 +384,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const list = [...merged.values()];
     if (!list.length) return false;
     if ((whole || extra.rebase) && list.length > visitorEditLimit) {
-      setNotice({ text: 'Cette sélection contient trop d’objets pour être modifiée d’un seul geste.' });
+      setNotice({ text: t('Cette sélection contient trop d’objets pour être modifiée d’un seul geste.') });
       return false;
     }
     for (let index = 0; index < list.length; index += visitorEditLimit) {
@@ -425,7 +426,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     const { entries } = runtime.current;
     const first = entries.find(entry => entry.kind !== 'edit');
     if (entries.some(({ attempts }) => attempts > 0) || first && (repeated || performance.now() - first.since > quickStepsMs)) {
-      if (!repeated) setNotice({ text: 'Une étape précédente s’enregistre encore. Réessayez dans un instant.' });
+      if (!repeated) setNotice({ text: t('Une étape précédente s’enregistre encore. Réessayez dans un instant.') });
       return false;
     }
     return enqueue(kind, []);
@@ -479,7 +480,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
       if (object) draftOrigins.current.set(text, { objectId: object.id, base: object.text ?? '' });
       else draftOrigins.current.delete(text);
       setDrafts(current => current.includes(text) ? current : [...current, text].slice(-20));
-      setNotice({ text: 'Votre texte n’est pas enregistré. Copiez-le avant de fermer le brouillon.' });
+      setNotice({ text: t('Votre texte n’est pas enregistré. Copiez-le avant de fermer le brouillon.') });
     }, []),
   };
 }

@@ -7,6 +7,7 @@ import type { CoveredView } from '../outline/covers';
 import { hiddenStepLabel, stepLabel } from '../outline/step-label';
 import Presentation from '../Presentation';
 import type { VisitorPresentation as Shown } from './presence-messages';
+import { t } from '../i18n/text.ts';
 
 const nothing = () => {};
 
@@ -41,7 +42,7 @@ export default function VisitorPresentation({ presentation, scene, covered, time
       onCelebrate={react && (() => void react('confetti'))} onReact={react && (origin => setReacting(current => current ? undefined : origin))}
       onDock={dock} onFocus={focus} onWhole={nothing} onExit={leave} onEscape={leave}
       shared={{ frameId: step?.id ?? '', index, count, hostName: host?.name, veiled }}/>
-    {reacting && react && <Popover anchor={reacting} label="Réagir" className="reaction-popover" close={restoreFocus => {
+    {reacting && react && <Popover anchor={reacting} label={t('Réagir')} className="reaction-popover" close={restoreFocus => {
       if (restoreFocus) reacting.focus({ preventScroll: true });
       setReacting(undefined);
     }}>

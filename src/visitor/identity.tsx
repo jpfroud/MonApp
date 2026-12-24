@@ -4,8 +4,10 @@ import { createContext, use, type CSSProperties } from 'react';
 import { cleanVisitorName, visitorAnimals, visitorPlace, type VisitorAnimal, type VisitorTheme } from '../../server/visitor-identity.mjs';
 import { Avatar } from '../ui';
 import './visitor-avatar.css';
+import { t } from '../i18n/text.ts';
 
-export { cleanVisitorName, markedName, visitorName, visitorNameLimit, type VisitorAnimal } from '../../server/visitor-identity.mjs';
+export { cleanVisitorName, visitorNameLimit, type VisitorAnimal } from '../../server/visitor-identity.mjs';
+export { markedName, visitorName } from './visitor-names.ts';
 
 /** Dessins de chaque thème, dans l’ordre des noms de `visitorThemes`. */
 const drawings: Record<VisitorTheme, readonly LucideIcon[]> = {
@@ -51,7 +53,7 @@ export function VisitorAvatar({ animal, color, size }: { animal: VisitorAnimal; 
 
 export type AvatarPerson = { name: string; color?: string; animal?: VisitorAnimal };
 /** Ce que chacun lit sous le nom d’une personne venue sans compte. */
-export const visitorAbility = { title: 'Visiteur', detail: 'Venu par le lien visiteur, sans compte' };
+export const visitorAbility = { title: t('Visiteur'), detail: t('Venu par le lien visiteur, sans compte') };
 
 /** Des initiales pour un membre, un animal pour qui vient sans compte. */
 export function PersonAvatar({ name, color, animal, small }: AvatarPerson & { small?: boolean }) {

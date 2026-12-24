@@ -27,7 +27,7 @@ export async function installation(browser, { answer = body => body.response_for
       await expect(page.locator('#connection-status')).toContainText('En direct');
       return { board, objects: async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects };
     };
-    await execute({ page, llm, user, create });
+    await execute({ page, llm, user, create, url: app.url });
   } finally {
     await context?.close();
     await app?.close();

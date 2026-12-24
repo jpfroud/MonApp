@@ -22,10 +22,16 @@ export const offeredLanguages: readonly OfferedLanguage[] = [french,
 let current = french;
 export const currentLanguage = () => current;
 
+/** Un tableau intégré dans un cadre fermé n’a pas droit aux cookies : les lire y lève une erreur. */
+function readableCookies() {
+  try { return document.cookie; } catch { return ''; }
+}
+
 /** À attendre avant de charger l’application : ses modules lisent la langue en se chargeant. */
 export async function startLanguage() {
+  const cookies = readableCookies();
   const wanted = pickLanguage({
-    chosen: readCookie(document.cookie, chosenCookie), fallback: readCookie(document.cookie, fallbackCookie),
+    chosen: readCookie(cookies, chosenCookie), fallback: readCookie(cookies, fallbackCookie),
     preferred: navigator.languages, offered: offeredLanguages,
   });
   if (wanted.code === french.code) return;

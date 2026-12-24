@@ -5,15 +5,25 @@ import { Source } from './AiSource';
 import type { AiKept, AiOptions, AiRewriteDraft } from './ai-kept';
 import { aiLanguages, aiNoticeRead, aiUnreachable, askAi, lastAiLanguage, rememberAiLanguage, rememberAiNotice, summaryText, type AiAnswer, type AiLanguage, type AiRewrite, type AiGroup, type AiSelectionFeature } from './ai-request';
 import './ai-panel.css';
+import { plural, t } from '../i18n/text.ts';
 
 export type AiAsk = { feature: AiSelectionFeature; ids: readonly string[]; token: number; /** Seule zone choisie : un titre peut devenir le sien. */ frameId?: string };
 type State = { kind: 'notice' } | { kind: 'choose' } | { kind: 'asking'; text: string } | { kind: 'failed'; message: string } | { kind: 'ready'; answer: AiAnswer };
 
-const waiting: Record<AiSelectionFeature, string> = { summary: 'L’IA lit la sélection…', themes: 'L’IA cherche les thèmes…', tone: 'L’IA lit le ton des post-it…',
-  title: 'L’IA cherche un titre…', correct: 'L’IA relit les textes…', rewrite: 'L’IA réécrit les textes…', shorten: 'L’IA raccourcit les textes…', translate: 'L’IA traduit les textes…' };
-const names: Record<AiSelectionFeature, string> = { summary: 'Résumé', themes: 'Regroupement par thème', tone: 'Regroupement par ton',
-  title: 'Titre', correct: 'Correction', rewrite: 'Réécriture', shorten: 'Version courte', translate: 'Traduction' };
-const count = (total: number, one: string, many: string) => `${total} ${total > 1 ? many : one}`;
+const waiting: Record<AiSelectionFeature, string> = { summary: t('L’IA lit la sélection…'), themes: t('L’IA cherche les thèmes…'), tone: t('L’IA lit le ton des post-it…'),
+  title: t('L’IA cherche un titre…'), correct: t('L’IA relit les textes…'), rewrite: t('L’IA réécrit les textes…'), shorten: t('L’IA raccourcit les textes…'), translate: t('L’IA traduit les textes…') };
+const lead: Record<AiSelectionFeature, (count: number) => string> = {
+  summary: count => plural(count, 'Résumé de {count} objet', 'Résumé de {count} objets', { count }),
+  themes: count => plural(count, 'Regroupement par thème de {count} objet', 'Regroupement par thème de {count} objets', { count }),
+  tone: count => plural(count, 'Regroupement par ton de {count} objet', 'Regroupement par ton de {count} objets', { count }),
+  title: count => plural(count, 'Titre de {count} objet', 'Titre de {count} objets', { count }),
+  correct: count => plural(count, 'Correction de {count} objet', 'Correction de {count} objets', { count }),
+  rewrite: count => plural(count, 'Réécriture de {count} objet', 'Réécriture de {count} objets', { count }),
+  shorten: count => plural(count, 'Version courte de {count} objet', 'Version courte de {count} objets', { count }),
+  translate: count => plural(count, 'Traduction de {count} objet', 'Traduction de {count} objets', { count }),
+};
+/** Le ton est un code du serveur : son nom suit la langue de la personne, comme le titre des groupes posés. */
+const tones: Readonly<Record<string, string>> = { 'Positif': t('Positif'), 'Neutre': t('Neutre'), 'Négatif': t('Négatif') };
 const stay = -1;
 
 /** Une proposition de l’IA sur la sélection : on la lit, on la corrige, puis on la pose ou on la laisse. Rien n’entre seul sur le tableau. */
@@ -76,7 +86,7 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
         onText: written => { if (!signal.aborted) setState({ kind: 'asking', text: written }); } });
       if (signal.aborted) return;
       setText(summaryText(answer.passages ?? []));
-      setGroups(answer.groups ?? []);
+      setGroups(feature === 'tone' ? (answer.groups ?? []).map(item => ({ ...item, title: tones[item.title] ?? item.title })) : answer.groups ?? []);
       if (answer.titles) setText(answer.titles[0]);
       setState({ kind: 'ready', answer });
     } catch (error) {
@@ -94,7 +104,7 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
 
   function stop() {
     request.current?.abort();
-    setState({ kind: 'failed', message: 'Demande annulée. Rien n’a changé sur le tableau.' });
+    setState({ kind: 'failed', message: t('Demande annulée. Rien n’a changé sur le tableau.') });
     heading.current?.focus({ preventScroll: true });
   }
   function accept() {
@@ -121,70 +131,70 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
       await group(feature, filled);
       close();
     } catch (error) {
-      setProblem(error instanceof Error && error.message || 'Le regroupement n’a pas pu être posé. Réessayez.');
+      setProblem(error instanceof Error && error.message || t('Le regroupement n’a pas pu être posé. Réessayez.'));
       setPlacing(false);
     }
   }
 
   if (state.kind === 'notice') return <div className="ai-panel">
-    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{names[feature]} de {count(ids.length, 'objet', 'objets')}</p>
-    <p>Le texte des objets choisis va partir vers {label ? <>l’IA « {label} », choisie par votre organisation</> : 'l’IA choisie par votre organisation'}.</p>
+    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{lead[feature](ids.length)}</p>
+    <p>{label ? t('Le texte des objets choisis va partir vers l’IA « {label} », choisie par votre organisation.', { label }) : t('Le texte des objets choisis va partir vers l’IA choisie par votre organisation.')}</p>
     <ul className="ai-panel__facts">
-      <li>Seul le texte de la sélection part : ni les auteurs, ni les commentaires, ni le reste du tableau. Un nom écrit dans un texte part avec lui.</li>
-      <li>Canevif ne garde ni la demande ni la réponse dans ses journaux.</li>
-      <li>L’IA propose et peut se tromper. Rien n’entre sur le tableau sans votre accord.</li>
+      <li>{t('Seul le texte de la sélection part : ni les auteurs, ni les commentaires, ni le reste du tableau. Un nom écrit dans un texte part avec lui.')}</li>
+      <li>{t('Canevif ne garde ni la demande ni la réponse dans ses journaux.')}</li>
+      <li>{t('L’IA propose et peut se tromper. Rien n’entre sur le tableau sans votre accord.')}</li>
     </ul>
     {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={accept}>{feature === 'translate' ? 'Continuer' : 'Envoyer'}</button>
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={accept}>{feature === 'translate' ? t('Continuer') : t('Envoyer')}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
     </div>
-    <p className="field-hint">Ce message ne s’affiche qu’une fois.</p>
+    <p className="field-hint">{t('Ce message ne s’affiche qu’une fois.')}</p>
   </div>;
 
-  const languageChoice = <label className="ai-panel__language">Traduire en
+  const languageChoice = <label className="ai-panel__language">{t('Traduire en')}
     <select value={language} onChange={event => setLanguage(event.target.value as AiLanguage)}>{Object.entries(aiLanguages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>;
   if (state.kind === 'choose') return <div className="ai-panel">
-    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{names[feature]} de {count(ids.length, 'texte', 'textes')}</p>
+    <p className="ai-panel__lead"><Sparkles size={16} aria-hidden="true"/>{plural(ids.length, 'Traduction de {count} texte', 'Traduction de {count} textes', { count: ids.length })}</p>
     {languageChoice}
     {blocked && <p className="ai-panel__problem" role="alert">{blocked}</p>}
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={translate}>Traduire</button>
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={translate}>{t('Traduire')}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
     </div>
   </div>;
 
   if (state.kind === 'asking') return <div className="ai-panel" aria-busy="true">
     <p className="ai-panel__lead" role="status"><Sparkles size={16} className="ai-panel__spark" aria-hidden="true"/>{waiting[feature]}</p>
     {state.text && <p className="ai-panel__draft" aria-hidden="true">{state.text}</p>}
-    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={stop}><X size={15} aria-hidden="true"/>Annuler</button></div>
+    <div className="ai-panel__actions"><button type="button" className="button button-secondary" onClick={stop}><X size={15} aria-hidden="true"/>{t('Annuler')}</button></div>
   </div>;
 
   if (state.kind === 'failed') return <div className="ai-panel">
     <p role="alert">{state.message}</p>
     <div className="ai-panel__actions">
-      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={() => void send(options)}><RefreshCw size={15} aria-hidden="true"/>Réessayer</button>
-      <button type="button" className="button button-secondary" onClick={close}>Fermer</button>
+      <button type="button" className="button button-primary" disabled={Boolean(blocked)} onClick={() => void send(options)}><RefreshCw size={15} aria-hidden="true"/>{t('Réessayer')}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Fermer')}</button>
     </div>
     {blocked && <p className="field-hint">{blocked}</p>}
   </div>;
 
   const { answer } = state;
-  const remarks = [answer.skipped && `${count(answer.skipped, 'objet n’a pas été envoyé', 'objets n’ont pas été envoyés')} : sans texte, masqué ou venu d’un autre tableau.`,
-    answer.shortened && `${count(answer.shortened, 'texte trop long a été raccourci', 'textes trop longs ont été raccourcis')} avant l’envoi.`,
-    answer.missing && `${count(answer.missing, 'texte n’a pas été rendu et reste tel quel', 'textes n’ont pas été rendus et restent tels quels')}.`,
-    answer.cut && 'La réponse s’est arrêtée avant la fin.'].filter(Boolean);
-  const again = <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing} onClick={() => void send(options)}><RefreshCw size={14} aria-hidden="true"/>Refaire</button>;
+  const remarks = [answer.skipped && plural(answer.skipped, '{count} objet n’a pas été envoyé : sans texte, masqué ou venu d’un autre tableau.', '{count} objets n’ont pas été envoyés : sans texte, masqué ou venu d’un autre tableau.', { count: answer.skipped }),
+    answer.shortened && plural(answer.shortened, '{count} texte trop long a été raccourci avant l’envoi.', '{count} textes trop longs ont été raccourcis avant l’envoi.', { count: answer.shortened }),
+    answer.missing && plural(answer.missing, '{count} texte n’a pas été rendu et reste tel quel.', '{count} textes n’ont pas été rendus et restent tels quels.', { count: answer.missing }),
+    answer.cut && t('La réponse s’est arrêtée avant la fin.')].filter(Boolean);
+  const again = <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing} onClick={() => void send(options)}><RefreshCw size={14} aria-hidden="true"/>{t('Refaire')}</button>;
   const cited = [...new Set(answer.passages?.flatMap(({ sources }) => sources))].filter(id => excerpt(id) !== undefined);
 
   const notes = remarks.map(remark => <p key={String(remark)} className="field-hint">{remark}</p>);
-  const origin = <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>Proposé par l’IA, à vérifier</p>;
+  const origin = <p className="ai-panel__origin"><Sparkles size={14} aria-hidden="true"/>{t('Proposé par l’IA, à vérifier')}</p>;
   if (answer.rewrites) return <div className="ai-panel">
-    <p className="sr-only" role="status">{count(answer.rewrites.length, 'texte proposé', 'textes proposés')}.</p>
+    <p className="sr-only" role="status">{plural(answer.rewrites.length, '{count} texte proposé.', '{count} textes proposés.', { count: answer.rewrites.length })}</p>
     {origin}
     <AiRewrites rewrites={answer.rewrites} draft={answer === kept?.answer ? kept.rewrites : undefined} unchanged={answer.unchanged ?? 0} blocked={blocked} current={current} show={show} apply={rewrite} close={close}>
-      <div className="ai-panel__refine" role="group" aria-label="Refaire la demande">
-        {feature === 'translate' ? <>{languageChoice}<button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={translate}><RefreshCw size={14} aria-hidden="true"/>Traduire de nouveau</button></> : again}
+      <div className="ai-panel__refine" role="group" aria-label={t('Refaire la demande')}>
+        {feature === 'translate' ? <>{languageChoice}<button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={translate}><RefreshCw size={14} aria-hidden="true"/>{t('Traduire de nouveau')}</button></> : again}
       </div>
       {notes}
     </AiRewrites>
@@ -192,45 +202,45 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
   if (answer.titles) {
     const frame = ask.frameId === undefined ? undefined : current(ask.frameId);
     return <div className="ai-panel">
-      <p className="sr-only" role="status">{count(answer.titles.length, 'titre proposé', 'titres proposés')}.</p>
+      <p className="sr-only" role="status">{plural(answer.titles.length, '{count} titre proposé.', '{count} titres proposés.', { count: answer.titles.length })}</p>
       {origin}
-      <div className="ai-panel__titles" role="group" aria-label="Titres proposés">{answer.titles.map(title => <button key={title} type="button" className="ai-panel__source" aria-pressed={text === title} onClick={() => setText(title)}><span>{title}</span></button>)}</div>
-      <input className="ai-panel__title" type="text" aria-label="Titre choisi, modifiable" value={text} maxLength={80} onChange={event => setText(event.target.value)}/>
+      <div className="ai-panel__titles" role="group" aria-label={t('Titres proposés')}>{answer.titles.map(title => <button key={title} type="button" className="ai-panel__source" aria-pressed={text === title} onClick={() => setText(title)}><span>{title}</span></button>)}</div>
+      <input className="ai-panel__title" type="text" aria-label={t('Titre choisi, modifiable')} value={text} maxLength={80} onChange={event => setText(event.target.value)}/>
       <div className="ai-panel__refine">{again}</div>
       {notes}
       {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
       <div className="ai-panel__actions">
         {frame !== undefined && <button type="button" className="button button-primary" disabled={Boolean(blocked) || !text.trim() || text.trim() === frame}
-          onClick={() => { const refusal = rewrite([{ id: ask.frameId!, before: frame, text: text.trim() }]); if (refusal) setProblem(refusal); else close(); }}>Nommer la zone</button>}
-        <button type="button" className={`button ${frame === undefined ? 'button-primary' : 'button-secondary'}`} disabled={Boolean(blocked) || !text.trim()} onClick={() => { if (place(text.trim(), true)) close(); }}>Poser sur le tableau</button>
-        <button type="button" className="button button-secondary" onClick={close}>Ne rien poser</button>
+          onClick={() => { const refusal = rewrite([{ id: ask.frameId!, before: frame, text: text.trim() }]); if (refusal) setProblem(refusal); else close(); }}>{t('Nommer la zone')}</button>}
+        <button type="button" className={`button ${frame === undefined ? 'button-primary' : 'button-secondary'}`} disabled={Boolean(blocked) || !text.trim()} onClick={() => { if (place(text.trim(), true)) close(); }}>{t('Poser sur le tableau')}</button>
+        <button type="button" className="button button-secondary" onClick={close}>{t('Ne rien poser')}</button>
       </div>
     </div>;
   }
 
   return <div className="ai-panel">
-    <p className="sr-only" role="status">{feature === 'summary' ? 'Résumé prêt.' : `${count(groups.length, 'groupe proposé', 'groupes proposés')}.`}</p>
+    <p className="sr-only" role="status">{feature === 'summary' ? t('Résumé prêt.') : plural(groups.length, '{count} groupe proposé.', '{count} groupes proposés.', { count: groups.length })}</p>
     {origin}
     {feature === 'summary' ? <>
-      <textarea className="ai-panel__text" aria-label="Résumé proposé, modifiable" value={text} maxLength={8000} onChange={event => setText(event.target.value)}/>
-      <div className="ai-panel__refine" role="group" aria-label="Affiner le résumé">
-        <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={() => void send({ length: 'shorter' })}><Minus size={14} aria-hidden="true"/>Plus court</button>
-        <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={() => void send({ length: 'longer' })}><Plus size={14} aria-hidden="true"/>Plus long</button>
+      <textarea className="ai-panel__text" aria-label={t('Résumé proposé, modifiable')} value={text} maxLength={8000} onChange={event => setText(event.target.value)}/>
+      <div className="ai-panel__refine" role="group" aria-label={t('Affiner le résumé')}>
+        <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={() => void send({ length: 'shorter' })}><Minus size={14} aria-hidden="true"/>{t('Plus court')}</button>
+        <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked)} onClick={() => void send({ length: 'longer' })}><Plus size={14} aria-hidden="true"/>{t('Plus long')}</button>
         {again}
-        {copy && <button type="button" className="ai-panel__quiet" onClick={() => copy(text)}><Copy size={14} aria-hidden="true"/>Copier</button>}
+        {copy && <button type="button" className="ai-panel__quiet" onClick={() => copy(text)}><Copy size={14} aria-hidden="true"/>{t('Copier')}</button>}
       </div>
       {cited.length > 0 && <details className="ai-panel__group">
-        <summary><ChevronDown size={15} aria-hidden="true"/><span>{count(cited.length, 'objet cité', 'objets cités')}</span></summary>
+        <summary><ChevronDown size={15} aria-hidden="true"/><span>{plural(cited.length, '{count} objet cité', '{count} objets cités', { count: cited.length })}</span></summary>
         <ul>{cited.map(id => <li key={id}><Source id={id} text={excerpt(id)!} show={show}/></li>)}</ul>
       </details>}
     </> : <>
       <ul className="ai-panel__groups">{groups.map((item, index) => <li key={index}><Group group={item} index={index} groups={groups} fixed={feature === 'tone'} excerpt={excerpt} show={show} move={move}
         rename={title => setGroups(current => current.map((other, at) => at === index ? { ...other, title } : other))}/></li>)}</ul>
-      {ids.length > placed && <p className="field-hint">{count(ids.length - placed, 'post-it restera à sa place', 'post-it resteront à leur place')}.</p>}
-      <div className="ai-panel__refine" role="group" aria-label="Affiner le regroupement">
+      {ids.length > placed && <p className="field-hint">{plural(ids.length - placed, '{count} post-it restera à sa place.', '{count} post-it resteront à leur place.', { count: ids.length - placed })}</p>}
+      <div className="ai-panel__refine" role="group" aria-label={t('Affiner le regroupement')}>
         {feature === 'themes' && <>
-          <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing || groups.length < 3} onClick={() => void send({ groups: groups.length - 1 })}><Minus size={14} aria-hidden="true"/>Moins de groupes</button>
-          <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing || groups.length > 11} onClick={() => void send({ groups: groups.length + 1 })}><Plus size={14} aria-hidden="true"/>Plus de groupes</button>
+          <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing || groups.length < 3} onClick={() => void send({ groups: groups.length - 1 })}><Minus size={14} aria-hidden="true"/>{t('Moins de groupes')}</button>
+          <button type="button" className="ai-panel__quiet" disabled={Boolean(blocked) || placing || groups.length > 11} onClick={() => void send({ groups: groups.length + 1 })}><Plus size={14} aria-hidden="true"/>{t('Plus de groupes')}</button>
         </>}
         {again}
       </div>
@@ -239,10 +249,10 @@ export default function AiPanel({ memory, ask, label, boardId, accountId, headin
     {(problem || blocked) && <p className="ai-panel__problem" role="alert">{problem || blocked}</p>}
     <div className="ai-panel__actions">
       {feature === 'summary'
-        ? <button type="button" className="button button-primary" disabled={Boolean(blocked) || !text.trim()} onClick={() => { if (place(text.trim())) close(); }}>Poser sur le tableau</button>
+        ? <button type="button" className="button button-primary" disabled={Boolean(blocked) || !text.trim()} onClick={() => { if (place(text.trim())) close(); }}>{t('Poser sur le tableau')}</button>
         : <button type="button" className="button button-primary" disabled={Boolean(blocked) || placing || placed < 2 || filled.some(({ title }) => !title)} onClick={() => void applyGroups()}>
-          {placing ? 'Regroupement…' : 'Regrouper sur le tableau'}</button>}
-      <button type="button" className="button button-secondary" disabled={placing} onClick={close}>Ne rien poser</button>
+          {placing ? t('Regroupement…') : t('Regrouper sur le tableau')}</button>}
+      <button type="button" className="button button-secondary" disabled={placing} onClick={close}>{t('Ne rien poser')}</button>
     </div>
   </div>;
 }
@@ -253,14 +263,14 @@ function Group({ group: { title, ids }, index, groups, fixed, excerpt, show, mov
 }) {
   const members = ids.flatMap(id => { const text = excerpt(id); return text === undefined ? [] : [{ id, text }]; });
   return <div className="ai-panel__card">
-    {fixed ? <strong>{title}</strong> : <input type="text" value={title} maxLength={80} aria-label={`Titre du groupe ${index + 1}`} onChange={event => rename(event.target.value)}/>}
+    {fixed ? <strong>{title}</strong> : <input type="text" value={title} maxLength={80} aria-label={t('Titre du groupe {number}', { number: index + 1 })} onChange={event => rename(event.target.value)}/>}
     <details className="ai-panel__group">
-      <summary><ChevronDown size={15} aria-hidden="true"/><span>{count(members.length, 'post-it', 'post-it')}</span></summary>
+      <summary><ChevronDown size={15} aria-hidden="true"/><span>{plural(members.length, '{count} post-it', '{count} post-it', { count: members.length })}</span></summary>
       <ul>{members.map(({ id, text }) => <li key={id}>
         <Source id={id} text={text} show={show}/>
-        <select value={index} aria-label={`Groupe de « ${text} »`} onChange={event => move(id, Number(event.target.value))}>
-          {groups.map((other, at) => <option key={at} value={at}>{other.title || `Groupe ${at + 1}`}</option>)}
-          <option value={stay}>Laisser à sa place</option>
+        <select value={index} aria-label={t('Groupe de « {text} »', { text })} onChange={event => move(id, Number(event.target.value))}>
+          {groups.map((other, at) => <option key={at} value={at}>{other.title || t('Groupe {number}', { number: at + 1 })}</option>)}
+          <option value={stay}>{t('Laisser à sa place')}</option>
         </select>
       </li>)}</ul>
     </details>

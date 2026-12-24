@@ -73,10 +73,46 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | D. Administration — **livrée** : 50 fichiers, aucun texte restant, parcours `languages-administration` | `admin`, `application`, `people`, `activity-log`, `Organization*`, classification, jetons | 1 390 | `admin` |
 | E. Imports, exports, fichiers, versions — **livrée** : 78 fichiers, aucun texte restant, parcours `languages-files` | `board-export`, `versions`, `files`, `mural-import`, diagrammes, PDF, bureautique | 1 260 | `files` |
 | F. Aide, actions, clavier ; icônes, émojis, bibliothèque, modèles | `help`, `actions`, `first-steps`, `keyboard`, `icon-library`, `emoji`, `content-library`, `templates`, `shape-words` | 1 310 | `help` et `library`. Livrée : aucun texte en attente ; une action retenue l’est par sa phrase française ; l’aide nomme les commandes telles qu’affichées, en français là où une autre tranche les attend |
-| G. Serveur, visiteurs, IA | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
+| G. Serveur, visiteurs, IA — **pages livrées** (détail plus bas) ; reste `server/`, 156 fichiers, 1 732 textes | `server`, `visitor`, `ai`, pages intégrées et participation | 2 400 | `server`, `visitor`, `ai` |
 
 **Ordre.** B, C et F d’abord, à trois sessions : c’est ce qu’un atelier voit. Puis A, D et E. G en dernier : `server/` et `ai` bougent encore. A demande une session seule sur `src/App.tsx`, à lancer quand les voisines n’y écrivent plus.
 
 **F demande plus que des traductions** : mots-clés anglais des icônes et émojis, analyse des demandes en anglais, noms des touches (`src/help/key-names.ts`), actions récentes retenues par identifiant.
 
 **Fin.** Liste d’attente vide, `unfinished` retiré, `locale: 'fr-FR'` dans les configurations Playwright, relecture par une personne anglophone.
+
+## Tranche G, première moitié : visiteurs, participation, tableaux intégrés et IA
+
+**Livré.** Les pages et volets de `src/visitor`, `src/ai`, la participation, les tableaux intégrés et les commentaires des visiteurs se lisent en anglais. Un visiteur choisit sa langue sur sa page d’entrée, un participant sous son code ; le lien, le code et le nom saisi survivent au changement. L’avis « in progress » reste. Le jour où `unfinished` part, ces pages suivent le navigateur sans autre travail.
+
+**IA.** Une proposition s’écrit dans la langue des textes choisis ; une création, dans celle de la demande, sinon dans celle de la personne. Les règles de sécurité du lot 68 sont inchangées.
+
+| Décision prise en autonomie | Raison |
+|---|---|
+| La langue de la personne part dans `Accept-Language` et se réduit à une liste fermée | Le corps des demandes ne change pas ; aucun texte reçu n’atteint la consigne |
+| Titres de ton et rubriques du compte rendu dans la langue de la personne | Ce sont des mots de Canevif, pas du modèle |
+| « Chat de passage » devient « Visiting cat » à la lecture, dans la page | Le serveur écrit un nom pour toute la salle ; chacun lit le sien. Un nom saisi ne change jamais |
+| Le lien ou le code revient dans l’adresse le temps du rechargement | Rien n’est gardé dans le navigateur ; la page le retire aussitôt |
+| `markedName` importé d’un nouveau fichier par `Canvas.tsx` et `draw-typing-mark.ts` (tranche B) | Une ligne chacun, pour que le nom suive la langue sur la toile |
+
+**Preuves.**
+
+- `tests/browser/languages-visitors.spec.mjs` : 8 scénarios (entrée, tableau, menus, personnes, commentaires, participation, tableau intégré, IA), à 1440 et 390 px, sur les trois moteurs. Il cherche tout mot français visible ou dans un nom accessible, les débordements et les textes coupés. Écrans regardés aux deux largeurs.
+- `tests/product/langues-visiteurs.test.mjs` : 4 essais sur les 36 noms, les noms saisis, la liste fermée des langues et la consigne de l’IA.
+- 26 parcours touchés, 194 scénarios réussis sur chacun des trois moteurs, dont ceux rejoués après correction. Un essai de `version-embed` échouait parfois sous WebKit chargé, avec ou sans cette tranche : WebKit coupe la réponse d’un cadre interdit avant sa fin. L’essai la compte maintenant à sa fermeture.
+- Suite produit après fusion : 3 578 réussis, 67 ignorés, aucun échec. Une course entre deux connexions dans l’essai d’arrêt de `board-ai.test.mjs` est corrigée.
+- Relecture `enterprise-security-reviewer` : rien de bloquant ni d’important, trois mineurs. Deux corrigés (lien perdu si la langue change pendant la vérification du compte ; cadre sans cookies essayé), un noté plus bas.
+
+**Limites.**
+
+- Si le rechargement échoue, réseau coupé, le lien ou le code reste dans la barre d’adresse. Relevé mineur de la relecture ; `history.state` l’éviterait.
+- Un tableau intégré sur un autre site ne reçoit pas le choix gardé par Canevif : français jusqu’à l’ouverture de l’anglais par le navigateur.
+- À 1440 px, « Plus d’outils » s’ouvre vide pour un visiteur. Le contenu vient de `src/App.tsx`, hors de cette tranche.
+- L’effet des consignes de langue sur un vrai modèle n’est pas mesuré : les essais lisent la consigne envoyée. Traduction non relue par une personne anglophone.
+
+**Seconde moitié : `server/`.** 156 fichiers, 1 732 textes. Les plus gros : `store` 322, `validation` 188, `index` 98, `live` 69, `visitor-note-operations` 41, `presentation-quiz` 36, `activities` 30, `board-rich-text` 27, `shared-presentation` 26, `visitor-links` 24, `board-templates` 23, `voting` 22. La liste complète est dans `src/i18n/pending.json`. S’y ajoutent les textes que le serveur écrit dans le tableau ou montre à tous, que le contrôle ne suffit pas à traiter :
+
+- « Groupe 1 » (`store.mjs`, tri par couleur) ;
+- « Auteur 1 » et « Attribution indisponible » (`note-author-cluster-layout.mjs`) ;
+- « Visiteur 1a2b… » (`note-last-editor.mjs`, `visitor-comments.mjs`) : déjà relu en anglais dans les commentaires, pas dans la dernière modification d’un objet ;
+- « … de passage » (`visitor-identity.mjs`) : traduit dans la page, à garder en français côté serveur.

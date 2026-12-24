@@ -3,6 +3,7 @@ import type { VisitorNoteCommentPage } from './visitor-board-api';
 import { visitorCommentPages } from './visitor-comment-pages';
 import './room-chat.css';
 import { locale, t } from './i18n/text.ts';
+import { readName } from './visitor/visitor-names.ts';
 
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 const unavailable = t('Le fil de cette note n’est plus disponible.');
@@ -168,7 +169,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     {page?.comments.length === 0 && <p className="dialog-subtitle">{t('Aucun commentaire invité.')}</p>}
     {Boolean(page?.comments.length) && <ul className="room-chat-messages">
       {page?.comments.map(comment => <li key={comment.id} className="room-chat-message">
-        <div><strong>{comment.authorName}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
+        <div><strong>{readName(comment.authorName)}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
         <p>{comment.text}</p>
       </li>)}
     </ul>}

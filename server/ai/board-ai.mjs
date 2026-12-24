@@ -1,4 +1,5 @@
 import { identifier, invalid, RequestError, requireRecord } from '../validation.mjs';
+import { phrase } from '../phrase.mjs';
 import { parseTableText } from '../table-text.mjs';
 import { withoutPeople } from '../template-scene.mjs';
 import { aiObjectLimit, features } from './features.mjs';
@@ -22,11 +23,11 @@ export function aiRequestInput(feature, value) {
   if (!definition) throw new RequestError(404, 'not_found', 'Ressource introuvable.');
   const { draftScope, objectIds = [], options = {}, prompt, ...rest } = requireRecord(value);
   if (Object.keys(rest).length || !Array.isArray(objectIds) || objectIds.length > aiObjectLimit || new Set(objectIds).size !== objectIds.length) {
-    throw invalid(`Choisissez au plus ${aiObjectLimit} objets.`);
+    throw invalid(phrase('Choisissez au plus {count} objets.', { count: aiObjectLimit }));
   }
   // Une demande écrite ne choisit pas d’objets : ce qui part se limite alors à ce que la page a annoncé.
   if (definition.reads && objectIds.length || !definition.prompted && prompt !== undefined) throw invalid('Cette demande à l’IA est invalide.');
-  if (definition.prompted && (typeof prompt !== 'string' || !prompt.trim() || prompt.length > aiPromptLimit)) throw invalid(`Écrivez votre demande, en ${aiPromptLimit} caractères au plus.`);
+  if (definition.prompted && (typeof prompt !== 'string' || !prompt.trim() || prompt.length > aiPromptLimit)) throw invalid(phrase('Écrivez votre demande, en {count} caractères au plus.', { count: aiPromptLimit }));
   return { feature, ...(definition.prompted && { prompt: prompt.toWellFormed().trim() }), draftScope: identifier(draftScope), objectIds: objectIds.map(identifier), options: definition.options(requireRecord(options)) };
 }
 
@@ -168,8 +169,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
         });
         if (first && items[0]?.id !== objectIds[0]) throw new RequestError(422, 'ai_nothing_to_read', 'Écrivez d’abord dans ce nœud : l’IA part de son texte.');
         if (items.length < minimum) {
-          const what = minimum > 1 ? 'post-it qui contiennent du texte' : 'objet qui contienne du texte';
-          throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? `Choisissez au moins ${minimum} ${what}.` : `Choisissez au moins un ${what}.`);
+          throw new RequestError(422, 'ai_nothing_to_read', minimum > 1 ? phrase('Choisissez au moins {minimum} post-it qui contiennent du texte.', { minimum }) : 'Choisissez au moins un objet qui contienne du texte.');
         }
         return { items, skipped, space: board.organization_id };
       }, 'DEFERRED');

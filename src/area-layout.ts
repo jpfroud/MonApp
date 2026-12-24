@@ -30,28 +30,28 @@ export function readingOrder(notes: readonly BoardObject[]) {
 /** Prépare le passage d’une zone libre en grille, ou l’inverse, en gardant son identité. */
 export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observedRevision: number, areaId: string, keepsOthers = false, blocks = false): AreaLayoutPlan {
   const area = objects.get(areaId);
-  if (area?.type !== 'frame' || area.locked) throw new Error('La zone est indisponible ou verrouillée.');
+  if (area?.type !== 'frame' || area.locked) throw new Error(t('La zone est indisponible ou verrouillée.'));
   const { notes, others } = gridMembers(contentOfArea(objects.values(), areaId));
   const grid = isGridArea(area);
   if (!grid) {
-    if (area.groupId) throw new Error('Dégroupez la zone pour la mettre en grille.');
-    if (others.length && !keepsOthers) throw new Error('La grille range seulement des post-it. Sortez les autres objets de la zone.');
+    if (area.groupId) throw new Error(t('Dégroupez la zone pour la mettre en grille.'));
+    if (others.length && !keepsOthers) throw new Error(t('La grille range seulement des post-it. Sortez les autres objets de la zone.'));
     if (gridAbove(area.id, id => objects.get(id))) throw new Error(t('Une grille n’en contient pas d’autre. Sortez cette zone avant de changer sa disposition.'));
     const direct = others.filter(object => object.frameParentId === areaId);
-    if (!blocks && direct.some(object => object.type === 'frame')) throw new Error('Une grille ne contient pas d’autre zone. Sortez-la avant de changer la disposition.');
-    if (others.length && !blocks && !fitsGridBlock(others)) throw new Error('Une grille ne contient pas de carte mentale. Sortez-la avant de changer la disposition.');
+    if (!blocks && direct.some(object => object.type === 'frame')) throw new Error(t('Une grille ne contient pas d’autre zone. Sortez-la avant de changer la disposition.'));
+    if (others.length && !blocks && !fitsGridBlock(others)) throw new Error(t('Une grille ne contient pas de carte mentale. Sortez-la avant de changer la disposition.'));
     const areas = others.filter(object => object.type === 'frame');
     if (!direct.every(fitsUnderGrid) || areas.length && [...objects.values()].some(object => object.gridArea && areas.some(frame => surrounds(frame, object)))) {
       throw new Error(t('Une grille n’en contient pas d’autre. Sortez la zone qui porte une grille avant de changer la disposition.'));
     }
-    if ([...notes, ...others].some(object => object.locked)) throw new Error('Déverrouillez les objets de la zone pour les ranger en grille.');
+    if ([...notes, ...others].some(object => object.locked)) throw new Error(t('Déverrouillez les objets de la zone pour les ranger en grille.'));
     const inside = new Set(others.map(({ id }) => id));
     const groups = new Set(others.flatMap(object => object.groupId ?? []));
     if (groups.size && [...objects.values()].some(object => object.groupId && groups.has(object.groupId) && !inside.has(object.id))) {
-      throw new Error('Un groupe dépasse de la zone. Rentrez-le en entier ou dégroupez-le.');
+      throw new Error(t('Un groupe dépasse de la zone. Rentrez-le en entier ou dégroupez-le.'));
     }
-    if (!notes.every(canOrganizeGridNote)) throw new Error('Dégroupez et redressez les post-it de la zone pour les ranger en grille.');
-    if (notes.length > gridAreaLimit) throw new Error(`Une grille peut contenir jusqu’à ${gridAreaLimit} post-it.`);
+    if (!notes.every(canOrganizeGridNote)) throw new Error(t('Dégroupez et redressez les post-it de la zone pour les ranger en grille.'));
+    if (notes.length > gridAreaLimit) throw new Error(t('Une grille peut contenir jusqu’à {gridAreaLimit} post-it.', { gridAreaLimit }));
   }
   const expected: AreaLayout = { x: area.x, y: area.y, w: area.w, h: area.h, parentId: area.frameParentId ?? null,
     noteIds: grid ? area.gridArea.noteIds : null, notes: [...notes, ...others].map(({ id, x, y }) => ({ id, x, y })) };

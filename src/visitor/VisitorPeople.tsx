@@ -3,8 +3,9 @@ import BoardPanel from '../board-panels/BoardPanel';
 import PeoplePanel, { type PanelPerson } from '../board-panels/PeoplePanel';
 import { visitorAbility, type VisitorIdentity } from './identity';
 import type { VisitorPresence } from './use-visitor-presence';
+import { t } from '../i18n/text.ts';
 
-const memberAbility = { title: 'Membre', detail: 'Participe avec son compte' };
+const memberAbility = { title: t('Membre'), detail: t('Participe avec son compte') };
 
 /** Volet Personnes d’un visiteur : qui est là et les gestes de suivi. Les rôles et les accès restent entre membres. */
 export default function VisitorPeople({ presence, name, identity, blocked, compact, close }: {
@@ -24,7 +25,7 @@ export default function VisitorPeople({ presence, name, identity, blocked, compa
     ...people.map(person => ({ ...person, ability: person.animal ? visitorAbility : memberAbility, online: true,
       following: following?.id === person.id, follower: followers.some(({ id }) => id === person.id) })),
   ];
-  return <BoardPanel title="Personnes" icon="people" heading={heading} blockShortcuts="plain" closeOnEscape="idle" close={close}>
+  return <BoardPanel title={t('Personnes')} icon="people" heading={heading} blockShortcuts="plain" closeOnEscape="idle" close={close}>
     <PeoplePanel people={listed} blocked={blocked} held={following?.held} follow={person => {
       follow(person.following ? null : person);
       if (compact) close();
