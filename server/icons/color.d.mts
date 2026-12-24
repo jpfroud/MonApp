@@ -1,5 +1,9 @@
 export const pictogramPrefix: string;
 export const drawingOffset: number;
+export type IconCrop = { left: number; top: number; width: number; height: number };
+export function croppedPrefix(width: number, height: number): string;
+export function iconCropOf(url?: string | null): IconCrop & { id: string } | undefined;
+export function looksLikeIcon(url?: string | null): boolean;
 export function latin(bytes: Uint8Array): string;
 export function bytesOf(text: string): Uint8Array;
 export function chunk(type: string, data: Uint8Array): Uint8Array;

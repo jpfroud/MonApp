@@ -15,6 +15,7 @@
     "build": "tsc --noEmit && vite build",
     "backup": "node scripts/backup.mjs",
     "test": "node --test tests/product/*.test.mjs",
+    "test:postgres": "tests/postgres/run.sh",
     "test:e2e": "playwright test",
     "test:load": "node scripts/load.mjs",
     "test:browser-load": "node scripts/browser-load.mjs"

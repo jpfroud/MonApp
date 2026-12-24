@@ -145,6 +145,19 @@ node scripts/prepare-organization-sso.mjs --source "$SOURCE" --out "$CANDIDAT" \
 
 Cet exemple part d’une politique absente et exige une preuve de moins de cinq minutes. Le processus de préparation doit recevoir la configuration serveur HTTPS et OIDC, notamment `MONAPP_SECURE_COOKIES=1` et `MONAPP_OIDC_CLIENT_SECRET_FILE` avec le chemin du fichier monté dans cet environnement. Vérifier la copie candidate isolément avant toute bascule. L’origine publique, l’émetteur et l’ID client doivent correspondre au profil enregistré. Sur OpenShift, ajouter `--require-organization-sso` à la commande de rendu OIDC. Sur Compose, définir `MONAPP_ORGANIZATION_SSO_RUNTIME=1`. Une connexion locale seule doit alors être refusée pour les ressources protégées de cette organisation. Tester le renouvellement et l’expiration de la preuve sur HTTP et WSS.
 
+### Sur PostgreSQL
+
+La décision s’écrit dans la base elle-même, Canevif arrêté. Il n’y a donc pas de copie candidate : **sauvegarder d’abord** ([guide](postgresql.md#sauvegarder-et-restaurer)), puis jouer à blanc. Avec Compose, `docker compose` portant les mêmes `-f` qu’au démarrage :
+
+```bash
+docker compose stop monapp
+docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate --contract organization-sso
+docker compose run --rm --no-deps monapp node scripts/prepare-organization-sso.mjs \
+  --organization "$ORGANIZATION_ID" --owner "$OWNER_ID" --max-auth-age-seconds 300 --expected-version 0
+```
+
+La dernière commande lit `MONAPP_DB` et le profil OIDC du service, joue tous les contrôles du démarrage, puis annule tout : elle répond `"prepared":false` avec `"startupPolicyChecksPassed":true`. La relancer avec `--apply` pour enregistrer, définir `MONAPP_ORGANIZATION_SSO_RUNTIME=1`, puis démarrer. Un refus donne sa raison dans `reason` et n’écrit rien, sauf `policy_outcome_unknown` : la liaison est tombée pendant l’enregistrement, et la politique est peut-être écrite. Relancer alors la même commande à blanc : `policy_already_enforced` dit qu’elle l’est ; un service encore en marche se voit après 32 secondes (`postgres_in_use`). Sur OpenShift, jouer les mêmes commandes service arrêté, `migrate` avec le compte propriétaire et la préparation avec le compte du service.
+
 Pour revenir en arrière, arrêter les écritures et rétablir un paquet qualifié pour ce registre avec son profil OIDC. Une base à politique active refuse le démarrage si l’option est retirée. Ne jamais effacer les lignes du registre. Si une restauration de sauvegarde antérieure à la politique est nécessaire, l’exploitation doit d’abord traiter les écritures intervenues depuis la sauvegarde et approuver la reprise.
 
 ## Références

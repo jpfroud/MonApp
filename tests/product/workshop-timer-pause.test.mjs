@@ -9,7 +9,11 @@ import { prepareFacilitatorLockReturn } from '../../scripts/prepare-facilitator-
 import { createWorkshop, workshopSchema } from '../../server/workshop.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-test('a frozen workshop timer survives restart and can resume only once', { timeout: 15_000 }, async t => {
+// Le second passage prépare aussi une base pour une version antérieure, avec l’outil propre à SQLite.
+for (const [title, older] of [
+  ['a frozen workshop timer survives restart and can resume only once', false],
+  ['a frozen workshop timer survives the return to an older SQLite facilitator lock', true],
+]) test(title, { timeout: 15_000 }, async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path);
   let live;
@@ -70,12 +74,14 @@ test('a frozen workshop timer survives restart and can resume only once', { time
   const backupPath = join(dirname(database.path), 'timer-backup.sqlite');
   const rollbackPath = join(dirname(database.path), 'timer-facilitator-rollback.sqlite');
   await backupMonApp(database.path, backupPath);
-  const restored = await prepareFacilitatorLockReturn({
-    source: backupPath, output: rollbackPath, stoppedDatabaseSha256: fileDigest(backupPath),
-  });
-  assert.equal(restored.facilitatorLockSchema, 'sqlite-v1');
+  if (older) {
+    const restored = await prepareFacilitatorLockReturn({
+      source: backupPath, output: rollbackPath, stoppedDatabaseSha256: fileDigest(backupPath),
+    });
+    assert.equal(restored.facilitatorLockSchema, 'sqlite-v1');
+  }
 
-  for (const filename of [backupPath, rollbackPath]) {
+  for (const filename of older ? [backupPath, rollbackPath] : [backupPath]) {
     using db = new DatabaseSync(filename);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     const read = db.prepare('SELECT remaining_ms, token FROM workshop_timer_phases WHERE board_id = ?');

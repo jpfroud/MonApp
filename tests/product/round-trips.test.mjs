@@ -201,7 +201,9 @@ test('a refused person does not make the database read a whole batch', t => {
   const ids = Array.from({ length: 200 }, (_, index) => `n${index}`);
   for (let index = 0; index < 3; index++) api.write('a', 'tableau', ids);
   const { calls } = callsOf(() => assert.throws(() => api.write('b', 'tableau', ids), RangeError));
-  assert.ok(calls.flatMap(({ steps }) => steps).length <= 3);
+  const asked = calls.flatMap(({ steps }) => steps);
+  assert.ok(asked.filter(sql => !/^(?:BEGIN|SAVEPOINT|RELEASE|SELECT pg_advisory_xact_lock)\b/u.test(sql)).length <= 3);
+  assert.deepEqual(asked.filter(sql => /\bpeople\b/u.test(sql)), [], 'aucune ligne du lot n’est lue pour une personne refusée');
 });
 
 test('a read asked too early and refused is not asked again at each call', () => {
