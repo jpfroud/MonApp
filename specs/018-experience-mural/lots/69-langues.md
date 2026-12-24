@@ -119,7 +119,15 @@ Chaque tranche possède ses fichiers et son catalogue `src/i18n/en/<tranche>.jso
 | Restent en français : SCIM, commandes d’exploitation, erreurs de démarrage, journal du serveur, erreurs internes, relais d’appel, consignes envoyées au modèle d’IA | Personne ne les lit dans l’interface |
 | Les parcours et les outils de mesure fixent leur navigateur en `fr-FR` | Playwright se présente en `en-US` et ouvrirait l’anglais |
 
-**Preuves.** @@PREUVES@@
+**Preuves.**
+
+- `tests/product/langues-serveur.test.mjs` : 8 essais sur les phrases à trous, les mots écrits sur un tableau, l’ancien client et la langue de chaque demande dans un autre fil d’exécution.
+- `tests/browser/languages-tour.spec.mjs` : un navigateur anglais, sans rien choisir, crée un compte et un tableau, pose des post-it, vote, exporte, puis entre en visiteur ; à 1440 et 390 px. `languages.spec.mjs` vérifie `en-US`, `en-IE`, `fr-CA` et `de-DE`.
+- Administration et IA contre le faux modèle : `languages-administration` et `languages-visitors`. Écrans regardés aux deux largeurs.
+- Suite produit : 3 591 réussis, 67 ignorés, aucun échec. Les corrections venues ensuite de la relecture ont rejoué leurs sept fichiers.
+- 11 parcours, 92 scénarios réussis sur Chromium et autant sur Firefox ; 8 parcours voisins (appels, import Mural, planificateur, copies liées, IA) réussis sur Firefox. WebKit : `languages`, `languages-tour`, `languages-administration`, `board-call` et `mural-import` réussis, les autres encore en cours au moment d’écrire.
+- Relecture de l’anglais par un agent au contexte neuf : 79 défauts, tous corrigés (contresens, « workspace », « table », unités). Il a lu en entier `server`, `ai`, `common`, `home`, `visitor` et `library`, et échantillonné les autres catalogues.
+- Relecture `enterprise-security-reviewer` : rien de bloquant, deux importants et cinq mineurs. Six corrigés, un noté dans les limites.
 
 **Limites.**
 
