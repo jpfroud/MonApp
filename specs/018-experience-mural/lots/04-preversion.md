@@ -8,9 +8,41 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Sixième préversion : `c0af0de1`, 24 décembre 2026
+
+**Figée, pas encore prête** : la passe complète tourne.
+
+**Où est l’image.** [Passe 51562857361](https://github.com/jpfroud/MonApp/actions/runs/51562857361), artefact 17759192397, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:84c181924f4e34e8a1792f87adf0c7b323ab674b2eb98773d53e3071741273f7`, la même dans le journal de la passe et dans le fichier.
+
+**Contenu depuis `7d206f30`** : lot 66 (fin), lot 67, lot 68, lot 44 étape A, clic droit des tableaux. Ni le choix de la langue (lot 69), ni PostgreSQL. `c0af0de1` ajoute à `10941c7f`, premier choix, deux corrections : au téléphone, la proposition de l’IA sur une sélection se retrouve après avoir montré un objet ; un vote effacé arrête le compte rendu en cours de lecture.
+
+### Contrôles de `c0af0de1`
+
+- *Passe complète* `51562798083`, lancée à la main sur ce commit : en cours.
+- *Image officielle* : `image.sh` réussi, 0 critique, 1 haute (EXC-02), 21 moyennes, 10 basses, 0 secret, aucune langue installée.
+- *Retours* : en cours. Deux contrôles notent « NON » au départ de `7d206f30`, et c’est attendu : `retour-consignes` et `retour-verrous … terminee` supposent une version qui ignore les consignes mises en forme et les images privées, or `7d206f30` les connaît et les garde.
+- *Nouveaux essais*, dans `scripts/agent/preversion-essais` : `retour-cartes-ia` (depuis `7d206f30`, `7fd81eda`, `63cd2828` et `e45dd7c3`), `visiteur-modele` (réglages par défaut du modèle OpenShift, puis coupés) et `guide-windows` (blocs PowerShell du guide, IA imitée comprise). Tous réussis.
+- *Cinq personnes, trois moteurs*, depuis `7d206f30` : 31 contrôles sur 31, dont 40 gestes simultanés, l’envoi groupé de 60 objets et le retour en arrière.
+- *IA* dans l’image, contre le faux modèle : vérification, création, compte rendu, question, journal sans contenu.
+- *Commandes du guide* : six départs sur six, avec `oc` et `skopeo` imités.
+- *Non rejoués sur ce commit* : `retour-general` (administration générale), les 120 personnes, un vrai modèle d’IA.
+
+### Relecture de sécurité, `7d206f30` à `c0af0de1`
+
+Par un agent : **aucun défaut bloquant ni important dans le code**. Deux textes de la modélisation des menaces disaient encore les liens visiteurs fermés par défaut : corrigés (TM-060, TM-061). La relecture humaine reste à faire.
+
+| Défaut mineur | Suite |
+|---|---|
+| Un vote effacé pendant un compte rendu en plusieurs parties partait encore vers le modèle | Corrigé (`ai-whole-board.test`) |
+| Une sélection refusée par l’IA lit jusqu’à 199 objets entiers sans compter dans la limite horaire | Laissé : freiné à 120 demandes par minute |
+| Les essais d’options d’un serveur d’IA ne comptent pas et recommencent si tous échouent | Laissé |
+| Au téléphone, une correction faite après avoir rouvert une proposition se perd par la croix | Laissé, dit dans le guide |
+| Une réponse déjà reçue reste lisible si l’étape dont elle parle est masquée ensuite | Laissé, dit dans le guide |
+| « Nommer la zone » peut remplacer un nom changé depuis la demande | Laissé : `Ctrl+Z` le rend |
+
 ## Cinquième préversion : `7d206f30`, 24 décembre 2026
 
-**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7fd81eda`.
+**Mise en ligne par le propriétaire le 24 décembre à 7 h 47 UTC.** Elle remplaçait `7fd81eda`.
 
 **Où est l’image.** [Passe 51501490196](https://github.com/jpfroud/MonApp/actions/runs/51501490196), artefact 17734022668, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:cfabf24fff62b414426a684d312b197f3774683c5d33d16a1c7c82c8ff9bb677`, la même dans le journal de la passe et dans le fichier.
 

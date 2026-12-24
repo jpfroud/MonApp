@@ -1,17 +1,27 @@
-# Essayer la nouvelle interface de Canevif sur OpenShift
+# Essayer la nouvelle interface de Canevif
 
-Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [7fd81ed](https://github.com/jpfroud/MonApp/commit/7fd81edab864a8f4429dacb93a30301cb92013e5) et s’installe aussi bien par-dessus [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad), [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
+Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [7d206f3](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-7d206f3) et s’installe aussi bien par-dessus [7fd81ed](https://github.com/jpfroud/MonApp/commit/7fd81edab864a8f4429dacb93a30301cb92013e5), [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad), [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
 
 Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, WebKit.
 
 - Avant un atelier : [ce qui change pour les participants](#ce-qui-change-pour-les-participants).
-- Pour l’installer : [mettre à jour](#mettre-à-jour).
+- Pour l’installer sur OpenShift : [mettre à jour](#mettre-à-jour).
+- Pour l’essayer sur votre PC : [Windows et Docker](#essayer-sur-un-pc-windows-avec-docker).
 - Pour la juger : [quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus).
 - Pour la quitter : [revenir à la version d’avant](#revenir-à-la-version-davant). **Terminer d’abord les votes et le mode privé.**
 
 ## Ce qui change pour les participants
 
-Par rapport à `7fd81ed`, sept points à dire au début d’un atelier :
+Par rapport à `7d206f3`, quatre points à dire au début d’un atelier :
+
+- **Une zone emporte tout ce qu’elle entoure en entier, cartes mentales comprises.** Déplacer la zone déplace la carte. Supprimer la zone et son contenu supprime la carte ; `Ctrl+Z` la rend. Une carte qui dépasse reste dehors, tout entière. Un objet verrouillé posé sur le tableau ne suit pas une zone neuve.
+- **« Afficher le dernier éditeur » marche sur tous les types d’objets.** Le nom paraît sous l’objet, pour tout le monde. L’auteur d’un objet créé dans un mode privé sans auteurs reste anonyme.
+- **Le clic droit ouvre le menu de Canevif partout sur un tableau de cellules**, y compris sur ses traits, ses bords et ses boutons **+**.
+- **Une IA peut aider, si l’exploitation en a branché une.** Sinon, rien ne change à l’écran. Avant le premier envoi, une fenêtre dit ce qui part. Rien ne se pose sur le tableau sans votre accord. Les visiteurs, les invités d’un espace et les lecteurs ne peuvent pas s’en servir, mais un membre peut lui envoyer un texte qu’ils ont écrit. **À dire à tous les participants.** [Détail](#lia-si-elle-est-branchée).
+
+## Si vos participants viennent d’une version plus ancienne
+
+**Si vous venez de `7fd81ed` ou d’avant**, ceci était déjà dans `7d206f3` :
 
 - **En mode privé, on peut aussi poser des images et des tableaux.** Ils sont enregistrés tout de suite : recharger la page ne les perd pas. Les autres membres voient un contour gris, sans contenu ni nom. Cartes, zones et fichiers attendent toujours la fin.
 - **L’animateur peut réserver le déverrouillage de presque tout objet**, plus seulement des post-it, textes et ellipses. Au clic droit, il peut le déplacer ou le supprimer sans lever le verrou. Un objet déjà rangé dans une zone ou un groupe garde le verrou ordinaire.
@@ -20,8 +30,6 @@ Par rapport à `7fd81ed`, sept points à dire au début d’un atelier :
 - **Le texte d’une forme rétrécit pour tenir en entier**, si personne n’a choisi sa taille.
 - **Une coupure de réseau se voit aussitôt**, et le tableau repart dès le retour. Un visiteur retrouve le texte refusé dans une fenêtre, avec **Remettre dans l’objet** si personne n’a changé cet objet entre-temps.
 - **Une invitation survit à la connexion.** Après s’être connectée, la personne voit le nom du tableau, son rôle et le compte utilisé, puis choisit **Rejoindre**.
-
-## Si vos participants viennent d’une version plus ancienne
 
 **Si vous venez de `63cd282` ou d’avant**, ceci était déjà dans `7fd81ed` :
 
@@ -56,7 +64,9 @@ Par rapport à `7fd81ed`, sept points à dire au début d’un atelier :
 
 ## Pourquoi mettre à jour
 
-**`7fd81ed` n’a pas de défaut de sécurité connu qui oblige à la quitter.** Cette version corrige surtout des gênes d’atelier : images privées perdues si l’onglet se fermait, vote annoncé avec deux à trois secondes de retard, frappe rapide qui se perdait, coupures de réseau muettes.
+**`7d206f3` n’a pas de défaut de sécurité connu qui oblige à la quitter.** Cette version apporte la zone qui emporte une carte mentale, le dernier éditeur partout et l’IA.
+
+**`7fd81ed` non plus.** En venir corrige surtout des gênes d’atelier : images privées perdues si l’onglet se fermait, vote annoncé avec deux à trois secondes de retard, frappe rapide qui se perdait, coupures de réseau muettes.
 
 **`63cd282` laisse voir trois textes pendant un mode privé** : celui d’une grille liée, les sous-titres d’une vidéo, et une zone préparée que l’on révèle. Corrigé ici. D’ici là, ne rien y écrire de sensible pendant une manche.
 
@@ -143,6 +153,8 @@ oc process --local -f monapp-template.json \
   && BASE=canevif-base.json && echo 'Vérifié' || echo 'ARRÊTER : le manifeste n’est pas complet'
 ```
 
+**Les liens visiteurs sont maintenant permis par défaut** dans le modèle, en lecture comme en modification. Rien ne s’ouvre tant que le propriétaire d’un tableau n’a pas créé de lien ; dans un espace, il faut aussi l’accord de son propriétaire. Pour les refuser partout, remplacer les deux `1` ci-dessus par `0`. Retirer la ligne ne suffit plus.
+
 Avec le SSO, ajouter le rendu OIDC. Le secret est fourni à part par l’exploitation ([guide SSO](sso-installation.md)).
 
 ```bash
@@ -176,7 +188,7 @@ verifier "$(sha256sum "$NOM" | cut -d' ' -f1)" "${EMPREINTE:-absente}" 'la copie
 
 ### 5. Remplacer l’image
 
-Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c`, de `63cd282` et de `7fd81ed` installées avec leur guide :
+Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c`, de `63cd282`, de `7fd81ed` et de `7d206f3` installées avec leur guide :
 
 ```bash
 node openshift/render-rolling.mjs --phase update --node "${NODE:?}" < "$BASE" > canevif-roulant.json
@@ -187,6 +199,8 @@ curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 ```
 
 Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. Pour une installation classique, ou plus ancienne que `2c14539`, suivre [les étapes de passage au mode roulant](rolling.md) : elles demandent une courte maintenance.
+
+Pour brancher une IA, ajouter son rendu en dernier, sur le manifeste que vous alliez appliquer : [Brancher une IA](ia-installation.md). Cela peut attendre : Canevif marche sans.
 
 **Demander ensuite à tout le monde de recharger la page.** Un onglet déjà ouvert garde l’ancienne interface : il montre droit un objet tourné, et peut défaire un réglage qu’il ne connaît pas, comme une ligne figée.
 
@@ -212,7 +226,7 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : aucun refus de `7fd81ed` ou de `63cd282` vers cette version, ni au retour. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
+Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : aucun refus de `7d206f3` ou de `7fd81ed` vers cette version, ni au retour. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
 
 Ce que ce mode ne couvre pas :
 
@@ -220,6 +234,85 @@ Ce que ce mode ne couvre pas :
 - un appel audio ou vidéo en cours est coupé ;
 - un changement de structure de la base demande un arrêt, comme l’installation de l’administration générale ;
 - le premier passage au mode roulant demande une courte maintenance.
+
+## Essayer sur un PC Windows, avec Docker
+
+Il faut Docker Desktop, démarré, avec les conteneurs Linux, et une fenêtre PowerShell. Vos données restent dans le volume Docker `canevif-donnees`, d’une version à l’autre. Canevif s’ouvre sur <http://localhost:4173>, depuis ce PC seulement.
+
+**Sans HTTPS, les liens visiteurs n’existent pas**, et les mots de passe circulent en clair : garder cette installation pour des essais.
+
+**1. Vérifier et charger l’image.** Se placer dans le dossier des fichiers téléchargés.
+
+```powershell
+Expand-Archive canevif-essai-@COURT@.zip -DestinationPath canevif-@COURT@
+Set-Location canevif-@COURT@
+$attendu = (Select-String -Path SHA256SUMS -Pattern 'canevif-linux-amd64.tar$').Line.Split(' ')[0]
+if ((Get-FileHash canevif-linux-amd64.tar).Hash -eq $attendu) { 'Vérifié' } else { 'ARRÊTER : le fichier a changé' }
+docker load -i canevif-linux-amd64.tar
+```
+
+**2. Si Canevif tourne déjà : copier ses données, puis l’arrêter.** Passer ce bloc à la première installation. La copie contient vos comptes et vos tableaux. Vérifier que le fichier est là avant de continuer.
+
+```powershell
+$copie = "canevif-avant-@COURT@-$(Get-Date -Format yyyyMMdd-HHmmss).sqlite"
+docker exec canevif node scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out "/var/lib/monapp/$copie"
+docker cp "canevif:/var/lib/monapp/$copie" .
+Get-Item $copie
+```
+
+```powershell
+docker stop --time 40 canevif
+docker rm canevif
+```
+
+**Ne jamais lancer `docker volume rm canevif-donnees`** : cette commande efface tout.
+
+**3. Démarrer.** Une seule ligne :
+
+```powershell
+docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v canevif-donnees:/var/lib/monapp -e MONAPP_SECURE_COOKIES=0 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges canevif:recette-@COURT@
+```
+
+Attendre quelques secondes, puis ouvrir <http://localhost:4173>. Si rien ne vient : `docker logs canevif`.
+
+**Revenir à la version d’avant** : refaire l’étape 2, puis l’étape 3 avec son image, par exemple `canevif:recette-7d206f3`. `docker images canevif` montre celles que ce PC garde encore. Lire d’abord [ce que le retour change](#revenir-à-la-version-davant).
+
+### Avec une IA compatible OpenAI
+
+Le modèle peut tourner sur ce PC, par exemple avec Ollama, ou ailleurs sur le réseau. Sa clé va dans un fichier, jamais dans la commande. Si votre serveur n’en demande pas, écrire un mot quelconque.
+
+**1. Écrire la clé**, dans le dossier de l’étape 1. Elle s’affiche pendant la frappe.
+
+```powershell
+Read-Host 'Cle du serveur IA' | Set-Content -NoNewline -Encoding ascii cle-ia.txt
+```
+
+**2. Donner l’adresse et le modèle.** Remplacer `votre-modele` par le nom que le serveur connaît. Pour une IA **sur ce PC**, Docker l’appelle `host.docker.internal` ; 11434 est le port d’Ollama :
+
+```powershell
+$adresse = 'http://host.docker.internal:11434/v1'
+$modele = 'votre-modele'
+```
+
+Pour une IA **ailleurs**, mettre son adresse, par exemple `https://llm.exemple.fr/v1`, ou `http://192.168.1.50:8000/v1` sur votre réseau. Sans HTTPS, seule une adresse du réseau interne est acceptée. L’adresse finit presque toujours par `/v1`.
+
+**3. Redémarrer Canevif avec l’IA.** Les données restent en place.
+
+```powershell
+docker stop --time 40 canevif
+docker rm canevif
+docker run -d --name canevif --restart unless-stopped -p 127.0.0.1:4173:4173 -v canevif-donnees:/var/lib/monapp -v "${PWD}\cle-ia.txt:/run/secrets/canevif-ai-key:ro" -e MONAPP_SECURE_COOKIES=0 -e MONAPP_AI_KEY_FILE=/run/secrets/canevif-ai-key -e "MONAPP_AI_BASE_URL=$adresse" -e "MONAPP_AI_MODEL=$modele" -e "MONAPP_AI_PLAIN_HTTP_HOSTS=$(([uri]$adresse).Host)" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges canevif:recette-@COURT@
+```
+
+**4. Vérifier.** La réponse finit par « L’IA est prête. » ou dit ce qui manque. Aucun contenu de tableau n’est envoyé.
+
+```powershell
+docker exec canevif node server/ai/check.mjs
+```
+
+Si la connexion est refusée alors que le modèle tourne sur ce PC, il n’écoute peut-être que lui-même : avec Ollama, régler la variable Windows `OLLAMA_HOST` à `0.0.0.0`, puis relancer Ollama. Garder `cle-ia.txt` à sa place : Canevif le relit à chaque demande. Pour retirer l’IA, refaire les étapes 2 et 3 du début. [Tous les réglages](ia-installation.md).
+
+**Ce qui a été essayé** : ces commandes, à la suite, dans PowerShell 7 **sous Linux**, avec la vraie image, un volume rempli par `7d206f3` et une IA imitée, jointe par `host.docker.internal` puis par une adresse du réseau. **Pas essayé** : Windows, Docker Desktop, Windows PowerShell 5.1, les droits du fichier de clé sous Windows, un vrai modèle.
 
 ## Quoi essayer, dans l’ordre
 
@@ -250,12 +343,24 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 23. **Écrire vite.** Créer des post-it à la suite avec `Tab`, en écrivant sans attendre, accents compris : rien ne doit manquer.
 24. **Invitation.** Ouvrir un lien d’invitation dans un navigateur sans session, se connecter : l’écran **Votre invitation** revient, et rien n’est accepté avant **Rejoindre**.
 25. **Coupure.** Couper le réseau quelques secondes : la page le dit aussitôt, puis repart seule.
+26. **Zone et carte mentale.** Dessiner une zone (`F`) autour de la carte de l’étape 16, puis déplacer la zone : la carte suit. Ajouter une idée avec `Tab` : elle suit aussi.
+27. **Dernier éditeur.** Choisir une forme, une carte et une image, puis **Afficher le dernier éditeur** dans la barre ou au clic droit. Les masquer de la même façon.
+28. **IA, si elle est branchée.** Choisir cinq post-it, **IA › Regrouper par thème**, changer un titre, poser, puis `Ctrl+Z`. En haut de la barre de gauche, ouvrir **Assistant IA** : essayer **Idées en post-it**, **Compte rendu** et **Question**.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
 ## Ce qui change à l’écran
 
-**Nouveau depuis `7fd81ed`**
+**Nouveau depuis `7d206f3`**
+
+- **Zones** : elles prennent et emportent tout type d’objet, dont une carte mentale entière. Sur une zone en grille, une carte reste sur le tableau et ne suit pas.
+- **Dernier éditeur** : sur tous les types d’objets, plus seulement les post-it.
+- **Thèmes de couleurs** : aussi pour des textes, dont ils changent le fond, mêlés ou non à d’autres objets. Un seul `Ctrl+Z` les rend.
+- **Tableaux de cellules et tableaux dynamiques** : clic droit sur un trait, un bord, un bouton **+**, l’en-tête ou la barre. Dans le champ du nom, c’est toujours le menu du navigateur.
+- **IA**, absente tant que l’exploitation ne l’a pas branchée : [ce qu’elle fait](#lia-si-elle-est-branchée).
+- **Liens visiteurs** : permis par défaut dans le modèle OpenShift.
+
+**Déjà dans `7d206f3`, nouveau si vous venez de `7fd81ed`**
 
 - **Mode privé** : images et tableaux de cellules, gardés par le serveur jusqu’à la révélation. Dans un tableau privé, on écrit le texte des cases ; couleurs, liens et colonnes se règlent après.
 - **Verrou des animateurs** sur presque tous les types d’objets, avec **Déplacer sans déverrouiller** et **Supprimer malgré le verrou**.
@@ -347,6 +452,23 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 
 Sur les tableaux venus de `856a63a`, les textes courts des post-it en taille automatique s’affichent plus petits. Rien n’est changé dans le contenu.
 
+## L’IA, si elle est branchée
+
+Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage, l’interface n’en montre aucune trace. [La brancher](ia-installation.md), ou [sur un PC](#avec-une-ia-compatible-openai).
+
+| Où | Quoi | Ce qui part |
+|---|---|---|
+| Objets choisis, bouton **IA** de leur barre | Résumer, regrouper par thème ou par ton, proposer un titre, corriger l’orthographe, réécrire, raccourcir, traduire | Le texte de ces objets |
+| Un nœud de carte mentale choisi, **IA › Prolonger la branche** | Des sous-idées | Ce nœud, ceux qui mènent à lui et ses sous-nœuds |
+| **Assistant IA**, en haut de la barre de gauche ; au téléphone, dans **Plus d’outils** | Post-it, carte mentale, schéma, organigramme ou tableau | Votre demande seule |
+| **Assistant IA › Compte rendu** ou **Question** | Un compte rendu à relire, ou une réponse avec renvoi aux objets | Le texte de tout le tableau que vous voyez, et les totaux des trois derniers votes terminés |
+
+- **Ne part jamais** : un contenu de mode privé, une étape qui vous est masquée, une carte liée venue d’un autre tableau, l’auteur d’un objet, un commentaire, une image. Un nom écrit dans un texte part avec lui.
+- **L’IA se trompe parfois.** Relire avant de poser. Tout se retire avec `Ctrl+Z`.
+- **Pendant un mode privé**, elle est refusée.
+- **Dans un espace**, son propriétaire peut la couper, ou l’interdire pour certaines classifications, dans **Administration › Données et classification**.
+- **Hors d’un espace**, elle est permise dès qu’elle est branchée. Pour la refuser, l’exploitation règle `MONAPP_AI_PERSONAL_BOARDS` à `0`.
+
 ## Ouvrir un lien visiteur quand la connexion est obligatoire
 
 **Nouveau depuis `63cd282`.** Ces étapes ne servent que si un espace impose la connexion d’entreprise. Sans cela, un tableau personnel n’a besoin que de l’étape 5. À faire dans cet ordre :
@@ -431,6 +553,12 @@ Il n’est pas utile de les signaler.
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
+- **IA et grand tableau** : tout n’est pas toujours lu. Le volet dit combien d’objets l’ont été.
+- **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition. Une correction faite après cette réouverture se perd si l’on ferme par la croix.
+- **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.
+
+**Corrigé depuis `7d206f3`** : la zone qui laissait une carte mentale sur place ; le menu du navigateur au clic droit sur les traits et les bords d’un tableau.
+
 **Corrigé depuis `7fd81ed`** : la page qui ralentissait au fil d’une longue séance ; le tableau figé plusieurs secondes quand on révélait beaucoup d’images ; l’image ou le tableau ajouté pendant une manche, perdu si l’onglet se fermait ; le vote annoncé en retard ; le texte coupé dans une forme ; la liaison qui traversait une forme ; la phrase d’un visiteur invisible après une manche ; la deuxième coche dans le menu des espaces.
 
 **Corrigé depuis `63cd282`** : pendant un mode privé, le texte d’une grille liée, des sous-titres d’une vidéo et d’une zone préparée que l’on révèle ne se voit plus avant la fin de la manche.
@@ -448,11 +576,11 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
 
 1. **Ne plus lancer de mode privé sensible après le retour.** `63cd282` et les versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés depuis.
-2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine. **Une image ou un tableau privé y devient un post-it vide.** Terminer la manche sous l’ancienne version perd son contenu pour de bon ; la laisser ouverte le garde, et la nouvelle version le rend.
+2. **Terminer le vote en cours et le mode privé.** Sinon, une version plus ancienne que `7d206f3` montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine. **Une image ou un tableau privé y devient un post-it vide.** Terminer la manche sous l’ancienne version perd son contenu pour de bon ; la laisser ouverte le garde, et la nouvelle version le rend.
 3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
 4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
 
-5. **Noter les objets au verrou réservé aux animateurs.** Aucune version d’avant ne connaît ce verrou pour une image, un tableau, une zone, un rectangle, un trait, une carte ou un document : tout éditeur peut le lever. Pour protéger un tableau pendant le retour, passer les éditeurs en lecture dans **Partager**.
+5. **Noter les objets au verrou réservé aux animateurs.** `7d206f3` le respecte. Aucune version plus ancienne ne connaît ce verrou pour une image, un tableau, une zone, un rectangle, un trait, une carte ou un document : tout éditeur peut le lever. Pour protéger un tableau pendant le retour, passer les éditeurs en lecture dans **Partager**.
 
 Pour revenir à `21e63d8` ou à `856a63a`, faire aussi ceci :
 
@@ -474,9 +602,20 @@ Ensuite :
 
 3. Refaire les étapes 3 et 5 dans ce dossier. **Vers `21e63d8` ou `856a63a`, écrire à l’étape 3 `MONAPP_VISITOR_LINKS=0` et `MONAPP_VISITOR_CONTRIBUTION=0`** pour couper tous les liens visiteurs : essayé, un visiteur ne reçoit alors plus rien. Les liens encore valables remarchent quand ces réglages repassent à 1.
 
-Le retour a été essayé avec les vraies images, dans les deux sens, vers `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
+Le retour a été essayé avec les vraies images, dans les deux sens, vers `7d206f3`, `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` et `856a63a`.
 
-**Vers les cinq versions, `7fd81ed` comprise**
+**Vers les six versions, `7d206f3` comprise**
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Carte mentale rangée dans une zone | Avec `7d206f3`, la carte suit encore cette zone. Une zone dessinée là-bas ne prend plus de carte | Rien ne change |
+| Objet posé par l’IA | Un objet ordinaire | Rien ne change |
+| Dernier éditeur affiché sous autre chose qu’un post-it | Absent | Il revient. Un objet modifié là-bas affiche **Attribution indisponible** |
+| IA branchée | Absente | Elle revient |
+
+Vers `7d206f3`, c’est tout : un mode privé ou un vote en cours s’y retrouve tel quel. Le terminer avant reste plus prudent.
+
+**Vers `7fd81ed`, `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`**
 
 | Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
 |---|---|---|
