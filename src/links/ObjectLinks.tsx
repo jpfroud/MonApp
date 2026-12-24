@@ -7,6 +7,8 @@ import { OpenLinkContext, rememberSite, type LinkWarning } from './open-link';
 import { mayImitateSite, siteOf, splitWebAddresses } from './web-address.ts';
 import { ObjectDestinationLink } from '../ObjectDestination';
 import './object-links.css';
+import { t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 /** Boutons « Ouvrir » des objets qui portent un lien. Le canevas les place, au coin bas droit de chacun. */
 export function ObjectLinkButtons({ objects, selectedIds, hidden }: {
@@ -24,20 +26,20 @@ export function LinkWarningDialog({ warning: { href, site, canevif }, userId, re
   warning: LinkWarning; userId: string; restoreFocus?: HTMLElement | null; close: () => void;
 }) {
   const open = useRef<HTMLAnchorElement>(null);
-  return <Dialog title={canevif ? 'Ouvrir ce lien Canevif ?' : 'Ouvrir ce site ?'} icon="link" onClose={close} initialFocus={open} restoreFocus={restoreFocus}>
-    <p>{canevif ? 'Ce lien mène à une invitation ou à une autre page de Canevif. Ouvrir une invitation l’utilise.'
-      : 'Ce lien quitte Canevif et s’ouvre dans une nouvelle fenêtre.'}</p>
+  return <Dialog title={canevif ? t('Ouvrir ce lien Canevif ?') : t('Ouvrir ce site ?')} icon="link" onClose={close} initialFocus={open} restoreFocus={restoreFocus}>
+    <p>{canevif ? t('Ce lien mène à une invitation ou à une autre page de Canevif. Ouvrir une invitation l’utilise.')
+      : t('Ce lien quitte Canevif et s’ouvre dans une nouvelle fenêtre.')}</p>
     <p className="link-warning__site">{site}</p>
-    {mayImitateSite(href) && <p className="field-hint">Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.</p>}
-    {!canevif && href.startsWith('http:') && <p className="field-hint">La connexion à ce site n’est pas chiffrée.</p>}
+    {mayImitateSite(href) && <p className="field-hint">{t('Ce nom contient des lettres particulières, qui peuvent imiter celui d’un autre site.')}</p>}
+    {!canevif && href.startsWith('http:') && <p className="field-hint">{t('La connexion à ce site n’est pas chiffrée.')}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
       <a ref={open} className="button button-primary" href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
         onClick={() => {
           if (!canevif) rememberSite(userId, href);
           // Le navigateur suit d’abord le lien : le retirer pendant le clic l’en empêcherait.
           window.setTimeout(close);
-        }}>Ouvrir<span className="sr-only"> {site} dans une nouvelle fenêtre</span></a>
+        }}>{rich('Ouvrir<span> {site} dans une nouvelle fenêtre</span>', { span: text => <span className="sr-only">{text}</span>, site })}</a>
     </div>
   </Dialog>;
 }
@@ -58,15 +60,15 @@ export function LinkCardTitle({ title, save, close }: { title: string; save: (ti
     if (await save(next)) close();
     else {
       setBusy(false);
-      setError('Le titre n’a pas été enregistré. Vérifiez que le tableau est synchronisé, puis réessayez.');
+      setError(t('Le titre n’a pas été enregistré. Vérifiez que le tableau est synchronisé, puis réessayez.'));
     }
   }
 
-  return <Dialog title="Titre de la carte" icon="edit" initialFocus={field} onClose={close}>
+  return <Dialog title={t('Titre de la carte')} icon="edit" initialFocus={field} onClose={close}>
     <form onSubmit={event => void submit(event)}>
-      <label>Titre<input ref={field} value={text} maxLength={linkCardTitleLimit} disabled={busy} onChange={event => setText(event.currentTarget.value)}/></label>
+      <label>{t('Titre')}<input ref={field} value={text} maxLength={linkCardTitleLimit} disabled={busy} onChange={event => setText(event.currentTarget.value)}/></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button type="submit" className="button button-primary" disabled={busy}>Enregistrer le titre</button></div>
+      <div className="dialog-actions"><button type="submit" className="button button-primary" disabled={busy}>{t('Enregistrer le titre')}</button></div>
     </form>
   </Dialog>;
 }
@@ -92,7 +94,7 @@ export function LinkedText({ text, draw = (from, to) => text.slice(from, to) }: 
 /** Liens d’un texte en cours d’écriture, sous son champ. */
 export function TextLinks({ text }: { text: string }) {
   const links = [...new Set(splitWebAddresses(text).flatMap(({ href }) => href ?? []))];
-  return links.length ? <ul className="text-links" aria-label="Liens de la consigne">
+  return links.length ? <ul className="text-links" aria-label={t('Liens de la consigne')}>
     {links.map(href => <li key={href}><LinkedText text={href}/></li>)}
   </ul> : null;
 }

@@ -60,6 +60,9 @@ test('la vue Colonnes ajoute un état quand aucun choix n’existe', () => {
   const lanes = apply(table, addLanes(table, rowsOf(table)));
   assert.deepEqual(rowsOf(lanes), [['Nom', 'État'], ['Un', ''], ['Deux', '']]);
   assert.deepEqual(columnChoices(rowsOf(lanes), 1, 1), ['À faire', 'En cours', 'Fait']);
+  // Un titre « Status » écrit en français garde les choix français ; un tableau déjà rempli en anglais garde les siens.
+  assert.deepEqual(columnChoices([['Tâche', 'Status'], ['Affiche', '']], 1, 1), ['À faire', 'En cours', 'Fait']);
+  assert.deepEqual(columnChoices([['Task', 'Status'], ['Poster', 'Done']], 1, 1), ['To do', 'In progress', 'Done']);
 });
 
 test('des textes déposés prennent les lignes vides puis en ajoutent, ou rien', () => {

@@ -2,6 +2,7 @@ import { splitWebAddresses } from '../links/web-address.ts';
 import type { BoardObject } from '../model';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout.ts';
 import { layoutTable } from '../table-style.ts';
+import { t } from '../i18n/text.ts';
 
 /** Adresse web écrite dans une cellule ; `start` et `end` sont ses places dans le texte de la cellule. */
 export interface CellLink { start: number; end: number; href: string; label: string }
@@ -56,5 +57,5 @@ export function linkedLines(raw: string, lines: readonly string[], links: readon
 export function tableCellLinks(table: BoardObject) {
   if (!table.text?.includes('://')) return [];
   return layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).cells.flatMap(({ row, column, text }) => cellLinks(text).map(link => ({ ...link,
-    key: `${row}:${column}:${link.start}`, context: `Ligne ${row + 1}, colonne ${column + 1}` })));
+    key: `${row}:${column}:${link.start}`, context: t('Ligne {row}, colonne {column}', { row: row + 1, column: column + 1 }) })));
 }

@@ -37,12 +37,15 @@ export function offeredPaste(hidden: HiddenTools, plan: ExternalBoardPaste): Ext
   return removed.length ? { ...plan, modes: plan.modes.filter(allowed), refused: [...plan.refused, ...removed] } : plan;
 }
 
+// hors traduction : titres de départ, écrits dans la langue de la personne qui crée l’objet
+const startingTitles: Partial<Record<BoardObject['type'], string[]>> = { frame: ['Zone', 'Area'], card: ['Carte', 'Card'] };
+
 /** Ce que la personne a écrit dans un objet refusé, pour le lui rendre : ni l’étiquette de départ, ni un contenu encodé. */
 export function writtenText(object: BoardObject) {
   const { type, text = '' } = object;
   if (type === 'document') return boardDocumentPreview(object).text;
   if (type === 'table') return parseTableText(text).map(row => row.join('\t')).join('\n').trim();
-  return type === 'chart' || type === 'frame' && text === 'Zone' || type === 'card' && text === 'Carte' ? '' : text;
+  return type === 'chart' || startingTitles[type]?.includes(text) ? '' : text;
 }
 
 /** Même réponse que le serveur, qui tranche toujours : ce contrôle évite d’afficher un objet pour le retirer aussitôt. */

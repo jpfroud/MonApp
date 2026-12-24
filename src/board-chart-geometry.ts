@@ -1,4 +1,5 @@
 import type { BoardChart } from '../server/board-chart.mjs';
+import { locale, t } from './i18n/text.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
@@ -15,8 +16,8 @@ const palette = ['#0e7770', '#6243b3', '#bd6028', '#21679f', '#a13c77', '#5b761d
   '#794b29', '#4b5899', '#08694c', '#ac6320', '#8d3960', '#466ca1', '#5c4b8c', '#705b0e',
   '#a24627', '#267658', '#5a677b', '#7a449f', '#356d3c', '#a23745', '#00677e'];
 const fullTurn = Math.PI * 2;
-const format = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 8 });
-const compactFormat = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 8 });
+const compactFormat = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
 
 function clippedLabel(value: string, width: number, size: number) {
   const line = value.replace(/\s+/gu, ' ');
@@ -64,7 +65,7 @@ export function layoutBoardChart(chart: BoardChart, bounds: Box) {
   const left = bounds.x + margin;
   const top = bounds.y + 12;
   const right = bounds.x + w - margin;
-  texts.push({ x: left, y: top + 16, text: clippedLabel(chart.title.trim() || 'Graphique', right - left, 17), size: 17, color: ink, weight: 700 });
+  texts.push({ x: left, y: top + 16, text: clippedLabel(chart.title.trim() || t('Graphique'), right - left, 17), size: 17, color: ink, weight: 700 });
   const subtitle = [chart.series.trim(), chart.unit.trim()].filter(Boolean).join(' · ');
   if (subtitle && h >= 57) texts.push({ x: left, y: top + 36, text: clippedLabel(subtitle, right - left, 11), size: 11, color: muted });
   if (w < 98 || h < 104) return result;
@@ -74,7 +75,7 @@ export function layoutBoardChart(chart: BoardChart, bounds: Box) {
   if (height < 24) return result;
   const pieTotal = chart.kind === 'pie' ? chart.rows.reduce((total, row) => total + row.value, 0) : 0;
   if (!chart.rows.length || (chart.kind === 'pie' && pieTotal === 0)) {
-    texts.push({ x: (left + right) / 2, y: (plotTop + plotBottom) / 2, text: chart.rows.length ? 'Aucune valeur positive' : 'Aucune donnée', size: 12, color: muted, align: 'center' });
+    texts.push({ x: (left + right) / 2, y: (plotTop + plotBottom) / 2, text: chart.rows.length ? t('Aucune valeur positive') : t('Aucune donnée'), size: 12, color: muted, align: 'center' });
     return result;
   }
 

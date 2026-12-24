@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 const rasterTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
 const vectorType = 'image/svg+xml';
 const iconTypes = ['image/x-icon', 'image/vnd.microsoft.icon'];
@@ -84,8 +85,8 @@ function pixels(value: string | null) {
  */
 export function sizedVector(source: string, side: number) {
   const root = svgRoot(source);
-  if (!root) throw new Error('Ce dessin SVG est illisible.');
-  if (drawnElements(root) > drawnElementLimit) throw new Error('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.');
+  if (!root) throw new Error(t('Ce dessin SVG est illisible.'));
+  if (drawnElements(root) > drawnElementLimit) throw new Error(t('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.'));
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/u).map(Number);
   const boxed = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
   const givenWidth = pixels(root.getAttribute('width'));

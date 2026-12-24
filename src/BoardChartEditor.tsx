@@ -6,6 +6,7 @@ import {
 import { downloadFile } from './board-files';
 import { parseTableText } from './table';
 import './board-chart-editor.css';
+import { locale, t, tc } from './i18n/text.ts';
 
 interface Completion { accept: () => void; reject: (message?: string) => void }
 interface Props {
@@ -22,8 +23,8 @@ type ChartDraft = Omit<BoardChart, 'rows'> & { rows: DraftRow[] };
 interface RowErrors { label: string; value: string }
 interface PreparedChart { chart: BoardChart | null; encoded: string | null; issues: RowErrors[]; error: string }
 
-const kindLabels: Record<BoardChartKind, string> = { bar: 'Barres', line: 'Courbe', pie: 'Secteurs' };
-const numberFormat = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 });
+const kindLabels: Record<BoardChartKind, string> = { bar: t('Barres'), line: tc('graphique', 'Courbe'), pie: t('Secteurs') };
+const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
 const columnLabel = (index: number) => String.fromCharCode(65 + index);
 const unsafeText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 
@@ -36,11 +37,11 @@ function prepareChart(draft: ChartDraft): PreparedChart {
   const rows: BoardChart['rows'] = [];
   const issues = draft.rows.map(row => {
     const number = parseChartNumber(row.value);
-    const label = !/[^\s\p{Cf}]/u.test(row.label) ? 'Indiquez une catégorie.'
-      : unsafeText.test(row.label) ? 'La catégorie contient un caractère invalide.'
-        : row.label.replace(/\r\n?/gu, '\n').length > boardChartLimits.label ? `La catégorie accepte ${boardChartLimits.label} caractères.` : '';
-    const value = number === null ? 'Indiquez un nombre de −1 000 000 000 à 1 000 000 000, avec six décimales au plus.'
-      : kind === 'pie' && number < 0 ? 'Un secteur doit avoir une valeur positive ou nulle.' : '';
+    const label = !/[^\s\p{Cf}]/u.test(row.label) ? t('Indiquez une catégorie.')
+      : unsafeText.test(row.label) ? t('La catégorie contient un caractère invalide.')
+        : row.label.replace(/\r\n?/gu, '\n').length > boardChartLimits.label ? t('La catégorie accepte {count} caractères.', { count: boardChartLimits.label }) : '';
+    const value = number === null ? t('Indiquez un nombre de −1 000 000 000 à 1 000 000 000, avec six décimales au plus.')
+      : kind === 'pie' && number < 0 ? t('Un secteur doit avoir une valeur positive ou nulle.') : '';
     if (!label && !value && number !== null) rows.push({ label: row.label, value: number });
     return { label, value };
   });
@@ -49,7 +50,7 @@ function prepareChart(draft: ChartDraft): PreparedChart {
     const chart = { kind, title, series, unit, rows };
     return { chart, encoded: encodeBoardChart(chart), issues, error: '' };
   } catch (error) {
-    return { chart: null, encoded: null, issues, error: error instanceof Error ? error.message : 'Le graphique n’a pas pu être préparé.' };
+    return { chart: null, encoded: null, issues, error: error instanceof Error ? error.message : t('Le graphique n’a pas pu être préparé.') };
   }
 }
 
@@ -64,9 +65,9 @@ interface DataTableProps {
 
 function ChartDataTable({ draft, issues, readOnly, update, move, remove }: DataTableProps) {
   const fieldId = useId();
-  return <div className="chart-table-scroll" role="region" aria-label="Tableau des données défilant" tabIndex={0}>
-    <table className={`chart-data-table${readOnly ? ' is-reading' : ''}`} aria-label="Données du graphique">
-      <thead><tr><th scope="col">Ligne</th><th scope="col">Catégorie</th><th scope="col">Valeur</th>{!readOnly && <th scope="col">Actions</th>}</tr></thead>
+  return <div className="chart-table-scroll" role="region" aria-label={t('Tableau des données défilant')} tabIndex={0}>
+    <table className={`chart-data-table${readOnly ? ' is-reading' : ''}`} aria-label={t('Données du graphique')}>
+      <thead><tr><th scope="col">{tc('de tableau', 'Ligne')}</th><th scope="col">{t('Catégorie')}</th><th scope="col">{t('Valeur')}</th>{!readOnly && <th scope="col">{t('Actions')}</th>}</tr></thead>
       <tbody>{draft.rows.map((row, index) => {
         const n = index + 1;
         const labelHint = `${fieldId}-${row.id}-label`;
@@ -75,23 +76,23 @@ function ChartDataTable({ draft, issues, readOnly, update, move, remove }: DataT
         return <tr key={row.id}>
           <th scope="row">{n}</th>
           <td>{readOnly ? row.label : <>
-            <textarea rows={1} aria-label={`Catégorie ${n}`} maxLength={boardChartLimits.label} value={row.label} data-chart-focus={`label-${row.id}`}
+            <textarea rows={1} aria-label={t('Catégorie {n}', { n })} maxLength={boardChartLimits.label} value={row.label} data-chart-focus={`label-${row.id}`}
               aria-invalid={Boolean(rowErrors?.label)} aria-describedby={rowErrors?.label ? labelHint : undefined}
               onChange={event => update(row.id, { label: event.currentTarget.value })}/>
             {rowErrors?.label && <span className="chart-cell-error" id={labelHint}>{rowErrors.label}</span>}
           </>}</td>
           <td>{readOnly ? numberFormat.format(Number(row.value)) : <>
-            <input aria-label={`Valeur ${n}`} inputMode="decimal" maxLength={32} autoComplete="off" value={row.value}
+            <input aria-label={t('Valeur {n}', { n })} inputMode="decimal" maxLength={32} autoComplete="off" value={row.value}
               aria-invalid={Boolean(rowErrors?.value)} aria-describedby={rowErrors?.value ? valueHint : undefined}
               onChange={event => update(row.id, { value: event.currentTarget.value })}/>
             {rowErrors?.value && <span className="chart-cell-error" id={valueHint}>{rowErrors.value}</span>}
           </>}</td>
           {!readOnly && <td><div className="chart-row-actions">
-            <button type="button" className="button button-secondary" aria-label={`Monter la ligne ${n}`} aria-disabled={index === 0}
+            <button type="button" className="button button-secondary" aria-label={t('Monter la ligne {n}', { n })} aria-disabled={index === 0}
               data-chart-focus={`up-${row.id}`} onClick={() => move(index, -1)}>↑</button>
-            <button type="button" className="button button-secondary" aria-label={`Descendre la ligne ${n}`} aria-disabled={n === draft.rows.length}
+            <button type="button" className="button button-secondary" aria-label={t('Descendre la ligne {n}', { n })} aria-disabled={n === draft.rows.length}
               data-chart-focus={`down-${row.id}`} onClick={() => move(index, 1)}>↓</button>
-            <button type="button" className="text-button" aria-label={`Supprimer la ligne ${n}`} onClick={() => remove(index)}>Supprimer</button>
+            <button type="button" className="text-button" aria-label={t('Supprimer la ligne {n}', { n })} onClick={() => remove(index)}>{t('Supprimer')}</button>
           </div></td>}
         </tr>;
       })}</tbody>
@@ -172,11 +173,11 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
       reject: message => {
         if (!mounted.current) return;
         setPending(false);
-        setFailure(message ?? 'Le graphique n’a pas pu être enregistré.');
+        setFailure(message ?? t('Le graphique n’a pas pu être enregistré.'));
       },
     })) {
       setPending(false);
-      setFailure('Attendez la synchronisation du tableau, puis réessayez.');
+      setFailure(t('Attendez la synchronisation du tableau, puis réessayez.'));
     }
   }
 
@@ -184,11 +185,11 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
     const chart = prepared?.chart;
     if (!canReplicateContent || !chart) return;
     setFailure('');
-    try { downloadFile(new Blob([boardChartCsv(chart)], { type: 'text/csv;charset=utf-8' }), `${chart.title.trim() || 'Graphique'}.csv`); }
-    catch (error) { setFailure(error instanceof Error ? error.message : 'L’export du graphique a échoué.'); }
+    try { downloadFile(new Blob([boardChartCsv(chart)], { type: 'text/csv;charset=utf-8' }), `${chart.title.trim() || t('Graphique')}.csv`); }
+    catch (error) { setFailure(error instanceof Error ? error.message : t('L’export du graphique a échoué.')); }
   }
 
-  if (!display || !prepared) return <p className="form-error" role="alert">Ce graphique ne peut pas être lu.</p>;
+  if (!display || !prepared) return <p className="form-error" role="alert">{t('Ce graphique ne peut pas être lu.')}</p>;
 
   return <form ref={form} tabIndex={-1} className="board-chart-editor" onSubmit={submit} onKeyDown={event => {
     if (!readOnly && !event.nativeEvent.isComposing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -197,41 +198,41 @@ export default function BoardChartEditor({ text, readOnly, canReplicateContent =
     }
   }}>
     {readOnly ? <header className="chart-reading-heading">
-      <h3>{display.title.trim() ? display.title : 'Graphique sans titre'}</h3>
+      <h3>{display.title.trim() ? display.title : t('Graphique sans titre')}</h3>
       <p>{[kindLabels[display.kind], display.series, display.unit].filter(Boolean).join(' · ')}</p>
     </header> : <fieldset className="chart-metadata" disabled={pending}>
-      <label>Titre du graphique<textarea rows={1} ref={first} data-chart-focus="title" maxLength={boardChartLimits.title}
+      <label>{t('Titre du graphique')}<textarea rows={1} ref={first} data-chart-focus="title" maxLength={boardChartLimits.title}
         value={display.title} onChange={event => edit({ ...display, title: event.currentTarget.value })}/></label>
-      <label>Type de graphique<select value={display.kind} onChange={event => edit({ ...display, kind: event.currentTarget.value as BoardChartKind })}>
+      <label>{t('Type de graphique')}<select value={display.kind} onChange={event => edit({ ...display, kind: event.currentTarget.value as BoardChartKind })}>
         {Object.entries(kindLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </select></label>
-      <label>Nom de la série<textarea rows={1} maxLength={boardChartLimits.series} value={display.series} onChange={event => edit({ ...display, series: event.currentTarget.value })}/></label>
-      <label>Unité<textarea rows={1} maxLength={boardChartLimits.unit} value={display.unit} onChange={event => edit({ ...display, unit: event.currentTarget.value })}/></label>
+      <label>{t('Nom de la série')}<textarea rows={1} maxLength={boardChartLimits.series} value={display.series} onChange={event => edit({ ...display, series: event.currentTarget.value })}/></label>
+      <label>{t('Unité')}<textarea rows={1} maxLength={boardChartLimits.unit} value={display.unit} onChange={event => edit({ ...display, unit: event.currentTarget.value })}/></label>
     </fieldset>}
-    {renderPreview && encoded !== null && <section className="chart-editor-preview" aria-label="Aperçu du graphique">{renderPreview(encoded)}</section>}
+    {renderPreview && encoded !== null && <section className="chart-editor-preview" aria-label={t('Aperçu du graphique')}>{renderPreview(encoded)}</section>}
     <fieldset className="chart-data-fields" disabled={pending}>
-      {!readOnly && <p className="chart-editor-hint">Utilisez une virgule ou un point pour les décimales.</p>}
+      {!readOnly && <p className="chart-editor-hint">{t('Utilisez une virgule ou un point pour les décimales.')}</p>}
       <ChartDataTable draft={display} issues={prepared.issues} readOnly={readOnly}
         update={(id, patch) => edit({ ...display, rows: display.rows.map(row => row.id === id ? { ...row, ...patch } : row) })}
         move={moveRow} remove={removeRow}/>
       {!readOnly && <button className="button button-secondary chart-add-row" type="button" data-chart-focus="add"
-        disabled={display.rows.length >= boardChartLimits.rows} onClick={addRow}>Ajouter une ligne</button>}
-      {display.rows.length === 0 && <p className="chart-editor-hint">Aucune ligne de données.</p>}
-      {!readOnly && display.rows.length >= boardChartLimits.rows && <p className="chart-editor-hint">Le graphique contient le maximum de {boardChartLimits.rows} lignes.</p>}
+        disabled={display.rows.length >= boardChartLimits.rows} onClick={addRow}>{t('Ajouter une ligne')}</button>}
+      {display.rows.length === 0 && <p className="chart-editor-hint">{t('Aucune ligne de données.')}</p>}
+      {!readOnly && display.rows.length >= boardChartLimits.rows && <p className="chart-editor-hint">{t('Le graphique contient le maximum de {count} lignes.', { count: boardChartLimits.rows })}</p>}
     </fieldset>
     {stale && !pending && <div className="chart-editor-conflict" role="status">
-      <p>Le graphique a changé sur le tableau. Vos données sont encore dans l’éditeur.</p>
+      <p>{t('Le graphique a changé sur le tableau. Vos données sont encore dans l’éditeur.')}</p>
       <div className="chart-conflict-actions">
-        <button type="button" className="button button-secondary" onClick={() => { nextFocus.current = 'title'; setDraft(null); setFailure(''); }}>Charger le graphique actuel</button>
-        <button type="button" className="button button-secondary" onClick={() => { nextFocus.current = 'title'; setDraft({ chart: display, base: text }); setFailure(''); }}>Conserver mes données</button>
+        <button type="button" className="button button-secondary" onClick={() => { nextFocus.current = 'title'; setDraft(null); setFailure(''); }}>{t('Charger le graphique actuel')}</button>
+        <button type="button" className="button button-secondary" onClick={() => { nextFocus.current = 'title'; setDraft({ chart: display, base: text }); setFailure(''); }}>{t('Conserver mes données')}</button>
       </div>
     </div>}
     {prepared.error && <p className="form-error" role="alert">{prepared.error}</p>}
     {failure && <p className="form-error" role="alert">{failure}</p>}
     <div className="dialog-actions">
-      {pending && <span className="chart-editor-progress" role="status">Enregistrement…</span>}
-      <button ref={exportButton} type="button" className="button button-secondary" disabled={!canReplicateContent || encoded === null} onClick={exportCsv}>Exporter en CSV</button>
-      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || encoded === null || encoded === text}>Enregistrer le graphique</button>}
+      {pending && <span className="chart-editor-progress" role="status">{t('Enregistrement…')}</span>}
+      <button ref={exportButton} type="button" className="button button-secondary" disabled={!canReplicateContent || encoded === null} onClick={exportCsv}>{t('Exporter en CSV')}</button>
+      {!readOnly && <button type="submit" className="button button-primary" disabled={pending || stale || encoded === null || encoded === text}>{t('Enregistrer le graphique')}</button>}
     </div>
   </form>;
 }
@@ -262,9 +263,9 @@ export function ChartFromGrid({ text, onCreate }: { text?: string; onCreate: (en
 
   function create() {
     if (columns < 2) return;
-    if (grid.length <= offset) { setErrors(['Ajoutez une ligne de données après les en-têtes.']); return; }
+    if (grid.length <= offset) { setErrors([t('Ajoutez une ligne de données après les en-têtes.')]); return; }
     if (grid.length - offset > boardChartLimits.rows) {
-      setErrors([`Le graphique accepte ${boardChartLimits.rows} lignes au maximum. Retirez une ligne de la grille ou activez les en-têtes.`]);
+      setErrors([t('Le graphique accepte {rows} lignes au maximum. Retirez une ligne de la grille ou activez les en-têtes.', { rows: boardChartLimits.rows })]);
       return;
     }
     const chart = prepareChart({
@@ -274,13 +275,13 @@ export function ChartFromGrid({ text, onCreate }: { text?: string; onCreate: (en
     if (chart.encoded === null) {
       const issues = chart.issues.flatMap(({ label, value: number }, index) => {
         const row = offset + index + 1;
-        return [label && `Ligne ${row}, colonne ${columnLabel(categoryIndex)}. ${label}`,
-          number && `Ligne ${row}, colonne ${columnLabel(valueIndex)}. ${number}`].filter(Boolean);
+        return [label && t('Ligne {row}, colonne {column}. {label}', { row, column: columnLabel(categoryIndex), label }),
+          number && t('Ligne {row}, colonne {column}. {number}', { row, column: columnLabel(valueIndex), number })].filter(Boolean);
       });
       setErrors(chart.error ? [chart.error] : issues);
       return;
     }
-    setErrors(onCreate(chart.encoded) ? [] : ['Le graphique n’a pas pu être créé. Attendez la synchronisation du tableau, puis réessayez.']);
+    setErrors(onCreate(chart.encoded) ? [] : [t('Le graphique n’a pas pu être créé. Attendez la synchronisation du tableau, puis réessayez.')]);
   }
 
   const choices = grid[0].map((name, index) => <option key={index} value={index}>
@@ -288,15 +289,15 @@ export function ChartFromGrid({ text, onCreate }: { text?: string; onCreate: (en
   </option>);
 
   return <div className="chart-from-grid">
-    {columns < 2 ? <p className="chart-editor-hint">Ajoutez une deuxième colonne pour choisir les catégories et les valeurs.</p> : <>
+    {columns < 2 ? <p className="chart-editor-hint">{t('Ajoutez une deuxième colonne pour choisir les catégories et les valeurs.')}</p> : <>
       <label className="chart-grid-check"><input type="checkbox" checked={heading} onChange={event => { setHeading(event.currentTarget.checked); setErrors([]); }}/>
-        La première ligne contient les en-têtes</label>
+        {t('La première ligne contient les en-têtes')}</label>
       <div className="chart-grid-columns">
-        <label>Colonne des catégories<select value={categoryIndex} onChange={event => changeColumn('category', Number(event.currentTarget.value))}>{choices}</select></label>
-        <label>Colonne des valeurs<select value={valueIndex} onChange={event => changeColumn('value', Number(event.currentTarget.value))}>{choices}</select></label>
+        <label>{t('Colonne des catégories')}<select value={categoryIndex} onChange={event => changeColumn('category', Number(event.currentTarget.value))}>{choices}</select></label>
+        <label>{t('Colonne des valeurs')}<select value={valueIndex} onChange={event => changeColumn('value', Number(event.currentTarget.value))}>{choices}</select></label>
       </div>
       {errors.length > 0 && <ul className="chart-grid-errors" role="alert">{errors.map(error => <li key={error}>{error}</li>)}</ul>}
-      <button type="button" className="button button-secondary" onClick={create}>Créer le graphique</button>
+      <button type="button" className="button button-secondary" onClick={create}>{t('Créer le graphique')}</button>
     </>}
   </div>;
 }

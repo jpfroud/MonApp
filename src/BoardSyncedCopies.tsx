@@ -6,6 +6,7 @@ import { bendLimit, handRouteTurnLimit, lineTips } from '../server/drawing-looks
 
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
 import { previousSyncedFrameProjection, readSyncedFrameIdRanks, readSyncedFrameSketches, readSyncedFrameTableFormats, readSyncedTableCellFormats, type FrameProjectionVersion } from './synced-frame-preview';
+import { t } from './i18n/text.ts';
 
 const interval = 5_000;
 const leaseDuration = 6_500;
@@ -122,19 +123,19 @@ function copyFrameItem(item: SyncedFrameItem, frameVersion: FrameProjectionVersi
 }
 
 function readTextFormat(value: unknown, anchor: Pick<SyncedFrameItem, 'type' | 'text'>) {
-  if (!isEditableRichTextLabelType(anchor.type, true)) throw new Error('Libellé de copie liée incompatible.');
+  if (!isEditableRichTextLabelType(anchor.type, true)) throw new Error(t('Libellé de copie liée incompatible.'));
   const format = normalizeEditableLabelFormat(value, anchor.text ?? null, { lists: true, links: false, highlights: true });
-  if (!format) throw new Error('Format de copie liée invalide.');
+  if (!format) throw new Error(t('Format de copie liée invalide.'));
   return format;
 }
 
 function readFrameTextFormats(value: SyncedFramePreview['textFormats'], nodes: SyncedFrameItem[]) {
-  if (!Array.isArray(value) || !value.length || value.length > nodes.length) throw new Error('Formats de la zone liés invalides.');
+  if (!Array.isArray(value) || !value.length || value.length > nodes.length) throw new Error(t('Formats de la zone liés invalides.'));
   const seen = new Set<number>();
   return value.map(entry => {
     if (!entry || Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'index') || !Object.hasOwn(entry, 'format')
       || !Number.isSafeInteger(entry.index) || !nodes[entry.index] || seen.has(entry.index)) {
-      throw new Error('Libellé de la zone liée invalide.');
+      throw new Error(t('Libellé de la zone liée invalide.'));
     }
     seen.add(entry.index);
     return { index: entry.index, format: readTextFormat(entry.format, nodes[entry.index]) };
@@ -252,16 +253,16 @@ function readMaterial(row: Partial<CopyMaterial>, frameVersion: FrameProjectionV
 }
 
 function readCompactMaterials(rows: CopyMaterial[] | undefined, frameVersion: FrameProjectionVersion, richText: boolean) {
-  if (!Array.isArray(rows) || rows.length > 200) throw new Error('Sources des copies liées indisponibles.');
+  if (!Array.isArray(rows) || rows.length > 200) throw new Error(t('Sources des copies liées indisponibles.'));
   const seen = new Set<string>();
   return rows.map(row => {
     if (!row || Object.keys(row).length !== 2 + Number(richText && Object.hasOwn(row, 'textFormat'))
       || !Object.hasOwn(row, 'source') || !Object.hasOwn(row, 'content')
-      || !row.source || Object.keys(row.source).length !== 2) throw new Error('Source de copie liée invalide.');
+      || !row.source || Object.keys(row.source).length !== 2) throw new Error(t('Source de copie liée invalide.'));
     const material = readMaterial(row, frameVersion, richText);
-    if (!material) throw new Error('Source de copie liée invalide.');
+    if (!material) throw new Error(t('Source de copie liée invalide.'));
     const key = `${material.source.boardId}/${material.source.objectId}`;
-    if (seen.has(key)) throw new Error('Source de copie liée dupliquée.');
+    if (seen.has(key)) throw new Error(t('Source de copie liée dupliquée.'));
     seen.add(key);
     return material;
   });
@@ -269,9 +270,9 @@ function readCompactMaterials(rows: CopyMaterial[] | undefined, frameVersion: Fr
 
 function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, previous: Projection | undefined,
   allow: (id: string) => boolean, frameVersion: FrameProjectionVersion, richText: boolean) {
-  if (!payload || typeof payload !== 'object') throw new Error('Copies liées indisponibles.');
+  if (!payload || typeof payload !== 'object') throw new Error(t('Copies liées indisponibles.'));
   const rows = payload.copies;
-  if (!Array.isArray(rows) || rows.length > 200) throw new Error('Copies liées indisponibles.');
+  if (!Array.isArray(rows) || rows.length > 200) throw new Error(t('Copies liées indisponibles.'));
   const materials = Object.hasOwn(payload, 'materials') ? readCompactMaterials(payload.materials, frameVersion, richText) : undefined;
   const referenced = new Set<number>();
   const ids = new Set<string>();
@@ -280,21 +281,21 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
   const sources = new Map<string, SyncedCopySource>();
   const comparedFrames = new Map<SyncedCopyContent, { before: SyncedCopyContent; result: SyncedCopyContent }>();
   for (const row of rows) {
-    if (!row || typeof row.id !== 'string' || !identifier.test(row.id) || seen.has(row.id)) throw new Error('Copie liée invalide.');
+    if (!row || typeof row.id !== 'string' || !identifier.test(row.id) || seen.has(row.id)) throw new Error(t('Copie liée invalide.'));
     seen.add(row.id);
     const hasReference = Object.hasOwn(row, 'material');
     let material: CopyMaterial | undefined;
     if (materials) {
-      if (Object.keys(row).length !== (hasReference ? 2 : 1)) throw new Error('Copie liée invalide.');
+      if (Object.keys(row).length !== (hasReference ? 2 : 1)) throw new Error(t('Copie liée invalide.'));
       if (hasReference) {
         const index = row.material;
         if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= materials.length) {
-          throw new Error('Référence de copie liée invalide.');
+          throw new Error(t('Référence de copie liée invalide.'));
         }
         referenced.add(index);
         material = materials[index];
       }
-    } else if (hasReference) throw new Error('Référence de copie liée invalide.');
+    } else if (hasReference) throw new Error(t('Référence de copie liée invalide.'));
     if (!allow(row.id)) continue;
     ids.add(row.id);
     if (!materials) material = readMaterial(row, frameVersion, false);
@@ -319,7 +320,7 @@ function readCopies(payload: CopiesResponse, previousIds: ReadonlySet<string>, p
     contents.set(row.id, result);
     sources.set(row.id, source);
   }
-  if (materials && referenced.size !== materials.length) throw new Error('Source de copie liée sans référence.');
+  if (materials && referenced.size !== materials.length) throw new Error(t('Source de copie liée sans référence.'));
   const unchangedIds = previousIds.size === ids.size && [...ids].every(id => previousIds.has(id));
   const unchangedContents = previous && previous.contents.size === contents.size
     && [...contents].every(([id, content]) => previous.contents.get(id) === content);
@@ -552,11 +553,11 @@ export function syncedCopyClipboardText(link: URL) { return `${clipboardVersion}
 
 export function syncedCopyLinkFromClipboard(text: string): string | undefined {
   if (!text.startsWith('monapp-linked-copy/')) return;
-  if (text.length > 1024) throw new Error('La référence de copie liée est invalide.');
+  if (text.length > 1024) throw new Error(t('La référence de copie liée est invalide.'));
   const lines = text.split(/\r?\n/u);
   const [version, link] = lines;
   if (lines.length !== 2 || version !== clipboardVersion || !/^https?:\/\//u.test(link) || !parseObjectLink(link)) {
-    throw new Error('Cette référence de copie liée n’est pas valide pour ce site Canevif.');
+    throw new Error(t('Cette référence de copie liée n’est pas valide pour ce site Canevif.'));
   }
   return link;
 }
@@ -575,7 +576,7 @@ export function SyncedCopyForm({ initialLink, getCenter, insert, close, done }: 
     event.preventDefault();
     if (active.current) return;
     const source = parseObjectLink(link);
-    if (!source) { setError('Collez le lien d’un objet depuis ce site Canevif.'); return; }
+    if (!source) { setError(t('Collez le lien d’un objet depuis ce site Canevif.')); return; }
     const center = getCenter();
     const previous = attempt.current;
     const input = previous?.sourceBoardId === source.boardId && previous.sourceObjectId === source.objectId ? previous : {
@@ -591,13 +592,13 @@ export function SyncedCopyForm({ initialLink, getCenter, insert, close, done }: 
     try {
       const receipt = await insert(input, signal);
       signal.throwIfAborted();
-      if (receipt.copyId !== input.id || !Number.isSafeInteger(receipt.revision) || receipt.revision < 1) throw new Error('La confirmation est indisponible. Réessayez avec le même lien.');
+      if (receipt.copyId !== input.id || !Number.isSafeInteger(receipt.revision) || receipt.revision < 1) throw new Error(t('La confirmation est indisponible. Réessayez avec le même lien.'));
       done();
     } catch (failure) {
       if (controller.signal.aborted) return;
       const timedOut = signal.aborted || (failure instanceof Error && failure.name === 'TimeoutError');
-      setError(timedOut ? 'La confirmation a expiré. Réessayez avec le même lien.'
-        : failure instanceof Error && !(failure instanceof TypeError) ? failure.message : 'L’insertion est indisponible. Réessayez avec le même lien.');
+      setError(timedOut ? t('La confirmation a expiré. Réessayez avec le même lien.')
+        : failure instanceof Error && !(failure instanceof TypeError) ? failure.message : t('L’insertion est indisponible. Réessayez avec le même lien.'));
     } finally {
       active.current = undefined;
       if (!controller.signal.aborted) setBusy(false);
@@ -605,14 +606,13 @@ export function SyncedCopyForm({ initialLink, getCenter, insert, close, done }: 
   }
 
   return <form className="stack-form" aria-busy={busy} onSubmit={event => void submit(event)}>
-    <p className="dialog-subtitle">{initialLink ? 'Confirmez l’insertion de la copie liée dans ce tableau.' : 'Collez le lien d’un objet.'}{' '}
-      Son contenu reste visible uniquement pour les personnes qui ont accès à l’original et peuvent le copier.</p>
-    <label>Lien vers l’objet<input autoFocus value={link} maxLength={1024} required disabled={busy} autoComplete="off" spellCheck={false}
+    <p className="dialog-subtitle">{initialLink ? t('Confirmez l’insertion de la copie liée dans ce tableau.') : t('Collez le lien d’un objet.')}{' '}{t('Son contenu reste visible uniquement pour les personnes qui ont accès à l’original et peuvent le copier.')}</p>
+    <label>{t('Lien vers l’objet')}<input autoFocus value={link} maxLength={1024} required disabled={busy} autoComplete="off" spellCheck={false}
       onChange={event => { setLink(event.target.value); setError(''); }}/></label>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions">
-      <button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={busy || !link.trim()}>{busy ? 'Insertion…' : 'Insérer la copie'}</button>
+      <button type="button" className="button button-secondary" onClick={close}>{t('Annuler')}</button>
+      <button type="submit" className="button button-primary" disabled={busy || !link.trim()}>{busy ? t('Insertion…') : t('Insérer la copie')}</button>
     </div>
   </form>;
 }

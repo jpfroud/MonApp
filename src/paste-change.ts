@@ -1,5 +1,6 @@
 import type { BoardObject } from './model';
 import { placeExternalBoardPaste, type ExternalBoardPaste, type ExternalPasteKind, type ExternalPasteMode } from './external-board-paste.ts';
+import { t } from './i18n/text.ts';
 
 /** Collage que l’on vient de poser. Son texte d’origine ne vit que dans cette page, tant que la sélection ne change pas. */
 export type PastedForm = {
@@ -12,10 +13,10 @@ export type PastedForm = {
 export type PasteChangeStep = { plan: ExternalBoardPaste; frame?: BoardObject; from: ExternalPasteKind; to: ExternalPasteKind };
 
 const names: readonly (readonly [ExternalPasteKind, string])[] = [
-  ['block', 'Un seul paragraphe'],
-  ['row-notes', 'Plusieurs post-it'],
-  ['cell-notes', 'Un post-it par cellule'],
-  ['paragraphs', 'Plusieurs paragraphes'],
+  ['block', t('Un seul paragraphe')],
+  ['row-notes', t('Plusieurs post-it')],
+  ['cell-notes', t('Un post-it par cellule')],
+  ['paragraphs', t('Plusieurs paragraphes')],
 ];
 
 /** Formes proposées après coup. Le tableau se choisit dans la fenêtre de collage ; une annulation y ramène. */

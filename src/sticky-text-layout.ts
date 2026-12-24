@@ -148,7 +148,7 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   const size = fitStickyTextSize(text, object, width, height, wrap);
   const leading = size * stickyTextLeading;
   const { lines, complete } = size > 0 && width > 0 && height > 0 ? wrap(size) : { lines: [], complete: false };
-  const metrics = size > 0 ? context?.measureText('Égj') : undefined;
+  const metrics = size > 0 ? context?.measureText('Égj') : undefined; // hors traduction : mesure de la police
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
   const widths = lines.map(line => context?.measureText(line.replaceAll('\t', '    ')).width ?? [...line].length * size * 0.55);

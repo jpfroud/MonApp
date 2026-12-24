@@ -8,6 +8,7 @@ import { isBackToBoard } from '../keyboard/back-to-board';
 import { outdatedPress, usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
+import { t } from '../i18n/text.ts';
 
 /** Liste des types : toutes les natures d’objet l’ont, elle reste donc ouverte quand l’objet en change. */
 export const typePanel = 'type';
@@ -39,7 +40,7 @@ const BarContext = createContext<Bar | null>(null);
 
 export function useObjectBar() {
   const bar = useContext(BarContext);
-  if (!bar) throw new Error('Cette commande appartient à la barre d’objet.');
+  if (!bar) throw new Error(t('Cette commande appartient à la barre d’objet.'));
   return bar;
 }
 
@@ -323,7 +324,7 @@ export function BarAction<Seen = undefined>({ label, hint, icon, text, pressed, 
 /** Poignée de déplacement : la glisser déplace l’objet, un clic le confie au pointeur. */
 export function MoveHandle({ objectId, label, run }: { objectId: string; label: string; run: () => void }) {
   return <button type="button" className="object-bar__button selection-toolbar-move" data-selection-toolbar-move={objectId}
-    aria-label={label} data-tooltip={`${label} (glisser ou cliquer)`} onClick={run}><Move size={17} aria-hidden="true"/></button>;
+    aria-label={label} data-tooltip={t('{label} (glisser ou cliquer)', { label })} onClick={run}><Move size={17} aria-hidden="true"/></button>;
 }
 
 type Placement = 'center' | 'start';

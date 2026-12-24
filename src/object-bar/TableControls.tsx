@@ -9,14 +9,15 @@ import ColorControl from './ColorControl';
 import { transparentColor } from './ColorPanel';
 import { WidthControl } from './LineControls';
 import { BarAction, BarGroup, BarMenu, type BarChoice } from './ObjectBar';
+import { t, tc } from '../i18n/text.ts';
 
-const scopes = [['cells', 'Cellules'], ['row', 'Ligne'], ['column', 'Colonne'], ['table', 'Tableau']] as const;
+const scopes = [['cells', t('Cellules')], ['row', tc('de tableau', 'Ligne')], ['column', t('Colonne')], ['table', tc('à cases', 'Tableau')]] as const;
 type Scope = typeof scopes[number][0];
 
 /** Première commande d’une cellule choisie. */
 export function AddCellNote({ table, selection, busy, add }: { table: BoardObject; selection: TableCellSelection; busy: boolean; add: (cell: { row: number; column: number }) => void }) {
   const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, selection.anchor, selection.focus);
-  return <BarGroup><BarAction label="Ajouter un post-it dans la cellule" busy={busy} icon={<StickyNote size={17} aria-hidden="true"/>} run={() => add({ row, column })}/></BarGroup>;
+  return <BarGroup><BarAction label={t('Ajouter un post-it dans la cellule')} busy={busy} icon={<StickyNote size={17} aria-hidden="true"/>} run={() => add({ row, column })}/></BarGroup>;
 }
 
 /** Bordures, fonds, fusion, lignes et colonnes d’un tableau. */
@@ -56,35 +57,35 @@ export default function TableControls({ table, selection, busy, update, change }
   const last = range ?? { row: whole.rows - 1, column: whole.columns - 1, rows: 1, columns: 1 };
   const full = tableAxisFull(table, 'row'), wide = tableAxisFull(table, 'column');
   const structure: BarChoice[] = [
-    ...(range ? [{ label: 'Insérer une ligne au-dessus', group: 'Lignes', disabled: full, run: () => insert('row', last.row) }] : []),
-    { label: range ? 'Insérer une ligne au-dessous' : 'Ajouter une ligne', group: 'Lignes', disabled: full, run: () => insert('row', last.row + last.rows) },
-    ...(range ? [{ label: 'Supprimer la ligne', group: 'Lignes', disabled: whole.rows <= last.rows || last.rows > 1,
+    ...(range ? [{ label: t('Insérer une ligne au-dessus'), group: t('Lignes'), disabled: full, run: () => insert('row', last.row) }] : []),
+    { label: range ? t('Insérer une ligne au-dessous') : t('Ajouter une ligne'), group: t('Lignes'), disabled: full, run: () => insert('row', last.row + last.rows) },
+    ...(range ? [{ label: t('Supprimer la ligne'), group: t('Lignes'), disabled: whole.rows <= last.rows || last.rows > 1,
       run: () => remove('row', last.row) }] : []),
-    ...(range ? [{ label: 'Insérer une colonne à gauche', group: 'Colonnes', disabled: wide, run: () => insert('column', last.column) }] : []),
-    { label: range ? 'Insérer une colonne à droite' : 'Ajouter une colonne', group: 'Colonnes', disabled: wide,
+    ...(range ? [{ label: t('Insérer une colonne à gauche'), group: t('Colonnes'), disabled: wide, run: () => insert('column', last.column) }] : []),
+    { label: range ? t('Insérer une colonne à droite') : t('Ajouter une colonne'), group: t('Colonnes'), disabled: wide,
       run: () => insert('column', last.column + last.columns) },
-    ...(range ? [{ label: 'Supprimer la colonne', group: 'Colonnes', disabled: whole.columns <= last.columns || last.columns > 1,
+    ...(range ? [{ label: t('Supprimer la colonne'), group: t('Colonnes'), disabled: whole.columns <= last.columns || last.columns > 1,
       run: () => remove('column', last.column) }] : []),
   ];
 
   return <>
     <BarGroup>
-      <ColorControl id="stroke" label="Couleur des bordures" kind="stroke" transparent value={canonicalFillColor(table.stroke ?? '#d7d9e9')} busy={busy}
+      <ColorControl id="stroke" label={t('Couleur des bordures')} kind="stroke" transparent value={canonicalFillColor(table.stroke ?? '#d7d9e9')} busy={busy}
         choose={stroke => update({ stroke })}/>
-      <WidthControl label="Épaisseur des bordures" none value={table.strokeWidth ?? 1.8} busy={busy} change={strokeWidth => update({ strokeWidth })}/>
-      <ColorControl id="fill" label="Couleur de fond" kind="fill" transparent value={fill} aim={scope} busy={busy} choose={chooseFill}>
-        {range && <div className="table-fill-scope" role="radiogroup" aria-label="Appliquer le fond à">
+      <WidthControl label={t('Épaisseur des bordures')} none value={table.strokeWidth ?? 1.8} busy={busy} change={strokeWidth => update({ strokeWidth })}/>
+      <ColorControl id="fill" label={t('Couleur de fond')} kind="fill" transparent value={fill} aim={scope} busy={busy} choose={chooseFill}>
+        {range && <div className="table-fill-scope" role="radiogroup" aria-label={t('Appliquer le fond à')}>
           {scopes.map(([id, label]) => <button type="button" key={id} role="radio" aria-checked={scope === id} onClick={() => setScope(id)}>{label}</button>)}
         </div>}
       </ColorControl>
     </BarGroup>
     <BarGroup>
-      {range && !single && <BarAction label="Fusionner les cellules" busy={busy} icon={<TableCellsMerge size={17} aria-hidden="true"/>}
+      {range && !single && <BarAction label={t('Fusionner les cellules')} busy={busy} icon={<TableCellsMerge size={17} aria-hidden="true"/>}
         run={() => change({ style: mergeCells(style, range), rows: mergedRows(rows, range) })}/>}
-      {range && merged && <BarAction label="Défusionner les cellules" busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}
+      {range && merged && <BarAction label={t('Défusionner les cellules')} busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}
         run={() => change({ style: splitCells(style, range) })}/>}
-      <BarMenu id="table-structure" label="Lignes et colonnes" icon={<Columns3 size={17} aria-hidden="true"/>} chevron busy={busy} choices={structure}/>
-      <BarAction label="Taille automatique" pressed={!style.fixed} busy={busy} icon={<Scaling size={17} aria-hidden="true"/>}
+      <BarMenu id="table-structure" label={t('Lignes et colonnes')} icon={<Columns3 size={17} aria-hidden="true"/>} chevron busy={busy} choices={structure}/>
+      <BarAction label={t('Taille automatique')} pressed={!style.fixed} busy={busy} icon={<Scaling size={17} aria-hidden="true"/>}
         run={() => { const { fixed, ...free } = style; change(fixed ? { style: free, fit: true } : { style: { ...style, fixed: true } }); }}/>
     </BarGroup>
   </>;

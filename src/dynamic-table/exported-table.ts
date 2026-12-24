@@ -5,9 +5,10 @@ import { frameTitleLine } from '../frame-title-line.ts';
 import type { BoardObject } from '../model';
 import { plainCanvasLines } from '../plain-text-lines.ts';
 import { layoutTable } from '../table-style.ts';
-import { dynamicStyleOf, groupColumn } from './dynamic-table.ts';
+import { dynamicStyleOf, groupColumn, shownTableName } from './dynamic-table.ts';
 import type { ColumnKind } from './dynamic-table-style.ts';
 import { tableLanes } from './table-lanes.ts';
+import { t } from '../i18n/text.ts';
 
 // À l’écran, le nom, le type des colonnes et la vue « Colonnes » sont des éléments de page posés sur le tableau.
 // Une image ou un PDF ne les a pas : ils se dessinent ici, sans leurs boutons.
@@ -28,7 +29,7 @@ export interface ExportedTable {
   lanes: boolean;
 }
 
-export const exportedTableFont = 'Inter, Segoe UI, sans-serif';
+export const exportedTableFont = 'Inter, Segoe UI, sans-serif'; // hors traduction : police
 const ink = '#242638', muted = '#5d6075';
 const nameSize = 16, nameRise = 12, nameSpace = 32, iconSide = 16, iconGap = 8;
 const laneGap = 12, lanePadding = 10, laneMinimum = 200, cardGap = 8, cardPadding = 10, leading = 1.35;
@@ -66,7 +67,7 @@ export function exportedTable(object: BoardObject, lanes?: ReadonlySet<string>):
   function build(): ExportedTable {
     const { box, marks } = group === undefined ? { box: { x: object.x, y: object.y, w: object.w, h: object.h }, marks: dynamic!.asking ? [] : columnMarks(object, dynamic!.columns) }
       : laneMarks(object, tableLanes(rows, style, group));
-    const name = frameTitleLine(dynamic!.name, object.w, nameSize, value => measure(value, nameSize, 700));
+    const name = frameTitleLine(dynamic!.name && shownTableName(dynamic!), object.w, nameSize, value => measure(value, nameSize, 700));
     if (!dynamic!.name || !name) return { box, marks, lanes: group !== undefined };
     return { box: { ...box, y: box.y - nameSpace, h: box.h + nameSpace }, lanes: group !== undefined,
       marks: [...marks, { kind: 'text', x: object.x, baseline: object.y - nameRise, size: nameSize, weight: 700, color: ink, text: name, onPaper: true }] };

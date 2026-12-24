@@ -7,6 +7,7 @@ import { isMindMapNode, mindMapsOf } from './mind-map.ts';
 import { insideGrid } from '../server/grid-area-layout.mjs';
 import { fitsGridBlock, gridAbove, lineUnderNotes, othersOf, overGrid, placeInGrid } from './grid-others.ts';
 import { tableContents } from './table-contents.ts';
+import { t } from './i18n/text.ts';
 
 const depthLimit = 12;
 const memberLimit = 200;
@@ -15,11 +16,11 @@ export const areaMemberLimit = 600;
 const coordinateLimit = 1e8;
 
 const errors = {
-  frame_layout_changed: 'La sélection a changé. Sélectionnez de nouveau les objets à déplacer.',
-  frame_layout_locked: 'Déverrouillez la zone et les objets concernés avant le déplacement.',
-  frame_layout_group_split: 'Sélectionnez le groupe entier avant de déplacer la zone.',
-  frame_layout_limit: (limit: number) => `Déplacez au plus ${limit} objets à la fois, zones comprises.`,
-  frame_layout_coordinates: 'Ce déplacement dépasse les limites du tableau.',
+  frame_layout_changed: t('La sélection a changé. Sélectionnez de nouveau les objets à déplacer.'),
+  frame_layout_locked: t('Déverrouillez la zone et les objets concernés avant le déplacement.'),
+  frame_layout_group_split: t('Sélectionnez le groupe entier avant de déplacer la zone.'),
+  frame_layout_limit: (limit: number) => t('Déplacez au plus {limit} objets à la fois, zones comprises.', { limit }),
+  frame_layout_coordinates: t('Ce déplacement dépasse les limites du tableau.'),
 };
 
 export type FrameLayoutError = {

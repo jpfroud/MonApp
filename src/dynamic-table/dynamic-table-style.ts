@@ -22,8 +22,15 @@ export interface DynamicStyle {
   columns: readonly (DynamicColumn | undefined)[];
 }
 
-/** Choix proposés d’office ; ceux déjà écrits dans la colonne s’y ajoutent. L’ordre est enregistré : ajouter seulement à la fin. */
-export const choiceLists = [[], ['À faire', 'En cours', 'Fait'], ['À décider', 'Décidé', 'Reporté'], ['À creuser', 'Retenue', 'Écartée']] as const;
+/**
+ * Titre et choix proposés d’office ; ceux déjà écrits dans la colonne s’y ajoutent. L’ordre est enregistré : ajouter seulement à la fin.
+ * Ces mots s’écrivent dans le tableau, que chacun lit dans sa langue : toutes sont ici, pour reconnaître celle du tableau.
+ */
+export const choiceLists = [undefined,
+  { fr: ['État', 'À faire', 'En cours', 'Fait'], en: ['Status', 'To do', 'In progress', 'Done'] }, // hors traduction : mots du tableau
+  { fr: ['État', 'À décider', 'Décidé', 'Reporté'], en: ['Status', 'To decide', 'Decided', 'Postponed'] }, // hors traduction : mots du tableau
+  { fr: ['Suite', 'À creuser', 'Retenue', 'Écartée'], en: ['Next step', 'To explore', 'Kept', 'Dropped'] }, // hors traduction : mots du tableau
+] as const;
 /** Case vide, peinte sans être enregistrée. */
 export const uncheckedMark = '☐';
 export const tableNameLimit = 60;

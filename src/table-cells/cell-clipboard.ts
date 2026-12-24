@@ -3,8 +3,9 @@ import { csvFileByteLimit, readDelimitedRows, tableCellLimit, type TableRows } f
 import { pasteTableRange, pastedRanks, type TableContentChange } from '../table-structure.ts';
 import { layoutTable, type TableCell } from '../table-style.ts';
 import { selectedRanges, type TableCellSelection } from './table-cells-model.ts';
+import { t } from '../i18n/text.ts';
 
-const tooLarge = 'La plage à coller est trop grande ou mal formée.';
+const tooLarge = t('La plage à coller est trop grande ou mal formée.');
 
 /** Une plage de tableur donne ses lignes ; un simple texte, même sur plusieurs lignes, ne donne rien et reste entier. */
 export function pastedRows(text: string, html: string): { rows: TableRows } | { refused: string } | undefined {
@@ -17,7 +18,7 @@ export function pastedRows(text: string, html: string): { rows: TableRows } | { 
 /** Écrit une plage à partir d’une cellule, sauf sur une colonne calculée. */
 export function pasteRows(table: BoardObject, { row, column }: TableCell, rows: TableRows, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
   if (row + rows.length > 1 && pastedRanks(table, row, column, rows).columns.some(rank => fields?.[rank]?.formula)) {
-    return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
+    return t('La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.');
   }
   return pasteTableRange(table, row, column, rows);
 }
@@ -27,9 +28,9 @@ export function pasteInCell(table: BoardObject, cell: TableCell, text: string, h
   const found = pastedRows(text, html);
   if (found) return 'refused' in found ? found.refused : pasteRows(table, cell, found.rows, fields);
   const plain = text.replace(/\r\n?/gu, '\n');
-  if (plain.length > tableCellLimit) return `Une cellule contient ${tableCellLimit} caractères au plus.`;
+  if (plain.length > tableCellLimit) return t('Une cellule contient {tableCellLimit} caractères au plus.', { tableCellLimit });
   const { row, column } = cell;
-  if (row && fields?.[column]?.formula) return 'Cette cellule est dans une colonne calculée. Collez dans une colonne à saisir.';
+  if (row && fields?.[column]?.formula) return t('Cette cellule est dans une colonne calculée. Collez dans une colonne à saisir.');
   // Une cellule fusionnée reçoit un texte simple comme une autre.
   const { rows, style } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   return style.merges.some(merge => merge.row === row && merge.column === column)

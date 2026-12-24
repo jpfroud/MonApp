@@ -4,15 +4,17 @@ import { isAutomaticInk } from '../canvas-object-style';
 import { gridColorName } from '../color-grid';
 import ColorPanel, { splitColor, transparentColor } from './ColorPanel';
 import { BarPanel, useWhenReady } from './ObjectBar';
+import { t } from '../i18n/text.ts';
 
 type Kind = 'fill' | 'stroke' | 'ink' | 'background';
 
 function describe(value: string | null) {
-  if (value === null) return 'Plusieurs couleurs sont sélectionnées.';
-  if (!value) return 'Sans couleur.';
-  if (value === transparentColor) return 'Couleur transparente.';
+  if (value === null) return t('Plusieurs couleurs sont sélectionnées.');
+  if (!value) return t('Sans couleur.');
+  if (value === transparentColor) return t('Couleur transparente.');
   const { base, opacity } = splitColor(value);
-  return `Couleur actuelle ${gridColorName(base)?.toLowerCase() ?? base}${opacity < 100 ? `, opacité ${opacity} %` : ''}.`;
+  const color = gridColorName(base)?.toLowerCase() ?? base;
+  return opacity < 100 ? t('Couleur actuelle {color}, opacité {opacity} %.', { color, opacity }) : t('Couleur actuelle {color}.', { color });
 }
 
 function ColorIcon({ kind, value }: { kind: Kind; value: string | null }) {

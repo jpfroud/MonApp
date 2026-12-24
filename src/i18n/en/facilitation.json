@@ -637,7 +637,6 @@
     "other": "Tables are placed after private mode ends. Yours have been kept: you can place them at the end, as long as you don’t close this page."
   },
   "Les verrous n’ont été repris qu’en partie. Vous pouvez réessayer.": "Only some of the locks were restored. You can try again.",
-  "Les verrous ont changé depuis. Cette étape ne peut plus être reprise.": "The locks have changed since then. This step can no longer be resumed.",
   "Les verrous ordinaires restent en place.": "Regular locks stay in place.",
   "Les zones entourées et les zones en grille restent devant : cette zone les cacherait.": "Areas inside this one and grid areas stay in front: this area would hide them.",
   "Les zones incluses conservent leur contenu. Elles ne seront plus des pages indépendantes du plan de présentation.": "The areas inside keep their contents. They will no longer be separate pages in the outline.",
@@ -1350,7 +1349,6 @@
   "{value} min": "{value} min",
   "{voteCount} · {voterCount} · {votes} par personne": "{voteCount} · {voterCount} · {votes} per person",
   "{w} unités": "{w} units",
-  "· Préparation privée jusqu’à la révélation sur le tableau.": "· Private preparation until it’s revealed on the board.",
   "À un ou deux votants, le résultat peut révéler le choix de chacun.": "With only one or two voters, the result can reveal what each person chose.",
   "À vérifier avant de continuer": "Check before you continue",
   "Échelle": "Scale",

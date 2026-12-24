@@ -1,6 +1,7 @@
 import { boardTagColors, boardTagLimit, boardTagList, changeBoardTags, type BoardTag, type BoardTagsChange } from '../server/board-tag-rules.mjs';
 import type { BoardObject, BoardOperation } from './model';
 import { stickyTagKey } from './sticky-tags.ts';
+import { locale } from './i18n/text.ts';
 
 export { boardTagLimit, boardTagList, type BoardTag, type BoardTagsChange };
 
@@ -60,7 +61,7 @@ export function boardTagChoices(tags: readonly BoardTag[], objects: Iterable<Boa
     const key = stickyTagKey(label);
     if (!choices.has(key)) choices.set(key, { label });
   }
-  const { compare } = new Intl.Collator('fr');
+  const { compare } = new Intl.Collator(locale);
   return [...choices.values()].sort((left, right) => compare(left.label, right.label));
 }
 

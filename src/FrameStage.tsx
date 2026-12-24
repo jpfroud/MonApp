@@ -159,7 +159,7 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
       {!snapshot && !denied && <button type="button" className="text-button" onClick={() => { setFailure(''); setRefresh(value => value + 1); }}>{t('Réessayer')}</button>}
     </div>}
     {snapshot && !denied && <form className="frame-stage-form" onSubmit={save}>
-      <p className="frame-stage-summary">{frameTitle?.trim() || t('Zone')}{' '}{t('· Préparation privée jusqu’à la révélation sur le tableau.')}</p>
+      <p className="frame-stage-summary">{t('{title} · Préparation privée jusqu’à la révélation sur le tableau.', { title: frameTitle?.trim() || t('Zone') })}</p>
       {conflict && <div className="frame-stage-conflict" role="alert"><p>{t('Une préparation plus récente a été enregistrée.')}</p>
         <button type="button" className="text-button" onClick={discard}>{t('Reprendre la préparation enregistrée')}</button>
         <button type="button" className="text-button" onClick={() => {

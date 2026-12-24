@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { mindMapLabelLength } from '../mind-map-tools/link-operations';
 import './image-caption.css';
+import { t } from '../i18n/text.ts';
 
 /** Étiquette d’une liaison de carte mentale : Entrée ou un clic dehors enregistre, Échap abandonne, un champ vide la retire. */
 export default function BranchLabel({ text, save, close }: { text: string; save: (text: string) => void; close: () => void }) {
@@ -19,8 +20,8 @@ export default function BranchLabel({ text, save, close }: { text: string; save:
     if (!abandoned.current && next.trim() !== opened) write(next);
   }, []);
   return <form className="image-caption-form" onSubmit={event => { event.preventDefault(); close(); }}>
-    <label>Étiquette de la liaison<input data-autofocus type="text" autoComplete="off" maxLength={mindMapLabelLength} placeholder="Par exemple : car, donc, si…"
+    <label>{t('Étiquette de la liaison')}<input data-autofocus type="text" autoComplete="off" maxLength={mindMapLabelLength} placeholder={t('Par exemple : car, donc, si…')}
       value={draft} onChange={event => setDraft(event.currentTarget.value)}/></label>
-    <button type="submit" className="sr-only">Enregistrer l’étiquette</button>
+    <button type="submit" className="sr-only">{t('Enregistrer l’étiquette')}</button>
   </form>;
 }

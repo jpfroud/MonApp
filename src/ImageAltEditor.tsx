@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { t } from './i18n/text.ts';
 
 type Mode = 'unset' | 'description' | 'decorative';
 type Draft = { before: string | null; mode: Mode; text: string };
@@ -42,44 +43,44 @@ export default function ImageAltEditor({ value, canEdit, save }: {
       accept: () => {
         setDraft(null);
         setPending(false);
-        setFeedback({ message: 'Texte alternatif enregistré.', failed: false });
+        setFeedback({ message: t('Texte alternatif enregistré.'), failed: false });
       },
       reject: message => {
         setPending(false);
-        setFeedback({ message: message || 'Le texte alternatif n’a pas pu être enregistré.', failed: true });
+        setFeedback({ message: message || t('Le texte alternatif n’a pas pu être enregistré.'), failed: true });
       },
     });
     if (!queued) {
       setPending(false);
-      setFeedback({ message: 'La modification n’a pas pu être envoyée. Réessayez lorsque le tableau est disponible.', failed: true });
+      setFeedback({ message: t('La modification n’a pas pu être envoyée. Réessayez lorsque le tableau est disponible.'), failed: true });
     }
   }
 
   return <section className="stack-form" aria-labelledby={heading}>
-    <h3 id={heading}>Texte alternatif de l’image</h3>
+    <h3 id={heading}>{t('Texte alternatif de l’image')}</h3>
     {canEdit ? <form className="stack-form" onSubmit={submit}>
-      <label>Description de l’image<select value={current.mode} disabled={pending || stale} onChange={event => change({ mode: event.currentTarget.value as Mode })}>
-        <option value="unset">Non renseignée</option>
-        <option value="description">Texte alternatif</option>
-        <option value="decorative">Image décorative</option>
+      <label>{t('Description de l’image')}<select value={current.mode} disabled={pending || stale} onChange={event => change({ mode: event.currentTarget.value as Mode })}>
+        <option value="unset">{t('Non renseignée')}</option>
+        <option value="description">{t('Texte alternatif')}</option>
+        <option value="decorative">{t('Image décorative')}</option>
       </select></label>
       {current.mode === 'description' && <>
-        <label>Texte alternatif<input type="text" value={current.text} maxLength={limit} readOnly={pending || stale} aria-describedby={hint}
+        <label>{t('Texte alternatif')}<input type="text" value={current.text} maxLength={limit} readOnly={pending || stale} aria-describedby={hint}
           aria-invalid={current.text.length > 0 && !valid ? true : undefined} onChange={event => change({ text: event.currentTarget.value })}/></label>
-        <p id={hint} className="field-hint">Décrivez ce que l’image communique sur une ligne de {limit} caractères au maximum.</p>
+        <p id={hint} className="field-hint">{t('Décrivez ce que l’image communique sur une ligne de {limit} caractères au maximum.', { limit })}</p>
       </>}
       {stale && <div className="stack-form">
-        <p className="form-error" role="alert">Le texte alternatif a changé pendant votre saisie.</p>
-        <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setFeedback(null); }}>Reprendre la description enregistrée</button>
+        <p className="form-error" role="alert">{t('Le texte alternatif a changé pendant votre saisie.')}</p>
+        <button type="button" className="button button-secondary" onClick={() => { setDraft(null); setFeedback(null); }}>{t('Reprendre la description enregistrée')}</button>
         <button type="button" className="button button-secondary" onClick={() => {
           setDraft(previous => previous && { ...previous, before: value });
           setFeedback(null);
-        }}>Garder ma saisie</button>
+        }}>{t('Garder ma saisie')}</button>
       </div>}
       {feedback && <p className={feedback.failed ? 'form-error' : 'field-hint'} role={feedback.failed ? 'alert' : 'status'}>{feedback.message}</p>}
       <button type="submit" className="button button-secondary" disabled={!draft || pending || stale || !valid || next === value}>
-        {pending ? 'Enregistrement…' : 'Enregistrer le texte alternatif'}
+        {pending ? t('Enregistrement…') : t('Enregistrer le texte alternatif')}
       </button>
-    </form> : <p>{value === null ? 'Texte alternatif non renseigné.' : value === '' ? 'Image décorative.' : value}</p>}
+    </form> : <p>{value === null ? t('Texte alternatif non renseigné.') : value === '' ? t('Image décorative.') : value}</p>}
   </section>;
 }

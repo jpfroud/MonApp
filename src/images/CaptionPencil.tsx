@@ -2,6 +2,7 @@ import type { Ref, RefObject } from 'react';
 import { Pencil } from 'lucide-react';
 import { useHoverTarget, type HoverHandle } from '../use-hover-target';
 import './images.css';
+import { t } from '../i18n/text.ts';
 
 type Point = { x: number; y: number };
 /** Bandeau de la légende, en pixels du canevas. */
@@ -22,7 +23,7 @@ export default function CaptionPencil({ surface, read, edit, handle }: {
   const { target, leave } = useHoverTarget({ surface, read: screen => screen && read(screen), same, button: 'caption-pencil', handle });
   if (!target) return null;
   const { x, y, w, h } = target.box;
-  return <button type="button" className="caption-pencil" aria-label="Modifier la légende" title="Modifier la légende" tabIndex={-1}
+  return <button type="button" className="caption-pencil" aria-label={t('Modifier la légende')} title={t('Modifier la légende')} tabIndex={-1}
     style={{ width: size, height: size, transform: `translate(${Math.round(x + w - size - 4)}px, ${Math.round(y + (h - size) / 2)}px)` }}
     onPointerLeave={event => { if (event.relatedTarget !== surface.current) leave(); }}
     onClick={() => {

@@ -6,6 +6,7 @@ import type { ApiRequest } from './model';
 import { syncedCopyLeaseDuration } from './synced-copy-lease';
 import TableEditor from './TableEditor';
 import type { SyncedTablePresentation, TableViewPresentation } from './table-saved-view';
+import { t } from './i18n/text.ts';
 
 type TableView = { text: string | null; columnFields: TableFieldState; adjustable: boolean; savedPresentation?: SyncedTablePresentation };
 type ViewDeadline = { deadline: number; wallDeadline: number };
@@ -30,7 +31,7 @@ function readPresentation(value: SyncedTablePresentation | undefined, sourceGene
   if (!Number.isSafeInteger(copyGeneration) || copyGeneration <= 0 || value.sourceGeneration !== sourceGeneration
       || (tag !== null && (typeof tag !== 'string' || tag.length !== 36)) || typeof writable !== 'boolean'
       || (value.presentation !== null && !presentation)) {
-    throw new Error('Disposition de grille synchronisée indisponible.');
+    throw new Error(t('Disposition de grille synchronisée indisponible.'));
   }
   return { copyGeneration, sourceGeneration, tag, writable, presentation };
 }
@@ -38,7 +39,7 @@ function readPresentation(value: SyncedTablePresentation | undefined, sourceGene
 function readTable(value: TableView): TableView {
   if (!value || typeof value.adjustable !== 'boolean' ||
       (value.text !== null && (typeof value.text !== 'string' || value.text.length > tableTextLimit))) {
-    throw new Error('Grille synchronisée indisponible.');
+    throw new Error(t('Grille synchronisée indisponible.'));
   }
   const columnFields = normalizeTableFieldState(value.columnFields);
   const savedPresentation = value.adjustable && columnFields.fields ? readPresentation(value.savedPresentation, columnFields.generation) : undefined;
@@ -192,7 +193,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
       }
       const next = readTable(value.table);
       if (!Number.isSafeInteger(value.revision) || value.revision < 0 || next.text !== text) {
-        throw new Error('Réponse d’enregistrement inattendue.');
+        throw new Error(t('Réponse d’enregistrement inattendue.'));
       }
       setTable({ table: { ...next, savedPresentation: next.adjustable &&
         next.columnFields.generation === table.columnFields.generation ? table.savedPresentation : undefined }, expires: responseLease.expires });
@@ -208,21 +209,21 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         setEditingGeneration(undefined);
         if (status === 401 || status === 404 || code === 'synced_copy_account_changed' || code === 'organization_sso_required') setTable(undefined);
         if (writeScopeRejected(status, code)) setBlockedScope(draftScope);
-        const message = code === 'organization_sso_required' ? 'Vérifiez votre identité d’organisation.'
-          : code === 'write_scope_changed' ? 'Rouvrez le tableau pour rétablir les droits d’édition.'
-          : status === 401 || code === 'synced_copy_account_changed' ? 'Reconnectez-vous pour modifier la grille.'
-          : status === 404 ? 'La grille d’origine est indisponible.'
-          : code === 'object_locked' ? 'La grille ou sa copie est verrouillée.'
-          : 'Les droits d’édition de la grille ont changé.';
+        const message = code === 'organization_sso_required' ? t('Vérifiez votre identité d’organisation.')
+          : code === 'write_scope_changed' ? t('Rouvrez le tableau pour rétablir les droits d’édition.')
+          : status === 401 || code === 'synced_copy_account_changed' ? t('Reconnectez-vous pour modifier la grille.')
+          : status === 404 ? t('La grille d’origine est indisponible.')
+          : code === 'object_locked' ? t('La grille ou sa copie est verrouillée.')
+          : t('Les droits d’édition de la grille ont changé.');
         setNotice({ message, rejectedScope: code === 'write_scope_changed' ? draftScope : undefined });
         completion.reject();
         refreshProjection();
       } else if (status === 409) {
-        completion.reject(code === 'text_private_workshop' && failure instanceof Error ? failure.message : 'L’original a changé. Les cellules vont être actualisées.');
+        completion.reject(code === 'text_private_workshop' && failure instanceof Error ? failure.message : t('L’original a changé. Les cellules vont être actualisées.'));
       } else if (status === 400) {
-        completion.reject(failure instanceof Error ? failure.message : 'Vérifiez les cellules saisies.');
+        completion.reject(failure instanceof Error ? failure.message : t('Vérifiez les cellules saisies.'));
       } else {
-        completion.reject('Enregistrement non confirmé. Les cellules vont être actualisées.');
+        completion.reject(t('Enregistrement non confirmé. Les cellules vont être actualisées.'));
       }
     }).finally(() => {
       if (write.current !== controller) return;
@@ -256,10 +257,10 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         return;
       }
       const next = readPresentation(savedPresentation, sourceGeneration);
-      if (!next || next.copyGeneration !== copyGeneration || !next.writable) throw new Error('Disposition non confirmée.');
+      if (!next || next.copyGeneration !== copyGeneration || !next.writable) throw new Error(t('Disposition non confirmée.'));
       setTable(prior => prior?.table.savedPresentation === current
         ? { ...prior, table: { ...prior.table, savedPresentation: next } } : prior);
-      setPresentationStatus('Disposition enregistrée pour cette copie.');
+      setPresentationStatus(t('Disposition enregistrée pour cette copie.'));
     } catch (failure) {
       if (controller.signal.aborted) return;
       const { status, details } = failure as { status?: number; details?: { code?: string } } ?? {};
@@ -270,7 +271,7 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
         refreshProjection();
       }
       setNotice({
-        message: failure instanceof Error ? failure.message : 'Disposition non confirmée.',
+        message: failure instanceof Error ? failure.message : t('Disposition non confirmée.'),
         rejectedScope: code === 'write_scope_changed' ? draftScope : undefined,
       });
     } finally {
@@ -287,14 +288,14 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
     {table && presentationStatus && <p className="field-hint" role="status">{presentationStatus}</p>}
     {table ? <div ref={gridRegion}>
       {canEdit && !editActive && <button ref={editButton} className="button button-secondary" type="button" disabled={refreshing || savingPresentation}
-        onClick={() => changeMode(true)}>Modifier les cellules</button>}
-      {editActive && <p className="field-hint">Les modifications sont enregistrées sur le tableau d’origine.</p>}
+        onClick={() => changeMode(true)}>{t('Modifier les cellules')}</button>}
+      {editActive && <p className="field-hint">{t('Les modifications sont enregistrées sur le tableau d’origine.')}</p>}
       <TableEditor key={JSON.stringify([adjustable, table.columnFields.generation])} text={table.text ?? undefined} columnFields={table.columnFields}
         canEdit={editActive} canReplicateContent={false}
         linkedView={{ adjustable, refreshing, canStageEdit, finishEditing: () => changeMode(false), savedPresentation: table.savedPresentation,
           savePresentation: table.savedPresentation?.writable && canEdit ? saveLayout : undefined, savingPresentation }} onSave={save}/>
     </div> : <p className="field-hint" role="status">
-      {unavailable ? 'Grille synchronisée indisponible.' : 'Chargement des cellules…'}
+      {unavailable ? t('Grille synchronisée indisponible.') : t('Chargement des cellules…')}
     </p>}
   </>;
 }
@@ -302,9 +303,9 @@ function SyncedTableContents({ boardId, accountId, objectId, projectionDeadline,
 export default function SyncedTableReader(props: Props) {
   const [open, setOpen] = useState(false);
   return <details className="table-editor-columns" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Lire la grille synchronisée</summary>
+    <summary>{t('Lire la grille synchronisée')}</summary>
     {open && <div className="table-editor-column-settings">
-      <p>Les cellules et les types viennent du tableau d’origine.</p>
+      <p>{t('Les cellules et les types viennent du tableau d’origine.')}</p>
       <SyncedTableContents key={JSON.stringify([props.boardId, props.accountId, props.objectId])} {...props}/>
     </div>}
   </details>;

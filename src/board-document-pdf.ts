@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { decodeBoardDocument } from '../server/board-document.mjs';
+import { t } from './i18n/text.ts';
 
 const regularFont = 'NotoSans-Regular.ttf';
 const fontName = 'MonAppDocumentSans';
@@ -32,10 +33,7 @@ function checkedText(value: string) {
     const point = character.codePointAt(0)!;
     if (character !== '\n' && !supportedRanges.some(([first, last]) => point >= first && point <= last)) {
       const codePoint = point.toString(16).toUpperCase().padStart(4, '0');
-      throw new Error(
-        'Le PDF ne prend pas en charge le caractère U+' + codePoint
-        + '. Utilisez l’export Markdown pour conserver tout le texte.',
-      );
+      throw new Error(t('Le PDF ne prend pas en charge le caractère U+{code}. Utilisez l’export Markdown pour conserver tout le texte.', { code: codePoint }));
     }
   }
   return text;
@@ -77,7 +75,7 @@ function base64Font(bytes: Uint8Array) {
 
 export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
   const document = decodeBoardDocument(text);
-  if (!document) throw new Error('Ce document publié ne peut pas être lu.');
+  if (!document) throw new Error(t('Ce document publié ne peut pas être lu.'));
   const title = checkedText(document.title);
   const blocks = document.blocks.map(block => ({
     text: checkedText(block.text),
@@ -86,7 +84,7 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
     keepWithNext: block.kind === 'heading',
     marker: block.kind === 'bullet' ? '•' : block.kind === 'checklist' ? (block.checked ? '[x]' : '[ ]') : '',
   }));
-  blocks.unshift({ text: title.trim() ? title : 'Document sans titre', size: 24, gap: 16, keepWithNext: true, marker: '' });
+  blocks.unshift({ text: title.trim() ? title : t('Document sans titre'), size: 24, gap: 16, keepWithNext: true, marker: '' });
 
   const pdf = new jsPDF({ orientation: 'portrait', format: 'a4', unit: 'pt', compress: true, putOnlyUsedFonts: true });
   pdf.addFileToVFS(regularFont, fontBase64);
@@ -129,7 +127,7 @@ export function encodePublishedDocumentPdf(text: string, fontBase64: string) {
 
   const suggestedName = title.trim().replace(/[\n]+/gu, ' ').slice(0, 120);
   const name = !suggestedName || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(suggestedName)
-    ? 'Document' : suggestedName;
+    ? t('Document') : suggestedName;
   return { blob: pdf.output('blob'), name: name + '.pdf' };
 }
 
@@ -137,9 +135,9 @@ export async function renderPublishedDocumentPdf(text: string, signal: AbortSign
   if (!bundledFont) {
     const url = new URL('./assets/noto-sans/NotoSans-Regular.ttf', import.meta.url);
     const response = await fetch(url, { signal, mode: 'same-origin' });
-    if (!response.ok) throw new Error('La police du PDF est indisponible. Réessayez.');
+    if (!response.ok) throw new Error(t('La police du PDF est indisponible. Réessayez.'));
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.length !== 621572) throw new Error('La police du PDF ne peut pas être lue.');
+    if (bytes.length !== 621572) throw new Error(t('La police du PDF ne peut pas être lue.'));
     signal.throwIfAborted();
     bundledFont = base64Font(bytes);
   }

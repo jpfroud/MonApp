@@ -1,14 +1,15 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { BoardObject, CanvasPlacementSurface } from '../model';
 import type { KeptText, TypingKeeper } from './kept-typing';
+import { t } from '../i18n/text.ts';
 
 const retryInterval = 100;
 const retryLimit = 10_000;
 const notices = {
-  changed: 'La page s’est fermée pendant votre saisie, et cet objet a changé depuis.',
-  missing: 'La page s’est fermée pendant votre saisie, et cet objet n’est plus là.',
-  closed: 'La page s’est fermée pendant votre saisie, et ce texte ne peut pas reprendre à sa place.',
-  private: 'La page s’est fermée pendant votre saisie, et un mode privé est en cours.',
+  changed: t('La page s’est fermée pendant votre saisie, et cet objet a changé depuis.'),
+  missing: t('La page s’est fermée pendant votre saisie, et cet objet n’est plus là.'),
+  closed: t('La page s’est fermée pendant votre saisie, et ce texte ne peut pas reprendre à sa place.'),
+  private: t('La page s’est fermée pendant votre saisie, et un mode privé est en cours.'),
 };
 
 /** À l’ouverture du tableau, une saisie interrompue reprend dans son champ, ou se propose à la copie si sa place n’est plus la même. */

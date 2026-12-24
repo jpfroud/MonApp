@@ -1,6 +1,7 @@
 import { shownTip } from '../../server/drawing-looks.mjs';
 import { connectionStyle } from '../connection-line';
 import type { BoardObject, LineArrow, LinePattern, LineTip } from '../model';
+import { t, tc } from '../i18n/text.ts';
 
 export type LineEndChoice = LineArrow | LineTip;
 export type DashChoice = LinePattern | 'spaced';
@@ -8,11 +9,11 @@ export type DashChoice = LinePattern | 'spaced';
 export const plainEnds: readonly LineEndChoice[] = ['none', 'arrow'];
 export const allEnds: readonly LineEndChoice[] = ['none', 'arrow', 'triangle', 'open-triangle', 'circle', 'diamond', 'bar'];
 export const endLabels: Record<LineEndChoice, string> = {
-  none: 'Sans flèche', arrow: 'Flèche', triangle: 'Triangle plein', 'open-triangle': 'Triangle vide', circle: 'Cercle', diamond: 'Losange', bar: 'Trait',
+  none: t('Sans flèche'), arrow: t('Flèche'), triangle: t('Triangle plein'), 'open-triangle': t('Triangle vide'), circle: t('Cercle'), diamond: t('Losange'), bar: tc('extrémité', 'Trait'),
 };
 export const plainDashes: readonly DashChoice[] = ['solid', 'dashed', 'dotted'];
 export const allDashes: readonly DashChoice[] = ['solid', 'dashed', 'spaced', 'dotted'];
-export const dashLabels: Record<DashChoice, string> = { solid: 'Continu', dashed: 'Tirets', spaced: 'Tirets espacés', dotted: 'Pointillé' };
+export const dashLabels: Record<DashChoice, string> = { solid: t('Continu'), dashed: t('Tirets'), spaced: t('Tirets espacés'), dotted: t('Pointillé') };
 
 export function endOf(line: BoardObject, end: 'start' | 'finish'): LineEndChoice {
   const style = connectionStyle(line);

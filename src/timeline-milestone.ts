@@ -1,8 +1,9 @@
+import { t } from './i18n/text.ts';
 export const timelineMilestoneColors = ['teal', 'blue', 'amber', 'violet', 'red', 'neutral'] as const;
 export type TimelineMilestoneColor = typeof timelineMilestoneColors[number];
 
 export const timelineMilestoneColorLabels: Record<TimelineMilestoneColor, string> = {
-  teal: 'Turquoise', blue: 'Bleu', amber: 'Ambre', violet: 'Violet', red: 'Rouge', neutral: 'Gris',
+  teal: t('Turquoise'), blue: t('Bleu'), amber: t('Ambre'), violet: t('Violet'), red: t('Rouge'), neutral: t('Gris'),
 };
 
 export type TimelineMilestone = { id: string; date: string; title: string; color: TimelineMilestoneColor };
