@@ -45,6 +45,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [65 Invitation après connexion](lots/65-invitation-apres-connexion.md) | T80 | 61 | `medium` | livré |
 | [66 Dernières lignes du relevé](lots/66-dernieres-lignes-du-releve.md) | T81 | 64 | `medium` | livré |
 | [67 Retours sur la cinquième préversion](lots/67-retours-cinquieme.md) | T82 | 66 | `medium` | livré |
+| [71 Des modèles utiles dès l’installation](lots/71-modeles-populaires.md) | T86 | 52, 69 | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | 60 à 63 | `medium` | en cours : A, B1, C1 et C2 livrées, C3 en cours, puis B2 et D |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -169,6 +170,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T83 Lot 68 : IA compatible OpenAI ; branchement, fonctions sur la sélection, création, compte rendu et questions au tableau
 - [x] T84 Lot 69 : langues de l’interface ; toute l’application se lit en anglais, ouvert d’après le navigateur
 - [ ] T87 Lot 72 : un tableau se rouvre là où on l’a quitté ; installation Windows en HTTPS, visiteurs et administration générale compris
+- [x] T86 Lot 71 : 28 modèles livrés, en français et en anglais, rangés par but
 
 ## Clôture
 

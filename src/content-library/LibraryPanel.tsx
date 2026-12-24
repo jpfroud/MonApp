@@ -1,7 +1,7 @@
 import { EllipsisVertical, LibraryBig, PencilLine, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import BoardContextMenu from '../BoardContextMenu';
-import { navigateChoiceGrid } from '../board-shell/grid-navigation';
+import { navigateByPlace } from '../board-shell/grid-navigation';
 import PanelSearch, { matchesSearch } from '../board-shell/PanelSearch';
 import PlacementPreview from '../board-shell/PlacementPreview';
 import ToolPanel from '../board-shell/ToolPanel';
@@ -159,7 +159,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
 
   // La taille vient avec la liste ; le dessin arrive parfois pendant le glisser.
   const drawing = preview && knownDrawing(accountId, preview.choice.id);
-  const margin = drawing ? drawing.margin * (preview.width + preview.height) / (preview.choice.w + preview.choice.h) || 0 : 0;
+  const scale = drawing ? (preview.width + preview.height) / (preview.choice.w + preview.choice.h) || 0 : 0;
+  const [margin, band] = drawing ? [drawing.margin * scale, drawing.band * scale] : [0, 0];
   return <><ToolPanel id="library-panel" title={t('Bibliothèque de contenu')} className="library-panel" close={close}
     hint={items?.length ? <><span className="library-panel__mouse">{t('Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.')}</span>
       <span className="library-panel__touch">{t('Touchez un contenu pour le poser. Maintenez-le pour le glisser.')}</span></> : undefined}>
@@ -183,7 +184,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       </div>}
       {Boolean(items?.length) && !found.length && <p className="tool-panel__empty">{t('Aucun contenu ne porte ce nom.')}</p>}
       <ul ref={grid} className="library-panel__grid" aria-label={t('Contenus enregistrés')} hidden={!found.length}
-        onKeyDown={event => navigateChoiceGrid(event, '[data-library-item]')}>
+        onKeyDown={event => navigateByPlace(event, '[data-library-item]')}>
         {found.map(item => <li key={item.id} className="library-tile">
           <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name}
             data-held={held?.id === item.id || undefined}
@@ -211,7 +212,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       { group: t('Contenu'), label: t('Retirer de la bibliothèque'), icon: <Trash2 size={16}/>, danger: true, run: () => setDialog({ kind: 'remove', item: menu.item }) },
     ]}/>}
     <PlacementPreview surface={surface} className="placement-preview--area library-preview"
-      box={preview && { x: preview.x - margin, y: preview.y - margin, width: preview.width + 2 * margin, height: preview.height + 2 * margin }}>
+      box={preview && { x: preview.x - margin, y: preview.y - margin - band, width: preview.width + 2 * margin, height: preview.height + band + 2 * margin }}>
       {drawing?.image && <img alt="" src={drawing.image}/>}
     </PlacementPreview>
   </ToolPanel>
