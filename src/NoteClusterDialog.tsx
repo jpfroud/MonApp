@@ -396,7 +396,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </select>
     </label>}
     <p className="dialog-subtitle">{parentArea
-      ? t('La zone entourera les {count} objets sélectionnés sans les déplacer.', { count: noteCount })
+      ? t('La zone entourera les {noteCount} objets sélectionnés sans les déplacer.', { noteCount })
       : explanations[mode](noteCount)}</p>
     {addToOutline && <p className="field-hint">{t('La nouvelle zone sera ajoutée à la fin du plan de présentation.')}</p>}
     {parentArea && includesFrames && <p className="field-hint">{t('Les zones incluses conservent leur contenu. Elles ne seront plus des pages indépendantes du plan de présentation.')}</p>}
@@ -424,8 +424,8 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       <strong>{review.preview.frame.text || review.input.title}</strong>
       <dl>
         <div><dt>{parentArea ? t('Objets à rattacher') : t('Notes à rattacher')}</dt><dd>{review.preview.noteCount}</dd></div>
-        <div><dt>{t('Largeur')}</dt><dd>{t('{size} unités', { size: dimensions.format(review.preview.frame.w) })}</dd></div>
-        <div><dt>{t('Hauteur')}</dt><dd>{t('{size} unités', { size: dimensions.format(review.preview.frame.h) })}</dd></div>
+        <div><dt>{t('Largeur')}</dt><dd>{t('{w} unités', { w: dimensions.format(review.preview.frame.w) })}</dd></div>
+        <div><dt>{t('Hauteur')}</dt><dd>{t('{h} unités', { h: dimensions.format(review.preview.frame.h) })}</dd></div>
       </dl>
       {addToOutline && <>
         <p>{review.preview.nestedStepCount === 0 ? t('Toutes les étapes actuelles resteront visibles.')
@@ -442,7 +442,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
             <span className="note-color-label">
               <span className="note-color-swatch" aria-hidden="true" style={{ backgroundColor: hexColor.test(color) ? color : undefined }}/>
               <span>{hexColor.test(color) ? t('Titre pour la couleur {color}', { color }) : t('Titre pour la couleur importée {number}', { number: index + 1 })}</span>
-              <small>{plural(count, '1 note', '{count} notes', { count })}</small>
+              <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
             </span>
             <input required maxLength={titleLimit} value={colorTitles?.find(current => current.color === color)?.title ?? frame.text}
               readOnly={pending !== null || uncertain} onChange={event => updateColorTitle(color, event.currentTarget.value)}/>
@@ -478,7 +478,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
             <strong>{frame.text}</strong>
             {homonym && <small>{t('Auteur {number}', { number: index + 1 })}</small>}
             {kind === 'active' && displayName && displayName !== frame.text && <small>{displayName}</small>}
-            <small>{plural(count, '1 note', '{count} notes', { count })}</small>
+            <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
           </li>;
         })}
       </ul>
@@ -489,7 +489,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       <ul className="note-keyword-groups" role="list">
         {keywordPreview.groups.map(({ keyword, frame, noteCount: count }) => <li className="note-keyword-group" key={frame.id}>
           <strong>{keyword === null ? t('Aucun mot-clé commun') : frame.text}</strong>
-          <small>{plural(count, '1 note', '{count} notes', { count })}</small>
+          <small>{plural(count, '{count} note', '{count} notes', { count })}</small>
         </li>)}
       </ul>
     </section>}

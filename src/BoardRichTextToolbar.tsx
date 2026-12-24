@@ -8,7 +8,7 @@ import { applyBoardRichTextSelectionLink, applyBoardRichTextSelectionStyle, type
 import { StickyColorControl } from './SelectionColorSwatches';
 import './board-rich-text-fonts.css';
 import './board-rich-text-editor.css';
-import { t } from './i18n/text.ts';
+import { t, tc } from './i18n/text.ts';
 
 export type BoardRichTextLinkSelection = { text: string; format: BoardLabelTextFormat | null; selection: TextSelection };
 type LinkDraft = BoardRichTextLinkSelection & { address: string; removable: boolean; context?: object };
@@ -65,7 +65,7 @@ function selectedListState(format: BoardLabelTextFormat | null, text: string, se
 }
 
 export function BoardRichTextToolbar({ selection, text, format, disabled, style, baseMarks = {}, listEnabled, onListChange,
-  onLinkChange, linkContext, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, textInk, finishLabel = t('Terminer'),
+  onLinkChange, linkContext, styleClipboard, onChange, onFinish, onContinue, continueDisabled, styleDisabled, textInk, finishLabel = tc('saisie', 'Terminer'),
   editSelection }: {
   selection?: TextSelection;
   text: string;

@@ -1,3 +1,4 @@
+import { t } from './i18n/text.ts';
 export const boardRecordingMaxBytes = 8 * 1024 * 1024;
 export const boardRecordingMaxDurationMs = 3 * 60 * 1000;
 
@@ -29,9 +30,9 @@ export function canRecordBoardScreen(): boolean {
     typeof window.MediaStream === 'function' && typeof window.navigator.mediaDevices?.getDisplayMedia === 'function';
 }
 
-const cancelled = () => new DOMException('L’enregistrement a été annulé.', 'AbortError');
-const closedScreen = () => new Error('La source d’écran a été fermée avant le début de l’enregistrement.');
-const recorderError = () => new Error('Le navigateur n’a pas pu terminer l’enregistrement.');
+const cancelled = () => new DOMException(t('L’enregistrement a été annulé.'), 'AbortError');
+const closedScreen = () => new Error(t('La source d’écran a été fermée avant le début de l’enregistrement.'));
+const recorderError = () => new Error(t('Le navigateur n’a pas pu terminer l’enregistrement.'));
 
 function stopTracks(tracks: Iterable<MediaStreamTrack>) {
   for (const track of tracks) if (track.readyState !== 'ended') track.stop();
@@ -55,8 +56,8 @@ function keepPendingStream(promise: Promise<MediaStream>, signal: AbortSignal): 
 
 function captureFailure(source: 'screen' | 'microphone', cause: unknown) {
   const denied = cause instanceof DOMException && (cause.name === 'NotAllowedError' || cause.name === 'PermissionDeniedError');
-  if (source === 'screen') return new Error(denied ? 'La capture d’écran a été refusée ou annulée.' : 'La capture d’écran est indisponible.');
-  return new Error(denied ? 'L’accès au microphone a été refusé ou annulé.' : 'Le microphone est indisponible.');
+  if (source === 'screen') return new Error(denied ? t('La capture d’écran a été refusée ou annulée.') : t('La capture d’écran est indisponible.'));
+  return new Error(denied ? t('L’accès au microphone a été refusé ou annulé.') : t('Le microphone est indisponible.'));
 }
 
 function baseMime(value: string): BoardRecordingMimeType | undefined {
@@ -70,7 +71,7 @@ function createRecorder(stream: MediaStream, microphone: boolean): MediaRecorder
     if (typeof MediaRecorder.isTypeSupported === 'function' && !MediaRecorder.isTypeSupported(mimeType)) continue;
     try { return new MediaRecorder(stream, { ...hints, mimeType }); } catch { /* Try the next container. */ }
   }
-  throw new Error('Le navigateur ne peut pas enregistrer en WebM ou en MP4.');
+  throw new Error(t('Le navigateur ne peut pas enregistrer en WebM ou en MP4.'));
 }
 
 function recordTracks(tracks: MediaStreamTrack[], { signal, microphone, onRecording, onLimit }: RecordingOptions): BoardRecordingSession {
@@ -123,8 +124,8 @@ function recordTracks(tracks: MediaStreamTrack[], { signal, microphone, onRecord
   }
 
   function exceeded(reason: BoardRecordingLimit) {
-    fail(new Error(reason === 'size' ? 'L’enregistrement dépasse 8 Mio. Relancez une capture plus courte.'
-      : 'L’enregistrement dépasse trois minutes. Relancez une capture plus courte.'));
+    fail(new Error(reason === 'size' ? t('L’enregistrement dépasse 8 Mio. Relancez une capture plus courte.')
+      : t('L’enregistrement dépasse trois minutes. Relancez une capture plus courte.')));
     reportLimit(reason);
   }
 
@@ -184,7 +185,7 @@ function recordTracks(tracks: MediaStreamTrack[], { signal, microphone, onRecord
     }
     const type = mimeType ?? baseMime(recorder.mimeType);
     if (!type || !bytes) {
-      fail(new Error('Aucune vidéo exploitable n’a été enregistrée.'));
+      fail(new Error(t('Aucune vidéo exploitable n’a été enregistrée.')));
       return;
     }
     const blob = new Blob(parts, { type });
@@ -213,9 +214,9 @@ function recordTracks(tracks: MediaStreamTrack[], { signal, microphone, onRecord
 export async function recordBoardScreen(options: RecordingOptions): Promise<BoardRecordingSession> {
   const { microphone, signal } = options;
   if (signal.aborted) throw cancelled();
-  if (!canRecordBoardScreen()) throw new Error('Ce navigateur ne permet pas d’enregistrer l’écran ici.');
+  if (!canRecordBoardScreen()) throw new Error(t('Ce navigateur ne permet pas d’enregistrer l’écran ici.'));
   const devices = window.navigator.mediaDevices;
-  if (microphone && typeof devices.getUserMedia !== 'function') throw new Error('Le microphone est indisponible.');
+  if (microphone && typeof devices.getUserMedia !== 'function') throw new Error(t('Le microphone est indisponible.'));
 
   const preparation = new AbortController();
   const abort = () => preparation.abort(cancelled());
@@ -246,11 +247,11 @@ export async function recordBoardScreen(options: RecordingOptions): Promise<Boar
         audio: { channelCount: { ideal: 1 }, echoCancellation: true, noiseSuppression: true } }), preparation.signal);
       const audio = audioStream.getAudioTracks()[0];
       stopTracks(audioStream.getTracks().filter(track => track !== audio));
-      if (!audio) throw new Error('Le microphone est indisponible.');
+      if (!audio) throw new Error(t('Le microphone est indisponible.'));
       tracks.push(audio);
       if (display.readyState !== 'live') displayEnded();
       preparation.signal.throwIfAborted();
-      if (audio.readyState !== 'live') throw new Error('Le microphone est indisponible.');
+      if (audio.readyState !== 'live') throw new Error(t('Le microphone est indisponible.'));
     }
 
     const session = recordTracks(tracks, options);

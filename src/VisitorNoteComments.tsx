@@ -4,6 +4,7 @@ import { VisitorRequestError, visitorRequest,
 import { visitorCommentPages } from './visitor-comment-pages';
 import type { VisitorCommentAnchor, WatchVisitorComments } from './use-visitor-live';
 import './visitor-note-comments.css';
+import { locale, t } from './i18n/text.ts';
 
 export interface VisitorCommentTarget extends VisitorCommentAnchor { linkId: string; scope: string }
 interface CommentCommand { id: string; objectId: string; expectedCreatedRevision: number; text: string }
@@ -13,7 +14,7 @@ interface CommentReceipt { comment: VisitorNoteComment; duplicate: boolean }
 const requestTimeout = 8000;
 const quotaWindow = 60000;
 const commentLimit = 4000;
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
 export function sameCommentTarget(left: VisitorCommentTarget, right: VisitorCommentTarget) {
   return left.linkId === right.linkId && left.scope === right.scope && left.objectId === right.objectId
@@ -126,7 +127,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         if (!current()) return;
         if (data.createdRevision !== target.createdRevision || !Array.isArray(data.comments)
           || !data.comments.every(comment => isComment(comment, target))
-          || (data.nextCursor !== null && (typeof data.nextCursor !== 'string' || data.nextCursor.length === 0))) throw new Error('Invalid comment page');
+          || (data.nextCursor !== null && (typeof data.nextCursor !== 'string' || data.nextCursor.length === 0))) throw new Error('Invalid comment page'); // hors traduction : erreur interne, jamais affichée
         const merged = pages.complete(step, data);
         if (merged) setPage(merged);
         completed = true;
@@ -134,11 +135,11 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         if (!current()) return;
         if (error instanceof VisitorRequestError && error.status === 429) {
           pause(error);
-          setReadError('La lecture des commentaires est temporairement limitée.');
+          setReadError(t('La lecture des commentaires est temporairement limitée.'));
         } else if (error instanceof VisitorRequestError && [401, 403, 404, 409, 410].includes(error.status)) {
           retire();
         } else {
-          setReadError('La lecture des commentaires a été interrompue.');
+          setReadError(t('La lecture des commentaires a été interrompue.'));
         }
       } finally {
         session.reading = false;
@@ -181,9 +182,9 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
       session.refresh();
     });
     if (unwatch) acknowledgementTimeout = window.setTimeout(() => {
-      if (current() && !session.ready) setReadError('Le fil de commentaires ne répond pas.');
+      if (current() && !session.ready) setReadError(t('Le fil de commentaires ne répond pas.'));
     }, requestTimeout);
-    else setReadError('Le fil de commentaires ne répond pas.');
+    else setReadError(t('Le fil de commentaires ne répond pas.'));
     return () => {
       controller.abort();
       unwatch?.();
@@ -210,9 +211,9 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         AbortSignal.any([session.signal, AbortSignal.timeout(requestTimeout)]), target.linkId, target.scope);
       if (!session.current()) return;
       const { comment, duplicate } = received;
-      if (typeof duplicate !== 'boolean' || !isComment(comment, target) || comment.text !== command.text) throw new Error('Invalid comment receipt');
+      if (typeof duplicate !== 'boolean' || !isComment(comment, target) || comment.text !== command.text) throw new Error('Invalid comment receipt'); // hors traduction : erreur interne, jamais affichée
       changeDraft(undefined);
-      setWriteMessage('Commentaire publié.');
+      setWriteMessage(t('Commentaire publié.'));
       session.confirm(comment.id);
     } catch (error) {
       if (!session.current()) return;
@@ -220,7 +221,7 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
         session.retire();
       } else {
         if (error instanceof VisitorRequestError && error.status === 429) session.pause(error);
-        setWriteMessage('La confirmation du commentaire est en attente.');
+        setWriteMessage(t('La confirmation du commentaire est en attente.'));
       }
     } finally {
       session.publishing = false;
@@ -235,34 +236,34 @@ export default function VisitorNoteComments({ target, draft, changeDraft, epoch,
     onCancel={event => { event.preventDefault(); close(); }}>
     <div className="dialog-content">
       <div className="dialog-heading">
-        <h2 id={heading}>Commentaires de la note</h2>
-        <button type="button" className="button button-secondary" onClick={close}>Fermer les commentaires</button>
+        <h2 id={heading}>{t('Commentaires de la note')}</h2>
+        <button type="button" className="button button-secondary" onClick={close}>{t('Fermer les commentaires')}</button>
       </div>
       {shown?.comments.length ? <ul className="visitor-note-comment-list">
         {[...shown.comments].reverse().map(comment => <li key={comment.id}>
           <div><strong>{comment.authorName}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
           <p>{comment.text}</p>
         </li>)}
-      </ul> : shown && <p>Aucun commentaire.</p>}
+      </ul> : shown && <p>{t('Aucun commentaire.')}</p>}
       {shown?.nextCursor && <button type="button" className="text-button" disabled={reading || limited}
-        onClick={() => run.current?.loadOlder()}>Voir les commentaires précédents</button>}
-      {(!shown || reading) && !readError && <p role="status">{epoch ? 'Chargement des commentaires…' : 'Reconnexion au fil…'}</p>}
+        onClick={() => run.current?.loadOlder()}>{t('Voir les commentaires précédents')}</button>}
+      {(!shown || reading) && !readError && <p role="status">{epoch ? t('Chargement des commentaires…') : t('Reconnexion au fil…')}</p>}
       {readError && <p role="alert">{readError}</p>}
       {readError && epoch && !limited && <button type="button" className="text-button" disabled={reading}
-        onClick={() => subscribed ? run.current?.retryRead() : setWatchAttempt(value => value + 1)}>Réessayer la lecture</button>}
+        onClick={() => subscribed ? run.current?.retryRead() : setWatchAttempt(value => value + 1)}>{t('Réessayer la lecture')}</button>}
       <form className="visitor-note-comment-form" onSubmit={submit}>
-        <label>Votre commentaire<textarea ref={input} value={text} maxLength={commentLimit} rows={3}
+        <label>{t('Votre commentaire')}<textarea ref={input} value={text} maxLength={commentLimit} rows={3}
           readOnly={publishing || Boolean(draft?.command)}
           onChange={event => changeDraft({ target, text: event.currentTarget.value })}/></label>
         <div className="visitor-note-comment-controls">
           <button type="submit" className="button button-primary" disabled={!ready || publishing || !text.trim()}>
-            {publishing ? 'Envoi…' : draft?.command ? 'Réessayer l’envoi' : 'Publier'}
+            {publishing ? t('Envoi…') : draft?.command ? t('Réessayer l’envoi') : t('Publier')}
           </button>
           {draft?.command && !publishing && <button type="button" className="text-button" onClick={() => {
             changeDraft({ target, text });
             setWriteMessage('');
             input.current?.focus();
-          }}>Abandonner l’envoi</button>}
+          }}>{t('Abandonner l’envoi')}</button>}
         </div>
       </form>
       {writeMessage && <p role="status">{writeMessage}</p>}

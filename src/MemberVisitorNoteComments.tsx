@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { VisitorNoteCommentPage } from './visitor-board-api';
 import { visitorCommentPages } from './visitor-comment-pages';
 import './room-chat.css';
+import { locale, t } from './i18n/text.ts';
 
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
-const unavailable = 'Le fil de cette note n’est plus disponible.';
+const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+const unavailable = t('Le fil de cette note n’est plus disponible.');
 
 export default function MemberVisitorNoteComments({ boardId, accountId, objectId, connection }: {
   boardId: string; accountId: string; objectId: string; connection: WebSocket | null;
@@ -57,7 +58,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     function subscribe(revision: number) {
       if (socket.readyState !== WebSocket.OPEN) return;
       send({ type: 'visitor-comments-watch', watchId, objectId, createdRevision: revision });
-      awaitingWatch = window.setTimeout(() => clear('La connexion du fil est indisponible.'), 8000);
+      awaitingWatch = window.setTimeout(() => clear(t('La connexion du fil est indisponible.')), 8000);
     }
 
     function scheduleRetry() {
@@ -91,11 +92,11 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
           const value = response.headers.get('Retry-After');
           const date = value && /^\d+$/u.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value ?? '');
           retryUntil.current = Number.isFinite(date) ? date : Date.now() + 60000;
-          setFailure({ message: 'La lecture du fil reprendra dans un instant.' });
+          setFailure({ message: t('La lecture du fil reprendra dans un instant.') });
           scheduleRetry();
           return;
         }
-        if (!response.ok) throw new Error('Comment page unavailable');
+        if (!response.ok) throw new Error('Comment page unavailable'); // hors traduction : erreur interne, jamais affichée
         const result = await response.json() as VisitorNoteCommentPage;
         if (!active) return;
         if (!Number.isSafeInteger(result.createdRevision) || !Array.isArray(result.comments)
@@ -115,7 +116,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
         if (merged) setPage({ connection: socket, page: merged });
         completed = true;
       } catch {
-        if (active) setFailure({ message: 'Le fil n’a pas pu être chargé.', retry: true });
+        if (active) setFailure({ message: t('Le fil n’a pas pu être chargé.'), retry: true });
       } finally {
         reading = false;
         if (active && (ready || createdRevision === undefined)) setLoading(false);
@@ -158,13 +159,13 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     };
   }, [accountId, boardId, connection, objectId]);
 
-  if (!connection) return <p role="status">Reconnexion au fil…</p>;
-  return <section aria-label="Fil des invités" aria-busy={loading}>
+  if (!connection) return <p role="status">{t('Reconnexion au fil…')}</p>;
+  return <section aria-label={t('Fil des invités')} aria-busy={loading}>
     {failure && <p className="form-error" role="alert">{failure.message}</p>}
     {failure?.retry && <button className="button button-secondary" type="button" disabled={loading}
-      onClick={() => controls.current?.retry()}>Réessayer la lecture</button>}
-    {!page && loading && <p role="status">Chargement des commentaires…</p>}
-    {page?.comments.length === 0 && <p className="dialog-subtitle">Aucun commentaire invité.</p>}
+      onClick={() => controls.current?.retry()}>{t('Réessayer la lecture')}</button>}
+    {!page && loading && <p role="status">{t('Chargement des commentaires…')}</p>}
+    {page?.comments.length === 0 && <p className="dialog-subtitle">{t('Aucun commentaire invité.')}</p>}
     {Boolean(page?.comments.length) && <ul className="room-chat-messages">
       {page?.comments.map(comment => <li key={comment.id} className="room-chat-message">
         <div><strong>{comment.authorName}</strong> <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time></div>
@@ -173,7 +174,7 @@ export default function MemberVisitorNoteComments({ boardId, accountId, objectId
     </ul>}
     {page?.nextCursor && <button className="button button-secondary" type="button" disabled={loading}
       onClick={() => controls.current?.older()}>
-      Afficher les commentaires précédents
+      {t('Afficher les commentaires précédents')}
     </button>}
   </section>;
 }

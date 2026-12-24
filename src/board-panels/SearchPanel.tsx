@@ -10,14 +10,17 @@ import { Avatar, Icon, IconButton } from '../ui';
 import { catalogueChoices, catalogueLimit, colorChoices, editorChoices, emptySearch, hasFilter, isSearching, kindChoices, leadingChoices, tagChoices, withKind, withoutFilters,
   type BoardSearch, type Choice, type ObjectEditor, type SearchScene } from './search-filters';
 import './search-panel.css';
+import { locale, plural, t } from '../i18n/text.ts';
+import { rich } from '../i18n/rich';
 
 const kindIcons: Record<ObjectKind, LucideIcon> = { sticky: StickyNote, text: Type, shape: Shapes, connector: Spline, mindMap: Network,
   frame: Frame, table: Table2, image: ImageIcon, pen: PenLine, card: IdCard, other: FileText };
-const partNames: Record<SearchColorMode, string> = { fill: 'Remplissage', ink: 'Encre', stroke: 'Contour' };
+const partNames: Record<SearchColorMode, string> = { fill: t('Remplissage'), ink: t('Encre'), stroke: t('Contour') };
 /** Un connecteur et un dessin n’ont pas de contour : leur trait est leur couleur. */
-const partName = (part: SearchColorMode, kind?: ObjectKind) => part === 'stroke' && (kind === 'connector' || kind === 'pen') ? 'Trait' : partNames[part];
-const number = (value: number) => value.toLocaleString('fr');
-const counted = (value: number, noun: string) => `${number(value)} ${noun}${value > 1 ? 's' : ''}`;
+const partName = (part: SearchColorMode, kind?: ObjectKind) => part === 'stroke' && (kind === 'connector' || kind === 'pen') ? t('Trait') : partNames[part];
+const number = (value: number) => value.toLocaleString(locale);
+const objectCount = (value: number) => plural(value, '{count} objet', '{count} objets', { count: number(value) });
+const resultCount = (value: number) => plural(value, '{count} résultat', '{count} résultats', { count: number(value) });
 
 /** Le champ, les filtres et le remplacement gardent les touches seules ; depuis les résultats, elles agissent sur la sélection. */
 const ownKeys = { 'data-block-canvas-shortcuts': 'plain' };
@@ -60,14 +63,14 @@ function Choices<T extends Choice>({ layout, find, limit, choices, active, toggl
         setQuery('');
       }}/>}
     <div className={`search-choices search-choices--${layout}`} onKeyDown={navigateChoiceGrid}>
-      {shown.map(choice => <button key={choice.key} type="button" aria-pressed={choice.key === active} aria-label={`${choice.label}, ${counted(choice.count, 'objet')}`}
+      {shown.map(choice => <button key={choice.key} type="button" aria-pressed={choice.key === active} aria-label={`${choice.label}, ${objectCount(choice.count)}`}
         title={layout === 'tiles' ? undefined : choice.hint ? `${choice.label} · ${choice.hint}` : choice.label} tabIndex={choice.key === stop ? 0 : -1}
         onFocus={() => setReached(choice.key)} onClick={() => toggle(choice)}>{children(choice)}<small>{number(choice.count)}</small></button>)}
     </div>
-    {long && !shown.length && <p className="search-note">Aucun choix ne correspond.</p>}
-    {long && shown.length === catalogueLimit && <p className="search-note">{number(catalogueLimit)} choix au plus sont affichés. Précisez votre recherche.</p>}
+    {long && !shown.length && <p className="search-note">{t('Aucun choix ne correspond.')}</p>}
+    {long && shown.length === catalogueLimit && <p className="search-note">{t('{number} choix au plus sont affichés. Précisez votre recherche.', { number: number(catalogueLimit) })}</p>}
     {choices.length > limit && <button type="button" className="search-more" aria-expanded={expanded}
-      onClick={() => { setExpanded(!expanded); setQuery(''); }}>{expanded ? 'Voir moins' : 'Voir tout'}<ChevronDown size={14} aria-hidden="true"/></button>}
+      onClick={() => { setExpanded(!expanded); setQuery(''); }}>{expanded ? t('Voir moins') : t('Voir tout')}<ChevronDown size={14} aria-hidden="true"/></button>}
   </>;
 }
 
@@ -85,12 +88,12 @@ export interface ResultPages {
 function Pages({ current, count, show }: ResultPages) {
   function turn(step: -1 | 1) {
     const end = step < 0 ? current === 1 : current === count;
-    const label = step < 0 ? 'Page précédente' : 'Page suivante';
+    const label = step < 0 ? t('Page précédente') : t('Page suivante');
     return <button type="button" className={`icon-button ${step < 0 ? 'outline-prev' : ''}`} aria-label={label} title={label} aria-disabled={end || undefined}
       onClick={() => { if (!end) show(current + step); }}><Icon name="chevron"/></button>;
   }
-  return <nav className="outline-pages" aria-label="Pages des objets">
-    {turn(-1)}<span aria-live="polite">Page {current} / {count}</span>{turn(1)}
+  return <nav className="outline-pages" aria-label={t('Pages des objets')}>
+    {turn(-1)}<span aria-live="polite">{t('Page {current} / {count}', { current, count })}</span>{turn(1)}
   </nav>;
 }
 
@@ -177,7 +180,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     <div className="search-panel__head">
       <div className="search-field" {...ownKeys}>
         <Search size={16} aria-hidden="true"/>
-        <input ref={field} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={search.text}
+        <input ref={field} type="search" aria-label={t('Rechercher un objet')} placeholder={t('Rechercher un objet')} maxLength={160} value={search.text}
           onChange={event => change({ text: event.target.value })} onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.key === 'Escape' && (search.text || filtered)) {
@@ -189,75 +192,74 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
               results.enter(event.shiftKey ? -1 : 1);
             } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') stepWithArrows(event);
           }}/>
-        {(search.text || search.matchCase) && <FieldToggle label="Respecter la casse" icon={CaseSensitive} pressed={search.matchCase}
+        {(search.text || search.matchCase) && <FieldToggle label={t('Respecter la casse')} icon={CaseSensitive} pressed={search.matchCase}
           toggle={() => change({ matchCase: !search.matchCase })}/>}
-        {(search.text || search.wholeWord) && <FieldToggle label="Mot entier" icon={WholeWord} pressed={search.wholeWord}
+        {(search.text || search.wholeWord) && <FieldToggle label={t('Mot entier')} icon={WholeWord} pressed={search.wholeWord}
           toggle={() => change({ wholeWord: !search.wholeWord })}/>}
-        {search.text && <button type="button" className="icon-button" aria-label="Effacer la recherche" title="Effacer la recherche"
+        {search.text && <button type="button" className="icon-button" aria-label={t('Effacer la recherche')} title={t('Effacer la recherche')}
           onClick={() => clear({ text: '' })}><X size={16} aria-hidden="true"/></button>}
       </div>
       <div className="search-line" onKeyDown={stepWithArrows}>
-        <div className="search-results" role={step && 'navigation'} aria-label={step && 'Résultats de recherche'}>
-          {ready && !searching && <span>{counted(total, 'élément')}</span>}
-          <span aria-live="polite">{ready && searching && (!total ? 'Aucun objet correspondant.'
-            : index < 0 ? counted(total, 'résultat') : <><span className="sr-only">Résultat </span>{number(index + 1)} sur {number(total)}</>)}</span>
+        <div className="search-results" role={step && 'navigation'} aria-label={step && t('Résultats de recherche')}>
+          {ready && !searching && <span>{plural(total, '{count} élément', '{count} éléments', { count: number(total) })}</span>}
+          <span aria-live="polite">{ready && searching && (!total ? t('Aucun objet correspondant.')
+            : index < 0 ? resultCount(total) : <>{rich('<hidden>Résultat </hidden>{number} sur {count}', { hidden: text => <span className="sr-only">{text}</span>, number: number(index + 1), count: number(total) })}</>)}</span>
           {step && ([-1, 1] as const).map(direction => <IconButton key={direction} icon="chevron" className={direction < 0 ? 'outline-prev' : ''}
-            label={direction < 0 ? 'Résultat précédent' : 'Résultat suivant'} onClick={() => step(direction)}/>)}
+            label={direction < 0 ? t('Résultat précédent') : t('Résultat suivant')} onClick={() => step(direction)}/>)}
         </div>
         <div className="search-actions">
           <button type="button" aria-disabled={!selectAll || undefined} onClick={event => selectAll?.(event.currentTarget)}>
-            <SquareDashedMousePointer size={16} aria-hidden="true"/>Tout sélectionner</button>
-          {replacement && <button type="button" aria-label="Remplacer du texte" aria-expanded={replacement.open} onClick={toggleReplacement} {...ownKeys}>
-            <Replace size={16} aria-hidden="true"/>Remplacer<ChevronDown size={14} aria-hidden="true"/></button>}
+            <SquareDashedMousePointer size={16} aria-hidden="true"/>{t('Tout sélectionner')}</button>
+          {replacement && <button type="button" aria-label={t('Remplacer du texte')} aria-expanded={replacement.open} onClick={toggleReplacement} {...ownKeys}>
+            <Replace size={16} aria-hidden="true"/>{t('Remplacer')}<ChevronDown size={14} aria-hidden="true"/></button>}
         </div>
       </div>
-      {replacement?.open && <form className="search-replace" aria-label="Remplacer" {...ownKeys} onSubmit={event => {
+      {replacement?.open && <form className="search-replace" aria-label={t('Remplacer')} {...ownKeys} onSubmit={event => {
         event.preventDefault();
         replacement.replace?.(false);
       }}>
-        <input ref={replaceField} aria-label="Remplacer par" placeholder="Remplacer par" value={replacement.text} maxLength={8192} autoComplete="off"
+        <input ref={replaceField} aria-label={t('Remplacer par')} placeholder={t('Remplacer par')} value={replacement.text} maxLength={8192} autoComplete="off"
           onChange={event => replacement.change(event.currentTarget.value)}/>
         <div className="search-actions">
-          <button type="submit" aria-disabled={!replacement.replace || undefined}>Remplacer</button>
-          <button type="button" aria-disabled={!replacement.replace || undefined} onClick={() => replacement.replace?.(true)}>Tout remplacer</button>
+          <button type="submit" aria-disabled={!replacement.replace || undefined}>{t('Remplacer')}</button>
+          <button type="button" aria-disabled={!replacement.replace || undefined} onClick={() => replacement.replace?.(true)}>{t('Tout remplacer')}</button>
         </div>
-        {replacement.readOnly > 0 && <p className="search-note">{counted(replacement.readOnly, 'résultat')} en lecture seule.</p>}
+        {replacement.readOnly > 0 && <p className="search-note">{plural(replacement.readOnly, '{count} résultat en lecture seule.', '{count} résultats en lecture seule.', { count: number(replacement.readOnly) })}</p>}
       </form>}
     </div>
     <div className="search-panel__body">
-      {kinds.length > 0 && <Family title="Type" action={filtered && <button type="button" className="search-clear"
-        onClick={() => clear(withoutFilters)}>Effacer les filtres</button>}>
+      {kinds.length > 0 && <Family title={t('Type')} action={filtered && <button type="button" className="search-clear"
+        onClick={() => clear(withoutFilters)}>{t('Effacer les filtres')}</button>}>
         <Choices layout="tiles" limit={6} choices={kinds} active={kind} toggle={({ key }) => change(withKind(search, key === kind ? undefined : key))}>
           {choice => {
             const Glyph = kindIcons[choice.key];
             return <><Glyph size={19} strokeWidth={1.8} aria-hidden="true"/><span>{choice.label}</span></>;
           }}</Choices>
-        {scene.unavailable.size > 0 && <p className="search-note">{scene.unavailable.size > 1
-          ? `${number(scene.unavailable.size)} copies liées ne sont pas lisibles.` : 'Une copie liée n’est pas lisible.'}</p>}
+        {scene.unavailable.size > 0 && <p className="search-note">{plural(scene.unavailable.size, 'Une copie liée n’est pas lisible.', '{number} copies liées ne sont pas lisibles.', { number: number(scene.unavailable.size) })}</p>}
       </Family>}
-      {colors.choices.length > 0 && <Family title="Couleur" action={colors.parts.length > 1
-        ? <div className="search-parts" role="radiogroup" aria-label="Partie colorée" onKeyDown={navigateChoiceGrid}>
+      {colors.choices.length > 0 && <Family title={t('Couleur')} action={colors.parts.length > 1
+        ? <div className="search-parts" role="radiogroup" aria-label={t('Partie colorée')} onKeyDown={navigateChoiceGrid}>
           {colors.parts.map(part => <button key={part} type="button" role="radio" aria-checked={part === colors.part} tabIndex={part === colors.part ? 0 : -1}
             onFocus={() => showColorPart(part)} onClick={() => showColorPart(part)}>{partName(part, kind)}</button>)}
         </div> : colors.part !== 'fill' && <span className="search-part">{partName(colors.part, kind)}</span>}>
-        <Choices key={colors.part} layout="swatches" find="Chercher une couleur" limit={14} choices={colors.choices} active={color}
+        <Choices key={colors.part} layout="swatches" find={t('Chercher une couleur')} limit={14} choices={colors.choices} active={color}
           toggle={({ key }) => change({ colorPart: colors.part, color: key === color ? undefined : key })}>
           {({ key }) => <i data-part={colors.part} style={{ '--swatch': key } as CSSProperties}/>}</Choices>
       </Family>}
-      {tags.length > 0 && <Family title="Étiquettes">
-        <Choices layout="pills" find="Chercher une étiquette" limit={8} choices={tags} active={activeTag}
+      {tags.length > 0 && <Family title={t('Étiquettes')}>
+        <Choices layout="pills" find={t('Chercher une étiquette')} limit={8} choices={tags} active={activeTag}
           toggle={({ key, label }) => change({ tag: key === activeTag ? undefined : label })}>{({ label }) => <span>{label}</span>}</Choices>
       </Family>}
-      {people.length > 0 && <Family title="Dernière modification par">
-        <Choices layout="pills" find="Chercher une personne" limit={5} choices={people} active={editor?.key}
+      {people.length > 0 && <Family title={t('Dernière modification par')}>
+        <Choices layout="pills" find={t('Chercher une personne')} limit={5} choices={people} active={editor?.key}
           toggle={({ key, label, person }) => change({ editor: key === editor?.key ? undefined : { key, name: label, person } })}>
           {({ label, person }) => <>{person ? <Avatar name={label} small decorative/> : <UserRound size={16} aria-hidden="true"/>}<span>{label}</span></>}</Choices>
       </Family>}
       {total > 0 && <div className="search-family">
-        <div className="search-family__heading"><h3>{searching ? 'Objets trouvés' : 'Objets'}</h3>{pages.count > 1 && <Pages {...pages}/>}</div>
+        <div className="search-family__heading"><h3>{searching ? t('Objets trouvés') : t('Objets')}</h3>{pages.count > 1 && <Pages {...pages}/>}</div>
         <ul className="outline-list">{children}</ul>
       </div>}
-      {ready && !searching && !total && <p className="panel-empty">Les objets apparaîtront ici.</p>}
+      {ready && !searching && !total && <p className="panel-empty">{t('Les objets apparaîtront ici.')}</p>}
     </div>
   </div>;
 }

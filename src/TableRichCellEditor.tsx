@@ -10,7 +10,7 @@ import type { BoardRichTextSelection } from './board-rich-text-selection';
 import type { CanvasTextLinkRange } from './model';
 import { tableCellLimit } from './table';
 import './board-rich-text-editor.css';
-import { t } from './i18n/text.ts';
+import { t, tc } from './i18n/text.ts';
 
 export type TableRichCellCommand = {
   id: string;
@@ -217,7 +217,7 @@ export default function TableRichCellEditor({ anchor, address, save, onDraftChan
         if (composition.current || attempt) return;
         setFormat(next);
         setError('');
-      }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? t('Réessayer') : t('Terminer')}/>
+      }} onFinish={() => void finish()} finishLabel={attempt && !saving && !conflict ? t('Réessayer') : tc('saisie', 'Terminer')}/>
     <div className="table-rich-cell-controls">
       {format && <button className="text-button" type="button" disabled={locked || Boolean(attempt) || composing}
         onClick={() => { if (!composition.current) { setFormat(null); setError(''); } }}>{t('Retirer la mise en forme de la cellule')}</button>}

@@ -1097,7 +1097,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
     </div>
     {(canChoosePresentation || canEditLinkedViews) && <div className="table-editor-mode" role="group" aria-label={t('Présentation des lignes')}>
       <button className="button button-secondary" type="button" aria-pressed={gridMode}
-        onClick={() => canEditLinkedViews ? setLinkedEditMode('grid') : choosePresentation('grid')}>{t('Grille')}</button>
+        onClick={() => canEditLinkedViews ? setLinkedEditMode('grid') : choosePresentation('grid')}>{tc('vue', 'Grille')}</button>
       <button className="button button-secondary" type="button" aria-pressed={kanban}
         onClick={() => canEditLinkedViews ? setLinkedEditMode('kanban') : choosePresentation('kanban')}>{t('Kanban')}</button>
       {(canChoosePresentation || canEditLinkedTimeline) && <button className="button button-secondary" type="button" aria-pressed={mode === 'timeline'}

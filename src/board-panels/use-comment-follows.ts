@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CommentFollowPreferences } from '../CommentNotificationPreferences';
 import type { ApiRequest } from '../model';
+import { t } from '../i18n/text.ts';
 
 type Follows = CommentFollowPreferences & { commentIds: string[] };
 
@@ -33,7 +34,7 @@ export function useCommentFollows({ path, accountId, revision, enabled, request 
     }).catch(failure => {
       if (!current()) return;
       setFollows(undefined);
-      setError(failure instanceof Error ? failure.message : 'Le suivi des fils est indisponible.');
+      setError(failure instanceof Error ? failure.message : t('Le suivi des fils est indisponible.'));
     });
     return () => controller.abort();
   }, [accountId, attempt, enabled, path, request, revision]);
@@ -45,7 +46,7 @@ export function useCommentFollows({ path, accountId, revision, enabled, request 
     setError('');
     try {
       setFollows(await request<Follows>(`${path}/${encodeURIComponent(id)}`, isFollowed(id) ? 'DELETE' : 'PUT', undefined, undefined, { 'X-MonApp-Account': accountId }));
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Le suivi n’a pas pu être modifié.'); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : t('Le suivi n’a pas pu être modifié.')); }
     finally { setUpdating(false); }
   }
 

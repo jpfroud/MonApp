@@ -5,6 +5,7 @@ import type { BoardObject } from '../model';
 import { objectKindLabels } from '../object-kinds';
 import type { VotingStart } from './voting-api';
 import { fewVotersWarning } from './voting-text';
+import { t } from '../i18n/text.ts';
 
 /** Objets visés par la sélection : une zone désigne son contenu, ou elle-même si elle est vide. */
 export function votableSelection(objects: readonly BoardObject[], selectedIds: readonly string[]) {
@@ -56,21 +57,21 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || !targets || tooMany) return;
-    start({ action: 'start', id, name: name.trim() || 'Vote', votes, closers, kinds: listed ? [] : votableKinds.filter(kind => kinds.has(kind)),
+    start({ action: 'start', id, name: name.trim() || t('Vote'), votes, closers, kinds: listed ? [] : votableKinds.filter(kind => kinds.has(kind)),
       objectIds: listed });
   }
 
   if (blocked) return <p className="field-hint">{blocked}</p>;
   return <form className="facilitation-form voting-setup" onSubmit={submit} aria-busy={busy}>
-    <label className="facilitation-field"><span>Nom du vote</span>
-      <input type="text" value={name} maxLength={votingNameLimit} placeholder="Que choisir en premier ?" data-initial-focus onChange={event => setName(event.target.value)}/></label>
-    <div className="voting-stepper" role="group" aria-label="Votes par personne"><span>Votes par personne</span>
-      <button type="button" className="facilitation-icon" aria-label="Un vote de moins" disabled={votes <= 1} onClick={() => setVotes(votes - 1)}><Minus size={16} aria-hidden="true"/></button>
+    <label className="facilitation-field"><span>{t('Nom du vote')}</span>
+      <input type="text" value={name} maxLength={votingNameLimit} placeholder={t('Que choisir en premier ?')} data-initial-focus onChange={event => setName(event.target.value)}/></label>
+    <div className="voting-stepper" role="group" aria-label={t('Votes par personne')}><span>{t('Votes par personne')}</span>
+      <button type="button" className="facilitation-icon" aria-label={t('Un vote de moins')} disabled={votes <= 1} onClick={() => setVotes(votes - 1)}><Minus size={16} aria-hidden="true"/></button>
       <output aria-live="polite">{votes}</output>
-      <button type="button" className="facilitation-icon" aria-label="Un vote de plus" disabled={votes >= votesPerPersonLimit} onClick={() => setVotes(votes + 1)}><Plus size={16} aria-hidden="true"/></button></div>
+      <button type="button" className="facilitation-icon" aria-label={t('Un vote de plus')} disabled={votes >= votesPerPersonLimit} onClick={() => setVotes(votes + 1)}><Plus size={16} aria-hidden="true"/></button></div>
     <fieldset className="facilitation-choices" onKeyDown={() => { pointed.current = false; }}>
-      <legend>Où voter</legend>
-      <label><input type="radio" name="voting-scope" checked={scope === 'board'} onChange={() => setScope('board')}/>Tout le tableau</label>
+      <legend>{t('Où voter')}</legend>
+      <label><input type="radio" name="voting-scope" checked={scope === 'board'} onChange={() => setScope('board')}/>{t('Tout le tableau')}</label>
       {scope === 'board' && present.length > 0 && <div className="facilitation-kinds">{present.map(kind => <label key={kind}>
         <input type="checkbox" checked={kinds.has(kind)} onChange={event => setKinds(current => {
           const next = new Set(current);
@@ -79,19 +80,19 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
         })}/>{objectKindLabels[kind]}<span>{counts.get(kind)}</span></label>)}</div>}
       <label data-disabled={!selection.length || selection.length > votingSelectionLimit || undefined}>
         <input type="radio" name="voting-scope" checked={scope === 'selection'} disabled={!selection.length || selection.length > votingSelectionLimit} onChange={() => setScope('selection')}/>
-        La sélection{selection.length ? ` (${selection.length})` : ''}</label>
+        {selection.length ? t('La sélection ({count})', { count: selection.length }) : t('La sélection')}</label>
       <div className="voting-area"><label onPointerDown={() => { pointed.current = true; }}><input type="radio" name="voting-scope" checked={scope === 'area'}
-        onChange={() => { if (area || !pointed.current) setScope('area'); else trace({ id, name, votes, closers, kinds }); }}/>Une partie du tableau{area ? ` (${area.length})` : ''}</label>
-        {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => trace({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? 'Tracer de nouveau' : 'Tracer'}</button>}</div>
-      {(tooMany || selection.length > votingSelectionLimit) && <p className="field-hint">Un vote accepte {votingSelectionLimit} objets choisis au plus.</p>}
+        onChange={() => { if (area || !pointed.current) setScope('area'); else trace({ id, name, votes, closers, kinds }); }}/>{area ? t('Une partie du tableau ({count})', { count: area.length }) : t('Une partie du tableau')}</label>
+        {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => trace({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? t('Tracer de nouveau') : t('Tracer')}</button>}</div>
+      {(tooMany || selection.length > votingSelectionLimit) && <p className="field-hint">{t('Un vote accepte {votingSelectionLimit} objets choisis au plus.', { votingSelectionLimit })}</p>}
     </fieldset>
     <fieldset className="facilitation-choices">
-      <legend>Qui peut terminer le vote</legend>
-      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>Les personnes qui animent</label>
-      <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>Toute personne qui modifie le tableau</label>
+      <legend>{t('Qui peut terminer le vote')}</legend>
+      <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>{t('Les personnes qui animent')}</label>
+      <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>{t('Toute personne qui modifie le tableau')}</label>
     </fieldset>
-    <p className="field-hint">{targets ? `Le vote est anonyme : seuls les totaux sont montrés. ${fewVotersWarning}` : scope === 'area' ? area ? 'Cette partie ne contient aucun objet votable.' : 'Tracez d’abord la partie du tableau.' : 'Aucun objet du tableau ne correspond.'}</p>
+    <p className="field-hint">{targets ? t('Le vote est anonyme : seuls les totaux sont montrés. {fewVotersWarning}', { fewVotersWarning }) : scope === 'area' ? area ? t('Cette partie ne contient aucun objet votable.') : t('Tracez d’abord la partie du tableau.') : t('Aucun objet du tableau ne correspond.')}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <button type="submit" className="button button-primary" disabled={busy || !targets || tooMany}>{busy ? 'Lancement…' : 'Lancer le vote'}</button>
+    <button type="submit" className="button button-primary" disabled={busy || !targets || tooMany}>{busy ? t('Lancement…') : t('Lancer le vote')}</button>
   </form>;
 }

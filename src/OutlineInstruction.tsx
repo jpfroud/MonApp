@@ -4,6 +4,7 @@ import InstructionEditor from './presentation/InstructionEditor';
 import InstructionText from './presentation/InstructionText';
 import { instructionLimit, sameInstruction, type InstructionContent, type InstructionMark } from './presentation/instruction-text';
 import { errorText } from './error-text';
+import { locale, t } from './i18n/text.ts';
 
 export type OutlineInstructionTarget = { id: string; generation: number };
 export type OutlineInstructionRecord = { instruction: {
@@ -21,7 +22,7 @@ export type OutlineInstructionAccess = {
 };
 
 const contentOf = ({ text, marks }: OutlineInstructionRecord['instruction']): InstructionContent => ({ text: text ?? '', marks: marks ?? [] });
-const message = (error: unknown) => errorText(error, 'La consigne est momentanément indisponible.');
+const message = (error: unknown) => errorText(error, t('La consigne est momentanément indisponible.'));
 
 export default function OutlineInstruction({ id, generation, label, written, access, onClose }: OutlineInstructionTarget & {
   /** `written` : le plan montre déjà une consigne pour cette étape. */
@@ -77,7 +78,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
       if (started && !replacing.current) {
         const { marks } = result.instruction;
         setRecord({ ...result, instruction: { ...basis.current, marks: marks && (basis.current.marks ?? []) } });
-        setFailure(basis.current.version === result.instruction.version ? '' : 'Une autre personne vient d’écrire cette consigne.');
+        setFailure(basis.current.version === result.instruction.version ? '' : t('Une autre personne vient d’écrire cette consigne.'));
         return;
       }
       replacing.current = false;
@@ -107,7 +108,7 @@ export default function OutlineInstruction({ id, generation, label, written, acc
       basis.current = result.instruction;
       setRecord(result);
       show(contentOf(result.instruction));
-      setConfirmed(result.instruction.text === null ? 'Consigne effacée.' : 'Consigne enregistrée.');
+      setConfirmed(result.instruction.text === null ? t('Consigne effacée.') : t('Consigne enregistrée.'));
     } catch (error) {
       if (!controller.signal.aborted) setFailure(message(error));
     } finally {
@@ -126,29 +127,29 @@ export default function OutlineInstruction({ id, generation, label, written, acc
 
   return <section className="presentation-outline-instruction" aria-labelledby="outline-instruction-title">
     <div className="presentation-outline-instruction-heading">
-      <h3 id="outline-instruction-title" tabIndex={-1} ref={heading}>{`Consigne · ${label}`}</h3>
+      <h3 id="outline-instruction-title" tabIndex={-1} ref={heading}>{t('Consigne · {label}', { label })}</h3>
       <button type="button" className="button button-secondary" onClick={() => {
         abandoned.current = undefined;
         onClose();
-      }}>Fermer la consigne</button>
+      }}>{t('Fermer la consigne')}</button>
     </div>
-    {save && <p className="field-hint">Les membres qui peuvent lire le Plan voient cette consigne.</p>}
-    {(!save || existing) && !record && !failure && <p className="field-hint" role="status">Chargement de la consigne…</p>}
-    {!save && unsaved && <p className="field-hint" role="status">Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.</p>}
+    {save && <p className="field-hint">{t('Les membres qui peuvent lire le Plan voient cette consigne.')}</p>}
+    {(!save || existing) && !record && !failure && <p className="field-hint" role="status">{t('Chargement de la consigne…')}</p>}
+    {!save && unsaved && <p className="field-hint" role="status">{t('Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.')}</p>}
     {save || unsaved ? <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <InstructionEditor field={editor} label="Texte de la consigne" describedBy="outline-instruction-title" content={draft} drawn={drawn}
+      <InstructionEditor field={editor} label={t('Texte de la consigne')} describedBy="outline-instruction-title" content={draft} drawn={drawn}
         editable={Boolean(save) && !saving && Boolean(record || !existing)} formats={!record || record.instruction.marks !== undefined} onChange={change}/>
-      {tooLong && <p className="form-error" role="alert">{`${draft.text.length.toLocaleString('fr')} caractères : la consigne en accepte ${instructionLimit.toLocaleString('fr')}.`}</p>}
+      {tooLong && <p className="form-error" role="alert">{t('{count} caractères : la consigne en accepte {limit}.', { count: draft.text.length.toLocaleString(locale), limit: instructionLimit.toLocaleString(locale) })}</p>}
       <TextLinks text={draft.text}/>
       {save && <button type="submit" className="button button-primary" disabled={saving || !record || tooLong || !unsaved}>
-        {saving ? 'Enregistrement…' : 'Enregistrer la consigne'}
+        {saving ? t('Enregistrement…') : t('Enregistrer la consigne')}
       </button>}
     </form> : record && <div className="instruction-text presentation-outline-instruction-text">
-      {record.instruction.text ? <InstructionText content={contentOf(record.instruction)}/> : 'Aucune consigne.'}</div>}
+      {record.instruction.text ? <InstructionText content={contentOf(record.instruction)}/> : t('Aucune consigne.')}</div>}
     {failure && <>
       <p className="form-error" role="alert">{failure}</p>
       <div><button type="button" className="button button-secondary" onClick={reloadRecord}>
-        {record ? 'Remplacer la saisie par la consigne actuelle' : 'Relire la consigne'}
+        {record ? t('Remplacer la saisie par la consigne actuelle') : t('Relire la consigne')}
       </button></div>
     </>}
     {confirmed && <p className="field-hint" role="status">{confirmed}</p>}

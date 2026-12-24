@@ -6,6 +6,7 @@ import { Avatar } from '../ui';
 import CommentPreview from './CommentPreview';
 import { commentCardSpot, layoutCommentPins, pointPinSpot, type ScreenBox } from './comment-pin-layout';
 import './comments.css';
+import { plural, t } from '../i18n/text.ts';
 
 const dragDistance = 5;
 /** Au toucher, la pastille se tient un instant avant de se glisser : un balayage ne la déplace pas. */
@@ -40,8 +41,10 @@ export interface CommentPinsHandle {
 
 type Press = { id: string; pointer: number; x: number; y: number; armed: boolean; timer: number };
 
-const pinName = ({ id, authorName, count, unread }: CanvasCommentPin) => id === 'new' ? 'Nouveau commentaire'
-  : `Ouvrir le fil de ${authorName} : ${count} message${count > 1 ? 's' : ''}${unread ? ', non lu' : ''}`;
+const pinName = ({ id, authorName, count, unread }: CanvasCommentPin) => id === 'new' ? t('Nouveau commentaire')
+  : unread
+    ? plural(count, 'Ouvrir le fil de {name} : {count} message, non lu', 'Ouvrir le fil de {name} : {count} messages, non lu', { name: authorName, count })
+    : plural(count, 'Ouvrir le fil de {name} : {count} message', 'Ouvrir le fil de {name} : {count} messages', { name: authorName, count });
 
 function setHidden(element: HTMLElement, hidden: boolean) {
   if (element.hidden !== hidden) element.hidden = hidden;
@@ -139,7 +142,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
       button.toggleAttribute('data-dragging', id === dragged?.id);
       button.toggleAttribute('data-refused', id === dragged?.id && !dragged.aim);
       const text = located.get(id)?.text?.trim().replace(/\s+/gu, ' ').slice(0, 60);
-      const name = button.dataset.name + (text ? `, sur « ${text} »` : '');
+      const name = text ? t('{name}, sur « {text} »', { name: button.dataset.name ?? '', text }) : button.dataset.name ?? '';
       if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
       setHidden(button, false);
       if (id !== 'new') button.tabIndex = 0;

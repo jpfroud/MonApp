@@ -1,5 +1,6 @@
 import type { VotableKind, VotingScope } from '../../server/voting-objects.mjs';
 import { getApiError } from '../model';
+import { t } from '../i18n/text.ts';
 
 export type VotingRound = VotingScope & {
   id: string; name: string; votes: number; closers: 'owner' | 'editors'; openedAt: number;
@@ -43,7 +44,7 @@ export async function requestVoting<T = VotingState>({ path, headers }: VotingAc
   });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    throw new VotingRequestError(response.status, getApiError(data, 'Le vote est momentanément indisponible.'), (data as { code?: string } | null)?.code);
+    throw new VotingRequestError(response.status, getApiError(data, t('Le vote est momentanément indisponible.')), (data as { code?: string } | null)?.code);
   }
   return data as T;
 }

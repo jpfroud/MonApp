@@ -226,7 +226,7 @@ En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cel
 | Durée de la perte du direct dans chaque navigateur | Une coupure courte, une ou deux fois, puis **En direct** revient seul |
 | Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
 
-Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : aucun refus de `7d206f3` ou de `7fd81ed` vers cette version, ni au retour. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
+Sur une machine d’essai, avec les vraies images et une sonde dix fois par seconde : une seule demande refusée sur 3 685, en treize remplacements depuis `7d206f3` ou `7fd81ed` ou vers elles. Ce refus ne s’est pas reproduit et sa cause n’est pas établie. La liaison en direct a coupé une ou deux fois par personne, pendant moins d’une seconde, et aucun texte n’a été perdu.
 
 Ce que ce mode ne couvre pas :
 
