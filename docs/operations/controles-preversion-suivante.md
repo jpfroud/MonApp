@@ -12,7 +12,7 @@
 
 La passe est pourtant rouge, sans aucun essai en échec :
 
-- **Deux travaux coupés par leur limite de temps.** L’un a perdu les trois derniers essais de Firefox, sur la saisie du titre d’une zone et du libellé d’une ligne ; ces trois essais passent sous Chromium et WebKit. L’autre s’est arrêté après les essais du serveur, avant un essai de charge, joué ensuite à part avec succès. Les limites sont relevées pour les passes suivantes ;
+- **Deux travaux coupés par leur limite de temps.** L’un a perdu les trois derniers essais de Firefox, sur la saisie du titre d’une zone et du libellé d’une ligne ; ils ont réussi dans la passe suivante, sur le même code de Canevif. L’autre s’est arrêté après les essais du serveur, avant un essai de charge, qui a réussi lui aussi dans cette passe. Les limites sont relevées pour les passes suivantes ;
 - **Détection de secrets, deux alertes.** Ce sont des mots de passe inventés, écrits dans deux essais, pour des bases créées puis effacées aussitôt. Ils n’ouvrent rien et ne sont pas dans l’image. Le code actuel n’en contient plus.
 
 **Image du paquet**, construite depuis ce commit par la [CI du dépôt](https://github.com/jpfroud/MonApp/actions/runs/51602200317) :
