@@ -67,7 +67,7 @@ export async function grant(client, account) {
 /** Le service refuse de servir ce contrat avec une réaction restée sur une note disparue ; un contrat posé ne s’enlève pas. */
 async function requireCurrentReactions(client) {
   const { rowCount } = await client.query(`SELECT 1 FROM board_sticky_reactions r WHERE NOT EXISTS (SELECT 1 FROM board_objects n
-    WHERE n.board_id = r.board_id AND n.id = r.object_id AND n.created_revision = r.created_revision AND n.deleted = 0 AND n.payload::jsonb->>'type' = 'sticky') LIMIT 1`);
+    WHERE n.board_id = r.board_id AND n.id = r.object_id AND n.created_revision = r.created_revision AND n.deleted = 0 AND public.cv_parsed(n.payload)->>'type' = 'sticky') LIMIT 1`);
   if (rowCount) throw refusal('postgres_data_inconsistent', 'Une réaction appartient à une note qui n’existe plus : le contrat des réactions n’est pas installé.');
 }
 
@@ -95,31 +95,49 @@ export async function migrate(location, { contracts = [], account }) {
 }
 
 const administration = 'application-administration';
+const suspended = 'IN (SELECT user_id FROM public.application_account_suspensions)';
+/** Ce qu’un compte suspendu garde encore ouvert : rien, tant que les protections ont tenu. */
+const leftOpen = `SELECT (SELECT count(*) FROM public.sessions WHERE user_id ${suspended}) + (SELECT count(*) FROM public.board_read_grants WHERE owner_id ${suspended})
+  + (SELECT count(*) FROM public.board_note_grants WHERE owner_id ${suspended}) + (SELECT count(*) FROM public.board_version_embeds WHERE retired_at IS NULL AND owner_id ${suspended})
+  + (SELECT count(*) FROM public.board_live_embeds WHERE retired_at IS NULL AND owner_id ${suspended}) AS total`;
 /**
- * Remet les protections de l’administration générale, manquantes, coupées ou modifiées, puis ferme ce qu’un compte suspendu entre-temps a gardé ouvert.
- * Tout autre défaut du schéma annule la réparation : il demande une sauvegarde saine. Vrai si quelque chose a été remis.
+ * Remet les protections de l’administration générale, manquantes, coupées ou modifiées, puis ferme ce qu’un compte suspendu entre-temps a gardé ouvert,
+ * même si quelqu’un a déjà remis ces protections à la main. Tout autre défaut du schéma annule la réparation : il demande une sauvegarde saine.
  */
 export async function repairAdministration(location) {
   return maintenance(location, async client => {
     const installed = await installedSteps(client);
     requireInstalled(installed);
     const names = installed.map(({ name }) => name);
-    if (!names.includes(administration)) throw refusal('postgres_contract_absent', 'L’administration générale n’est pas installée dans cette base : rien à réparer.');
     const whole = async () => requireWhole(names, (await client.query({ text: shapeSql, rowMode: 'array' })).rows);
-    try { await whole(); return false; } catch (error) { if (error.code !== 'postgres_schema_incomplete') throw error; }
-    await inTransaction(client, async () => {
-      const { sql } = step(administration);
-      for (const [text] of sql.matchAll(/^CREATE FUNCTION application_[\s\S]*?^END \$canevif\$;$/gmu)) await client.query(text.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'));
-      for (const [text, name, table] of sql.matchAll(/^CREATE TRIGGER (\w+) .*? ON (\w+) .*;$/gmu)) {
-        await client.query(`${text.replace('CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER')} ALTER TABLE ${table} ENABLE TRIGGER ${name}`);
+    if (!names.includes(administration)) {
+      await whole(); // Une étiquette perdue n’est pas un contrat absent.
+      throw refusal('postgres_contract_absent', 'L’administration générale n’est pas installée dans cette base : rien à réparer.');
+    }
+    let restored = false;
+    try { await whole(); } catch (error) { if (error.code !== 'postgres_schema_incomplete') throw error; restored = true; }
+    return inTransaction(client, async () => {
+      if (restored) {
+        const { sql } = step(administration);
+        for (const [text] of sql.matchAll(/^CREATE FUNCTION application_[\s\S]*?^END \$canevif\$;$/gmu)) await client.query(text.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'));
+        for (const [text, name, table] of sql.matchAll(/^CREATE TRIGGER (\w+) .*? ON (\w+) .*;$/gmu)) {
+          await client.query(`${text.replace('CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER')} ALTER TABLE ${table} ENABLE TRIGGER ${name}`);
+        }
+        await whole();
+        // Un service coupé pendant ce temps ne doit pas reprendre sans relire la base.
+        await client.query('UPDATE cv_service SET epoch = epoch + 1 WHERE epoch > 0');
       }
-      await whole();
-      // Suspendre de nouveau, avec la même date, rejoue les protections remises en place.
-      await client.query(`CREATE TEMP TABLE reprise ON COMMIT DROP AS SELECT * FROM public.application_account_suspensions;
-        DELETE FROM public.application_account_suspensions; INSERT INTO public.application_account_suspensions SELECT * FROM reprise;
-        DELETE FROM public.sessions WHERE user_id IN (SELECT user_id FROM reprise)`);
-      await client.query("INSERT INTO application_audit (scope, type, actor_id, created_at) VALUES ('installation', 'application.contract.repaired', $1, $2)", [operatorActor, Date.now()]);
+      const closed = Number((await client.query(leftOpen)).rows[0].total);
+      if (closed) {
+        // Suspendre de nouveau, avec la même date, rejoue la fermeture que le contrat décrit.
+        await client.query(`CREATE TEMP TABLE reprise ON COMMIT DROP AS SELECT * FROM public.application_account_suspensions;
+          DELETE FROM public.application_account_suspensions; INSERT INTO public.application_account_suspensions SELECT * FROM reprise;
+          DELETE FROM public.sessions WHERE user_id IN (SELECT user_id FROM reprise)`);
+        const { rows: [{ total }] } = await client.query(leftOpen);
+        if (Number(total)) throw refusal('postgres_data_inconsistent', 'Un compte suspendu garde des accès ouverts : rien n’a été réparé. Restaurer une sauvegarde saine.');
+      }
+      if (restored || closed) await client.query("INSERT INTO application_audit (scope, type, actor_id, created_at) VALUES ('installation', 'application.contract.repaired', $1, $2)", [operatorActor, Date.now()]);
+      return { restored, closed };
     });
-    return true;
   });
 }

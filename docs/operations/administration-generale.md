@@ -37,7 +37,7 @@ Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sa
 docker compose run --rm --no-deps schema node server/postgres/manage.mjs repair
 ```
 
-La commande prend le compte propriétaire du schéma. Elle remet les protections de ce contrat, ferme les sessions, accès et tableaux intégrés qu’un compte suspendu entre-temps avait gardés, et le note au journal. Une table manquante, ou une protection perdue ailleurs, l’annule : il faut alors une sauvegarde saine. Redémarrer ensuite.
+Sur OpenShift, mettre `["node","server/postgres/manage.mjs","repair"]` à la place de la commande de l’étape `schema` ([comment faire](postgresql.md)), puis remettre `migrate` : sans cela, le schéma ne se met plus à jour. La commande prend le compte propriétaire du schéma. Elle remet les protections de ce contrat, ferme les sessions, accès et tableaux intégrés qu’un compte suspendu entre-temps avait gardés, et le note au journal. Une table manquante, ou une protection perdue ailleurs, l’annule : il faut alors une sauvegarde saine. Redémarrer ensuite.
 
 ## Ouvrir les liens visiteurs, de bout en bout
 

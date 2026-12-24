@@ -299,5 +299,7 @@ jobs:
         with:
           pattern: couverture-*
           path: .local/couverture
+        continue-on-error: true # Le verdict est rendu au-dessus ; une mesure perdue ne le change pas.
       - name: Couverture mesurée, sans seuil
         run: node tests/postgres/coverage.mjs .local/couverture
+        continue-on-error: true

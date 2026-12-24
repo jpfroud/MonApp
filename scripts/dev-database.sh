@@ -17,7 +17,10 @@ case "${1:-start}" in
     if [ ! -f "$root/data/PG_VERSION" ]; then tests/postgres/start.sh "$root" 'fsync = on
 shared_buffers = 128MB
 autovacuum = on' >&2; tests/postgres/service.sh "$root" "$base" >&2
-    elif ! running; then "${as[@]}" "$bin/pg_ctl" -D "$root/data" -l "$root/journal" -w start > /dev/null; fi
+    elif ! running; then
+      # Une base créée par une version d’avant laissait son dossier ouvert à tous.
+      if [ "$(id -u)" = 0 ]; then chown postgres "$root"; fi; chmod 700 "$root"
+      "${as[@]}" "$bin/pg_ctl" -D "$root/data" -l "$root/journal" -w start > /dev/null; fi
     address() { echo "postgres://$1@localhost/$base?socket=$root&files=$root/fichiers"; }
     node --disable-warning=ExperimentalWarning server/postgres/manage.mjs migrate --database "$(address service_proprietaire)" --account service_canevif >&2
     address service_canevif ;;

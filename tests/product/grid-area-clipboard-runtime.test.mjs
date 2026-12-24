@@ -194,6 +194,9 @@ test('a full cut recovers 199 notes and its frame before the deadline and expire
   await rejected(reconnected, create(scope, source, deletionReceipts(secondCut)), 'grid_cut_recovery_expired');
   assert.deepEqual((await f.archive()).objects, []);
   assert.deepEqual(left, []);
+  // Témoin : un sondage quitte encore son tableau ; sans lui, une écoute cassée passerait pour un geste sain.
+  await f.call(f.path + '/workshop', 'POST', { action: 'vote-start', title: 'Témoin', options: ['Oui', 'Non'] });
+  assert.notDeepEqual(left, []);
 });
 
 test('a mixed cut retains nonportable layouts and only the original editing scope can restore the cut', { timeout: 15000 }, async t => {

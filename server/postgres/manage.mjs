@@ -25,6 +25,11 @@ try {
       const { added, installed } = await migrate(location, { contracts: values.contract, account: values.account });
       console.log(added.length ? `Étapes installées : ${added.join(', ')}.` : 'Schéma déjà à jour.');
       console.log(`En place : ${installed.join(', ')}.`);
-    } else console.log(await repairAdministration(location) ? 'Protections de l’administration générale remises en place.' : 'Rien à réparer.');
+    } else {
+      const { restored, closed } = await repairAdministration(location);
+      if (restored) console.log('Protections de l’administration générale remises en place.');
+      if (closed) console.log(`Accès de comptes suspendus fermés : ${closed}.`);
+      if (!restored && !closed) console.log('Rien à réparer.');
+    }
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }

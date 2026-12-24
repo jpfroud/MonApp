@@ -177,6 +177,13 @@ docker compose run --rm --no-deps schema node server/postgres/manage.mjs migrate
 docker compose up -d
 ```
 
+Sur OpenShift, l’étape `schema` se joue à chaque démarrage du pod, avant Canevif et avec le compte propriétaire. Changer sa commande suffit ; elle peut rester ainsi. Non essayé sur un vrai cluster.
+
+```bash
+oc patch deployment/monapp --type=json -p '[{"op":"replace","path":"/spec/template/spec/initContainers/0/command",
+  "value":["node","server/postgres/manage.mjs","migrate","--contract","application-administration"]}]'
+```
+
 | `--contract` | Ce qu’il allume |
 |---|---|
 | `workspace-administration`, `visitor-options`, `space-openings`, `application-administration` | L’[administration](administration-avancee.md) ; chacun entraîne les précédents |
