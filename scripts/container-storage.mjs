@@ -1,8 +1,13 @@
 import { accessSync, closeSync, constants, lstatSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
+import { besideDatabase, isPostgres } from '../server/database.mjs';
 
-if (isMainThread) {
+if (isMainThread && isPostgres(process.env.MONAPP_DB ?? '')) {
+  // La base est ailleurs : le volume ne garde que les fichiers propres à l’application, et doit rester inscriptible.
+  process.umask(0o007);
+  accessSync(dirname(besideDatabase(process.env.MONAPP_DB, 'fichier')), constants.R_OK | constants.W_OK | constants.X_OK);
+} else if (isMainThread) {
   const databasePath = process.env.MONAPP_DB;
   if (!databasePath || !isAbsolute(databasePath)) {
     throw new Error('MONAPP_DB doit désigner un chemin absolu dans le volume SQLite.');

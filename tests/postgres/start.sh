@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Démarre un PostgreSQL jetable pour la suite produit : tests/postgres/start.sh DOSSIER. Sans réseau, sans durabilité, jamais pour de vraies données.
+# Démarre un PostgreSQL jetable pour la suite produit : tests/postgres/start.sh DOSSIER [RÉGLAGES EN PLUS]. Sans réseau, sans durabilité, jamais pour de vraies données.
 set -euo pipefail
 folder=$1
 bin=${POSTGRES_BIN:-$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)}
@@ -22,6 +22,7 @@ checkpoint_timeout = 1h
 max_wal_size = 8GB
 jit = off
 max_parallel_workers_per_gather = 0
+${2:-}
 CONF
 "${as[@]}" "$bin/pg_ctl" -D "$folder/data" -l "$folder/journal" -w start > /dev/null
 psql -q -h "$folder" -U canevif postgres -c 'CREATE TABLE canevif_essais (name text PRIMARY KEY, path text NOT NULL)'

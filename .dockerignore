@@ -24,6 +24,7 @@
 **/.env*
 **/.local
 **/*.sqlite*
+!server/postgres/schema/*.sqlite.json
 **/*.key
 **/*.pem
 **/*.p12
