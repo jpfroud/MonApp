@@ -3,11 +3,28 @@ export type PressedKey = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKe
 
 /** Repère le champ invisible qui attend la première touche à la place du canevas. */
 export const restingField = 'data-typing-field';
+/** Valeur de `restingField` pour le champ d’attente. */
+export const awaitingField = 'next';
+
+/** Saut de ligne du texte reçu d’un bloc : il s’écrit tel quel, alors que la touche Entrée se rejoue. */
+export const writtenLine = '\u2028';
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+
+/** Texte dicté, composé ou collé : aucun de ses signes ne doit passer pour une touche à rejouer. */
+export function receivedText(text: string) {
+  return text.replace(/\r\n?|[\n\v]/gu, writtenLine).replace(/\t/gu, ' ').replace(/\x1b/gu, '');
+}
 
 /** Le curseur est sur le tableau : sur le canevas, ou sur le champ qui attend pour lui. */
 export function holdsBoardFocus(target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLCanvasElement && target.classList.contains('monapp-canvas__surface')
     || target instanceof HTMLTextAreaElement && target.hasAttribute(restingField);
+}
+
+/** La personne écrit : dans un champ, ou dans celui qui attend la fin d’un enregistrement. */
+export function writesInField(target: Element | null) {
+  return Boolean(target?.matches('input, textarea, select, [contenteditable="true"]'))
+    && (!holdsBoardFocus(target) || target.getAttribute(restingField) === awaitingField);
 }
 
 /** Commandes du tableau avec Alt seul : elles passent avant les signes que macOS tire de la touche Option. */
@@ -56,10 +73,15 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
   if (key === 'Tab' && shiftKey) return text.endsWith('\x1b') ? text : `${text}\v`;
   const closed = /[\t\x1b]$/u.test(text);
   if (key === 'Escape' || key === 'Tab') return closed ? text : text + (key === 'Tab' ? '\t' : '\x1b');
-  if (key === 'Backspace') return closed ? text : Array.from(text).slice(0, -1).join('');
+  if (key === 'Backspace') return closed ? text : Array.from(graphemes.segment(text), ({ segment }) => segment).slice(0, -1).join('');
   if (key === 'Enter') return `${text}\n`;
   // Espace, « + » et « - » s’écrivent, puisque la saisie est commencée.
   return Array.from(key).length === 1 ? text + key : text;
+}
+
+/** Frappe gardée, telle que la personne la relirait : les touches à rejouer y séparent les textes. */
+export function plainAhead(text: string) {
+  return text.replace(/[\t\v\x1b]+/gu, '\n').replaceAll(writtenLine, '\n').trim();
 }
 
 /** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */

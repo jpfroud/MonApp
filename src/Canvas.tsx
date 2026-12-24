@@ -130,7 +130,7 @@ import { stuckTable, underStuck, type StuckTable } from './table-view';
 import { carriedPlaces, landingOnTables, tableContents, tablePoint } from './table-contents';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { nextKind, walkTo, type WalkedKind, type WalkStep } from './keyboard/kind-walk';
-import { restingField } from './typing/typed-keys';
+import { awaitingField, restingField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
@@ -2801,6 +2801,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const space = useRef(false);
   const initialViewEstablished = useRef(false);
   const editing = useRef<Edit | null>(null);
+  const nextField = useRef<HTMLTextAreaElement>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
   const interruptedSaves = useRef(new Set<object>());
@@ -2825,7 +2826,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) && !props.readOnlyTexts?.has(object.id) ? object : undefined;
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds, props.readOnlyTexts]);
   const typing = useTypingField({
-    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id ?? null : undefined,
+    canvas: surface, field: editor, nextField, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id ?? null : undefined,
     edited: () => {
       if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
       const { selectedIds } = current.current;
@@ -2839,8 +2840,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (object) beginEditing(object, { typed: true });
       return Boolean(object && editing.current);
     },
-    refuse: lost => current.current.onInteractionError?.(lost ? 'Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.'
-      : 'Terminez la saisie en cours avant d’en commencer une autre.'),
+    refuse: text => {
+      const { onDraftKept, ownWrites, onInteractionError } = current.current;
+      if (!text) onInteractionError?.('Terminez la saisie en cours avant d’en commencer une autre.');
+      else if (onDraftKept) onDraftKept(text);
+      else ownWrites?.returnText(text, 'unable');
+    },
     abandon: abandonTyping,
   }, edit ? undefined : typedObject?.id);
   const approach = useCloseUp(edit?.object.id, {
@@ -5437,7 +5442,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) { catchFocus(); return; }
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
-      && ownerDocument.activeElement !== editor.current) return;
+      && ownerDocument.activeElement !== editor.current && ownerDocument.activeElement !== nextField.current) return;
     const { width, height } = dimensions.current;
     const topLeft = toScreen(note, viewport.current);
     const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
@@ -5493,12 +5498,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const textarea = editor.current;
     if (!edit || !textarea || editing.current?.object.id !== edit.object.id) return;
     editorChanged.current = Boolean(edit.typed);
-    textarea.focus();
-    const end = textarea.value.length;
-    if (edit.passage) textarea.setSelectionRange(edit.passage.start, edit.passage.end);
-    else if (!edit.typed) textarea.select();
-    // Replacer un curseur déjà en place interromprait une saisie composée.
-    else if (textarea.selectionStart !== end || textarea.selectionEnd !== end) textarea.setSelectionRange(end, end);
+    // Un accent en cours de composition finit dans le champ d’attente, qui rend ensuite le curseur : placer ou étendre une sélection le prendrait aussi.
+    if (!typing.composing()) {
+      textarea.focus();
+      const end = textarea.value.length;
+      if (edit.passage) textarea.setSelectionRange(edit.passage.start, edit.passage.end);
+      else if (!edit.typed) textarea.select();
+      // Replacer un curseur déjà en place interromprait une saisie composée.
+      else if (textarea.selectionStart !== end || textarea.selectionEnd !== end) textarea.setSelectionRange(end, end);
+    }
     if (edit.rich) updateRichEdit({ selection: textSelection(textarea) });
     requestDraw();
   }, [edit?.object.id]);
@@ -7541,6 +7549,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
   }
 
+  /** Collé pendant que le texte précédent s’enregistre : il suit la frappe, sans mise en forme. */
+  function pasteNextText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    if (!typing.follows()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const plain = event.clipboardData.getData('text/plain');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    if (safe) document.execCommand('insertText', false, safe);
+    if (safe !== plain) current.current.onInteractionError?.(maskedInvitationNotice);
+  }
+
   function transferEditorTextStyle(action: 'copy' | 'apply') {
     const active = editing.current;
     const textarea = editor.current;
@@ -7591,7 +7610,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function keepsEditorOpen(target: EventTarget | null) {
     const toolbar = richToolbar.current;
     const bar = editing.current && barServesEditing(editing.current) ? selectionToolbar.current : null;
-    if (target instanceof Node && (target === editor.current || toolbar?.contains(target) || bar?.contains(target))) return true;
+    if (target instanceof Node && (target === editor.current || target === nextField.current || toolbar?.contains(target) || bar?.contains(target))) return true;
     // WebKit can report no focus target when a link action is pressed.
     return target === null && Boolean(toolbar?.firstElementChild?.matches('[data-link-open], [data-color-palette-open]'));
   }
@@ -10562,7 +10581,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
     } else if ((event.ctrlKey || event.metaKey) && key === 'a' && !event.altKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (activePointer.current === null && !touchGesture.current.navigating && !editing.current
+      // Le tableau a déjà repris le curseur : un texte qui finit de s’enregistrer ne retient pas la sélection.
+      if (activePointer.current === null && !touchGesture.current.navigating && (!editing.current || editing.current.rich?.saving)
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
         onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
       }
@@ -11122,6 +11142,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
+      {typing.awaiting && <textarea ref={nextField} className="monapp-canvas__editor" {...{ [restingField]: awaitingField }} tabIndex={-1} data-testid="canvas-next-field"
+        aria-label="Texte suivant" maxLength={8192} onPaste={pasteNextText} onBlur={event => { if (!keepsEditorOpen(event.relatedTarget)) stopEditing(true); }}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
         {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
@@ -11296,7 +11318,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
               const relation = event.key === 'Tab' || field.object.mindMapParentId === null ? 'child' : 'sibling';
               const addBranch = () => {
                 // Parti ailleurs pendant l’enregistrement : la branche ne prend ni le curseur ni la sélection.
-                if (document.activeElement !== editor.current) return;
+                if (document.activeElement !== editor.current && !typing.follows()) return;
                 const created = current.current.canEdit && hasEditableTextTarget(field.object)
                   && current.current.onMindMapBranch?.(field.object.id, relation);
                 if (!created) surface.current?.focus({ preventScroll: true });

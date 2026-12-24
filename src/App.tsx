@@ -90,7 +90,7 @@ import { shapeCreation, shapeFields, shapeLook, shownShape } from './figure-shap
 import { allDashes, allEnds, dashLabels, dashOf, dashPatch, endLabels, endOf, endPatch, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './object-bar/line-choices';
 import { offeredShapes, shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
-import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText } from './typing/typed-keys';
+import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText, writesInField } from './typing/typed-keys';
 import { ActionsDialog } from './actions/ActionsDialog';
 import { actionGroup, type ActionItem } from './actions/action-item';
 import { requestWorkshop } from './use-workshop';
@@ -2579,6 +2579,19 @@ function selectionWithTextFormats(objects: BoardObject[], state: SyncState, plac
     throw new Error('Attendez la synchronisation avant de copier la mise en forme de la sélection.');
   }
   return scene;
+}
+
+/** Un texte en route vers le serveur se copie tel que la personne vient de l’écrire. */
+function withWritingText(objects: BoardObject[], state: SyncState): { objects: BoardObject[]; state: SyncState } {
+  const attempt = state.richTextWrite?.attempt;
+  if (!attempt || attempt !== state.richTextAttempt || !objects.some(({ id }) => id === attempt.op.objectId)) return { objects, state };
+  const { objectId } = attempt.op;
+  const { text, format } = attempt.after;
+  const richTextFormats = new Map(state.richTextFormats);
+  if (format) richTextFormats.set(objectId, format);
+  else richTextFormats.delete(objectId);
+  return { objects: objects.map(object => object.id === objectId ? { ...object, text: text ?? undefined } : object),
+    state: { ...state, richTextFormats, richTextAttempt: undefined } };
 }
 
 function richSelectionDeletionOrder(objects: BoardObject[], cutGrid = false) {
@@ -6116,7 +6129,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const receiveFocusRequest = useCallback(({ userId, name, mode }: { userId: string; name: string; mode?: 'ask' | 'gather' }) => {
     if (activeDiagram.current || breakoutNavigation.current || coverPickingRef.current || followingRef.current?.userId === userId) return;
     const participant = { userId, name };
-    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !isBoardCanvasSurface(document.activeElement);
+    const editing = writesInField(document.activeElement);
     if (mode === 'ask' || editing || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - localNavigationAt.current < 800) {
       setFocusOffer(participant);
     } else changeFollowing(participant);
@@ -12506,7 +12519,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
   }
 
+  /** Groupe demandé, ou défait, qui attend encore l’enregistrement précédent : une copie faite entre-temps en tient déjà compte. */
+  const askedGroup = useRef<{ target: string; groupId: string | null }>(undefined);
   const arrangeNow = useCallback((action: Arrangement) => {
+    askedGroup.current = undefined;
     if (!canEdit || !selectedIds.length || pendingLayerStep(sync)) return;
     const boardObjects = projectObjects(sync);
     const selection = selectionWithGroups(boardObjects, selectedIds);
@@ -12554,8 +12570,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('La sélection a changé. Rouvrez le menu pour réessayer.');
       return;
     }
+    askedGroup.current = action === 'group' || action === 'ungroup'
+      ? { target: selectionContext.current.selectedIds.join(), groupId: action === 'group' ? crypto.randomUUID() : null } : undefined;
     arrangeSelection(action);
   }, [arrangeSelection, sync]);
+  const withAskedGroup = useCallback((content: BoardObject[]) => {
+    const asked = askedGroup.current;
+    const { selectedIds } = selectionContext.current;
+    if (!asked || !commands.size || asked.target !== selectedIds.join()) return content;
+    const grouped = new Set(selectionWithGroups(projectObjects(sync), selectedIds).map(({ id }) => id));
+    if (grouped.size < 2) return content;
+    return content.map(object => grouped.has(object.id) ? { ...object, groupId: asked.groupId } : object);
+  }, [commands, sync]);
 
   /** Une étiquette collée garde sa couleur si ce tableau ne la connaît pas encore ; sinon, celle du tableau prévaut. */
   const carryTagColors = useCallback((notes: readonly BoardObject[], tags: readonly BoardTag[]) => {
@@ -14065,14 +14091,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!replication.current.allowed || !checkOrganizationProof.current()) {
       throw new Error('Vérifiez votre accès au tableau avant de copier la sélection.');
     }
-    const { content, partial } = copiedContent(selection);
+    const { content: copied, partial } = copiedContent(selection);
+    const content = withAskedGroup(copied);
     if (cut && partial) throw new Error(coveredCutNotice);
     if (content.some(isGridArea) && gridAreaWriting.current) {
       throw new Error('Attendez la synchronisation de la zone en grille avant de la copier.');
     }
-    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync, !cut),
+    const written = cut ? { objects: content, state: sync } : withWritingText(content, sync);
+    const encoded = writeClipboardScene(data, selectionWithTextFormats(detachExternalLinks(written.objects, id => getProjectedObject(sync, id)), written.state, !cut),
       { shapeLabels: supportsShapeLabels(sync) });
-    dressClipboard(data, encoded, content, carriedTagColors([...projectedBoardTags(sync)], content));
+    dressClipboard(data, encoded, written.objects, carriedTagColors([...projectedBoardTags(sync)], content));
     if (cut || !sync.workshopShapePaste || replication.current.role !== 'editor' || cursorChatPrivate.current
       || content.length > workshopShapeBatchLimit || !content.some(({ type }) => type === 'rect' || type === 'ellipse')) return;
     const access = selectionReplicationAccess();
@@ -14089,7 +14117,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const saved = { ...access, round: privateRoundEpoch.current, sourceIds, observedRevision, mixed, encoded, written: false, confirmation };
     workshopClipboard.current = saved;
     return () => { saved.written = contextWriteSession.current === session; };
-  }, [copiedContent, linkedCopyIds, noteClusterPath, selectionReplicationAccess, sync, user.id]);
+  }, [copiedContent, linkedCopyIds, noteClusterPath, selectionReplicationAccess, sync, user.id, withAskedGroup]);
 
   const cutRichSelection = useMemo(() => commands.track(async (action, selection: BoardObject[]) => {
     const { origin } = commands;
@@ -14328,14 +14356,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           void pasteWorkshopSelection(data, at);
           return true;
         }
-        let pasted = copyClipboardScene(selection, point, clipboardOptions);
-        const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
-          ? pasteIntoGrid(pasted.objects, projectObjects(sync), getSelection().map(({ id }) => id), point, stillCurrent && point) : undefined;
-        const landed = ranged ? undefined : landing.land(point, at => at === point ? pasted : copyClipboardScene(selection, at, clipboardOptions), ({ objects }) => objects);
-        if (landed) pasted = landed.made;
-        const { objects: tiles, lost } = reattachTiles(ranged?.objects ?? pasted.objects, id => pasted.sources.get(id));
-        if (lost) setNotice('Le fichier n’a pas suivi : la tuile collée n’en garde que le nom. Déposez le fichier sur ce tableau pour l’ouvrir ici.');
-        if (createObjects(tiles, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, clipboardTags(data))) landed?.show();
+        const tags = clipboardTags(data);
+        const chosen = getSelection().map(({ id }) => id);
+        const place = () => {
+          let pasted = copyClipboardScene(selection, point, clipboardOptions);
+          const ranged = sync.gridNoteEdits && areaGestures.current && !pasted.gridAreas?.length
+            ? pasteIntoGrid(pasted.objects, projectObjects(sync), chosen, point, stillCurrent && point) : undefined;
+          const landed = ranged ? undefined : landing.land(point, at => at === point ? pasted : copyClipboardScene(selection, at, clipboardOptions), ({ objects }) => objects);
+          if (landed) pasted = landed.made;
+          const { objects: tiles, lost } = reattachTiles(ranged?.objects ?? pasted.objects, id => pasted.sources.get(id));
+          if (lost) setNotice('Le fichier n’a pas suivi : la tuile collée n’en garde que le nom. Déposez le fichier sur ce tableau pour l’ouvrir ici.');
+          const created = createObjects(tiles, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, tags);
+          if (created) landed?.show();
+          return created;
+        };
+        // La place libre se cherche au départ : deux collages rapides se poseraient sinon l’un sur l’autre.
+        afterHeld(() => { try { return place(); } catch (error) { setNotice(errorText(error)); return false; } });
         return true;
       }
       const html = data.getData('text/html');
@@ -14429,7 +14465,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, canvasModule, createObjects, getSelection, landing, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
+  }, [afterHeld, canInsertSyncedCopy, canvasModule, createObjects, getSelection, landing, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
 
   const dropAddress = useCallback((address: string, point: Point) => {
     const data = new DataTransfer();
