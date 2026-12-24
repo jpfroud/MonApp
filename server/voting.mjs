@@ -345,8 +345,10 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     /** Totaux des derniers votes terminés, pour un appelant qui a déjà établi le droit de lire le tableau. Aucun votant n’y figure. */
     closedTotals: (boardId, limit) => recentClosed.all(boardId, limit).flatMap(row => {
       const results = readResults(row);
-      return results && !results.withheld ? [{ name: row.prompt, entries: results.entries.map(({ objectId, count }) => ({ objectId, count })) }] : [];
+      return results && !results.withheld ? [{ id: row.id, name: row.prompt, entries: results.entries.map(({ objectId, count }) => ({ objectId, count })) }] : [];
     }),
+    /** Faux dès qu’un de ces votes terminés a été effacé. */
+    keepsClosed: (boardId, ids) => ids.every(id => typeof byId.get(boardId, id)?.closed_at === 'number'),
     /** `changed` : appelé si un vote commence, finit ou s’efface vraiment ; une demande rejouée ne change rien. */
     change(boardId, userId, input, principal, changed = () => {}) {
       return transaction(() => {

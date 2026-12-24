@@ -18,13 +18,14 @@ export async function answerBoardAi({ request, response, feature, boardId, assis
   let heart;
   let watch;
   try {
-    const { items, skipped, votes, space } = boardAi.source(boardId, userId, input, principal);
+    const source = boardAi.source(boardId, userId, input, principal);
+    const { items, skipped, votes, space } = source;
     response.once('close', disconnected);
     if (response.destroyed) disconnected();
     const seen = {};
     const check = known => {
       requirePrincipalSession(request, principal);
-      return boardAi.check(boardId, userId, input, principal, items, known);
+      return boardAi.check(boardId, userId, input, principal, source, known);
     };
     const send = event => {
       if (response.destroyed) return;

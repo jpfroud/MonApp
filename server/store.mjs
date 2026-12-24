@@ -5658,7 +5658,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, access, organizations, requireCurrentSession, requireWriteBoard: requireWriteBoardWithSso, canEdit, replicationRestricted,
     privateRound: privateWorkshop.isActive, curtain: presentationOutline.curtain, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
     mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
-    labelOf: boardClassification.label, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place),
+    labelOf: boardClassification.label, recordEvent: organizationAudit.record, closedVotes: (...place) => voting.closedTotals(...place), keepsVotes: (...place) => voting.keepsClosed(...place),
     labelsOf: organizationId => Array.from(boardClassification.publishedLabels([organizationId]).get(organizationId)?.values() ?? [], ({ id, name }) => ({ id, name })),
   });
   const liveTargets = { privateRoundActive: privateWorkshop.isActive, linkedCopies: boardId => boardSyncedCopies.has(boardId), curtain: createCurtainReader(db, presentationOutline.curtain),

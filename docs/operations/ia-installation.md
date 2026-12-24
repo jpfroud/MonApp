@@ -120,7 +120,7 @@ Pour plusieurs modèles, ne pas employer `compose.ai.yaml` : dans une surcharge 
 
 - Part : le texte des objets que la personne a choisis, leur nature et un numéro. Ni l’auteur, ni les personnes d’une colonne « Personne », ni un commentaire, une image ou le nom du tableau. Un nom écrit à la main dans un texte part avec lui.
 - Pour une création depuis la barre de gauche, seule la demande écrite part. Pour prolonger une branche : ce nœud, ceux qui mènent à lui et ses sous-nœuds.
-- Pour un compte rendu ou une question : le texte de tout le tableau que cette personne voit, le nom et les totaux des trois derniers votes terminés, et la question posée. Un avis à part le dit avant le premier envoi.
+- Pour un compte rendu ou une question : le texte de tout le tableau que cette personne voit, le nom et les totaux des trois derniers votes terminés, et la question posée. Un avis à part le dit avant le premier envoi. Si l’animateur efface un de ces votes pendant la lecture, la demande s’arrête.
 - Ne part jamais : le contenu d’un mode privé, d’une étape masquée à cette personne, ou d’une carte liée venue d’un autre tableau.
 - Peuvent demander : les membres qui modifient le tableau. Ni les visiteurs, ni les invités d’un espace, ni les lecteurs.
 - Le propriétaire d’un espace coupe l’IA, entièrement ou pour certains niveaux, dans **Administration → Données et classification → IA**. Une copie faite hors de l’espace échappe à ce réglage : pour un niveau sensible, réserver aussi la copie, ou régler `MONAPP_AI_PERSONAL_BOARDS` à `0`.

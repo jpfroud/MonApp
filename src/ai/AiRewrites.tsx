@@ -1,23 +1,26 @@
 import { useState, type ReactNode } from 'react';
 import { LocateFixed } from 'lucide-react';
+import type { AiRewriteDraft } from './ai-kept';
 import type { AiRewrite } from './ai-request';
 
 /** Avant et après, objet par objet. On corrige, on écarte, puis tout ce qui reste coché change en une fois. */
-export default function AiRewrites({ rewrites, unchanged, blocked, current, show, apply, close, children }: {
+export default function AiRewrites({ rewrites, draft, unchanged, blocked, current, show, apply, close, children }: {
   rewrites: readonly AiRewrite[];
+  /** Corrections et refus déjà faits, quand la proposition se rouvre. */
+  draft?: AiRewriteDraft;
   /** Objets que l’IA laisse tels quels. */
   unchanged: number;
   blocked?: string;
   /** Texte actuel d’un objet, ou rien s’il a quitté le tableau. */
   current: (id: string) => string | undefined;
-  show: (id: string) => void;
+  show: (id: string, draft: AiRewriteDraft) => void;
   /** Dit pourquoi rien n’a changé, ou rien si les textes ont été remplacés. */
   apply: (rewrites: readonly AiRewrite[]) => string | undefined;
   close: () => void;
   children?: ReactNode;
 }) {
-  const [texts, setTexts] = useState(() => new Map(rewrites.map(({ id, text }) => [id, text])));
-  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
+  const [texts, setTexts] = useState<ReadonlyMap<string, string>>(() => draft?.texts ?? new Map(rewrites.map(({ id, text }) => [id, text])));
+  const [refused, setRefused] = useState<ReadonlySet<string>>(draft?.refused ?? new Set());
   const [problem, setProblem] = useState('');
   const stale = (rewrite: AiRewrite) => current(rewrite.id) !== rewrite.before;
   const kept = rewrites.filter(rewrite => !refused.has(rewrite.id) && !stale(rewrite) && texts.get(rewrite.id)?.trim())
@@ -37,7 +40,7 @@ export default function AiRewrites({ rewrites, unchanged, blocked, current, show
           <label><input type="checkbox" checked={!gone && !refused.has(id)} disabled={gone} aria-label={`Remplacer le texte ${index + 1}`}
             onChange={event => { const next = new Set(refused); if (event.target.checked) next.delete(id); else next.add(id); setRefused(next); }}/>
           <span className="ai-panel__before">{before}</span></label>
-          {current(id) !== undefined && <button type="button" className="icon-button" aria-label={`Montrer l’objet ${index + 1} sur le tableau`} onClick={() => show(id)}><LocateFixed size={14} aria-hidden="true"/></button>}
+          {current(id) !== undefined && <button type="button" className="icon-button" aria-label={`Montrer l’objet ${index + 1} sur le tableau`} onClick={() => show(id, { texts, refused })}><LocateFixed size={14} aria-hidden="true"/></button>}
         </div>
         {gone ? <p className="field-hint">Ce texte a changé depuis la demande : il reste tel quel.</p>
           : <textarea className="ai-panel__after" aria-label={`Nouveau texte ${index + 1}, modifiable`} rows={Math.min(6, Math.max(2, Math.ceil((texts.get(id)?.length ?? 0) / 34)))} maxLength={8000}

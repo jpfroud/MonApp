@@ -47,7 +47,7 @@ function readableText(object) {
 }
 
 export function createBoardAi(db, { transaction, access, organizations, requireCurrentSession, requireWriteBoard, canEdit, privateRound, curtain, mayReveal, linkedCopy,
-  replicationRestricted, labelOf, labelsOf, closedVotes, recordEvent, now = Date.now }) {
+  replicationRestricted, labelOf, labelsOf, closedVotes, keepsVotes, recordEvent, now = Date.now }) {
   const key = organizationId => `space-ai:${organizationId}`;
   const statement = {
     read: db.prepare("SELECT payload FROM board_objects WHERE board_id = ? AND id = 'settings'"),
@@ -97,9 +97,9 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
       return text ? [{ id: object.id, type: object.type, text }] : [];
     });
     const known = new Set(read.map(({ id }) => id));
-    const votes = closedVotes(boardId, voteLimit).flatMap(({ name, entries }) => {
+    const votes = closedVotes(boardId, voteLimit).flatMap(({ id, name, entries }) => {
       const results = entries.filter(({ objectId, count }) => count > 0 && known.has(objectId)).map(({ objectId, count }) => ({ id: objectId, count })).sort((left, right) => right.count - left.count);
-      return results.length ? [{ name: plainLine(name, 80) || 'Vote', results }] : [];
+      return results.length ? [{ id, name: plainLine(name, 80) || 'Vote', results }] : [];
     });
     // Deux votes du même nom restent deux votes.
     const names = new Set();
@@ -110,7 +110,7 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     }
     const received = new Map();
     for (const { name, results } of votes) for (const { id, count } of results) received.set(id, { ...received.get(id), [name]: count });
-    return { items: read.map(item => received.has(item.id) ? { ...item, votes: received.get(item.id) } : item), votes: votes.map(({ name, results }) => ({ name, results: results.slice(0, 5) })) };
+    return { items: read.map(item => received.has(item.id) ? { ...item, votes: received.get(item.id) } : item), voteIds: votes.map(({ id }) => id), votes: votes.map(({ name, results }) => ({ name, results: results.slice(0, 5) })) };
   }
 
   function administers(organizationId, principal) {
@@ -124,11 +124,12 @@ export function createBoardAi(db, { transaction, access, organizations, requireC
     offered: (boardId, userId, personalBoards) => { const board = access(boardId, userId); return Boolean(board) && permitted(board, userId, personalBoards); },
     /**
      * Le droit se relit pendant l’attente et avant chaque envoi ; ce qui a été lu doit aussi être resté visible. Rend les objets supprimés depuis.
-     * Avec `seen`, les objets ne se comparent de nouveau que si le tableau, son plan ou le droit de révéler a changé.
+     * Un vote effacé depuis arrête la demande : ses totaux sont déjà mêlés aux textes. Avec `seen`, les objets ne se comparent de nouveau que si le tableau, son plan ou le droit de révéler a changé.
      */
-    check(boardId, userId, input, principal, items, seen) {
+    check(boardId, userId, input, principal, { items, voteIds = [] }, seen) {
       return transaction(() => {
         const board = requireAllowed(boardId, userId, input, principal);
+        if (!keepsVotes(boardId, voteIds)) throw new RequestError(409, 'ai_vote_removed', 'Un vote que l’IA a lu vient d’être effacé. Refaites la demande.');
         if (!items.length) return new Set();
         const reveals = mayReveal(boardId, userId);
         const state = seen && `${board.revision}/${reveals}/${statement.steps.get(boardId)?.steps ?? ''}`;

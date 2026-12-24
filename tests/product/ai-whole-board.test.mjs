@@ -103,6 +103,20 @@ test('les droits se relisent entre deux parties, et chaque partie compte dans le
   assert.equal(f.llm.calls.length, 2);
 });
 
+test('un vote effacé pendant la lecture arrête le compte rendu : ses totaux ne partent plus et ne reviennent pas', async t => {
+  const f = await fixture(t, { objects: many(300), env: small });
+  const id = randomUUID();
+  const vote = data => f.ok(f.owner, `${f.at}/voting`, 'POST', { id, ...data });
+  await vote({ action: 'start', name: 'Tri confidentiel', votes: 1, closers: 'editors', kinds: ['sticky'], objectIds: null });
+  await vote({ action: 'vote', expectedVersion: 0, votes: ['n0000'] });
+  await vote({ action: 'close' });
+  f.llm.answer = async body => { if (f.llm.calls.length === 2) await vote({ action: 'delete' }); return reader(JSON.stringify(report))(body); };
+  const { data } = await f.ask(f.editor, 'report');
+  assert.deepEqual([data.type, data.code], ['error', 'ai_vote_removed']);
+  assert.doesNotMatch(JSON.stringify(data), /Tri confidentiel/u);
+  assert.equal(f.llm.calls.length, 2);
+});
+
 test('la limite d’une heure arrête un grand tableau au milieu, sans rien rendre à moitié', async t => {
   const f = await fixture(t, { objects: many(300), env: { ...small, MONAPP_AI_TOTAL_PER_HOUR: '10' }, answer: reader(JSON.stringify(report)) });
   // Hors d’un espace, la moitié du total : cinq demandes au modèle.

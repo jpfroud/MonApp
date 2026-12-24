@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { contentsOf } from '../product/fake-llm.mjs';
-import { accessible, button, installation, panel, texts } from './ai-installation.mjs';
+import { accessible, ask, button, installation, panel, texts } from './ai-installation.mjs';
 
 test.use({ serviceWorkers: 'block', actionTimeout: 10_000 });
 
@@ -111,5 +111,45 @@ test('grand tableau : l’avancement se voit, et le volet dit ce qui n’a pas �
     release();
     await expect(panel(page)).toContainText(/\d+ objets lus sur 300\. Les \d+ autres n’ont pas été lus : le tableau est trop grand pour cette IA\./u);
     await shot(page, 'ia-rapport-partiel-1440');
+  });
+});
+
+test('au téléphone, la proposition sur une sélection se retrouve après avoir montré un objet', async ({ browser }) => {
+  const answer = body => JSON.stringify(body.messages[1].content.includes('"groupes"') || body.messages[0].content.includes('groupes')
+    ? { groupes: [{ titre: 'Prix', n: [1, 2, 3] }, { titre: 'Livraison', n: [4, 5] }] } : { textes: contentsOf(body).map(({ n, texte }) => ({ n, texte: `${texte} !` })) });
+  await installation(browser, { viewport: { width: 390, height: 844 }, answer }, async ({ page, llm, create }) => {
+    const board = await create();
+    const reopen = async () => {
+      await expect(panel(page)).toHaveCount(0);
+      await button(page, 'Plus d’outils').click();
+      await button(page, 'Assistant IA').click();
+    };
+    await ask(page, 'Regrouper par thème');
+    await button(panel(page), 'Envoyer').click();
+    const title = panel(page).getByRole('textbox', { name: 'Titre du groupe 1' });
+    await title.fill('Tarifs');
+    const calls = llm.calls.length;
+    await panel(page).getByText('3 post-it', { exact: true }).click();
+    await button(panel(page), 'Montrer « Prix flou » sur le tableau').click();
+    await reopen();
+    await expect(title).toHaveValue('Tarifs');
+    await shot(page, 'ia-proposition-retrouvee-390');
+    await button(panel(page), 'Ne rien poser').click();
+
+    await ask(page, 'Raccourcir');
+    const first = panel(page).getByRole('textbox', { name: 'Nouveau texte 1, modifiable' });
+    await first.fill('Prix élevé');
+    await panel(page).getByRole('checkbox', { name: 'Remplacer le texte 2' }).uncheck();
+    await button(panel(page), 'Montrer l’objet 1 sur le tableau').click();
+    await reopen();
+    await expect(first).toHaveValue('Prix élevé');
+    await expect(panel(page).getByRole('checkbox', { name: 'Remplacer le texte 2' })).not.toBeChecked();
+    expect(llm.calls.length).toBe(calls + 1);
+    await button(panel(page), 'Remplacer 4 textes').click();
+    await expect.poll(async () => (await board.objects()).map(({ text }) => text)).toEqual(expect.arrayContaining(['Prix élevé', 'Prix flou', 'Livraison en retard !']));
+
+    // Posée ou écartée, la proposition ne revient plus.
+    await reopen();
+    await expect(panel(page).getByRole('radio', { name: 'Compte rendu', exact: true })).toBeVisible();
   });
 });

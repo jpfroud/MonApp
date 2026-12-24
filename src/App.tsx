@@ -20328,6 +20328,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       })}
       ask={(feature, ids) => { setAiAsk(current => ({ feature, ids, frameId, token: (current?.token ?? 0) + 1 })); setPanel('ai'); }}/>;
   }
+  /** Montrer un objet cité a fermé le volet : la proposition revient telle qu’elle était. */
+  function reopenAiProposal(ask: AiAsk) {
+    setToolPanel(null);
+    setAiAsk(ask);
+    setPanel('ai');
+  }
   function openAiStudio(start: AiStart) {
     setToolPanel(null);
     setAiAsk(current => ({ ...start, token: (current?.token ?? 0) + 1 }));
@@ -20417,7 +20423,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if ('kind' in aiAsk) return AiStudio && <AiStudio key={aiAsk.token} {...shared} memory={aiKept.current} start={aiAsk} labels={aiOffer.labels} available={aiCreates} stickyColor={stickyChoice().color ?? defaultStickyColor}
       show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined} pose={whenReady(placeAiObjects)} grow={whenReady(growBranch)}
       poseReport={offered('tables', 'text') ? whenReady(placeAiReport) : undefined} placeText={offered('text') ? text => Boolean(ready()) && placeAiText(text) : undefined}/>;
-    return AiPanel && <AiPanel key={aiAsk.token} {...shared} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
+    return AiPanel && <AiPanel key={aiAsk.token} {...shared} memory={aiKept.current} ask={aiAsk} label={aiOffer.labels?.[aiAsk.feature]} show={selectAndCenter} copy={canReplicateContent ? copyAiText : undefined}
       current={id => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id)?.text}
       rewrite={rewriteTexts}
       place={(text, title) => {
@@ -21166,7 +21172,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
       run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
   const aiTools: BoardTool[] = ['ideas', 'mindmap', 'diagram', 'grid', 'report', 'question'].some(aiCreates) ? [{ id: 'ai', label: 'Assistant IA', icon: <Sparkles size={20}/>, expanded: aiStudioOpen, disabled: !toolPanelsAvailable,
-    run: () => { if (aiStudioOpen) closeBoardPanel(); else openAiStudio({ kind: 'home' }); } }] : [];
+    run: () => { if (aiStudioOpen) closeBoardPanel(); else if (compactBoard && aiKept.current.proposal) reopenAiProposal(aiKept.current.proposal.ask); else openAiStudio({ kind: 'home' }); } }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
     ...(compactBoard ? [] : [...aiTools, ...templateTools]),
     ...stickyTools,
