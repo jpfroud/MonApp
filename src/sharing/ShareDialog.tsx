@@ -75,7 +75,7 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
     return () => controller.abort();
   }, [accountId, board.id, organization, request, scope]);
   if (!board.organizationId) return { links: canShare && allowVisitorLinks, contribution: allowVisitorContribution,
-    unavailable: allowVisitorLinks ? undefined : installationRefusal, noContribution: shortRefusal('installation') };
+    unavailable: allowVisitorLinks ? undefined : installationRefusal(), noContribution: shortRefusal('installation') };
   if (policy?.scope !== scope) return { links: false, contribution: false, checking: true, unavailable: t('Vérification de l’accès sans compte…') };
   if ('failed' in policy) return { links: false, contribution: false, unavailable: t('Impossible de vérifier l’accès sans compte.') };
   return { links: canShare && policy.links, contribution: policy.contribution,

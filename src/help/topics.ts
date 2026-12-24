@@ -42,7 +42,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
         ] },
         { title: t('Plusieurs espaces de travail'), lines: [
           t('Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.'),
-          t('Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».'),
+          t('Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration de l’espace », « Membres », « Rejoindre l’espace ».'),
         ] },
         { title: t('Archiver ou quitter'), lines: [
           t('Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.'),
@@ -405,7 +405,7 @@ const written: readonly { title: string; topics: readonly HelpTopic[] }[] = [
           t('Au même endroit, « Depuis Mural » reprend vos tableaux à partir du dossier produit par l’outil d’extraction. Demandez ce dossier à la personne qui administre votre espace.'),
           t('Post-it, textes, formes, liaisons, zones, images et étiquettes restent modifiables. Commentaires et résultats de vote deviennent des post-it, dans une zone à droite du tableau.'),
           t('Les dessins à main levée et les grilles ne sont pas repris ; une icône ou un fichier laisse un cadre à son nom. « Télécharger le compte rendu détaillé » dit ce qui a été simplifié ou perdu, et à quel endroit.'),
-          t('Le propriétaire d’un espace reprend tous les tableaux d’un coup : dans « Administration », ouvrez « Venir de Mural ».'),
+          t('Le propriétaire d’un espace reprend tous les tableaux d’un coup : dans « Administration de l’espace », ouvrez « Venir de Mural ».'),
         ] },
       ],
       see: ['images', 'lignes-colonnes', 'exporter'],

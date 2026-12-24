@@ -104,7 +104,8 @@
 .home-side-rooms { margin-left: 21px; padding-left: 8px; border-left: 1px solid var(--home-line); }
 .home-side-rooms .home-entry { min-height: 33px; gap: 9px; padding: 0 9px; font-size: 13.5px; }
 .home-side-rooms i { width: 9px; height: 9px; flex: none; border-radius: 3px; background: var(--tone); }
-.home-side-archives { flex: none; margin-top: auto; }
+.home-side-archives, .home-side-application { flex: none; margin-top: auto; }
+.home-side-application + .home-side-archives { margin-top: 0; }
 a.home-entry { text-decoration: none; }
 
 [data-tone='0'] { --tone: #2a8f86; --tone-soft: #d9efec; }
