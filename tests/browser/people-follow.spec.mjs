@@ -453,11 +453,10 @@ for (const [size, viewport] of [['grand écran', { width: 1440, height: 900 }], 
     const room = await openTogether({ page, browser, baseURL }, [['Émile Relecteur', 'editor'], ['Zoé Lecture', 'commenter']]);
     try {
       const [emile, zoe] = room.views;
-      // Un redimensionnement ferme les menus : la page doit l’avoir reçu avant qu’on en ouvre un.
-      const resized = page.evaluate(([width, height]) => innerWidth === width && innerHeight === height
-        || new Promise(resolve => window.addEventListener('resize', () => resolve(true), { once: true })), [viewport.width, viewport.height]);
+      // Un redimensionnement ferme les menus. La page annonce sa nouvelle taille avant de l’émettre, toujours avant l’image suivante.
       await page.setViewportSize(viewport);
-      await resized;
+      await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, [viewport.width, viewport.height]);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
       const own = button(page, 'Anne Pilote (vous)');
       await own.press('ArrowUp');
       const menu = ownMenu(page);
