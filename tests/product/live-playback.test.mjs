@@ -133,3 +133,13 @@ test('la fin d’un geste resté immobile avant d’être lâché se rejoue, san
   for (let time = 30; time < 500; time += 16) track.step(now + time);
   assert.equal(track.step(now + 600), 110);
 });
+
+test('une heure ancienne au milieu d’un geste ne fait pas rejouer la suite au ralenti', () => {
+  const track = createTrack(0, 0, between);
+  for (let time = 42; time <= 420; time += 42) track.push(time, time, time + 20);
+  // Une vue renvoyée telle quelle, trois secondes plus tard.
+  track.push(420, 420, 3400);
+  for (let time = 3500; time <= 4500; time += 42) { track.push(time, time, time + 20); track.step(time + 20); }
+  const shown = track.step(4500);
+  assert.ok(shown > 4400, String(shown));
+});

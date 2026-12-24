@@ -87,6 +87,7 @@ export function createTrack<T>(first: T, startedAt: number, mix: (from: T, to: T
       const previous = last();
       let gap = at - previous.at;
       // Heure à peine plus ancienne (rafale après un gel, autre onglet) : l’ordre d’arrivée fait foi, la dernière place n’est jamais perdue.
+      const timed = gap > 0;
       if (gap <= 0 && gap > -clockJump) { gap = 1; at = previous.at + 1; }
       if (gap <= 0) {
         // Horloge repartie d’ailleurs : la page parle maintenant à un autre serveur.
@@ -101,7 +102,8 @@ export function createTrack<T>(first: T, startedAt: number, mix: (from: T, to: T
         from = at - (gap > absence ? 1 : restart);
         samples.push({ at: from, value: previous.value });
       }
-      delay.heard(arrival - from);
+      // Une heure ancienne ne dit rien du réseau : la compter ferait rejouer la suite au ralenti.
+      if (timed) delay.heard(arrival - from);
       samples.push({ at, value });
       if (samples.length > samplesKept) samples = samples.slice(-samplesKept);
       if (!resting) return;

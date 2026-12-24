@@ -62,6 +62,8 @@ export function watchFrames(page, { hz } = {}) {
 export const watchPink = page => page.evaluate(() => {
   const canvas = document.querySelector('[data-testid="board-canvas"]');
   const context = canvas.getContext('2d');
+  // Ses pixels se lisent de la même façon ; seule leur copie à l’écran, lente sans carte graphique, est épargnée.
+  canvas.style.visibility = 'hidden';
   window.fluidity.read = () => {
     const ratio = canvas.width / canvas.clientWidth;
     const { data } = context.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1);

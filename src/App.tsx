@@ -6216,6 +6216,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Un écran tourné garde son centre et son zoom, mais ne montre plus le même cadre.
   useScreenChange(useCallback(() => {
     viewCenter.current = { ...viewCenter.current };
+    viewCenterAt.current = performance.now();
     publishView();
   }, [publishView]));
 
