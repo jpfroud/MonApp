@@ -1,10 +1,11 @@
 {
  "name": "Team week",
  "description": "Priorities, a plan for each day, what’s stuck, and what to remember on Friday.",
+ "keywords": "weekly priorities schedule planner monday",
  "texts": {
   "Semaine de l’équipe": "Team week",
   "À remplir le lundi en quinze minutes, à relire le vendredi.": "Fill it in on Monday in fifteen minutes, then read it again on Friday.",
-  "Ce qui compte cette semaine": "What matters this week",
+  "Nos priorités": "Our priorities",
   "Priorité 1": "Priority 1",
   "Priorité 2": "Priority 2",
   "Priorité 3": "Priority 3",

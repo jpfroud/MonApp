@@ -1,0 +1,651 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Planifier une itération",
+ "description": "Un but, le temps dont dispose l’équipe, puis les tâches qu’elle s’engage à finir.",
+ "category": "planning",
+ "also": [
+  "agile"
+ ],
+ "keywords": "sprint planification scrum backlog capacité équipe agile",
+ "scene": {
+  "objects": [
+   {
+    "id": "9fdd352a-fdaa-5cd9-a828-36101a62d52e",
+    "type": "text",
+    "x": 0,
+    "y": -165,
+    "w": 1960,
+    "h": 80,
+    "text": "Planifier une itération",
+    "fontSize": 56,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "666c13f2-567d-52d9-ae00-9e1e21344ee6",
+    "type": "text",
+    "x": 0,
+    "y": -81,
+    "w": 1960,
+    "h": 37,
+    "text": "Deux semaines, un seul but. Mieux vaut finir cinq tâches qu’en commencer dix.",
+    "fontSize": 24,
+    "textColor": "#40566a"
+   },
+   {
+    "id": "fb3ea741-a0a1-50bb-a8b6-d91b53cb449a",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 560,
+    "h": 312,
+    "text": "1. Notre but",
+    "fill": "#fffbe6",
+    "stroke": "#fff2a8",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "8c130cff-7889-5cef-a689-01e24cc8b25f",
+    "type": "sticky",
+    "x": 32,
+    "y": 80,
+    "w": 496,
+    "h": 200,
+    "text": "À la fin, les usagers pourront…",
+    "fill": "#fff2a8",
+    "frameParentId": "fb3ea741-a0a1-50bb-a8b6-d91b53cb449a",
+    "layer": 1
+   },
+   {
+    "id": "abee9ca2-f342-57a7-af21-f7d36692fcae",
+    "type": "text",
+    "x": 0,
+    "y": 344,
+    "w": 560,
+    "h": 42,
+    "text": "2. Notre temps disponible",
+    "fontSize": 28,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "510e1939-b4fb-5b50-a3e9-c845664421b6",
+    "type": "table",
+    "x": 0,
+    "y": 396,
+    "w": 560,
+    "h": 428,
+    "text": "monapp-table/1\n[[\"Prénom\",\"Jours\",\"Absences\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"],[\"\",\"\",\"\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 280
+     },
+     {
+      "x": 2304257,
+      "y": 140
+     },
+     {
+      "x": 2304513,
+      "y": 140
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 62
+     },
+     {
+      "x": 2330113,
+      "y": 62
+     },
+     {
+      "x": 2330369,
+      "y": 62
+     },
+     {
+      "x": 2330625,
+      "y": 62
+     },
+     {
+      "x": 2330881,
+      "y": 62
+     },
+     {
+      "x": 2331137,
+      "y": 62
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 767,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1032
+     },
+     {
+      "x": 2560767,
+      "y": 16777215
+     },
+     {
+      "x": 5120513,
+      "y": 1032
+     },
+     {
+      "x": 5145857,
+      "y": 8
+     },
+     {
+      "x": 5146113,
+      "y": 8
+     },
+     {
+      "x": 5171457,
+      "y": 8
+     },
+     {
+      "x": 5171713,
+      "y": 8
+     },
+     {
+      "x": 5197057,
+      "y": 8
+     },
+     {
+      "x": 5197313,
+      "y": 8
+     },
+     {
+      "x": 5222657,
+      "y": 8
+     },
+     {
+      "x": 5222913,
+      "y": 8
+     },
+     {
+      "x": 5248257,
+      "y": 8
+     },
+     {
+      "x": 5248513,
+      "y": 8
+     },
+     {
+      "x": 5273857,
+      "y": 8
+     },
+     {
+      "x": 5274113,
+      "y": 8
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "type": "frame",
+    "x": 620,
+    "y": 53,
+    "w": 592,
+    "h": 784,
+    "text": "3. Les tâches possibles",
+    "fill": "#f0f6fe",
+    "stroke": "#cfe4fb",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "d54b2388-bad0-5ba9-a469-33fda1b1a78d",
+    "type": "sticky",
+    "x": 640,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "La plus utile d’abord",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "97386d3f-2d9f-5fd1-ad70-4e823e9f1650",
+    "type": "sticky",
+    "x": 832,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Assez petite pour finir en deux jours",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "5663701b-77de-56e7-af44-14abf388f6be",
+    "type": "sticky",
+    "x": 1024,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "aac5b52f-d6a8-5780-a48d-fe0ad04fa73e",
+    "type": "sticky",
+    "x": 640,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "afce74b5-12eb-51e4-a8d8-b5fdf02fcf28",
+    "type": "sticky",
+    "x": 832,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "0bcc1f16-f63c-5250-a63d-d23b252d958b",
+    "type": "sticky",
+    "x": 1024,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "32db3688-c405-54be-a6d0-a4c9fa988623",
+    "type": "sticky",
+    "x": 640,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "6713659c-b885-557f-a244-658f669d24c1",
+    "type": "sticky",
+    "x": 832,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "580abb18-a321-5f23-a4a5-1103e1a24b4a",
+    "type": "sticky",
+    "x": 1024,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "5018262a-5cf7-5028-a10b-d2cb08ca1f42",
+    "type": "sticky",
+    "x": 640,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "1f2709f9-5297-5557-a5aa-5a3de8c4059f",
+    "type": "sticky",
+    "x": 832,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "8b023acc-853e-54d3-a1da-e2828a0ad115",
+    "type": "sticky",
+    "x": 1024,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#cfe4fb",
+    "frameParentId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "layer": 1
+   },
+   {
+    "id": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "type": "frame",
+    "x": 1368,
+    "y": 53,
+    "w": 592,
+    "h": 784,
+    "text": "4. Ce que nous finirons",
+    "fill": "#f1faf2",
+    "stroke": "#c9edcf",
+    "strokeWidth": 2,
+    "shape": "rectangle",
+    "fontSize": 28,
+    "fontWeight": "bold"
+   },
+   {
+    "id": "4031f745-7736-5044-ae28-91be4d9fcee8",
+    "type": "sticky",
+    "x": 1388,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "Glissez ici ce qui tient dans le temps",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "02a72968-184b-592b-a942-586891dee2d1",
+    "type": "sticky",
+    "x": 1580,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "e5234201-a8c8-5f13-a5c4-518340f9470f",
+    "type": "sticky",
+    "x": 1772,
+    "y": 73,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "01fb6473-9121-581e-a467-0c2e3470c743",
+    "type": "sticky",
+    "x": 1388,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "8b9c5432-440c-56c3-af62-d4fbdc1a42fe",
+    "type": "sticky",
+    "x": 1580,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "8f67c1b7-8b76-5467-aefd-1668821af998",
+    "type": "sticky",
+    "x": 1772,
+    "y": 265,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "c5fcdeab-3c60-5214-a624-0939b56f32dd",
+    "type": "sticky",
+    "x": 1388,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "8f35c873-cfff-5674-a349-d765bdda2fe8",
+    "type": "sticky",
+    "x": 1580,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "dcea87b4-83ea-5030-a1f8-9634c07550d6",
+    "type": "sticky",
+    "x": 1772,
+    "y": 457,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "6d93ab46-d0ee-574f-a2c7-f0f0de2c789b",
+    "type": "sticky",
+    "x": 1388,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "2d3818c3-e112-5dcd-ab76-2e0a8400936d",
+    "type": "sticky",
+    "x": 1580,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "406af16b-b96b-56af-a6b2-0a3a0875abad",
+    "type": "sticky",
+    "x": 1772,
+    "y": 649,
+    "w": 168,
+    "h": 168,
+    "text": "",
+    "fill": "#c9edcf",
+    "frameParentId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "layer": 1
+   },
+   {
+    "id": "82c80ec9-acec-5b76-a0c2-80d2e9b3e7f2",
+    "type": "rect",
+    "shape": "block-arrow",
+    "x": 1228,
+    "y": 380,
+    "w": 124,
+    "h": 84,
+    "text": "",
+    "fill": "#2a7f3f",
+    "stroke": "#2a7f3f",
+    "strokeWidth": 2,
+    "textColor": "#1f3547",
+    "fontSize": 20,
+    "textAlign": "center"
+   },
+   {
+    "id": "7dec8eca-6bfc-5097-ab7b-0e4530a9dd55",
+    "type": "table",
+    "x": 0,
+    "y": 869,
+    "w": 1960,
+    "h": 166,
+    "text": "monapp-table/1\n[[\"À éclaircir avant de commencer\",\"Une tâche est finie quand…\"],[\"\",\"Elle est relue, essayée et connue de l’équipe\"]]",
+    "points": [
+     {
+      "x": 2304001,
+      "y": 980
+     },
+     {
+      "x": 2304257,
+      "y": 980
+     },
+     {
+      "x": 2329601,
+      "y": 56
+     },
+     {
+      "x": 2329857,
+      "y": 110
+     },
+     {
+      "x": 2355201,
+      "y": 0
+     },
+     {
+      "x": 255,
+      "y": 5992579
+     },
+     {
+      "x": 511,
+      "y": 5992579
+     },
+     {
+      "x": 2560255,
+      "y": 16777215
+     },
+     {
+      "x": 5120001,
+      "y": 1024
+     },
+     {
+      "x": 2560511,
+      "y": 16777215
+     },
+     {
+      "x": 5120257,
+      "y": 1024
+     }
+    ],
+    "fill": "#ffffff",
+    "stroke": "#b9c6d1",
+    "strokeWidth": 1,
+    "fontSize": 20,
+    "textColor": "#1f3547"
+   }
+  ],
+  "gridAreas": [
+   {
+    "objectId": "b0ccec9a-5fc1-53c4-a3f0-7fb8096920a9",
+    "noteIds": [
+     "d54b2388-bad0-5ba9-a469-33fda1b1a78d",
+     "97386d3f-2d9f-5fd1-ad70-4e823e9f1650",
+     "5663701b-77de-56e7-af44-14abf388f6be",
+     "aac5b52f-d6a8-5780-a48d-fe0ad04fa73e",
+     "afce74b5-12eb-51e4-a8d8-b5fdf02fcf28",
+     "0bcc1f16-f63c-5250-a63d-d23b252d958b",
+     "32db3688-c405-54be-a6d0-a4c9fa988623",
+     "6713659c-b885-557f-a244-658f669d24c1",
+     "580abb18-a321-5f23-a4a5-1103e1a24b4a",
+     "5018262a-5cf7-5028-a10b-d2cb08ca1f42",
+     "1f2709f9-5297-5557-a5aa-5a3de8c4059f",
+     "8b023acc-853e-54d3-a1da-e2828a0ad115"
+    ]
+   },
+   {
+    "objectId": "4b1bebbd-9922-5766-ab51-6b45ffa36902",
+    "noteIds": [
+     "4031f745-7736-5044-ae28-91be4d9fcee8",
+     "02a72968-184b-592b-a942-586891dee2d1",
+     "e5234201-a8c8-5f13-a5c4-518340f9470f",
+     "01fb6473-9121-581e-a467-0c2e3470c743",
+     "8b9c5432-440c-56c3-af62-d4fbdc1a42fe",
+     "8f67c1b7-8b76-5467-aefd-1668821af998",
+     "c5fcdeab-3c60-5214-a624-0939b56f32dd",
+     "8f35c873-cfff-5674-a349-d765bdda2fe8",
+     "dcea87b4-83ea-5030-a1f8-9634c07550d6",
+     "6d93ab46-d0ee-574f-a2c7-f0f0de2c789b",
+     "2d3818c3-e112-5dcd-ab76-2e0a8400936d",
+     "406af16b-b96b-56af-a6b2-0a3a0875abad"
+    ]
+   }
+  ]
+ }
+}

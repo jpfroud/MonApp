@@ -1,0 +1,22 @@
+{
+ "name": "SWOT analysis",
+ "description": "Strengths, weaknesses, opportunities and threats, then what we decide to do about them.",
+ "keywords": "strengths weaknesses opportunities threats assessment",
+ "texts": {
+  "Analyse SWOT": "SWOT analysis",
+  "En haut, ce qui dépend de nous. Au milieu, ce qui vient de l’extérieur. En bas, ce que nous en faisons.": "At the top, what depends on us. In the middle, what comes from outside. At the bottom, what we do about it.",
+  "Forces": "Strengths",
+  "Ce que nous faisons bien": "What we do well",
+  "Faiblesses": "Weaknesses",
+  "Ce qui nous manque": "What we lack",
+  "Opportunités": "Opportunities",
+  "Ce qui pourrait nous aider": "What could help us",
+  "Menaces": "Threats",
+  "Ce qui pourrait nous gêner": "What could get in our way",
+  "Et maintenant ?": "So what now?",
+  "Quelle force saisit cette opportunité ?": "Which strength seizes this opportunity?",
+  "Quelle force répond à cette menace ?": "Which strength answers this threat?",
+  "Quelle faiblesse corriger d’abord ?": "Which weakness to fix first?",
+  "Quelle est la prochaine étape ?": "What is the next step?"
+ }
+}

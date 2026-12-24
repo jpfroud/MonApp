@@ -1,0 +1,21 @@
+{
+ "name": "MoSCoW priorities",
+ "description": "Sort requests into must have, should have, could have and won’t have this time.",
+ "keywords": "must should could requirements scope trade-offs",
+ "texts": {
+  "Priorités MoSCoW": "MoSCoW priorities",
+  "Pour chaque demande, posez la question de la colonne. Si l’indispensable dépasse la moitié du temps prévu, recommencez.": "For each request, ask the question above the column. If the must-haves take more than half the time, start again.",
+  "Sans cela, peut-on ouvrir ? Non.": "Can we launch without it? No.",
+  "Indispensable": "Must have",
+  "Une obligation, une sécurité": "A legal duty, a safety need",
+  "Peut-on ouvrir sans ? Oui, avec une gêne réelle.": "Can we launch without it? Yes, but it hurts.",
+  "Important": "Should have",
+  "Utile à la plupart": "Useful to most people",
+  "Est-ce un plus, si le temps le permet ?": "Is it a bonus, if time allows?",
+  "Souhaitable": "Could have",
+  "Un confort": "A nice touch",
+  "Peut-on le dire clairement à ceux qui le demandent ?": "Can we say so clearly to those who asked?",
+  "Pas cette fois": "Won’t have this time",
+  "À revoir plus tard": "To revisit later"
+ }
+}
