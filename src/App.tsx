@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, lazy, Suspense } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
 import { Archive, Bell, BellOff, BookOpen, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
@@ -191,6 +191,8 @@ import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLaye
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
   takeIdentityInvitation, takeIdentityVerification } from './IdentityConnection';
+import InvitationConsent from './sharing/InvitationConsent';
+import { forgetInvitationSignIn, holdInvitationForConsent, invitationAwaitsConsent, rememberInvitationSignIn, takeInvitationSignIn } from './sharing/invitation-sign-in';
 import { identityInvitationForReturn, invitationDestination, isIdentityInvitation, isOrganizationSsoClosure, isOrganizationSsoDenial,
   isVerificationBoardId, sameInvitation, verifiedBoardDestination, type IdentityInvitation, type IdentityInvitationIntent } from './identity-verification-intent';
 import InboxAssignmentPreferences from './InboxAssignmentPreferences';
@@ -578,10 +580,10 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, sessionLost, boardPending, identityEnabled, identityFailed, registration }: {
+function AuthScreen({ onUser, onDemo, invitation, participationId, replayDestination, sessionLost, boardPending, identityEnabled, identityFailed, registration }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
-  invitationPending: boolean;
+  invitation: IdentityInvitation | null;
   participationId?: string;
   replayDestination?: { boardId: string; replayId: string };
   sessionLost: boolean;
@@ -592,6 +594,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
   /** Fermée par l’installation : seuls les comptes qui existent entrent par mot de passe. */
   registration: boolean;
 }) {
+  const invitationPending = invitation !== null;
   const [chosenMode, setMode] = useState<'login' | 'register'>('login');
   const mode = registration ? chosenMode : 'login';
   const [working, setWorking] = useState<'form' | 'demo' | null>(null);
@@ -648,13 +651,18 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
     {mode === 'login' && <p className="auth-hint">Mot de passe oublié&#8239;? La personne qui gère Canevif dans votre organisation peut vous en donner un nouveau.</p>}
     {mode === 'login' && identityFailed && <p className="form-error" role="alert">{identityError}</p>}
     {mode === 'login' && identityEnabled && <IdentitySignIn disabled={!!working} onBusyChange={setWorkingIdentity} invitationPending={invitationPending}
-      beforeRedirect={participationId ? () => {
+      beforeRedirect={invitation ? () => {
+        forgetParticipationIntent();
+        forgetReplayIntent();
+        forgetBoardIntent();
+        return rememberInvitationSignIn(invitation);
+      } : participationId ? () => {
         forgetReplayIntent();
         return rememberParticipationIntent(participationId);
       } : replayDestination ? () => {
         forgetParticipationIntent();
         return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
-      } : boardPending && !invitationPending ? () => {
+      } : boardPending ? () => {
         forgetParticipationIntent();
         forgetReplayIntent();
         return rememberBoardIntent(boardPending);
@@ -772,6 +780,8 @@ export default function App() {
   const [boardId, setBoardId] = useState(() => inParticipation ? null : boardFromUrl());
   const [invitationToken, setInvitationToken] = useState(() => inParticipation ? null : invitationFromUrl());
   const [pendingInvitation, setPendingInvitation] = useState<InvitationRecovery>();
+  /** L’invitation est passée par une connexion : elle attend l’accord de la personne, compte et rôle sous les yeux. */
+  const [invitationHeld, setInvitationHeld] = useState(invitationAwaitsConsent);
   const [linkedObject, setLinkedObject] = useState(objectFromUrl);
   const [linkedPrototypeId, setLinkedPrototypeId] = useState(prototypeFromUrl);
   const [linkedReplayId, setLinkedReplayId] = useState(() => replayFromUrl());
@@ -827,12 +837,22 @@ export default function App() {
     const linkedReturn = landing.pathname === '/' && !landing.hash && landing.searchParams.size === 1 && landing.searchParams.get('oidc') === 'linked';
     landing.searchParams.delete('oidc');
 
+    function holdInvitation(invitation: IdentityInvitation) {
+      const destination = invitationDestination(invitation, window.location.origin);
+      holdInvitationForConsent(destination);
+      activeUrl.current = destination.href;
+      setInvitationHeld(true);
+      setInvitationToken(invitation);
+      setBoardId(null);
+    }
+
     function restoreInvitation(invitation: IdentityInvitation, accountId: string, redeem: boolean, identityFailed = false) {
       const destination = invitationDestination(invitation, window.location.origin);
       window.history.replaceState(window.history.state, '', destination);
       activeUrl.current = destination.href;
       setInvitationToken(invitation);
       setBoardId(null);
+      if (!redeem) holdInvitationForConsent();
       setPendingInvitation(redeem ? undefined : { accountId, invitation, reason: 'proof', identityFailed });
     }
 
@@ -875,7 +895,10 @@ export default function App() {
             .then(result => result.user, () => null);
           if (controller.signal.aborted) return;
           if (account?.id === accountId && window.location.href === landing.href) {
-            if (returningInvitation) restoreInvitation(returningInvitation, accountId, verified, !verified);
+            if (returningInvitation) {
+              if (invitationIntent?.confirm) holdInvitation(returningInvitation);
+              restoreInvitation(returningInvitation, accountId, verified, !verified);
+            }
             else {
               const destination = verifiedBoardDestination(intent, account.id, verified, window.location.origin);
               const resumedBoardId = destination?.searchParams.get('board') ?? undefined;
@@ -889,6 +912,7 @@ export default function App() {
           }
         }
       } else if (account && returningInvitation && window.location.href === landing.href) {
+        if (invitationIntent?.confirm) holdInvitation(returningInvitation);
         restoreInvitation(returningInvitation, account.id, false, outcome === 'error');
       } else if (failedSignIn && mayResume && window.location.href === landing.href) {
         forgetIdentityVerification();
@@ -897,7 +921,11 @@ export default function App() {
       const intent = takeParticipationIntent();
       const replay = takeReplayIntent();
       const board = takeBoardIntent();
-      if ((completeReturn || (mayResume && (account || failedSignIn))) && window.location.href === landing.href) {
+      // Reprise au seul retour du fournisseur : toute autre arrivée dans cet onglet oublie l’invitation gardée.
+      const invited = takeInvitationSignIn();
+      if (invited && !returningInvitation && (completeReturn || (failedSignIn && mayResume)) && window.location.href === landing.href) {
+        holdInvitation(invited);
+      } else if ((completeReturn || (mayResume && (account || failedSignIn))) && window.location.href === landing.href) {
         if (intent) {
           const destination = participationLink(intent);
           window.history.replaceState(window.history.state, '', destination);
@@ -983,6 +1011,8 @@ export default function App() {
         window.history.pushState(null, '', current);
         return;
       }
+      // Une seule arrivée peut annoncer « popstate » puis « hashchange » : seule la première lit la marque de cette page.
+      const arriving = window.location.href !== current.href;
       activeUrl.current = window.location.href;
       if (target !== current.searchParams.get('board') || nextParticipation !== undefined) setBoardVerification(undefined);
       if (nextParticipation !== undefined || participationBoard(current) !== undefined) {
@@ -993,6 +1023,7 @@ export default function App() {
       setBoardId(target);
       setInvitationToken(current => sameInvitation(current, token) ? current : token);
       setPendingInvitation(current => sameInvitation(current?.invitation, token) ? current : undefined);
+      if (arriving && invitationAwaitsConsent()) setInvitationHeld(true);
       setLinkedObject(objectFromUrl());
       setLinkedPrototypeId(prototypeFromUrl());
       setLinkedReplayId(replayFromUrl());
@@ -1009,6 +1040,7 @@ export default function App() {
     consumeInvitationUrl(destination);
     activeUrl.current = window.location.href;
     setInvitationToken(null);
+    setInvitationHeld(false);
     setPendingInvitation(undefined);
     setLinkedObject(null);
     setLinkedComment(null);
@@ -1029,7 +1061,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || invitationToken === null || invitationRecovery || loggingOut || checking) return;
+    if (checking || invitationToken === null || (user && !invitationHeld)) return;
+    holdInvitationForConsent();
+    setInvitationHeld(true);
+  }, [checking, user, invitationToken, invitationHeld]);
+
+  /** Rend vrai quand l’écran de l’invitation laisse la place : preuve d’identité, connexion, autre compte ou lien périmé. */
+  function invitationRefused(error: unknown, accountId: string, invitation: IdentityInvitation) {
+    if (!(error instanceof ApiRequestError) || error.status >= 500 || error.status === 429) return false;
+    const code = errorCode(error);
+    if (code === 'invite_account_mismatch') return false;
+    if (isOrganizationSsoDenial(error.status, error.details)) setPendingInvitation({ accountId, invitation, reason: 'proof' });
+    else if (error.status === 401) {
+      setInvitationHeld(true);
+      loseSession();
+    } else if (code === 'invitation_account_changed') {
+      // Un autre onglet a changé de compte : la page se relit et redemande l’accord, avec le compte actif.
+      holdInvitationForConsent();
+      window.location.reload();
+    } else finishInvitation(undefined, null, code === 'invite_unavailable' || code === 'organization_invite_unavailable'
+      ? `${error.message} Demandez-en une nouvelle à la personne qui vous a invité.` : error.message);
+    return true;
+  }
+  const refuseInvitation = useEffectEvent(invitationRefused);
+
+  useEffect(() => {
+    if (!user || invitationToken === null || invitationHeld || invitationRecovery || loggingOut || checking) return;
     const { id: accountId } = user;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
@@ -1045,6 +1102,8 @@ export default function App() {
           return;
         }
         const { kind, token } = invitation;
+        // Une seule acceptation directe par page de l’historique : y revenir, même avec un autre compte, redemande l’accord.
+        holdInvitationForConsent();
         if (kind === 'organization') {
           const { organization } = await request<{ organization: { id: string } }>('/organization-invites/redeem', 'POST', { token }, signal, headers);
           organizationId = organization.id;
@@ -1055,16 +1114,12 @@ export default function App() {
         if (current()) finishInvitation(destination, organizationId);
       } catch (error) {
         if (!current()) return;
-        if (error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
-          setPendingInvitation({ accountId, invitation, reason: 'proof' });
-        } else if (!(error instanceof ApiRequestError) || error.status >= 500 || error.status === 401 || error.status === 429) {
-          setPendingInvitation({ accountId, invitation, reason: 'interrupted' });
-        } else finishInvitation(undefined, null, errorText(error));
+        if (!refuseInvitation(error, accountId, invitation)) setPendingInvitation({ accountId, invitation, reason: 'interrupted' });
       }
     }
     void redeem(invitationToken);
     return () => controller.abort();
-  }, [user, invitationToken, invitationRecovery, loggingOut, checking, canResumeInvitation, finishInvitation]);
+  }, [user, invitationToken, invitationHeld, invitationRecovery, loggingOut, checking, canResumeInvitation, finishInvitation]);
 
   useEffect(() => {
     if (inParticipation || !boardId || !user || invitationToken !== null || verificationBlocked) return;
@@ -1193,6 +1248,7 @@ export default function App() {
     forgetParticipationIntent();
     forgetReplayIntent();
     forgetBoardIntent();
+    forgetInvitationSignIn();
     setUser(null);
     setSnapshot(null);
     setDemoBoardId(null);
@@ -1225,6 +1281,15 @@ export default function App() {
     }
   }
 
+  /** Quitte ce compte sans quitter l’invitation : l’écran de connexion la garde, et l’accord sera redemandé. */
+  async function switchInvitationAccount(invitation: IdentityInvitation) {
+    await logout();
+    const destination = invitationDestination(invitation, window.location.origin);
+    keepLocalLogin(destination);
+    holdInvitationForConsent(destination);
+    activeUrl.current = destination.href;
+  }
+
   function returnToLogin(failed: boolean) {
     setAutomaticLogin(undefined);
     setAssociation(undefined);
@@ -1237,7 +1302,7 @@ export default function App() {
     onUser={account => { setAssociation(undefined); setUser(account); }}/></AuthShell>;
   if (participation === null) return <main className="loading-page"><Mark large/><p role="alert">Ce lien de participation est invalide.</p>
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
-  if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
+  if (!user) return <AuthScreen invitation={invitationToken} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
     sessionLost={sessionLost} boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} registration={identity?.registration !== false} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
@@ -1249,8 +1314,12 @@ export default function App() {
     </main>;
   }
   if (invitationToken !== null) {
-    if (!invitationRecovery) return <main className="loading-page"><Mark large/><p role="status">Ouverture de l’invitation…</p></main>;
     const cancel = () => finishInvitation();
+    if (!invitationRecovery) return invitationHeld
+      ? <AuthShell><InvitationConsent key={`${user.id}:${invitationToken.token}`} invitation={invitationToken} user={user} request={request}
+        refused={error => invitationRefused(error, user.id, invitationToken)} onAccept={() => setInvitationHeld(false)} onCancel={cancel}
+        onSwitchAccount={() => switchInvitationAccount(invitationToken)}/></AuthShell>
+      : <main className="loading-page"><Mark large/><p role="status">Ouverture de l’invitation…</p></main>;
     if (invitationRecovery.reason === 'interrupted') return <main className="loading-page"><Mark large/>
       <h1>Invitation en attente</h1>
       <p role="alert">L’ouverture de l’invitation n’a pas pu être confirmée.</p>
@@ -1264,7 +1333,7 @@ export default function App() {
     const canRedirect = () => canResumeInvitation(accountId, invitation);
     const prepare = (action: IdentityInvitationIntent['action']) => {
       if (!canRedirect()) throw new Error('Navigation annulée.');
-      return rememberIdentityInvitation({ accountId, invitation, action });
+      return rememberIdentityInvitation({ accountId, invitation, action, ...(invitationHeld && { confirm: true }) });
     };
     return <main className="loading-page"><Mark large/>
       <h1>Vérifier l’identité pour cette invitation</h1>

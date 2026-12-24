@@ -4,7 +4,7 @@ import { createBoardByApi, registerByApi } from './support.mjs';
 test.use({ serviceWorkers: 'block' });
 
 const signIn = page => page.getByRole('button', { name: 'Se connecter avec mon organisation', exact: true });
-const reminder = 'Après la connexion avec votre organisation, rouvrez le lien d’invitation initial.';
+const reminder = 'Après la connexion, vous reviendrez à cette invitation pour la confirmer.';
 const provider = 'http://127.0.0.1:4541/identity-invitation';
 
 async function configureIdentity(page, autoLogin = true) {
@@ -23,7 +23,7 @@ async function configureIdentity(page, autoLogin = true) {
 }
 
 for (const kind of ['invite', 'organization-invite']) {
-  test(`member invitation ${kind} explains how to return before manual SSO`, async ({ page }) => {
+  test(`member invitation ${kind} waits for a manual SSO and keeps only its own address when the person comes back`, async ({ page }) => {
     const starts = await configureIdentity(page, kind === 'invite');
     const synthetic = 'a'.repeat(64);
     await page.goto(`/#${kind}=${synthetic}`);

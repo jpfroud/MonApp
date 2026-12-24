@@ -347,3 +347,53 @@ test('un membre voit un visiteur écrire, sous son nom, jamais ce qu’il tape p
     expect(received.some(raw => raw.includes('secret'))).toBe(false);
   } finally { await board.close(); }
 });
+
+for (const [open, name] of [['', ''], ['gardé', ' : son champ est resté ouvert'], ['rouvert', ' : son champ est fermé puis aussitôt rouvert']]) test(`après une manche privée, la frappe d’un visiteur se montre de nouveau en direct${name}`, async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Demande les certificats jetables des parcours visiteurs.');
+  const board = await visitorBoard(browser, { objects: [{ id: newId(), type: 'sticky', text: 'Idee', x: -80, y: -80, w: 160, h: 160, color: '#fff1a5' }] });
+  try {
+    const { address } = await board.link();
+    const { owner } = board;
+    const received = [];
+    owner.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+    await owner.goto(`/?board=${board.boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    const canvas = await guest.getByTestId('board-canvas').boundingBox();
+    const write = async () => {
+      await guest.mouse.dblclick(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      await expect(field(guest)).toBeFocused();
+      await guest.keyboard.press('ControlOrMeta+End');
+    };
+    if (open) {
+      await write();
+      await guest.keyboard.type(' avant');
+      await expect.poll(() => received.some(raw => raw.includes('"typing"') && raw.includes('avant'))).toBe(true);
+    }
+    const workshop = async data => {
+      const answer = await owner.request.post(`${board.boardPath}/private-workshop`, { headers: board.headers, data });
+      expect(answer.status()).toBe(200);
+      return answer.json();
+    };
+    const { round } = await workshop({ action: 'start', anonymous: false, allowOthersToClose: false });
+    const paused = guest.getByText('Votre contribution reprend à la fin');
+    await expect(paused).toBeVisible();
+    if (open) await guest.keyboard.type(' secret');
+    await guest.waitForTimeout(500);
+    await workshop({ action: 'close', roundId: round.id });
+    await expect(paused).toHaveCount(0);
+    const shown = text => received.some(raw => raw.includes('"typing"') && raw.includes(text));
+    await guest.waitForTimeout(500);
+    // La révélation ne montre rien d’elle-même : il faut une nouvelle frappe, ou fermer le champ.
+    expect(shown('secret')).toBe(false);
+    if (open === 'rouvert') await guest.keyboard.press('Escape');
+    if (open !== 'gardé') await write();
+    await expect(field(guest)).toBeEditable();
+    await expect(field(guest)).toBeFocused();
+    await guest.keyboard.type(' reprise');
+    await expect.poll(() => shown('reprise')).toBe(true);
+    // Vu avant l’enregistrement.
+    if (open !== 'rouvert') expect((await board.scene()).objects[0].text).not.toContain('reprise');
+  } finally { await board.close(); }
+});

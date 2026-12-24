@@ -66,6 +66,15 @@ test('on a secure instance an address prepares a single-use invitation with its 
     await expect(invite.getByText('L’invitation précédente de ines@example.test avait déjà servi ou expiré. Si cette personne a déjà accès, changez son droit dans la liste.', { exact: true })).toBeVisible();
     await sharingView(dialog, 'people');
     await expect(right).toHaveValue('editor');
+
+    // Annulée par son auteur, l’invitation n’a pas servi : en préparer une autre ne dit pas le contraire.
+    await sharingView(dialog, 'share');
+    await prepared.getByRole('button', { name: 'Annuler l’invitation de ines@example.test', exact: true }).click();
+    await expect(dialog.getByText('Invitation annulée.', { exact: true })).toBeVisible();
+    await invite.getByLabel('Adresse e-mail').fill('ines@example.test');
+    await button(invite, 'Inviter').click();
+    await expect(prepared.getByRole('link', { name: 'Écrire à ines@example.test', exact: true })).toBeVisible();
+    await expect(invite.getByText(/avait déjà servi/u)).toHaveCount(0);
   });
 });
 

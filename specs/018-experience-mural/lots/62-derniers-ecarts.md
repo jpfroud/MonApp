@@ -50,9 +50,9 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - **Schéma inchangé, aucune table.** Le contenu occupe une ligne masquée de `board_objects`, effacée avec sa note, le départ de la personne ou la manche.
 - **Versions antérieures.** `63cd2828` et `7fd81eda` montrent et publient un post-it vide à la place, jamais le contenu. Terminer les manches avant un retour ; le contrôle préalable annonce les tableaux concernés (`private_contents_ignored`). Écrit dans [le guide](../../../docs/operations/rolling.md).
 
-**Preuves.** `pnpm check` et `pnpm build` verts. Suite produit entière : 3 420 essais, 3 352 verts, 67 ignorés faute d’image précédente fournie, 1 échec. Cet échec, dans `oidc`, venait du point 8 : la réponse des salons porte un champ de plus. L’essai est mis à jour et `oidc` passe en entier ; la suite n’a pas été relancée en entier après cette retouche et les deux dernières corrections de la page. Sous Chromium, Firefox et WebKit : `private-objects`, `private-workshop`, `private-empty-board`. Sous Chromium : collage, outils d’atelier, saisie gardée, tableaux dynamiques, zones, export, aide. Écrans regardés à 1440 et 390 px.
+**Preuves.** `pnpm check` et `pnpm build` verts. Suite produit entière sur l’état fusionné, serveur final : 3 420 essais, 3 353 verts, 67 ignorés, presque tous faute de version précédente fournie, aucun échec. Deux essais restés en retard sur les points 7 et 8 (`export-choice`, `oidc`) ont été remis en accord : le code avait raison. Après elle, seule la page a changé. Sous Chromium, Firefox et WebKit : `private-objects`, `private-workshop`, `private-empty-board`, `typing-previews`. Sous Chromium : visiteurs, frappe, collage, outils d’atelier, tableaux dynamiques, zones, export. Écrans regardés à 1440 et 390 px.
 
-**Relecture de sécurité** : aucune fuite directe trouvée. Un point bloquant corrigé : une image tournée, renvoyée sans largeur, empêchait la révélation de toute la manche. Quatre importants corrigés, dont une révélation lourde recopiée en mémoire pour chaque participant, une image perdue si on la supprimait avant sa relecture, et un plafond qui refusait la dix-septième personne. Les corrections ont été relues deux fois ; la dernière relecture ne trouve plus rien de bloquant ni d’important. Ses deux mineurs ont été corrigés ensuite, avec un essai, sans nouvelle relecture. Mineur non essayé : un vrai second serveur qui tient la base pendant l’effacement des restes au démarrage.
+**Relecture de sécurité** : aucune fuite directe trouvée. Un point bloquant corrigé : une image tournée, renvoyée sans largeur, empêchait la révélation de toute la manche. Quatre importants corrigés, dont une révélation lourde recopiée en mémoire pour chaque participant, une image perdue si on la supprimait avant sa relecture, et un plafond qui refusait la dix-septième personne. Les corrections ont été relues deux fois ; la dernière relecture ne trouve plus rien de bloquant ni d’important. Une relecture des deux derniers mineurs et de la frappe des visiteurs a trouvé un important, corrigé : un tableau privé déplacé hors ligne effaçait le texte écrit entre-temps sur un autre appareil du même compte. Deux cas voisins, relevés par les relectures suivantes, sont corrigés aussi : une case ouverte et l’annulation d’un déplacement. La dernière relecture n’a plus laissé que deux cas du même genre, corrigés comme elle le demandait, avec un essai pour le plus important, sans relecture de plus. Mineur non essayé : un vrai second serveur qui tient la base pendant l’effacement des restes au démarrage.
 
 **Limites.**
 
@@ -60,7 +60,21 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - Dans un tableau privé, on n’écrit que le texte des cases ; couleurs, liens et colonnes se règlent après la révélation.
 - Cartes, zones, tableaux dynamiques, documents et fichiers attendent toujours la fin.
 - La base et ses sauvegardes contiennent les images privées pendant la manche, avec le compte de leur auteur.
+- Même compte, deux appareils : si chacun écrit le même tableau privé hors ligne, le dernier envoi l’emporte. De même pour une case validée pendant la courte lecture de l’autre contenu.
+- Un visiteur dont la liaison reste encombrée ou coupée pendant toute une manche ne la voit pas passer : le texte alors tapé peut se montrer en direct à son retour, avant l’enregistrement.
 - Non mesuré : la mémoire du serveur quand une manche de 32 Mo se révèle devant une salle pleine.
+
+### Visiteurs et mode privé (ajout du pilotage)
+
+- **Frappe après la révélation.** Un visiteur dont le champ était ouvert au lancement ne se voyait plus écrire avant l’enregistrement. Son aperçu reprend dès sa première frappe après la manche. La révélation seule ne montre rien. Pour tous, un champ fermé puis aussitôt rouvert après la manche se montre aussi. Un membre dont le champ reste ouvert garde l’ancienne règle : son texte, qui a pu être écrit en privé, attend la fermeture.
+- **Ce que fait Mural.** L’[aide publique sur le mode privé](https://support.mural.co/s/article/private-mode) dit que chacun ne voit que ses ajouts et que les autres voient des contours, jusqu’à la fin. Elle ne parle ni des visiteurs ni des invités. Les deux autres pages lues, sur les invitations et sur l’animation, n’en disent rien non plus : leur droit de poser pendant la manche reste **inconnu**.
+- **Pour qu’un visiteur contributeur pose en privé, rien n’est construit.** Il faudrait un lot entier, avec relecture de sécurité obligatoire :
+  - une table neuve : `private_workshop_notes` exige un compte, qu’un visiteur n’a pas. C’est un accord de schéma à demander, et une version antérieure ignorerait ces notes ;
+  - ses routes de lecture et d’écriture, avec les plafonds, le retrait du lien, la fin de la visite et la reprise après rechargement ;
+  - la révélation sous son nom de visiteur ou sans auteur, et les contours, qu’il ne reçoit pas aujourd’hui ;
+  - la page du visiteur, qui n’a ni objets privés ni barre de manche ;
+  - les essais de fuite déjà écrits pour les membres, repris pour chaque sortie.
+  - Une première tranche limitée aux post-its et aux textes éviterait les images et les tableaux.
 
 ### Points 3, 4 et 6 à 9 (second relais)
 
@@ -103,4 +117,5 @@ Dans cet ordre, après avoir vérifié que l’écart existe encore :
 - **Annonce sans refus** dans le contrôle préalable au retour : ces lignes n’abîment rien, et la personne qui exploite décide.
 - **Plafonds de 8 et 32 Mo**, la part de chacun comptée par paliers de 250 Ko : 120 personnes peuvent poser une petite image, sans qu’un refus mesure les fichiers des autres.
 - **Une image remplacée au moment où la manche commence** se pose à côté de l’objet commun, qui garde la sienne.
+- **Le visiteur retrouve son aperçu à sa première frappe**, sans fermer son champ : il n’écrit rien en privé, son champ refuse la saisie pendant la manche. Retour en arrière : retirer `resumes` dans `use-visitor-presence.ts`.
 - **L’essai de la taille du PNG fixe la mémoire annoncée** : il dépendait de la machine et échouait ici.
