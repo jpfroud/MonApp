@@ -427,3 +427,40 @@ test('the SSO v1 contract refuses a partial register, corrupt policy values and 
     assert.equal(f.inspect().reason, 'unknown_sso_state');
   } finally { db.close(); }
 });
+
+test('a return to a release that ignores animation locks and private contents names the boards that carry them', t => {
+  const f = fixture(t);
+  const store = createStore(f.databasePath);
+  const owner = store.createUser('Animatrice', 'locks@example.test', 'not-used');
+  const boards = Array.from({ length: 3 }, (_, index) => store.createBoard(owner.id, `Budget ${index}`).id).sort();
+  store.close();
+  {
+    using db = new DatabaseSync(f.databasePath);
+    const place = db.prepare('INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ?, ?, ?, ?)');
+    const lock = (board, id, { locked = true, generation = 4 } = {}) => {
+      place.run(board, id, JSON.stringify({ id, type: 'image', locked }), 4, 0);
+      place.run(board, `:hold:${id}`, JSON.stringify({ generation, token: 'x' }), 0, 1);
+    };
+    lock(boards[0], 'photo');
+    lock(boards[0], 'plan');
+    // Levé, ou posé sur un objet recréé depuis : ce niveau ne tient plus rien.
+    lock(boards[1], 'libre', { locked: false });
+    lock(boards[1], 'ancien', { generation: 2 });
+    place.run(boards[2], ':private:manche:personne:note', '{"type":"image"}', 0, 1);
+    db.exec('BEGIN IMMEDIATE');
+    restoreFacilitatorLocksV1(db);
+    db.exec('COMMIT');
+  }
+  const report = f.inspect();
+  assert.equal(report.safe, true, 'une annonce, pas un refus');
+  assert.deepEqual(report.notices, [
+    { code: 'object_holds_ignored', total: 1, objects: 2, boards: [{ board: boards[0], count: 2 }] },
+    { code: 'private_contents_ignored', total: 1, objects: 1, boards: [{ board: boards[2], count: 1 }] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /Budget|photo|personne/u);
+  members.push('server/object-holds.mjs', 'server/private-held-content.mjs');
+  t.after(() => members.splice(-2));
+  for (const file of members.slice(-2)) f.write(file, file);
+  f.approve(f.manifest());
+  assert.equal(f.inspect().notices, undefined, 'une version qui les connaît n’a rien à annoncer');
+});

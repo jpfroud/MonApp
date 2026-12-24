@@ -673,15 +673,16 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'mode-prive', title: 'Mode privé', icon: 'mask', also: 'caché secret masquer brainstorming silence révéler anonyme',
-      summary: 'Chacun pose post-it, textes, formes et traits sans voir ceux des autres. Tout apparaît ensemble à la fin.',
+      summary: 'Chacun pose post-it, textes, formes, traits, images et tableaux sans voir ceux des autres. Tout apparaît ensemble à la fin.',
       parts: [
         { title: 'Le lancer', lines: [
           'Dans « Animer », ouvrez « Mode privé », décidez si les auteurs seront affichés à la fin, puis « Lancer le mode privé ».',
         ] },
         { title: 'Écrire en privé', lines: [
-          'Posez vos post-it, textes, formes, lignes et dessins comme d’habitude, 200 au plus : personne d’autre ne les voit.',
+          'Posez vos post-it, textes, formes, lignes, dessins, images et tableaux comme d’habitude, 200 au plus : personne d’autre ne les voit.',
           'Ceux des autres apparaissent comme des cadres vides.',
-          'Les images, tableaux, cartes et zones reviennent à la fin du mode privé.',
+          'Un double-clic dans un tableau écrit la case ; Tab passe à la suivante.',
+          'Les cartes, les zones et les fichiers reviennent à la fin du mode privé.',
           'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
           '« Mes objets en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },

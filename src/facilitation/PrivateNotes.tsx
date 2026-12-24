@@ -10,10 +10,11 @@ import ObjectBar, { BarAction, BarGroup } from '../object-bar/ObjectBar';
 import { ResizeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
 import { defaultStickyDimensions, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyFormat } from '../sticky-appearance';
 import { stickyTextFont, stickyTextLayout } from '../sticky-text-layout';
-import { privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
+import { holdsContent, privateNoteLimits, type PrivateNote, type PrivateObject, type PrivateOutline } from './private-mode-api';
 import type { PrivateMode } from './use-private-mode';
 import PrivatePicture, { PrivateHitArea, useWorldZoom, type PrivateDrawing } from './PrivatePicture';
-import { asObject, isPrivateLine, isTraced, isWritable, privateKind, privateName, scaledObject, tracedBox } from './private-object';
+import { asObject, isPrivateLine, isPrivateTable, isTraced, isWritable, privateKind, privateName, privateWords, scaledObject, tracedBox } from './private-object';
+import PrivateTableCells from './PrivateTableCells';
 import './private-mode.css';
 
 const dragThreshold = 4;
@@ -48,7 +49,7 @@ function resizedObject(note: PrivateNote, corner: readonly [number, number], dx:
     return { w, x: sx < 0 ? note.x + note.w - w : note.x };
   }
   let w = side(note.w + dx * sx, 8), h = side(note.h + dy * sy, 8);
-  if (note.object?.type === 'pen') {
+  if (note.object?.type === 'pen' || note.object?.type === 'image') {
     const scale = Math.max(note.w ? w / note.w : 0, note.h ? h / note.h : 0);
     w = Math.round(note.w * scale);
     h = Math.round(note.h * scale);
@@ -66,13 +67,14 @@ function movedEnd(note: PrivateNote, end: number, dx: number, dy: number): Parti
 function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { note: PrivateNote; mode: PrivateMode; saved: boolean; readOnly: boolean; surface: () => HTMLElement | null;
   drawing: PrivateDrawing; zoom: number; paper?: BoardPaper }) {
   const selected = mode.selectedId === note.id;
-  const editing = mode.editingId === note.id && !readOnly && isWritable(note);
+  const editing = mode.editingId === note.id && !readOnly && (isWritable(note) || isPrivateTable(note) && note.object?.text !== undefined);
   const { endTyping } = mode;
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const gesture = useRef<{ pointer: number; from: Point; box: PrivateNote; corner?: readonly [number, number]; end?: number; moved: boolean; wasSelected: boolean }>(undefined);
   const before = useRef(note);
   const opened = useRef<PrivateNote>(undefined);
+  const cellAt = useRef<Point>(undefined);
   const [moving, setMoving] = useState<Partial<PrivateNote>>();
   const box = { ...note, ...moving };
   const object = asObject(box);
@@ -136,11 +138,18 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     setMoving(undefined);
     if (next) mode.change(note.id, next);
     // Au toucher, un second appui ouvre la saisie, comme sur un post-it du tableau.
+    else if (current.wasSelected && !current.corner && isPrivateTable(note) && event.pointerType !== 'mouse') openCell(event);
     else if (current.wasSelected && !current.corner && isWritable(note) && event.pointerType !== 'mouse') mode.select(note.id, true);
   }
   function endEditing(keep: boolean) {
     mode.select(keep ? note.id : undefined);
     if (keep) root.current?.focus({ preventScroll: true });
+  }
+  /** Ouvre la cellule visée, ou la première. */
+  function openCell(event?: { clientX: number; clientY: number }) {
+    const frame = root.current?.getBoundingClientRect();
+    cellAt.current = event && frame && { x: (event.clientX - frame.x) / frame.width * note.w, y: (event.clientY - frame.y) / frame.height * note.h };
+    mode.select(note.id, true);
   }
   async function copyText() {
     let refused = false;
@@ -167,7 +176,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
       // Une sélection du tableau ne doit pas partir à la place du texte de la note.
       event.stopPropagation();
       event.preventDefault();
-      void copyText();
+      if (!holdsContent(note)) void copyText();
       return;
     }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); mode.select(undefined); surface()?.focus({ preventScroll: true }); return; }
@@ -176,6 +185,7 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     const step = event.shiftKey ? 10 : 1;
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
     if (move) mode.change(note.id, { x: note.x + move[0], y: note.y + move[1] });
+    else if ((event.key === 'Enter' || event.key === 'F2') && isPrivateTable(note)) openCell();
     else if ((event.key === 'Enter' || event.key === 'F2') && isWritable(note)) mode.select(note.id, true);
     else if (event.key === 'Delete' || event.key === 'Backspace') mode.remove(note.id);
     else if (event.key.length === 1 && isWritable(note) && !command && !event.altKey && event.key !== ' ') {
@@ -187,16 +197,18 @@ function Note({ note, mode, saved, readOnly, surface, drawing, zoom, paper }: { 
     event.stopPropagation();
   }
 
-  return <div ref={root} className="private-note" role="group" tabIndex={0} aria-label={`${privateName(note)}${note.text ? ` : ${note.text}` : isTraced(note) ? '' : ', vide'}${saved ? '' : ', enregistrement en attente'}`}
+  return <div ref={root} className="private-note" role="group" tabIndex={0} aria-label={`${privateName(note)}${privateWords(note) ? ` : ${privateWords(note)}` : isTraced(note) || holdsContent(note) ? '' : ', vide'}${saved ? '' : ', enregistrement en attente'}`}
     data-private-note={note.id} data-selected={selected || undefined} data-round={note.round || undefined} data-unsaved={!saved || undefined} data-kind={note.object?.type} data-traced={isTraced(note) || undefined}
     style={{ left: box.x, top: box.y, width: box.w, height: box.h, ...(!note.object && { background: note.color, color: textStyle(object).textColor }) }}
     onPointerDown={event => down(event)} onPointerMove={event => { const next = target(event); if (next) setMoving(next); }} onPointerUp={up}
     onPointerCancel={() => { gesture.current = undefined; setMoving(undefined); }}
-    onDoubleClick={event => { event.stopPropagation(); if (!readOnly && isWritable(note)) mode.select(note.id, true); }}
+    onDoubleClick={event => { event.stopPropagation(); if (readOnly) return; if (isPrivateTable(note)) openCell(event); else if (isWritable(note)) mode.select(note.id, true); }}
     onFocus={event => { if (event.target === root.current && !selected) mode.select(note.id); }} onKeyDown={onKeyDown}>
-    {note.object && <PrivatePicture object={shown} drawing={drawing} zoom={zoom} paper={paper} editing={editing}/>}
+    {note.object && <PrivatePicture object={shown} drawing={drawing} zoom={zoom} paper={paper} editing={editing && !isPrivateTable(note)}/>}
     {isTraced(note) && <PrivateHitArea object={shown}/>}
-    {editing ? <textarea ref={field} aria-label={`Texte ${note.object ? note.object.type === 'text' ? 'privé' : 'de la forme privée' : 'du post-it privé'}`} value={note.text} maxLength={privateNoteLimits.text} spellCheck
+    {editing && isPrivateTable(note) ? <PrivateTableCells object={shown} from={cellAt.current} close={endEditing} refuse={mode.setError}
+      save={text => mode.change(note.id, { object: { ...note.object!, text, content: undefined } })}/>
+      : editing ? <textarea ref={field} aria-label={`Texte ${note.object ? note.object.type === 'text' ? 'privé' : 'de la forme privée' : 'du post-it privé'}`} value={note.text} maxLength={privateNoteLimits.text} spellCheck
       style={note.object ? drawing.editorStyle(shown, note.text, paper) : type} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onChange={event => mode.change(note.id, { text: event.target.value }, true)}
       onBlur={event => { if (event.relatedTarget !== root.current && document.hasFocus()) endEditing(false); }}/>
@@ -287,10 +299,14 @@ export function PrivateNoteBar({ mode, focusCanvas }: { mode: PrivateMode; focus
   }, [id]);
   if (!note) return null;
   const object = asObject(note);
+  const image = note.object?.type === 'image';
   const closing = <BarGroup>
     <BarAction label="Dupliquer" icon={<Copy size={17} aria-hidden="true"/>} run={() => duplicate(mode, note)}/>
     <BarAction label="Supprimer" icon={<Trash2 size={17} aria-hidden="true"/>} run={() => { mode.remove(note.id); focusCanvas(); }}/>
   </BarGroup>;
+  if (image || isPrivateTable(note)) return <div ref={bar} className="private-note-bar">
+    <ObjectBar label={image ? 'Image privée' : 'Tableau privé'} owner={note.id} focusCanvas={focusCanvas}>{closing}</ObjectBar>
+  </div>;
   if (note.object) {
     const { object: kept } = note;
     const paint = (patch: Partial<PrivateObject>) => mode.change(note.id, { object: { ...kept, ...patch } });

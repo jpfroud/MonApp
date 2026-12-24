@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { createMutationRate } from './mutation-rate.mjs';
 import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText } from './private-note-style.mjs';
+import { createHeldContent, isHeldType } from './private-held-content.mjs';
 import { coarseObject, coarseSize, drawnAgain, measuredLength, packPrivateObject, privateObjectInput, privateObjectTools, privateSize, unpackPrivateObject } from './private-object-style.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
 import { workshopToolRestriction } from './workshop-tools.mjs';
@@ -76,7 +77,8 @@ export function privateWorkshopAction(input) {
       const style = input.style === undefined ? undefined : privateNoteStyleInput(input.style);
       const object = input.object === undefined ? undefined : privateObjectInput(input.object);
       if (style && object) throw invalid('Une note privée est un post-it ou un objet.');
-      const text = typeof input.text === 'string' ? privateNoteText(input.text) : input.text;
+      // Le texte d’un tableau fait partie de son contenu, rangé à part.
+      const text = isHeldType(object?.type) ? '' : typeof input.text === 'string' ? privateNoteText(input.text) : input.text;
       return {
         action, roundId: identifier(input.roundId), noteId: identifier(input.noteId),
         // Un post-it posé sur le canevas peut attendre son texte ; l’ancien formulaire, sans style, exige toujours le sien.
@@ -96,7 +98,8 @@ export function privateWorkshopAction(input) {
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Ce rôle ou les réglages du tour interdisent cette action.');
 
-export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen, canFacilitate, canUseTool }) {
+export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen, canFacilitate, canUseTool, isIcon }) {
+  const held = createHeldContent(db);
   const statement = Object.fromEntries(Object.entries({
     hasRound: 'SELECT 1 FROM private_workshop_rounds WHERE board_id = ?',
     round: 'SELECT * FROM private_workshop_rounds WHERE board_id = ?',
@@ -105,9 +108,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     close: 'DELETE FROM private_workshop_rounds WHERE board_id = ?',
     notesByAuthor: `SELECT id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id = ? AND status = 'pending' ORDER BY ordinal`,
-    pendingByAuthor: `SELECT ordinal, user_id, text, x, y FROM private_workshop_notes
+    pendingByAuthor: `SELECT ordinal, user_id, id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id = ? AND status = 'pending' ORDER BY ordinal`,
-    pending: `SELECT ordinal, user_id, text, x, y FROM private_workshop_notes
+    pending: `SELECT ordinal, user_id, id, text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND status = 'pending' ORDER BY ordinal`,
     outlines: `SELECT substr(text, 1, ${measuredLength}) AS text, x, y FROM private_workshop_notes
       WHERE round_id = ? AND user_id <> ? AND status = 'pending'`,
@@ -148,7 +151,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
 
   const pack = (text, { style, object }) => object ? packPrivateObject(text, object) : packPrivateNote(text, style ?? defaultPrivateNoteStyle);
   const requireTools = (board, userId, object) => {
-    if (!privateObjectTools(object).every(tool => canUseTool(board.id, userId, tool))) throw workshopToolRestriction();
+    if (!privateObjectTools(object, isIcon).every(tool => canUseTool(board.id, userId, tool))) throw workshopToolRestriction();
   };
 
   // Une place et une taille, rien d’autre : ni texte, ni couleur, ni forme, ni identifiant.
@@ -178,6 +181,8 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       permissions: allowed,
       // Une page récente sait ainsi que ce serveur garde aussi textes, formes et traits.
       objects: true,
+      // Et images et tableaux, dont le contenu se lit à part.
+      contents: true,
     };
   }
 
@@ -195,17 +200,28 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       const saved = unpackPrivateObject(previous.text);
       // Une page plus ancienne prend un objet pour un post-it : elle en change le texte et la place, pas la nature.
       const next = saved.object ? { object: input.object ?? saved.object } : input.object ? input : { style: input.style ?? saved.style };
-      if (next.object && (next.object.type !== saved.object?.type || drawnAgain(saved.object, next.object))) requireTools(board, userId, next.object);
-      const written = pack(input.text, next);
+      if (isHeldType(next.object?.type) || isHeldType(saved.object?.type)) {
+        if (next.object?.type !== saved.object?.type) throw invalid('Un objet privé garde sa nature.');
+        const { content } = saved.object;
+        const kept = held.keep(round, userId, input.noteId, next.object, saved.object);
+        // Une autre image demande l’outil, comme une image neuve ; écrire dans son tableau, non.
+        if (kept.content !== content && kept.type === 'image') requireTools(board, userId, next.object);
+        next.object = kept;
+      } else if (next.object && (next.object.type !== saved.object?.type || drawnAgain(saved.object, next.object))) requireTools(board, userId, next.object);
+      // Une page plus ancienne n’en connaît pas le contenu : son texte ne le remplace pas.
+      const written = pack(isHeldType(next.object?.type) ? '' : input.text, next);
       const added = Buffer.byteLength(written) - Buffer.byteLength(previous.text);
       if (added > 0) requireRoom(round, userId, added);
       statement.updateNote.run(written, input.x, input.y, previous.ordinal);
       return;
     }
-    requireTools(board, userId, input.object);
-    const written = pack(input.text, input);
-    const { own, total, rows } = requireRoom(round, userId, Buffer.byteLength(written));
+    const holds = isHeldType(input.object?.type);
+    // Sans son contenu, l’objet n’a rien à montrer ni à révéler.
+    if (!holds || input.object.content === undefined) requireTools(board, userId, input.object);
+    const { own, total, rows } = requireRoom(round, userId, 0);
     if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) throw limitReached();
+    const written = pack(input.text, holds ? { object: held.keep(round, userId, input.noteId, input.object) } : input);
+    requireRoom(round, userId, Buffer.byteLength(written));
     statement.insertNote.run(round.id, userId, input.noteId, written, input.x, input.y);
   }
 
@@ -238,7 +254,10 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       if (row.object) {
         // Un texte resté vide ne se verrait pas : il ne rejoint pas le tableau.
         if (row.object.type === 'text' && !row.text) { statement.deleteNote.run(row.ordinal); continue; }
-        notes.push({ userId: row.user_id, object: boardObjectInput({ ...row.object, id: randomUUID(), x: row.x, y: row.y, ...(row.text && { text: row.text }) }) });
+        const { content, ...object } = row.object;
+        const kept = content === undefined ? {} : held.read(round, row.user_id, row.id);
+        if (!kept) { statement.deleteNote.run(row.ordinal); continue; }
+        notes.push({ userId: row.user_id, object: boardObjectInput({ ...kept, ...object, id: randomUUID(), x: row.x, y: row.y, ...(row.text && !isHeldType(object.type) && { text: row.text }) }) });
         statement.publishNote.run(row.ordinal);
         continue;
       }
@@ -265,6 +284,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const time = new Date().toISOString();
     if (input.action === 'start') {
       requireStart(board, userId, round);
+      held.sweep(board.id);
       statement.start.run(randomUUID(), board.id, userId, Number(input.anonymous), Number(input.allowOthersToClose),
         Number(input.allowSelfReveal), time);
       return { notify: 'all', commits: [] };
@@ -316,6 +336,18 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     isActive: (boardId) => Boolean(statement.hasRound.get(boardId)),
     read(boardId, userId, principal) {
       return transaction(() => state(requireOwnPage(boardId, userId, undefined, principal), userId), 'DEFERRED');
+    },
+    /** Contenu d’une image ou d’un tableau privé, pour son seul auteur. Une note d’une autre personne répond comme une note absente. */
+    readContent(boardId, userId, noteId, principal) {
+      return transaction(() => {
+        const board = requireOwnPage(boardId, userId, undefined, principal);
+        const round = statement.round.get(board.id);
+        const note = permissions(board, round, userId).canSubmit && statement.note.get(round.id, userId, noteId);
+        const content = note?.status === 'pending' && unpackPrivateObject(note.text).object?.content;
+        const object = content && held.read(round, userId, noteId);
+        if (!object) throw new RequestError(404, 'private_note_not_found', 'Note privée introuvable.');
+        return { content, object };
+      }, 'DEFERRED');
     },
     checkStart(boardId, userId, principal) {
       return transaction(() => {

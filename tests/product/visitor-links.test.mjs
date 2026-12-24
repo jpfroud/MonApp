@@ -152,6 +152,34 @@ async function member({ call }, owner, boardId, invitee) {
   assert.equal(joined.data.board.role, 'viewer');
 }
 
+test('a visitor learns nothing of a picture or a table kept private during a round, not even an outline', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Animatrice de recette');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Atelier privé');
+  const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  const workshop = body => f.call(`/api/boards/${board.id}/private-workshop`, { ...identity, method: 'POST', body });
+  const started = await workshop({ action: 'start', anonymous: false, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  const roundId = started.data.round.id;
+  const before = await f.call(visitorBoard, { cookie });
+  assert.equal(before.status, 200);
+  const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  for (const [noteId, object] of [['photo', { type: 'image', w: 90, h: 60, url, imageAlt: 'Quartz' }], ['grille', { type: 'table', w: 90, h: 60, text: 'monapp-table/1\n[["Quartz","1"],["2","3"]]' }]]) {
+    assert.equal((await workshop({ action: 'save-note', roundId, noteId, text: '', x: 0, y: 0, object })).status, 200);
+  }
+  const { status, data } = await f.call(visitorBoard, { cookie });
+  assert.equal(status, 200);
+  // Seules les durées restantes peuvent changer entre deux lectures.
+  assert.deepEqual(data.objects, before.data.objects);
+  assert.equal(data.revision, before.data.revision);
+  assert.deepEqual(Object.keys(data), Object.keys(before.data));
+  assert.doesNotMatch(JSON.stringify(data), /Quartz|iVBOR|:private:|outline/iu);
+  for (const path of ['', '/photo']) assert.notEqual((await f.call(`/api/boards/${board.id}/private-workshop${path}`, { cookie })).status, 200);
+});
+
 test('a guest pen checks bounds and workshop policy while retaining an independent author history', async t => {
   const f = await fixture(t, true, true);
   const owner = await f.account('Membre de recette du stylo');

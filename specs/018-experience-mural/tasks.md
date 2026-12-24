@@ -158,7 +158,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T74 Lot 59 : tirer un segment, changer de côté, tracé gardé quand les objets bougent
 - [x] T75 Lot 60 : recette du tableau jouée et corrigée
 - [x] T76 Lot 61 : recette à plusieurs, accueil et téléphone jouée et corrigée
-- [ ] T77 Lot 62 : écarts « en partie » comblés
+- [x] T77 Lot 62 : écarts « en partie » comblés
 - [ ] T78 Lot 63 : 120 éditeurs mesurés sur ce code, plantages de Firefox expliqués
 - [ ] T79 Lot 64 : aucune frappe perdue, finitions relevées au lot 60
 - [ ] T80 Lot 65 : une invitation survit à la connexion d’entreprise

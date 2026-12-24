@@ -1,10 +1,12 @@
 import { getApiError, type BoardObject } from '../model';
 
 export type PrivateNoteStyle = { w: number; h: number; color: string; round: boolean };
-export type PrivateObjectType = 'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'pen';
+export type PrivateObjectType = 'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'pen' | 'image' | 'table';
 /** Texte, forme ou trait : sa description, sans place ni taille. Les points se comptent depuis le coin de l’objet. */
 export type PrivateObject = { type: PrivateObjectType } & Pick<BoardObject, 'points' | 'shape' | 'fill' | 'stroke' | 'color' | 'strokeWidth' | 'opacity' | 'fontSize' | 'fontWeight'
-  | 'fontStyle' | 'textAlign' | 'textColor' | 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>;
+  | 'fontStyle' | 'textAlign' | 'textColor' | 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'url' | 'imageAlt' | 'text' | 'rotation' | 'turned'>
+  /** Empreinte d’un contenu rangé à part par le serveur : image ou tableau. */
+  & { content?: string };
 /** Note de la personne connectée : elle seule en reçoit le texte et le style. Sans `object`, c’est un post-it. */
 export type PrivateNote = PrivateNoteStyle & { id: string; x: number; y: number; text: string; object?: PrivateObject };
 /** Note d’une autre personne : une place et une taille, rien d’autre. */
@@ -14,7 +16,9 @@ export type PrivateRound = PrivateRoundOptions & { id: string; initiatorId: stri
 export type PrivatePermissions = { canStart: boolean; canSubmit: boolean; canConfigure: boolean; canRevealOwn: boolean; canClose: boolean };
 export type PrivateState = { round: PrivateRound | null; notes: PrivateNote[]; outlines: PrivateOutline[]; permissions: PrivatePermissions;
   /** Ce serveur garde aussi textes, formes et traits. */
-  objects: boolean };
+  objects: boolean;
+  /** Et images et tableaux. */
+  contents: boolean };
 export type PrivateAction =
   | ({ action: 'start' } & PrivateRoundOptions)
   | { action: 'settings'; roundId: string; allowSelfReveal: boolean }
@@ -28,7 +32,15 @@ const plainStyle: PrivateNoteStyle = { w: 160, h: 160, color: '#fff1a5', round: 
 
 /** Ce qui part au serveur pour cette note. */
 const hundredth = (value: number) => Math.round(value * 100) / 100;
-export const writtenNote = ({ id, text, x, y, w, h, color, round, object }: PrivateNote) => ({ noteId: id, text, x, y,
+/** Image ou tableau : le serveur en range le contenu à part, et ne le redonne qu’à la demande. */
+export const holdsContent = (note: PrivateNote) => note.object?.type === 'image' || note.object?.type === 'table';
+/** `known` : empreinte du contenu déjà rangé sous cette note. Une place ou une taille qui change ne le renvoie pas. */
+function writtenContent({ id, x, y, w, h, object }: PrivateNote, known?: string) {
+  const { type, content, ...fields } = object!;
+  return { noteId: id, text: '', x, y, object: content !== undefined && content === known ? { type, w, h, content } : { type, ...fields, w, h } };
+}
+export const writtenNote = (note: PrivateNote, known?: string) => holdsContent(note) ? writtenContent(note, known) : writtenPlain(note);
+const writtenPlain = ({ id, text, x, y, w, h, color, round, object }: PrivateNote) => ({ noteId: id, text, x, y,
   ...(object ? { object: { ...object, w, h, ...(object.points && { points: object.points.map(point => ({ x: hundredth(point.x), y: hundredth(point.y) })) }) } } : { style: { w, h, color, round } }) });
 
 export class PrivateRequestError extends Error {
@@ -36,19 +48,31 @@ export class PrivateRequestError extends Error {
 }
 
 export async function requestPrivateMode(boardId: string, accountId: string, signal: AbortSignal, action?: PrivateAction): Promise<PrivateState> {
+  const body = action && JSON.stringify(action);
+  // Une image met plus de temps à partir qu’un post-it.
+  const patience = body && body.length > 32_000 ? 60_000 : 8_000;
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop`, {
-    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
     headers: { 'X-MonApp-Account': accountId, ...(action && { 'Content-Type': 'application/json' }) },
-    ...(action && { method: 'POST', body: JSON.stringify(action) }),
+    ...(action && { method: 'POST', body }),
   });
-  const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects'>
-    & { notes: (Omit<PrivateNote, keyof PrivateNoteStyle | 'object'> & { style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } })[]; objects?: boolean; outlines?: PrivateOutline[] }) | null;
+  const data = await response.json().catch(() => null) as (Omit<PrivateState, 'notes' | 'outlines' | 'objects' | 'contents'>
+    & { notes: (Omit<PrivateNote, keyof PrivateNoteStyle | 'object'> & { style?: PrivateNoteStyle; object?: PrivateObject & { w: number; h: number } })[]; objects?: boolean; contents?: boolean; outlines?: PrivateOutline[] }) | null;
   if (!response.ok) throw new PrivateRequestError(response.status, getApiError(data, 'L’action n’a pas pu être effectuée.'), (data as { code?: string } | null)?.code);
   if (!data?.permissions || !Array.isArray(data.notes)) throw new Error('Réponse du mode privé indisponible.');
   // Un serveur plus ancien ne décrit ni style ni contours.
-  return { ...data, outlines: data.outlines ?? [], objects: Boolean(data.objects), notes: data.notes.map(({ style, object, ...note }) => {
+  return { ...data, outlines: data.outlines ?? [], objects: Boolean(data.objects), contents: Boolean(data.contents), notes: data.notes.map(({ style, object, ...note }) => {
     if (!object) return { ...plainStyle, ...style, ...note };
     const { w, h, ...kept } = object;
     return { ...plainStyle, ...note, w, h, object: kept };
   }) };
+}
+
+/** Contenu d’une image ou d’un tableau de cette personne, que l’état périodique ne redonne pas. */
+export async function requestPrivateContent(boardId: string, accountId: string, noteId: string, signal: AbortSignal): Promise<{ content: string; object: PrivateObject }> {
+  const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/private-workshop/${encodeURIComponent(noteId)}`, {
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]), headers: { 'X-MonApp-Account': accountId } });
+  const data = await response.json().catch(() => null) as { content: string; object: PrivateObject } | null;
+  if (!response.ok || !data?.object) throw new PrivateRequestError(response.status, getApiError(data, 'Ce contenu privé n’a pas pu être relu.'), (data as { code?: string } | null)?.code);
+  return data;
 }

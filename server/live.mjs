@@ -304,6 +304,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining });
+    sendWhole(client, content);
+  }
+
+  /** Un contenu lourd mais unique, que le serveur vient de remettre : il n’est pas un retard de ce client. */
+  function sendWhole(client, content) {
     if (client.snapshotBytes) return send(client, content);
     const queued = client.socket.bufferedAmount;
     // Parti du serveur, ce contenu n’excuse plus aucun retard.
@@ -2498,7 +2503,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (room.sharedPresentation) presentations.pause(room);
         for (const client of room.clients) sendCursorChatPolicy(client, sendGroupEvent);
       }
-      broadcastOperationBatch(room, operations, broadcastContribution);
+      // Images comprises, une révélation peut dépasser à elle seule le retard admis.
+      broadcastOperationBatch(room, operations, (_room, message) => {
+        // Encodé une fois pour tous, comme un collage d’images.
+        const payload = Buffer.from(JSON.stringify(message));
+        for (const client of room.clients) if (canReceiveContribution(client)) sendWhole(client, payload);
+      });
       const change = JSON.stringify({ type: 'private-workshop-changed', active });
       if (authorId) {
         for (const client of room.clientsByUser.get(authorId) ?? []) sendGroupEvent(client, change);

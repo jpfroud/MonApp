@@ -1,4 +1,5 @@
-import { creationTools } from './participant-tools.mjs';
+import { creationTool, creationTools } from './participant-tools.mjs';
+import { heldObjectInput, isHeldType } from './private-held-content.mjs';
 import { defaultPrivateNoteStyle, packPrivateNote, storedTextLimit, unpackPrivateNote } from './private-note-style.mjs';
 import { boardObjectInput, invalid, requireRecord } from './validation.mjs';
 
@@ -37,6 +38,7 @@ const share = (value, size) => {
 const place = (part, size) => Math.round(part / fraction * size * 100) / 100;
 
 export function privateObjectInput(input) {
+  if (isHeldType(requireRecord(input).type)) return heldObjectInput(input);
   const { type, w, h, points, ...fields } = requireRecord(input);
   const allowed = fieldsByType.get(type);
   if (!allowed || Object.keys(fields).some(field => !allowed.includes(field))) throw invalid('Objet privé invalide.');
@@ -47,7 +49,7 @@ export function privateObjectInput(input) {
 }
 
 /** Outils que demande la création de cet objet, ou d’un post-it. */
-export const privateObjectTools = object => creationTools(object ?? { type: 'sticky' });
+export const privateObjectTools = (object = { type: 'sticky' }, isIcon) => creationTools(object, creationTool(object, isIcon));
 
 const paper = ({ fill, color }) => /^#[\da-f]{6}/iu.exec(fill ?? color ?? '')?.[0].toLowerCase() ?? defaultPrivateNoteStyle.color;
 const noteSide = value => Math.round(Math.min(2000, Math.max(16, value)));

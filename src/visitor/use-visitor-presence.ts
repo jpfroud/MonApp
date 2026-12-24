@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { followEndedNotice, heldLeaveDelay } from '../board-panels/follow-state';
 import { useFollowedView, type ShowFollowedView } from '../board-panels/use-followed-view';
 import type { BoardView, CursorOverlay, Point } from '../model';
-import { holdsBoardFocus } from '../typing/typed-keys';
+import { writesInField } from '../typing/typed-keys';
 import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
 import { createMotionSender } from '../motions/motion-sender';
 import { createMotionOverlay } from '../motions/object-motions';
@@ -151,7 +151,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
           const { id, name, mode } = message;
           if (followed?.id === id) return;
           // Qui écrit, lit un dialogue ou vient de bouger garde sa vue : l’invitation attend sa réponse.
-          const busy = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !holdsBoardFocus(document.activeElement)
+          const busy = writesInField(document.activeElement)
             || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - navigatedAt.current < 800;
           return mode === 'ask' || busy ? setOffer({ id, name }) : follow({ id, name });
         }

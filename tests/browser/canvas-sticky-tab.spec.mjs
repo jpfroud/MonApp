@@ -221,7 +221,8 @@ test('Tab waits for the very first sticky creation receipt and opens only one bl
   await page.keyboard.down('Tab');
   try { await page.keyboard.down('Tab'); }
   finally { await page.keyboard.up('Tab'); }
-  await expect(field).toBeFocused();
+  // Le champ d’attente reçoit déjà la suite, sans rien créer.
+  await expect(page.getByTestId('canvas-next-field')).toBeFocused();
   await expect(field).toHaveValue(text);
   expect(await snapshot(page, board)).toEqual(before);
   expect(outgoingCreations).toHaveLength(1);

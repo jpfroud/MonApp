@@ -34,11 +34,19 @@ test('a wanted selection never widens to the whole board', () => {
   assert.equal(lostSelection(choice, nothing), false);
 });
 
-test('an image keeps its shape and stops at the announced side', () => {
+test('an image keeps its shape and stops at the announced side', context => {
+  // La mémoire annoncée décide du plus grand côté : l’essai la fixe au lieu de dépendre de la machine.
+  const announced = memory => Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: memory });
+  context.after(() => { delete navigator.deviceMemory; });
+  announced(8);
   const at = (name, w, h) => { const { width, height } = rasterSize({ w, h }, imageSize(name).side, imageSize(name).scale); return [width, height]; };
   assert.deepEqual(at('normal', 1000, 500), [2000, 1000]);
   assert.deepEqual(at('high', 1000, 500), [4000, 2000]);
   assert.deepEqual(at('high', 40_000, 10_000), [14_000, 3500]);
+  announced(4);
+  assert.deepEqual(at('high', 40_000, 10_000), [8192, 2048]);
+  announced(undefined);
+  assert.deepEqual(at('high', 40_000, 10_000), [8192, 2048]);
   assert.deepEqual(at('normal', 100_000, 1), [4096, 1]);
 });
 

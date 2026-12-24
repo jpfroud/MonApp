@@ -230,6 +230,22 @@ test('la corbeille rend un objet retiré malgré son verrou, à son niveau, mêm
   }
 });
 
+test('une carte tenue ne revient pas confiée à quelqu’un d’autre, et un champ effacé ne fait pas refuser un retour', { timeout: 30_000 }, async t => {
+  const card = at('card', 0, { text: 'Budget' });
+  const box = at('rect', 300, { text: 'Cadre', fill: '#ffffff' });
+  const f = await fixture(t, [card, box]);
+  assert.equal((await f.op(f.lead, { kind: 'update', objectId: card.id, patch: { cardAssigneeId: f.owner.id } })).type, 'op');
+  await f.protect([card, box]);
+  const { byId } = await f.scene();
+  assert.equal(byId.get(card.id).cardAssigneeId, f.owner.id);
+  for (const { id } of [card, box]) assert.notEqual((await f.batch(f.lead, 'op-batch-held-edit', [{ kind: 'delete', objectId: id }])).type, 'batch-error');
+  assert.equal((await f.op(f.member, { kind: 'create', object: { ...byId.get(card.id), cardAssigneeId: f.editor.id } })).code, 'object_locked');
+  assert.equal((await f.op(f.member, { kind: 'create', object: { ...byId.get(box.id), fill: '#000000' } })).code, 'object_locked');
+  assert.equal((await f.op(f.lead, { kind: 'create', object: byId.get(card.id) })).type, 'op');
+  assert.equal((await f.op(f.lead, { kind: 'create', object: { ...byId.get(box.id), frameParentId: null } })).type, 'op');
+  for (const object of [card, box]) assert.equal((await f.state(object)).data.mode, 'facilitator');
+});
+
 test('le filet de la base arrête une écriture qui oublierait le contrôle, et une copie du tableau n’emporte pas de ligne interne', { timeout: 30_000 }, async t => {
   const [rect] = everyType();
   const f = await fixture(t, [rect]);

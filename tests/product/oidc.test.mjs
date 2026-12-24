@@ -2201,7 +2201,7 @@ test('protected organization administration checks current identity and ordinary
     assert.equal((await h.call(owner, path)).status, 200);
   }
   expectPrivateDenial(await h.call(member, roster), 404, 'space_not_found');
-  assert.deepEqual((await h.call(member, spaces)).data, { spaces: [] });
+  assert.deepEqual((await h.call(member, spaces)).data, { roomNotes: true, spaces: [] });
   expectPrivateDenial(await h.call(passwordMember, spaces), 403, 'organization_sso_required');
 
   assert.equal((await h.call(owner, groups)).status, 200);
@@ -2225,7 +2225,7 @@ test('protected organization administration checks current identity and ordinary
   assert.equal((await h.call(member, boardPath)).data.board.role, 'viewer');
   assert.equal((await h.call(owner, membership, { method: 'DELETE' })).status, 200);
   expectPrivateDenial(await h.call(member, boardPath), 404, 'board_not_found');
-  assert.deepEqual((await h.call(member, spaces)).data, { spaces: [] });
+  assert.deepEqual((await h.call(member, spaces)).data, { roomNotes: true, spaces: [] });
   assert.equal((await h.call(owner, orgMembership, { method: 'DELETE' })).status, 200);
   expectPrivateDenial(await h.call(member, spaces), 404, 'organization_not_found');
 });

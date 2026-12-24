@@ -30,9 +30,9 @@ CREATE TEMP TRIGGER IF NOT EXISTS object_hold_delete
   BEFORE DELETE ON main.board_objects WHEN OLD.deleted = 0 AND ${heldObjectSql('OLD')}
   BEGIN SELECT RAISE(ABORT, 'monapp_facilitator_lock'); END;`;
 
-/** Empreinte d’un objet enregistré, sans égard à l’ordre de ses champs. */
+/** Empreinte d’un objet enregistré, sans égard à l’ordre de ses champs. Un champ effacé vaut `null` dans une page, rien au serveur. */
 export function contentDigest(payload) {
-  const ordered = (_key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value;
+  const ordered = (_key, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([, field]) => field !== null).sort(([a], [b]) => a < b ? -1 : 1)) : value;
   return createHash('sha256').update(JSON.stringify(JSON.parse(payload), ordered)).digest('base64url');
 }
 
@@ -52,8 +52,8 @@ export function createObjectHolds(db) {
     },
     release(boardId, objectId) { remove.run(boardId, holdRow + objectId); },
     /** Une personne qui anime a retiré l’objet : le niveau du verrou attend son retour, à l’identique de ce contenu. */
-    remember(boardId, objectId, generation, token, payload) {
-      save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token, removed: true, digest: contentDigest(payload) }));
+    remember(boardId, objectId, generation, token, payload, assignee) {
+      save.run(boardId, holdRow + objectId, JSON.stringify({ generation, token, removed: true, digest: contentDigest(payload), assignee: assignee ?? null }));
     },
     remembered(boardId, objectId, generation) {
       const row = read.get(boardId, holdRow + objectId);
