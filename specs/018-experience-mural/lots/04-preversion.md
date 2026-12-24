@@ -8,9 +8,47 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Huitième préversion, en préparation
+
+**Pas figée.** Le commit se choisit quand la session de pilotage écrit « fige », après la fin du [lot 70](70-retours-septieme.md). Elle reste sur SQLite et remplacera `c2e490e9`.
+
+**Contenu depuis `c2e490e9`**, relu dans le code : lots 70 à 76, et du lot 44 la passation sans refus et PostgreSQL en option. Entre les deux, `openshift/monapp-template.json`, `Dockerfile` et `compose.yaml` ne changent pas, ni le schéma SQLite.
+
+### CI remise au vert
+
+| Rouge | Cause | Correction |
+|---|---|---|
+| `board-mermaid-export:152`, trois moteurs | Voulu par le lot 72 : la recherche et l’insertion déplacent la vue, et le rechargement la rend. L’essai attendait la vue de départ. Il passe sur `08bdbfdf~1`, juste avant ce lot | L’essai repart d’une première visite ; délai inchangé |
+| `linux-container`, étape PostgreSQL | *Vrai défaut* : sans ses privilèges, `root` ne peut pas changer les droits d’un fichier du compte hôte. La commande du guide échouait aussi sous Linux | L’archive change de propriétaire, dans l’essai, le script OpenShift et le guide PostgreSQL. 22 contrôles sur 22 |
+| `board-files:230`, WebKit, une fois | La trace montre `Ctrl+A` 70 ms après `Ctrl+D`, avant l’affichage de la copie. *Non reproduit ici*, 28 sur 28 avant comme après | L’essai attend la fin de la copie |
+
+### Répété avec les vraies images, `c2e490e9` et `b974ed92`
+
+`b974ed92` est un commit de travail, pas la préversion : tout est à rejouer sur l’image figée.
+
+- *Bascule*, dans les deux sens : aucune demande refusée, textes gardés.
+- *Retour puis nouvelle mise à jour*, avec le nouvel essai `retour-recadrage.mjs` : icône recadrée et recolorée, suite créée d’un clic, tableau né d’un modèle, modèle publié en « Agile », dernière vue. Base relue à l’identique dans les deux sens.
+- *Windows*, PowerShell 7 sous Linux : installation neuve, mise à jour et retour depuis `c2e490e9`, avec et sans Caddy, et les blocs du guide : conformes. Pannes et coupures pendant `-Retour` : essai en cours, 34 contrôles bons sur les 34 premiers.
+- *Pas encore joué* : les commandes OpenShift du nouveau guide (`guide.sh`).
+
+### À faire au gel
+
+1. Ajouter au guide, à la page et à la recette ce que le lot 70 livre encore : réactions, cadenas, Maj+clic. Chercher dans le guide « cadenas » et « réaction », qui décrivent l’état d’aujourd’hui.
+2. Choisir le commit, puis [la marche à suivre](#préversion-suivante--marche-à-suivre). `docs/operations/page-preversion-suivante.md` remplace la page actuelle ; y mettre `@COMMIT@`, `@COURT@` et `@VERIFICATIONS@`.
+3. Installer par `canevif.ps1` depuis les quatre fichiers vraiment remis : installation neuve, mise à jour depuis `c2e490e9` avec et sans Caddy, retour.
+4. Rejouer les retours vers les sept versions, puis remplacer dans le guide les chiffres de bascule, qui sont ceux de `c2e490e9`.
+5. Relecture de sécurité de `c2e490e9` au commit figé, ligne EXC-02 avec le nouveau commit et l’empreinte.
+
+### Décisions prises
+
+| Choix | Raison | Retour arrière |
+|---|---|---|
+| `guide-preversion.md` modifié sur place, la page à côté | La septième est en ligne avec son guide ; seule la page doit rester celle de `PREVERSION_COMMIT` | Reprendre le guide de `c2e490e9` |
+| `c0af0de1` retirée des versions de départ | Jamais publiée ; ses nouveautés sont rangées avec celles de `c2e490e9` | La remettre dans les listes |
+
 ## Septième préversion : `c2e490e9`, 24 décembre 2026
 
-**Prête, à mettre en ligne par le propriétaire** avec [son bouton](../../../docs/operations/bouton-preversion.md). La session n’a rien publié. Elle remplace `7d206f30`, la dernière en ligne, et `c0af0de1`, jamais publiée.
+**En ligne depuis le 24 décembre 2026**, publiée par le propriétaire avec [son bouton](../../../docs/operations/bouton-preversion.md). Elle remplace `7d206f30`, la dernière en ligne, et `c0af0de1`, jamais publiée.
 
 **Où est l’image.** [Passe 51602200317](https://github.com/jpfroud/MonApp/actions/runs/51602200317), artefact 17773868089, gardé **jusqu’au 24 mars 2027**. Empreinte : `sha256:095ae3281c505c93a9526c40c2a54aee0da988dbefc4b5d949aeffa4c8ae3b57`, la même dans le journal de la passe et dans le fichier.
 
@@ -283,6 +321,7 @@ Modèle à suivre : la préversion `c2e490e9`, plus haut. La préparer a pris un
      node scripts/agent/preversion-essais/retour-verrous.mjs <ancienne image> <nouvelle image> <captures> $cas
    done
    node scripts/agent/preversion-essais/retour-grille.mjs <ancienne image> <nouvelle image> <captures>
+   node scripts/agent/preversion-essais/retour-recadrage.mjs <ancienne image> <nouvelle image> <captures>
    node scripts/agent/preversion-essais/bascule-mesuree.mjs <ancienne image> <nouvelle image>
    node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 1440 390
    node scripts/agent/preversion-essais/deux-langues.mjs <nouvelle image> <captures> 390 1440
@@ -290,11 +329,13 @@ Modèle à suivre : la préversion `c2e490e9`, plus haut. La préparer a pris un
    node scripts/agent/preversion-essais/postgres.mjs <nouvelle image> <dossier de preversion.sh>/paquet <captures>
    node scripts/agent/preversion-essais/visiteur-modele.mjs <nouvelle image> openshift/monapp-template.json <captures>
    node scripts/agent/preversion-essais/guide-windows.mjs <dossier de preversion.sh> <ancienne image>
+   node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> neuf <ancienne image>
+   node scripts/agent/preversion-essais/script-windows.mjs <dossier de preversion.sh> retours avec-caddy:<ancienne image>
    node scripts/agent/preversion-essais/visiteur-sso.mjs <nouvelle image> <captures>
    scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
    ```
 
-   Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien` et les bascules échouent. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
+   Relancer `eval "$(scripts/agent/tls-certs.sh)"` dans chaque terminal ou script : sans lui, `visiteur-*`, `retour-lien`, `script-windows` et les bascules échouent. Ne rien lancer d’autre pendant `script-windows.mjs` : il compte les conteneurs `canevif`. Les essais PostgreSQL et PowerShell prennent le port 4173 : un seul à la fois. Mesurer la bascule dans les deux sens. `retour-general.mjs` ne vise que `63cd2828` pour l’instant.
 
    Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `e45dd7c`, à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée ; `63cd2828`, `7fd81eda`, `7d206f30` et `c0af0de1` s’y ajoutent. Compléter `retour-recents.mjs` avec ce que les lots livrés depuis savent écrire.
 5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.

@@ -1,6 +1,6 @@
 # Recette de Canevif, pour le propriétaire
 
-Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
+Comptez 45 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
 
 **Il vous faut :**
 
@@ -22,18 +22,22 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 1.3 | Copiez trois lignes d’un document, cliquez dans le vide, puis `Ctrl+V`. | **Options de collage** propose un tableau, des post-it ou des paragraphes. Choisissez **Coller en post-it**. |
 | 1.4 | Glissez une image puis un PDF depuis votre ordinateur. | L’image se pose à l’endroit choisi, le PDF devient une tuile. Un double-clic l’ouvre. |
 | 1.5 | Écrivez dans un post-it, puis tirez un des quatre points qui l’entourent jusqu’à un autre. | Le texte est gardé et une flèche relie les deux. Déplacez l’un d’eux : elle suit. Sans points : **Formes et connecteurs**, tout en bas, allumez **Points de connexion**. |
-| 1.6 | **Carte mentale**, écrivez une idée, `Tab`, une autre, puis `Entrée`. | `Tab` ajoute une sous-idée, `Entrée` une idée voisine. |
-| 1.7 | `Échap`, puis `F` : dessinez une zone autour de toute la carte et déplacez la zone. | La carte entière suit. |
+| 1.6 | Choisissez un post-it et **cliquez** un de ses points, sans tirer. **Nouveau.** | Un post-it vide se pose à côté, relié, prêt à écrire. |
+| 1.7 | **Carte mentale**, écrivez une idée, `Tab`, une autre, puis `Entrée`. | `Tab` ajoute une sous-idée, `Entrée` une idée voisine. |
+| 1.8 | `Échap`, puis `F` : dessinez une zone autour de toute la carte et déplacez la zone. | La carte entière suit. |
 
 ### 2. Organiser · 7 minutes
 
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 2.1 | Glissez un post-it près d’un autre. Recommencez en tenant `Alt`. | Des repères aident à l’aligner. Avec `Alt`, une copie se pose et l’original reste. |
-| 2.2 | Dans **Tableaux et zones**, prenez **Zone** et tapez un titre. Dans la barre qui paraît, **Disposition de la zone**, puis **Disposition en grille**. | Une zone titrée, qui se resserre en grille. |
-| 2.3 | Glissez trois post-it dans cette grille, l’un après l’autre. Tenez le dernier entre les deux autres avant de lâcher. | Ils s’écartent et la place est montrée. Le post-it arrive là où elle était. |
-| 2.4 | Dans **Tableaux et zones**, prenez **Planificateur**. Glissez un post-it dans « À faire », puis dans « Fait ». | Le post-it porte une étiquette, qui change avec la colonne. |
-| 2.5 | Appuyez plusieurs fois sur `Ctrl+Z`, puis sur `Ctrl+Maj+Z`. | Chaque geste se défait, puis revient. |
+| 2.2 | Choisissez un post-it, puis `Ctrl+D` trois fois. **Nouveau.** | Les copies se rangent à droite, à la même hauteur. Aucune ne cache l’original. |
+| 2.3 | Dans **Tableaux et zones**, prenez **Zone** et tapez un titre. Dans la barre qui paraît, **Disposition de la zone**, puis **Disposition en grille**. | Une zone titrée, qui se resserre en grille. |
+| 2.4 | Glissez trois post-it dans cette grille, l’un après l’autre. Tenez le dernier entre les deux autres avant de lâcher. | Ils s’écartent et la place est montrée. Le post-it arrive là où elle était. |
+| 2.5 | Dans **Tableaux et zones**, prenez **Planificateur**. Glissez un post-it dans « À faire », puis dans « Fait ». | Le post-it porte une étiquette, qui change avec la colonne. |
+| 2.6 | Appuyez plusieurs fois sur `Ctrl+Z`, puis sur `Ctrl+Maj+Z`. | Chaque geste se défait, puis revient. |
+| 2.7 | Posez une **icône**, puis **Recadrer l’image** dans sa barre. Validez avec `Entrée`, zoomez fort, changez sa couleur. **Nouveau.** | Elle reste nette et garde son cadrage. |
+| 2.8 | Zoomez dans un coin, revenez à l’accueil, rouvrez le tableau. **Nouveau.** | Vous revenez au même endroit, au même zoom. |
 
 ### 3. Travailler à plusieurs · 6 minutes
 
@@ -53,6 +57,7 @@ Comptez 40 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 4.3 | **Tout révéler**, puis **Révéler**. | Le post-it et l’image de Lou paraissent, sans son nom. |
 | 4.4 | **Animer**, **Vote**, **Lancer un vote**, puis **Lancer le vote**. Votez avec Lou en cliquant des post-it. | Chaque vote laisse une marque. L’autre ne voit pas votre choix. |
 | 4.5 | **Terminer**, puis confirmez. | Les résultats classés, sans nom. À un ou deux votants, un message prévient que le total peut trahir un choix. |
+| 4.6 | Chez Lou, bouton **Vote** en haut à droite, puis **Afficher la page de résultats**. **Nouveau.** | Lou lit les mêmes totaux, sans pouvoir animer. |
 
 ### 5. Présenter · 4 minutes
 
@@ -70,22 +75,23 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 |---|---|---|
 | 6.1 | **Partager**, puis **Peut modifier** sous **Toute autre personne avec le lien**, puis **Copier le lien**. | La date de fin du lien est écrite. Si la ligne manque, les liens visiteurs sont éteints sur votre installation. |
 | 6.2 | Ouvrez le lien dans la fenêtre privée, donnez un nom, **Entrer en visiteur**, posez un post-it. | Le visiteur entre sans compte et son post-it paraît chez vous. |
-| 6.3 | Dans **Partager**, repassez à **Aucun accès**. | Chez le visiteur : « Visite indisponible ». |
+| 6.3 | Chez le visiteur, **Présenter**, avancez, puis **Terminer**. **Nouveau.** | Les étapes défilent chez le visiteur seul. Votre écran ne bouge pas. |
+| 6.4 | Dans **Partager**, repassez à **Aucun accès**. | Chez le visiteur : « Visite indisponible ». |
 
 ### 7. Administrer · 5 minutes
 
-**Un espace** s’administre depuis l’accueil : choisissez l’espace dans la colonne de gauche, **Administration** paraît dessous. Seul son propriétaire la voit, tant que l’administration à plusieurs est éteinte.
+**Un espace** s’administre depuis l’accueil : choisissez l’espace dans la colonne de gauche, **Administration de l’espace** paraît dessous. Seul son propriétaire la voit, tant que l’administration à plusieurs est éteinte.
 
-**Toute l’installation** s’administre par **Administration générale**, dans le menu de votre compte. Elle est éteinte : l’exploitation doit d’abord installer un contrat dans la base, puis vous désigner. [Les deux commandes](../operations/guide-preversion.md#administration-générale). Sans elles, l’entrée n’existe pas et les pas ci-dessous suffisent.
+**Toute l’installation** s’administre par **Administration générale**, en bas de la même colonne. **Sous Windows**, `canevif.ps1` l’installe et demande l’adresse de la personne qui administre : répondez avec la vôtre, et l’entrée paraît au rechargement. **Sur OpenShift**, elle est éteinte : l’exploitation l’installe, puis vous désigne, avec [deux commandes](../operations/guide-preversion.md#administration-générale). Sans cela, l’entrée n’existe pas et les pas ci-dessous suffisent.
 
 | Pas | Faites | Vous devez voir |
 |---|---|---|
 | 7.1 | Sur l’accueil, cliquez **Personnel** à gauche, **Créer une organisation**, donnez un nom et enregistrez. | Le nom de votre espace remplace « Personnel ». |
-| 7.2 | **Administration**, puis **Membres** et **Inviter**. Ouvrez le lien avec Lou. | Lou est dans la liste des membres. |
-| 7.3 | **Administration**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
+| 7.2 | **Administration de l’espace**, puis **Membres** et **Inviter**. Ouvrez le lien avec Lou. | Lou est dans la liste des membres. |
+| 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne vingt-huit essais.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-six essais ; les étapes 30 à 36 sont les nouveautés.
 
 ## À décider par vous
 
@@ -97,7 +103,7 @@ Rien n’a été accepté ni activé à votre place. Les quelque 600 petits choi
 |---|---|---|---|
 | Liens pour visiteurs, en lecture et en modification | Le parcours 6 | Éteints dans l’image seule, permis par défaut dans le modèle OpenShift, à votre demande du 24 décembre. Rien ne s’ouvre avant la création d’un lien. Un lien se transmet. | Garder pour la recette |
 | Administration à plusieurs | Plusieurs administrateurs, invités, désactivation d’un membre, cession de l’espace, espaces que l’on rejoint, choix des avis, fichiers fermés aux invités | Une fois installée, une version plus ancienne refuse de démarrer. [Détail](../operations/administration-avancee.md) | Après la recette |
-| Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette |
+| Administration générale | Une page pour toute l’installation : règle des liens visiteurs, espaces, comptes, journal | Les personnes désignées voient le nom et l’adresse de tous les comptes, mais aucun tableau. Même effet sur le retour que la ligne précédente. [Détail](../operations/administration-generale.md) | Après la recette sur OpenShift ; déjà installée sous Windows par `canevif.ps1` |
 | Lien ouvert à « toute personne ayant un compte » | Partager hors de l’espace sans inviter chacun | Si l’inscription est libre, cela veut dire tout le monde. | Laisser éteint |
 | Inscription par mot de passe | Allumée d’origine ; on peut la fermer | À fermer quand la connexion d’entreprise fonctionne. | Fermer à ce moment-là |
 | Vider un post-it avec ses réactions | Aujourd’hui, « Vider le contenu » garde les réactions. Cette option les retire aussi, et `Ctrl+Z` les rend. | Change la base. [Fiche](../../specs/001-tableau-collaboratif/sticky-clear.md) | Attendre |
@@ -180,4 +186,4 @@ Tout a été joué par des robots dans Chromium, Firefox et WebKit, sur une mach
 - votre **connexion d’entreprise** et votre annuaire ;
 - un collage venu du vrai Word, d’Excel ou de Google Docs.
 
-Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Le dépôt de fichiers (1.4), l’entrée de Lou dans l’espace (7.2) et la fin de l’archivage (7.4) ne l’ont pas été ainsi ; des essais automatiques séparés les couvrent.
+Ce parcours a été joué une fois par un robot, dans Chromium, avec deux comptes et un visiteur. Les pas marqués **Nouveau** ne l’ont pas été ainsi, pas plus que le dépôt de fichiers (1.4), l’entrée de Lou dans l’espace (7.2) et la fin de l’archivage (7.4) ; des essais automatiques séparés les couvrent.
