@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Crop } from 'lucide-react';
 import { imageCropAfterDrag, isImageCropRect, type ImageCropHandle, type ImageCropRect } from '../image-crop-geometry';
+import { onPlacedIcons, sharpSource } from '../icon-library/placed-icons';
 import type { BoardObject } from '../model';
 import './images.css';
 import { t, tc } from '../i18n/text.ts';
@@ -63,6 +64,8 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
   const kept = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const live = useRef(true);
+  // Une icône ou un émoji se montre par son tracé ; la taille vient toujours de l’image enregistrée.
+  const shown = useSyncExternalStore(onPlacedIcons, () => sharpSource(sourceUrl));
   const ready = loaded === 'ready' && !pending;
   // L’image du tableau est centrée dans son cadre : le serveur place le résultat de la même façon.
   const scale = Math.min(image.w / initialCrop.width, image.h / initialCrop.height);
@@ -74,6 +77,14 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  useEffect(() => {
+    const source = new Image();
+    let current = true;
+    source.onload = () => { if (current) setLoaded(source.naturalWidth === pixelWidth && source.naturalHeight === pixelHeight ? 'ready' : 'failed'); };
+    source.onerror = () => { if (current) setLoaded('failed'); };
+    source.src = sourceUrl;
+    return () => { current = false; };
+  }, [pixelHeight, pixelWidth, sourceUrl]);
   useEffect(() => { if (loaded === 'ready') kept.current?.focus({ preventScroll: true }); }, [loaded]);
 
   function change(next: ImageCropRect) {
@@ -183,12 +194,10 @@ export default function ImageCropper({ image, sourceUrl, pixelWidth, pixelHeight
   const whole = crop.width === pixelWidth && crop.height === pixelHeight;
   return <div ref={root} className="image-cropper" data-testid="image-cropper" data-block-canvas-shortcuts="" style={place} aria-busy={pending || undefined}
     onPointerDown={begin} onPointerMove={move} onPointerUp={finish} onPointerCancel={interrupt} onLostPointerCapture={interrupt} onKeyDown={nudge}>
-    <img className="image-cropper__removed" src={sourceUrl} alt="" draggable={false} referrerPolicy="no-referrer"
-      onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) => setLoaded(naturalWidth === pixelWidth && naturalHeight === pixelHeight ? 'ready' : 'failed')}
-      onError={() => setLoaded('failed')}/>
+    <img className="image-cropper__removed" src={shown} alt="" draggable={false} referrerPolicy="no-referrer"/>
     <div ref={kept} className="image-cropper__kept" data-crop-handle="move" tabIndex={0} role="group" aria-label={t('Partie gardée de l’image')} aria-description={size}
       style={{ left: `${crop.left / pixelWidth * 100}%`, top: `${crop.top / pixelHeight * 100}%`, width: `${crop.width / pixelWidth * 100}%`, height: `${crop.height / pixelHeight * 100}%` }}>
-      <div className="image-cropper__window"><img src={sourceUrl} alt="" draggable={false} referrerPolicy="no-referrer"
+      <div className="image-cropper__window"><img src={shown} alt="" draggable={false} referrerPolicy="no-referrer"
         style={{ left: `${-crop.left / crop.width * 100}%`, top: `${-crop.top / crop.height * 100}%`, width: `${pixelWidth / crop.width * 100}%`, height: `${pixelHeight / crop.height * 100}%` }}/></div>
       {ready && Object.entries(handles).map(([handle, label]) => <button key={handle} type="button" className="image-cropper__handle" data-crop-handle={handle} aria-label={label}/>)}
     </div>

@@ -1,3 +1,5 @@
+import { emojiSide, type EmojiCrop } from '../../server/emojis/image.mjs';
+
 /** Dessins d’émojis reçus du serveur, par identifiant. Ils viennent de sa liste fermée, jamais d’un tableau. */
 const drawings = new Map<string, string>();
 /** Émojis que le serveur ne sait pas dessiner : trop récents, ou identifiant inventé dans un fichier. */
@@ -10,9 +12,12 @@ const shape = /^<[a-zA-Z\d\s"=#.,()<>/-]+>$/u;
 export const emojiDrawing = (id: string) => drawings.get(id);
 export const withoutDrawing = (id: string) => unknown.has(id);
 
-/** Image SVG de l’émoji, avec une petite marge autour. Sa grande taille propre la garde nette une fois agrandie. */
-export const emojiSource = (drawing: string) => 'data:image/svg+xml,' + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-2 -2 40 40">${drawing}</svg>`);
+/** Image SVG de l’émoji, ou de la partie `crop` de son image, avec une petite marge autour. Sa grande taille propre la garde nette une fois agrandie. */
+export function emojiSource(drawing: string, { left, top, width, height }: Omit<EmojiCrop, 'id'> = { left: 0, top: 0, width: emojiSide, height: emojiSide }) {
+  const longest = Math.max(width, height), unit = 40 / emojiSide;
+  return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width * 1024 / longest}" height="${height * 1024 / longest}"`
+    + ` viewBox="${left * unit - 2} ${top * unit - 2} ${width * unit} ${height * unit}">${drawing}</svg>`);
+}
 
 async function ask(ids: readonly string[]) {
   const response = await fetch('/api/emojis?ids=' + ids.join(','), { redirect: 'error', signal: AbortSignal.timeout(20_000) });

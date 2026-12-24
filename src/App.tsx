@@ -49,6 +49,10 @@ import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from './image-caption';
 import ImageCropper, { CropBar } from './images/ImageCropper';
+import { isSharpCrop, sharpCrop } from './images/sharp-crop';
+import { emojiCropOf } from '../server/emojis/image.mjs';
+import { placedEmoji } from './emoji/placed-emojis';
+import { loadPlacedIcons } from './icon-library/placed-icons';
 import ImageViewer, { canViewImage } from './images/ImageViewer';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
 import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
@@ -75,7 +79,7 @@ import { useTapSelection } from './board-shell/use-tap-selection';
 import { focusPanel } from './board-shell/focus-panel';
 import { emojiImage, emojiWaits } from './emoji/emoji-image';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
-import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
+import { iconCropOf, looksLikeIcon, namesItsIcon } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar, { focusModeEnd, focusModeStart } from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
@@ -2898,6 +2902,8 @@ interface SyncState {
   imageSizeBatches: boolean;
   pictogramColors: boolean;
   iconLibrary: boolean;
+  /** Le serveur recolore aussi une icône recadrée. */
+  croppedIcons: boolean;
   fileTiles: boolean;
   pictogramSeries: Map<string, PictogramSeries>;
   layerStepBatches: boolean;
@@ -5151,7 +5157,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false, presentationPlan: false,
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, templates: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
-    pictogramColors: false, iconLibrary: false, fileTiles: false, pictogramSeries: new Map(),
+    pictogramColors: false, iconLibrary: false, croppedIcons: false, fileTiles: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyClearLook: false, stickyContentSwap: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
     objectTypeConversions: false,
     objectShapeConversions: false,
@@ -7218,12 +7224,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.imageSizeBatches = data.imageSizeBatches === true;
             state.pictogramColors = data.pictogramColors === true;
             state.iconLibrary = data.iconLibrary === true;
+            state.croppedIcons = data.croppedIcons === true;
             state.fileTiles = data.fileTiles === true;
             state.pictogramSeries.clear();
-            if (!state.pictogramColors || !state.iconLibrary) {
-              // Un serveur plus ancien ne recolore que les 81 premières icônes, ou aucune.
+            if (!state.pictogramColors || !state.iconLibrary || !state.croppedIcons) {
+              // Un serveur plus ancien ne recolore pas les icônes recadrées, ou seulement les 81 premières, ou aucune.
               const supported = ({ pictogramSeries, undo: [step] }: HistoryEntry) => !pictogramSeries
-                || data.pictogramColors === true && step.kind === 'update' && !namesItsIcon(step.patch.url ?? '');
+                || data.pictogramColors === true && step.kind === 'update'
+                && (state.iconLibrary && !iconCropOf(step.patch.url) || !namesItsIcon(step.patch.url ?? ''));
               setUndoHistory(entries => entries.filter(supported));
               setRedoHistory(entries => entries.filter(supported));
             }
@@ -11801,7 +11809,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [cropBarHost, setCropBarHost] = useState<HTMLDivElement | null>(null);
   const imageCropRead = useRef<ImageCropTarget | undefined>(undefined);
   const imageCropFlight = useRef<AbortController | undefined>(undefined);
-  const imageCropAttempt = useRef<{ key: string; scope: string; id: string } | undefined>(undefined);
+  const imageCropAttempt = useRef<{ key: string; scope: string; id: string; command: ImageCropCommand } | undefined>(undefined);
   const imageCropScope = canEdit && canReplicateContent && imageCropSupported && workshopImagesAllowed && status === 'live' && sync.ready && sync.writeAllowed
     && !presenting && !sharedCanvas && !sharedPresentation && !presentationOffer && !privateRoundActive && !breakoutSession
     && !navigationFrame && !prototypeLink
@@ -11846,7 +11854,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const writeImageCrop = useCallback(async (lease: ImageCropLease, objectId: string, command: ImageCropCommand, key: string) => {
     if (!authorizeImageCrop(lease) || imageCropFlight.current) throw new Error(t('Rouvrez le tableau en édition pour recadrer cette image.'));
     const existing = imageCropAttempt.current;
-    const attempt = existing?.scope === lease.scope && existing.key === key ? existing : { scope: lease.scope, key, id: crypto.randomUUID() };
+    const attempt = existing?.scope === lease.scope && existing.key === key ? existing : { scope: lease.scope, key, id: crypto.randomUUID(), command };
     imageCropAttempt.current = attempt;
     const controller = new AbortController();
     imageCropFlight.current = controller;
@@ -11855,7 +11863,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (let retry = true; ; retry = false) {
         try {
           if (!authorizeImageCrop(lease)) throw new Error(t('Le droit de recadrage a changé.'));
-          const { receipt } = await request<{ receipt: ImageCropReceipt }>(imageCropPath(objectId), 'PUT', { ...command, requestId: attempt.id },
+          const { receipt } = await request<{ receipt: ImageCropReceipt }>(imageCropPath(objectId), 'PUT', { ...attempt.command, requestId: attempt.id },
             AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), imageCropHeaders(lease));
           if (!authorizeImageCrop(lease) || controller.signal.aborted) throw new Error(t('Le droit de recadrage a changé.'));
           if (receipt?.requestId !== attempt.id || receipt.objectId !== objectId || receipt.action !== ('action' in command ? command.action : 'crop')
@@ -11888,6 +11896,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const receipt = await writeImageCrop(lease, saved.objectId, { action, previousId: saved.requestId }, `${action}/${saved.requestId}`);
       const updated = { ...entry, order, afterRevision: receipt.revision, imageCrop: { ...saved, requestId: receipt.requestId } };
+      // Le serveur vient de rendre l’image exacte de cette étape : les couleurs changées avant ou après elle se défont et se refont encore,
+      // sauf si une autre personne a écrit cette image depuis.
+      const followed = (entries: HistoryEntry[]) => {
+        for (const { pictogramSeries, undo: [step] } of entries) {
+          if (pictogramSeries?.draftScope === lease.scope && step.kind === 'update' && step.objectId === saved.objectId
+            && !sync.others.since([saved.objectId], pictogramSeries.revision)) pictogramSeries.revision = receipt.revision;
+        }
+        return entries;
+      };
+      setUndoHistory(followed);
+      setRedoHistory(followed);
       if (action === 'undo') {
         setUndoHistory(entries => entries.filter(item => item !== entry));
         if (sync.historyOrder === order) setRedoHistory(entries => [...entries, updated]);
@@ -19164,6 +19183,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || !isImageCropRect(source.crop, { width: source.pixelWidth, height: source.pixelHeight })) {
         throw new Error(t('L’original de l’image n’a pas pu être lu.'));
       }
+      // L’image entière que porte un émoji recadré n’est proposée que si c’est bien lui : sinon, seule l’image visible se recadre.
+      if (emojiCropOf(object.url) && source.version === null) {
+        await loadPlacedIcons([object]);
+        if (!currentCropTarget(target)) return;
+        if (!placedEmoji(object.url)) {
+          const { width, height } = source.crop;
+          setImageCropSource({ originalUrl: object.url, pixelWidth: width, pixelHeight: height, crop: { left: 0, top: 0, width, height }, proof: '', version: null, wide: true });
+          return;
+        }
+      }
       setImageCropSource(source);
     } catch (error) {
       if (currentCropTarget(target)) setImageCropError(errorText(error));
@@ -19172,9 +19201,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function confirmImageCrop(target: ImageCropTarget, source: ImageCropSource, crop: ImageCropRect) {
     const before = source.crop;
-    if (crop.left === before.left && crop.top === before.top && crop.width === before.width && crop.height === before.height) return;
+    const unchanged = crop.left === before.left && crop.top === before.top && crop.width === before.width && crop.height === before.height;
+    if (unchanged && (source.wide || crop.width === source.pixelWidth && crop.height === source.pixelHeight || isSharpCrop(target.object.url!))) return;
     if (!currentCropTarget(target)) throw new Error(t('Le droit de recadrage a changé.'));
-    const outputUrl = await encodeImageCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
+    const sharp = source.wide ? undefined : await sharpCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
+    // Valider le même cadrage rend sa netteté à une icône recadrée par une version précédente ; une autre image ne change pas.
+    if (unchanged && !sharp) return;
+    const outputUrl = sharp ?? await encodeImageCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
     if (!currentCropTarget(target) || sync.pendingByObject.has(target.object.id) || sync.objects.get(target.object.id) !== target.object) {
       throw new Error(t('L’image a changé pendant le recadrage.'));
     }
@@ -19886,7 +19919,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const toolbarReactionSource = confirmedProjectedObject(sync, toolbarReactionNote);
   const cropToolbarImage = canCropImage(selected, true) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
-    && cropToolbarImage.url.startsWith(pictogramPrefix) ? cropToolbarImage : undefined;
+    && looksLikeIcon(cropToolbarImage.url) && (sync.croppedIcons || !iconCropOf(cropToolbarImage.url)) ? cropToolbarImage : undefined;
   const labelEditingAvailable = status === 'live' && sync.ready && sync.writeAllowed && socket.current?.readyState === WebSocket.OPEN;
 
   /** Recalcule un libellé entier depuis son dernier état confirmé ; les demandes successives s’exécutent dans l’ordre. */

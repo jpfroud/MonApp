@@ -219,6 +219,7 @@ test('the vote menu, its results and the presentation read in English for a gues
     const id = await open('Priorities');
     await button(guest, 'Later').click();
     await voting({ action: 'close', id });
+    await expect(guest.locator('.voting-bar')).toContainText('Voting ended');
     await button(guest, 'Voting session').click();
     await item(guest, 'Show results page').click();
     const results = guest.getByRole('dialog');

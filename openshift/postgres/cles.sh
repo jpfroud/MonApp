@@ -3,6 +3,7 @@
 # Sur OpenShift, les mots de passe viennent d’un Secret et le certificat du cluster.
 set -euo pipefail
 umask 027
+chmod 2770 /cles/sauvegardes # Le compte de PostgreSQL y écrit par son groupe ; le volume naît réservé à root.
 if [ ! -s /cles/service/ca.crt ]; then
   work=$(mktemp -d)
   cd "$work"
