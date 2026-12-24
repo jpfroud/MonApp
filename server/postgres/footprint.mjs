@@ -222,6 +222,10 @@ const reviewed = new Map([
     AND json_extract(p.payload, '$.text') IS json_extract(o.payload, '$.text')`, [0]],
   [`SELECT created_revision FROM board_objects o WHERE board_id = ? AND id = ? AND deleted = 1
     AND NOT EXISTS ( SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = o.board_id AND p.object_id = o.id)`, [0]],
+  // Les ancêtres d’une carte : le départ et chaque remontée nomment le tableau.
+  [`WITH RECURSIVE lineage(id, parentId, depth) AS ( SELECT id, json_extract(payload, '$.mindMapParentId'), 1 FROM board_objects WHERE board_id = :boardId AND id = :id AND deleted = 0
+    UNION ALL SELECT parent.id, json_extract(parent.payload, '$.mindMapParentId'), depth + 1 FROM lineage
+    JOIN board_objects parent ON parent.board_id = :boardId AND parent.id = lineage.parentId AND parent.deleted = 0 WHERE depth < 256) SELECT id, parentId FROM lineage`, ['boardId']],
   // Le commentaire vient d’être lu dans ce tableau, et ne change jamais de tableau.
   [`INSERT INTO comment_revisions (comment_id, version, edited_at, deleted_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (comment_id) DO UPDATE SET version = excluded.version, edited_at = excluded.edited_at, deleted_at = excluded.deleted_at`, []],

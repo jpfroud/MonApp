@@ -95,6 +95,18 @@ const textArguments = new Set(['printf', 'lower', 'upper', 'replace', 'substr', 
 const numberArguments = new Set(['sum', 'avg', 'abs', 'round', 'char', 'randomblob']);
 
 /**
+ * Sorties sûres, avant de lire un JSON : chacune ne vaut que lorsque la condition du déclencheur, telle que SQLite la lit, est forcément fausse.
+ * — outils d’atelier : une condition exige une restriction active sur ce tableau ;
+ * — zones de grille : elle exige une zone ou un parent, que le texte nommerait (en clair, ou par un échappement), et l’absence de permis.
+ */
+const restrictedTools = 'NOT EXISTS (SELECT 1 FROM board_workshop_tools AS t WHERE t.board_id = NEW.board_id AND t.active = 1)';
+const mentionsArea = row => `${row}.payload ~ 'gridArea|frameParentId|\\\\u'`;
+const idle = {
+  board_workshop_tools_guard: restrictedTools,
+  board_workshop_shape_tools_guard: restrictedTools,
+  board_grid_area_require_update_permit: `(NOT (${mentionsArea('OLD')} OR ${mentionsArea('NEW')})) OR EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE p.board_id = OLD.board_id AND p.object_id = OLD.id)`,
+};
+/**
  * Les étapes d’un déclencheur, où le JSON de NEW et d’OLD n’est analysé qu’une fois, juste avant la première étape qui le lit.
  * Une condition qui vérifie elle-même le JSON le trouve NULL s’il est invalide ; ailleurs, un JSON invalide reste une erreur.
  * Les comparaisons courantes deviennent celles de jsonb : PostgreSQL prépare chaque expression à chaque transaction, et une petite coûte moins.
@@ -1032,7 +1044,7 @@ CREATE OR REPLACE TRIGGER cv_counted AFTER INSERT ON ${name(table)} FOR EACH ROW
     const routine = name(short(`${target}_fn`));
     // Un IF par condition : « NULL AND … » calcule la suite dans PostgreSQL, alors que SQLite s’arrête là.
     const { declared, lines } = cachedJson([...conditions.map(one => `IF ${one} THEN`), ...body]);
-    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\n${declared}BEGIN\n  ${lines.join('\n  ')}${' END IF;'.repeat(conditions.length)}\n`
+    const definition = [`CREATE FUNCTION ${routine}() RETURNS trigger LANGUAGE plpgsql AS $canevif$\n#variable_conflict use_column\n${declared}BEGIN\n  ${idle[trigger] ? `IF ${idle[trigger]} THEN RETURN NEW; END IF;\n  ` : ''}${lines.join('\n  ')}${' END IF;'.repeat(conditions.length)}\n`
       + `  RETURN ${event === 'DELETE' ? 'OLD' : 'NEW'};\nEND $canevif$`,
     `CREATE TRIGGER ${name(target)} ${moment} ${event}${columns} ON ${name(table)} FOR EACH ROW EXECUTE FUNCTION ${routine}()`];
     if (!exists) return definition.join(';\n');

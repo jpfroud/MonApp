@@ -67,6 +67,8 @@ const waitingWriteLimit = 128;
 /** Travail d’une page qui peut attendre, en millisecondes, selon la durée de ses dernières écritures ; avant la première, on la suppose lente. */
 const waitingWorkLimit = 1000;
 const supposedWriteTime = 60;
+/** Écritures seules d’une page dans la file, celle qui part comprise : une seule peut durer une demi-seconde, et le tableau les joue de toute façon une à une. */
+const waitingApart = 2;
 /** Messages d’une page gardés derrière ses écritures : bien plus qu’un curseur pendant la plus longue attente de la base. */
 const inboxLimit = { messages: 6000, bytes: 8 * 1024 * 1024 };
 const laserBurst = 2;
@@ -1214,7 +1216,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.inbox.push([raw, binary]);
   }
   function saving(client) {
-    if (++client.saving < writesAllowed(client) || client.inbox) return;
+    if (++client.saving < writesAllowed(client) && client.apart < waitingApart || client.inbox) return;
     client.inbox = [];
     client.inboxBytes = 0;
   }
@@ -1239,7 +1241,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.saving--;
     if (writeTime !== undefined) client.writeTime = Math.max(1, (client.writeTime + writeTime) / 2);
     if (client.departing && !client.inbox && !client.saving) setImmediate(() => { if (!client.saving && !client.inbox) detach(client); });
-    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2) {
+    if (client.inbox && !client.reading && client.saving <= writesAllowed(client) / 2 && client.apart < waitingApart) {
       client.reading = true;
       setImmediate(() => { client.reading = false; readInbox(client); });
     }
@@ -2177,6 +2179,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       pushWrites(room, true);
       room.group = undefined;
     }
+    client.apart++;
     saving(client);
     room.alone++;
     let departed;
@@ -2187,6 +2190,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     };
     desks.run(client.boardId, 'command', depart, (failure, result) => {
       room.alone--;
+      client.apart--;
       // Un objet rétabli ou déplacé peut ramener une étape masquée.
       room.uncovered = false;
       try {
@@ -2428,7 +2432,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
         closed: false,
-        saving: 0, writeTime: supposedWriteTime, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
+        saving: 0, apart: 0, writeTime: supposedWriteTime, inbox: undefined, reading: false, afterSave: [], messages: 0, atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
       };
     })();

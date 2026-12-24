@@ -233,23 +233,28 @@ test('une session fermée hors du service pendant que l’écriture attend son t
   assert.ok(first);
 });
 
-test('une rafale de gestes lourds sur un tableau ne fait pas attendre le reste du service', { timeout: 120_000 }, async t => {
+test('un planificateur de 453 objets déplacé en rafale ne retient ni une création de tableau, ni un autre tableau', { timeout: 180_000 }, async t => {
   const f = await workshop(t);
-  const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
-  const notes = columns.flatMap((column, rank) => Array.from({ length: 50 }, (_, index) => ({ id: `p${rank}-${index}`, type: 'sticky', text: '', x: column.x + 5, y: column.y + 60 + index, w: 40, h: 40, frameParentId: column.id })));
-  for (const column of columns) column.gridArea.noteIds = notes.filter(({ frameParentId }) => frameParentId === column.id).map(({ id }) => id);
-  const id = await f.board();
-  const objects = JSON.stringify([zone, ...columns, ...notes].map(object => ({ ...object, fill: '#bde9e1' }))).replaceAll("'", "''");
-  await query(f.base, `BEGIN; SET LOCAL session_replication_role = replica; INSERT INTO board_objects (board_id, id, payload, created_revision, deleted)
-    SELECT '${id}', value ->> 'id', value::text, 0, 0 FROM json_array_elements('${objects}'); COMMIT`);
-  const writer = await f.join(f.owner, id);
+  const [id, other] = [await f.board(), await f.board()];
+  const { zone, size } = await fillPlanner(f, id, 150);
+  assert.ok(size >= 453, `${size} objets`);
+  const [writer, neighbour] = [await f.join(f.owner, id), await f.join(f.editor, other)];
+  // Tout part d’un coup : le serveur a la rafale entière en attente quand les autres demandent leur tour.
   const sent = Array.from({ length: 40 }, (_, index) => writer.write({ kind: 'update', objectId: zone.id, patch: { x: 10 + index } }));
   let answered = 0;
-  const codes = Promise.all(sent.map(one => writer.next(message => message.opId === one || message.op?.id === one, 100_000).then(({ code }) => { answered++; return code; })));
+  const codes = Promise.all(sent.map(one => writer.next(message => message.opId === one || message.op?.id === one, 150_000).then(({ code }) => { answered++; return code; })));
   await writer.answered(sent[0]);
-  await f.call(f.editor, '/api/boards', 'POST', { name: 'Ailleurs' });
-  assert.ok(answered < 30, `${answered} gestes lourds passés avant la création d’un tableau`);
-  for (const code of await codes) assert.ok(code === undefined || code === 'rate_limited', code);
+  /** Déplacements enregistrés pendant que cette action attendait. Un délai en secondes dirait surtout la vitesse de la machine. */
+  const passed = async action => { const before = answered; await action(); return answered - before; };
+  const created = await passed(() => f.call(f.editor, '/api/boards', 'POST', { name: 'Ailleurs' }));
+  const written = await passed(() => neighbour.answered(neighbour.write({ kind: 'create', object: note() })));
+  assert.ok(answered < sent.length, 'la rafale dure encore');
+  assert.ok(created <= 3, `${created} déplacements passés avant la création d’un tableau`);
+  assert.ok(written <= 2, `${written} déplacements passés avant une note du tableau voisin`);
+  const refused = (await codes).filter(code => code !== undefined);
+  assert.ok(refused.every(code => code === 'rate_limited'), refused.join());
+  const { x } = JSON.parse((await query(f.base, 'SELECT payload FROM board_objects WHERE board_id = $1 AND id = $2', [id, zone.id]))[0].payload);
+  assert.equal(x, 49 - refused.length, 'chaque déplacement accepté est enregistré');
 });
 
 test('une page ancienne récrit un tableau pendant que son figeage attend : le figeage reste', { timeout: 60_000 }, async t => {

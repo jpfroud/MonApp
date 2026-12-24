@@ -1398,6 +1398,7 @@ CREATE FUNCTION board_workshop_tools_guard_fn() RETURNS trigger LANGUAGE plpgsql
 #variable_conflict use_column
 DECLARE cv_new_payload jsonb;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM board_workshop_tools AS t WHERE t.board_id = NEW.board_id AND t.active = 1) THEN RETURN NEW; END IF;
   cv_new_payload := cv_parsed(NEW.payload);
   IF EXISTS (SELECT 1 FROM board_workshop_tools AS t INNER JOIN boards AS b ON (b.id = t.board_id) WHERE ((((t.board_id = NEW.board_id) AND (t.active = 1)) AND (NEW.user_id <> b.owner_id)) AND (((((nullif(cv_new_payload #> '{kind}', 'null') = '"create"') AND (((((t.images = 0) AND (nullif(cv_new_payload #> '{object,type}', 'null') = '"image"'))) OR (((t.drawing = 0) AND (nullif(cv_new_payload #> '{object,type}', 'null') = '"pen"'))))))) OR (((((t.images = 0) AND (nullif(cv_new_payload #> '{kind}', 'null') = '"update"')) AND ((cv_new_payload #> '{patch,url}') IS NOT NULL)) AND EXISTS (SELECT 1 FROM board_objects AS o WHERE ((((o.board_id = NEW.board_id) AND (o.id = (cv_new_payload #>> '{objectId}'))) AND (o.deleted = 0)) AND (cv_json_extract(o.payload, '$.type') = '"image"'))))))))) THEN
   PERFORM * FROM (SELECT cv_raise('workshop_tool_restricted')) AS controle; END IF;
@@ -1408,6 +1409,7 @@ CREATE FUNCTION board_workshop_shape_tools_guard_fn() RETURNS trigger LANGUAGE p
 #variable_conflict use_column
 DECLARE cv_new_payload jsonb;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM board_workshop_tools AS t WHERE t.board_id = NEW.board_id AND t.active = 1) THEN RETURN NEW; END IF;
   cv_new_payload := cv_parsed(NEW.payload);
   IF (nullif(cv_new_payload #> '{kind}', 'null') = '"create"') THEN
   IF (cv_json_raw(cv_new_payload #> '{object,type}', NEW.payload, '$.object.type') IN ('"rect"', '"ellipse"', '"line"', '"arrow"', '"connector"')) THEN
@@ -2145,6 +2147,7 @@ CREATE FUNCTION board_grid_area_require_update_permit_fn() RETURNS trigger LANGU
 #variable_conflict use_column
 DECLARE cv_old_payload jsonb; cv_new_payload jsonb;
 BEGIN
+  IF (NOT (OLD.payload ~ 'gridArea|frameParentId|\\u' OR NEW.payload ~ 'gridArea|frameParentId|\\u')) OR EXISTS (SELECT 1 FROM board_grid_area_permits AS p WHERE p.board_id = OLD.board_id AND p.object_id = OLD.id) THEN RETURN NEW; END IF;
   cv_old_payload := cv_parsed(OLD.payload);
   cv_new_payload := cv_parsed(NEW.payload);
   IF (((((OLD.deleted = 0) AND (((jsonb_typeof(cv_old_payload #> '{gridArea}') = 'object') OR (((jsonb_typeof(cv_old_payload #> '{frameParentId}') = 'string') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = OLD.board_id) AND (f.id = (cv_old_payload #>> '{frameParentId}'))) AND (f.deleted = 0)) AND (jsonb_typeof(cv_parsed(f.payload) -> 'gridArea') = 'object'))))))))) OR (((NEW.deleted = 0) AND (((jsonb_typeof(cv_new_payload #> '{gridArea}') = 'object') OR (((jsonb_typeof(cv_new_payload #> '{frameParentId}') = 'string') AND EXISTS (SELECT 1 FROM board_objects AS f WHERE ((((f.board_id = NEW.board_id) AND (f.id = (cv_new_payload #>> '{frameParentId}'))) AND (f.deleted = 0)) AND (jsonb_typeof(cv_parsed(f.payload) -> 'gridArea') = 'object'))))))))))) THEN
