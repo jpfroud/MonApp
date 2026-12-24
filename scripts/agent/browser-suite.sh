@@ -45,9 +45,11 @@ one() {
   local name=$1 browser=chromium
   case "$1" in *.firefox | *.webkit) name=${1%.*} browser=${1##*.} ;; esac
   local file=${name%%:*} line=${name#"${name%%:*}"}
-  MONAPP_BROWSER=$browser MONAPP_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$file.spec.mjs$line" \
+  local folder; folder=$(mktemp -d "$PWD/.local/parcours-XXXXXX")
+  MONAPP_TEST_FOLDER=$folder MONAPP_BROWSER=$browser MONAPP_TEST_PORT=$((base + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$file.spec.mjs$line" \
     > "$results/$1.log" 2>&1
   echo "sortie $?" >> "$results/$1.log"
+  rm -rf "$folder"
 }
 export -f one
 index=0

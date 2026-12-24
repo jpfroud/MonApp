@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 
 // Le serveur reçoit un chemin : par le pont de tests/postgres/with.sh, il désigne une base neuve du PostgreSQL jetable.
+// Un dossier par parcours (MONAPP_TEST_FOLDER), effacé ensuite, fait partir sa base : une longue passe ne les garde pas toutes.
 if (!process.env.CANEVIF_TEST_POSTGRES) throw new Error('Les parcours demandent PostgreSQL : pnpm test:e2e, ou tests/postgres/with.sh playwright test');
 const port = Number(process.env.MONAPP_TEST_PORT ?? 4174);
 const baseURL = `http://127.0.0.1:${port}`;
@@ -25,6 +26,6 @@ export default defineConfig({
     command: 'node server/index.mjs',
     url: `${baseURL}/api/health`,
     timeout: 20_000,
-    env: { PORT: String(port), HOST: '127.0.0.1', MONAPP_DB: `.local/qa-${randomUUID()}.sqlite` },
+    env: { PORT: String(port), HOST: '127.0.0.1', MONAPP_DB: `${process.env.MONAPP_TEST_FOLDER ?? '.local'}/qa-${randomUUID()}.sqlite` },
   },
 });
