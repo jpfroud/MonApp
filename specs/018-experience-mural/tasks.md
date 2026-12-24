@@ -119,13 +119,13 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 - [x] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
 - [x] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
-- [ ] T36 Icônes et émojis avec leur recherche
+- [x] T36 Icônes et émojis avec leur recherche
 - [x] T37 Aucune commande perdue sur un réseau lent
 - [x] T38 Guide de démarrage, aide, mini-carte
 - [x] T39 Zones et grilles
 - [x] T40 Exports complets, versions et journal
 - [x] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
-- [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
+- [x] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
 - [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture
 - [x] T44 Lien de partage avec niveaux d’accès
 - [x] T45 Adresse collée affichée en carte
@@ -172,6 +172,6 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 ## Clôture
 
 - [x] T27 Parcours navigateur adaptés à la nouvelle interface
-- [ ] T22 Suites produit et navigateurs, accessibilité, trois moteurs
+- [x] T22 Suites produit et navigateurs, accessibilité, trois moteurs
 - [x] T23 Revue indépendante et revue de sécurité
 - [x] T24 Documentation et guide de recette (préversion et guide OpenShift : voir le lot 04)
