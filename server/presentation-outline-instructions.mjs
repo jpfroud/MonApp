@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const textLimit = 2000;
 const previewLimit = 160;
@@ -50,7 +51,7 @@ export function outlineInstructionTarget(objectId, generation) {
  */
 function instructionMarks(marks, text) {
   let last = 0;
-  if (Array.isArray(marks) && marks.length > markLimit) throw invalid(`La consigne accepte jusqu’à ${markLimit} passages mis en forme.`);
+  if (Array.isArray(marks) && marks.length > markLimit) throw invalid(phrase('La consigne accepte jusqu’à {max} passages mis en forme.', { max: markLimit }));
   if (!Array.isArray(marks) || marks.some(mark => {
     if (!Array.isArray(mark) || mark.length !== 3 || !mark.every(Number.isSafeInteger)) return true;
     const [start, end, style] = mark;
@@ -76,7 +77,7 @@ export function outlineInstructionInput(value) {
     throw invalid('Modification de consigne invalide.');
   }
   if (text !== null && (typeof text !== 'string' || text.length > textLimit || !text.isWellFormed() || controls.test(text))) {
-    throw invalid(`La consigne accepte jusqu’à ${textLimit} caractères de texte.`);
+    throw invalid(phrase('La consigne accepte jusqu’à {max} caractères de texte.', { max: textLimit }));
   }
   const written = text?.replace(/\r\n?/gu, '\n').trim() || null;
   // Les passages comptent les caractères du texte enregistré : il doit arriver tel quel. Vide, il efface la consigne.
@@ -119,7 +120,7 @@ export function createOutlineInstructions(db) {
       }
       if (current.text === text && !restyled) return { instruction: current, changed: false };
       if (text !== null && current.text === null && count.get(boardId).total >= boardLimit) {
-        throw new RequestError(409, 'presentation_outline_instruction_limit', `Le plan accepte jusqu’à ${boardLimit} consignes.`);
+        throw new RequestError(409, 'presentation_outline_instruction_limit', phrase('Le plan accepte jusqu’à {max} consignes.', { max: boardLimit }));
       }
       const version = randomUUID();
       put.run(boardId, objectId, generation, version, text);

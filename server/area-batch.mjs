@@ -1,5 +1,6 @@
 import { tableWriteFields } from './table-followers.mjs';
 import { invalid, operationInput } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const areaBatchType = 'op-batch-area';
 export const areaBatchLimit = 600;
@@ -34,7 +35,7 @@ function areaOperation(item, writesTable) {
 // Un tableau dont les rangs changent part avec les objets posés dessus : ils suivent leur cellule, s’en vont ou reviennent avec elle.
 export function areaBatchOperations(input) {
   if (!Array.isArray(input) || input.length < 2 || input.length > areaBatchLimit) {
-    throw invalid(`Une action de zone accepte de 2 à ${areaBatchLimit} objets.`);
+    throw invalid(phrase('Une action de zone accepte de 2 à {max} objets.', { max: areaBatchLimit }));
   }
   const [{ kind } = {}] = input;
   const whole = (kind === 'delete' || kind === 'create') && input.every(item => item?.kind === kind);

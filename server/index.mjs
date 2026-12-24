@@ -113,6 +113,7 @@ import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { fallbackLanguage, fallbackLanguageCookie } from './language.mjs';
 import { spoken } from './phrase.mjs';
+import { withPageLanguage } from './board-words.mjs';
 import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
@@ -1784,7 +1785,7 @@ export function createMonAppServer({
       const normalized = normalizeImportedObjects(objects);
       let tableFields;
       try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
-      catch (error) { throw invalid(error.message); }
+      catch (error) { throw invalid(error.spoken ?? error.message); }
       const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
       const board = store.importBoard(user.id, nameText(name, 'Le nom du tableau', 120), normalized, {
         details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
@@ -3640,7 +3641,7 @@ export function createMonAppServer({
     const finished = () => responses.delete(response);
     response.once('finish', finished);
     response.once('close', finished);
-    const handler = route(request, response).catch((error) => {
+    const handler = withPageLanguage(request.headers['x-monapp-language'], () => route(request, response)).catch((error) => {
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       const lost = error.code === databaseLinkLost; // Rien n’est certain : la page redemande avec le même identifiant.

@@ -14,6 +14,9 @@ export const stillVoting = (count: number) => count === 0 ? t('tout le monde a f
 export const fewVoters = (voters: number) => voters < 3;
 export const fewVotersWarning = t('À un ou deux votants, le résultat peut révéler le choix de chacun.');
 
+/** Le serveur range ce nom, en français, avec le résultat d’un vote : celui d’un objet qui n’a pas de texte. */
+export const shownLabel = (label: string) => label === 'Objet sans texte' ? t('Objet sans texte') : label; // hors traduction : valeur enregistrée
+
 /** Rang partagé en cas d’égalité de votes : 1, 2, 2, 4. */
 export function ranked<T extends { count: number }>(entries: readonly T[]) {
   let rank = 0;
@@ -26,5 +29,5 @@ export function ranked<T extends { count: number }>(entries: readonly T[]) {
 /** Totaux par objet : aucune colonne, ligne ou date ne désigne un votant. */
 export function votingCsv({ entries }: Pick<VotingResults, 'entries'>) {
   return tableToCsv([[t('Rang'), t('Votes'), t('Votants'), t('Texte'), t('Type')],
-    ...ranked(entries ?? []).map(({ rank, count, voters, label, kind }) => [String(rank), String(count), String(voters), label, voteKindLabels[kind]])]);
+    ...ranked(entries ?? []).map(({ rank, count, voters, label, kind }) => [String(rank), String(count), String(voters), shownLabel(label), voteKindLabels[kind]])]);
 }

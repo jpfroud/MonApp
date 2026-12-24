@@ -102,9 +102,9 @@ test('sounds are recognised by their content', () => {
 });
 
 test('each refusal says why, and what to do', () => {
-  for (const name of ['programme.exe', 'page.html', 'script.js', 'dessin.svg', 'sans extension']) assert.match(refusedAttachmentName(name), /refusé/u, name);
-  assert.match(refusedAttachmentName('Bilan.XLSM'), /macros/u);
-  assert.match(refusedAttachmentName('Lettre.doc'), /\.docx/u);
+  for (const name of ['programme.exe', 'page.html', 'script.js', 'dessin.svg', 'sans extension']) assert.match(String(refusedAttachmentName(name)), /refusé/u, name);
+  assert.match(String(refusedAttachmentName('Bilan.XLSM')), /macros/u);
+  assert.match(String(refusedAttachmentName('Lettre.doc')), /\.docx/u);
   assert.equal(refusedAttachmentName('Lettre.docx'), undefined);
 });
 

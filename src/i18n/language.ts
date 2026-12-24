@@ -1,5 +1,6 @@
 import { french, pickLanguage, readCookie, regionalLocale, type OfferedLanguage } from './choose.ts';
-import { installTexts, type Catalogue } from './text.ts';
+import { speakWith } from '../../server/phrase.mjs';
+import { installTexts, sentence, serverText, type Catalogue } from './text.ts';
 import { installWords, type Words } from './words.ts';
 
 /**
@@ -32,6 +33,8 @@ export async function startLanguage() {
     const catalogues = await Promise.all(Object.entries(files).filter(([path]) => folder(path) === wanted.code).map(([, load]) => load()));
     current = wanted;
     installTexts({ language: wanted.code, locale: regionalLocale(wanted, navigator.languages), catalogues });
+    // Les modules partagés avec le serveur disent leurs refus par `say` et `spokenError`.
+    speakWith(message => typeof message === 'string' ? sentence(message) : serverText({ phrase: message }) ?? String(message));
     document.documentElement.lang = wanted.code;
   } catch { /* Sans ses textes, la page entière reste en français plutôt qu’à moitié traduite. */ }
 }

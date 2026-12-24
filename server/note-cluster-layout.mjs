@@ -1,6 +1,7 @@
 import { newFrameStyle, newFrameTitleRoom, titledFrameBox } from './frame-appearance.mjs';
 import { outlineObjectKinds } from './outline-step-kinds.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const maximumClusterNotes = 199;
 const frameMargin = 32;
@@ -8,7 +9,7 @@ const parentAreaTypes = new Set(['sticky', 'text', 'frame', ...outlineObjectKind
 
 export function planNoteCluster(notes, options) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   const { frameId, title, parentArea } = requireRecord(options);
   const id = identifier(frameId);

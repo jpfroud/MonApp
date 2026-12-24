@@ -1,5 +1,6 @@
 import { heldColumns } from './planner.mjs';
 import { invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const frameHierarchyLimits = Object.freeze({ depth: 12, members: 600 });
 
@@ -25,12 +26,12 @@ export const frameHierarchySchema = `
 `;
 
 const messages = new Map([
-  ['frame_parent_unavailable', 'Cette zone n’est plus présente sur le tableau.'],
-  ['frame_hierarchy_cycle', 'Une zone ne peut pas être placée dans son propre contenu.'],
-  ['frame_hierarchy_depth', `Les zones s’imbriquent sur ${frameHierarchyLimits.depth} niveaux au plus.`],
-  ['frame_hierarchy_limit', `Une zone et son contenu réunissent jusqu’à ${frameHierarchyLimits.members} objets.`],
-  ['frame_has_children', 'Cette zone a encore du contenu. Choisissez de le garder ou de le supprimer avec elle.'],
-  ['frame_move_incomplete', 'Le contenu de la zone a changé pendant le déplacement. Reprenez le geste.'],
+  ['frame_parent_unavailable', phrase('Cette zone n’est plus présente sur le tableau.')],
+  ['frame_hierarchy_cycle', phrase('Une zone ne peut pas être placée dans son propre contenu.')],
+  ['frame_hierarchy_depth', phrase('Les zones s’imbriquent sur {max} niveaux au plus.', { max: frameHierarchyLimits.depth })],
+  ['frame_hierarchy_limit', phrase('Une zone et son contenu réunissent jusqu’à {max} objets.', { max: frameHierarchyLimits.members })],
+  ['frame_has_children', phrase('Cette zone a encore du contenu. Choisissez de le garder ou de le supprimer avec elle.')],
+  ['frame_move_incomplete', phrase('Le contenu de la zone a changé pendant le déplacement. Reprenez le geste.')],
 ]);
 
 export const isFrameHierarchyRejection = code => messages.has(code);

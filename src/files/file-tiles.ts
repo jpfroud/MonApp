@@ -1,6 +1,6 @@
 import { attachmentExtension, attachmentFormat, attachmentFormatOf, refusedAttachmentName, type AttachmentFormat, type AttachmentKind } from '../../server/attachment-kinds.mjs';
 import type { BoardObject } from '../model';
-import { locale, t } from '../i18n/text.ts';
+import { locale, serverText, t } from '../i18n/text.ts';
 
 /**
  * Tuile d’un fichier du tableau. Dans les données, c’est l’objet `video` : le seul à porter un `attachmentId`, et le seul que la
@@ -46,14 +46,9 @@ const formatNames: Record<string, string> = {
 const named = (format: AttachmentFormat | undefined) => format && { ...format, label: formatNames[format.mediaType] ?? format.label };
 /** Le même refus que le serveur, dans la langue de la personne. */
 export function attachmentRefusal(name: string): string | undefined {
-  if (!refusedAttachmentName(name)) return undefined;
-  const extension = attachmentExtension(name);
-  const current = { doc: 'docx', xls: 'xlsx', ppt: 'pptx' }[extension];
-  if (current) return t('L’ancien format .{extension} peut cacher des macros. Enregistrez le document en .{current}, puis ajoutez-le.', { extension, current });
-  if (macroDocument.test(extension)) return t('Les documents avec macros sont refusés. Enregistrez une copie sans macros, puis ajoutez-la.');
-  return t('Ce type de fichier est refusé. Choisissez un fichier PDF, Word, Excel, PowerPoint, OpenDocument, texte, CSV, Markdown, ZIP, image, son (MP3, WAV, M4A) ou vidéo (MP4, WebM).');
+  const phrase = refusedAttachmentName(name);
+  return phrase && serverText({ message: String(phrase), phrase });
 }
-const macroDocument = /^(?:do[ct]m|xl(?:sm|tm|sb|am)|p(?:ptm|otm|psm|pam)|sldm)$/u;
 export const formatOfFile = (mediaType: string) => named(attachmentFormatOf(mediaType));
 
 const video: AttachmentFormat = { mediaType: 'video/mp4', kind: 'video', label: t('Vidéo') };

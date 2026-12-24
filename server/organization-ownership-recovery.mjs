@@ -4,6 +4,7 @@ import { createAdministratorRegister } from './organization-administrators.mjs';
 import { organizationSsoOwnerReady } from './organization-sso-runtime.mjs';
 import { organizationLimits } from './organizations.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract } from './workspace-administration-schema.mjs';
+import { phrase } from './phrase.mjs';
 
 /** Auteur écrit dans le journal : aucun compte n’a décidé, et aucun identifiant de compte ne peut valoir ce mot. */
 export const operatorActor = 'exploitation';
@@ -29,11 +30,11 @@ export function createOwnershipRecovery(db, { transaction }) {
   const guest = installed && db.prepare('SELECT 1 FROM organization_guests WHERE organization_id = ? AND user_id = ?');
 
   function obstacle(organizationId, person) {
-    if (!person.active) return 'compte suspendu par l’annuaire';
-    if (applicationSuspended && applicationSuspended.get(person.id)) return 'compte suspendu par l’administration générale';
-    if (guest && guest.get(organizationId, person.id)) return 'invité de l’espace';
-    if (person.owned >= organizationLimits.owned) return `possède déjà ${organizationLimits.owned} espaces`;
-    return organizationSsoOwnerReady(db, ssoRegistry, organizationId, person.id) ? null : 'pas encore connecté avec le compte de l’organisation';
+    if (!person.active) return phrase('compte suspendu par l’annuaire');
+    if (applicationSuspended && applicationSuspended.get(person.id)) return phrase('compte suspendu par l’administration générale');
+    if (guest && guest.get(organizationId, person.id)) return phrase('invité de l’espace');
+    if (person.owned >= organizationLimits.owned) return phrase('possède déjà {max} espaces', { max: organizationLimits.owned });
+    return organizationSsoOwnerReady(db, ssoRegistry, organizationId, person.id) ? null : phrase('pas encore connecté avec le compte de l’organisation');
   }
 
   function inspect(organizationId) {

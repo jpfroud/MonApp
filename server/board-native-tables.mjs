@@ -24,6 +24,6 @@ function tableLayouts(entries, objects) {
     return normalizeTableFieldArchive(entries.map(({ objectId, fields }) => ({ objectId, fields })), objects, undefined,
       entries.flatMap(({ objectId, rowLayout }) => rowLayout === undefined ? [] : [{ objectId, rowLayout }]));
   } catch (error) {
-    throw invalid(error.message);
+    throw invalid(error.spoken ?? error.message);
   }
 }

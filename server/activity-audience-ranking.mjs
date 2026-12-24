@@ -3,6 +3,7 @@ import { quizNativeNowSql, quizSpeedPointsSql } from './presentation-quiz.mjs';
 import { prepareGuestQuizProofBundles } from './activity-audience-proof-bundles.mjs';
 import { quizRankingFromTotals } from './quiz-ranking.mjs';
 import { invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumSeats = 2_000;
 const maximumRounds = 20;
@@ -104,10 +105,10 @@ export const activityAudienceRankingSchema = `
 `;
 
 const statusReasons = {
-  invitation_unavailable: 'L’invitation au classement a changé ou a expiré.',
-  cohort_closed: 'Ce classement ne peut plus être lié à une invitation.',
-  round_unavailable: 'L’invitation doit viser une manche ouverte de ce quiz.',
-  rounds_open: 'Fermez toutes les manches valides avant de publier le classement invité.',
+  invitation_unavailable: phrase('L’invitation au classement a changé ou a expiré.'),
+  cohort_closed: phrase('Ce classement ne peut plus être lié à une invitation.'),
+  round_unavailable: phrase('L’invitation doit viser une manche ouverte de ce quiz.'),
+  rounds_open: phrase('Fermez toutes les manches valides avant de publier le classement invité.'),
 };
 const rankingConflict = reason => new RequestError(409, 'activity_audience_ranking_unavailable', statusReasons[reason]);
 const guestUnavailable = () => new RequestError(401, 'activity_audience_unavailable', 'Cette participation a expiré ou a été fermée.');

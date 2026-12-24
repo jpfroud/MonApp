@@ -83,6 +83,10 @@ const calleeName = node => node.callee?.type === 'Identifier' ? node.callee.name
   : node.callee?.type === 'MemberExpression' && !node.callee.computed ? node.callee.property.name
     : node.callee?.type === 'V8IntrinsicExpression' ? '' : '';
 
+/** Fonctions de `server/` qui reçoivent un refus, ou le nom d’un champ placé dans une phrase : son rang parmi leurs arguments. */
+const messageRanks = { invalid: 0, spokenError: 0, spoken: 0, say: 0, named: 0, nameText: 1, requiredText: 1, calendarDateInput: 1, RequestError: 2, plainText: 2 };
+const messageRank = name => Object.hasOwn(messageRanks, name ?? '') ? messageRanks[name] : -1;
+
 /** Textes d’un fichier : `hard` sont écrits en dur, `calls` passent par les traductions, `faults` sont mal employés. */
 export function readTexts(path, source) {
   const program = parseSync(path, source, { sourceType: 'module', lang: path.endsWith('.tsx') ? 'tsx' : path.endsWith('.ts') || path.endsWith('.mts') ? 'ts' : 'js' });
@@ -129,17 +133,20 @@ export function readTexts(path, source) {
     else if (node.type === 'TemplateLiteral') report(node, templateText(node), 'template');
   }
 
-  /** Fonctions du fichier qui ne font que porter un message jusqu’à `RequestError` : le rang de ce message. */
+  /** Fonctions du fichier qui ne font que porter un message, ou le nom d’un champ, jusqu’à la réponse : leurs rangs. */
   const carriers = new Map();
   if (server) for (const node of walk(program.program)) {
     const [name, maker] = node.type === 'VariableDeclarator' ? [node.id.name, node.init] : node.type === 'FunctionDeclaration' ? [node.id?.name, node] : [];
     if (!name || !/Function/u.test(maker?.type)) continue;
+    const ranks = new Set();
     for (const made of walk(maker.body)) {
-      const given = made.type !== 'NewExpression' && made.type !== 'CallExpression' ? undefined
-        : calleeName(made) === 'RequestError' ? made.arguments[2] : calleeName(made) === 'invalid' ? made.arguments[0] : undefined;
+      const given = made.type === 'NewExpression' || made.type === 'CallExpression' ? made.arguments[messageRank(calleeName(made))] : undefined;
       const rank = given?.type === 'Identifier' ? maker.params.findIndex(param => (param.left ?? param).name === given.name) : -1;
-      if (rank >= 0) carriers.set(name, rank);
+      if (rank < 0) continue;
+      ranks.add(rank);
+      readMessage(maker.params[rank].right);
     }
+    if (ranks.size) carriers.set(name, ranks);
   }
   /** `reason` porte tantôt une phrase, tantôt un code : seule la phrase a une espace. */
   const readReason = node => {
@@ -159,11 +166,8 @@ export function readTexts(path, source) {
       if (node.type === 'CallExpression' || node.type === 'NewExpression') {
         const name = calleeName(node);
         if (callers.has(name) && name.startsWith('phrase') && !foreign.has(name)) { readCall(node, name); visit(node.arguments.slice(1), node, 'arguments', context); return; }
-        if (name === 'RequestError') readMessage(node.arguments[2]);
-        else if (name === 'invalid') readMessage(node.arguments[0]);
-        // Le nom d’un champ entre dans la phrase de `validation.mjs`.
-        else if (carriers.has(name) && node.callee.type === 'Identifier') readMessage(node.arguments[carriers.get(name)]);
-        else if (name === 'nameText' || name === 'requiredText') readMessage(node.arguments[1]);
+        if (carriers.has(name) && node.callee.type === 'Identifier') for (const rank of carriers.get(name)) readMessage(node.arguments[rank]);
+        else readMessage(node.arguments[messageRank(name)]);
       } else if (node.type === 'Property' && !node.computed && (node.key.name ?? node.key.value) === 'message' && parent?.type === 'ObjectExpression') readMessage(node.value);
       else if (node.type === 'Property' && !node.computed && (node.key.name ?? node.key.value) === 'reason' && parent?.type === 'ObjectExpression') readReason(node.value);
       else if (node.type === 'VariableDeclarator' && node.id.name === 'reason') readReason(node.init);

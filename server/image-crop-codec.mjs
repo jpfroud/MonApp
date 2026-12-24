@@ -1,4 +1,5 @@
 import { crc32 } from 'node:zlib';
+import { phrase } from './phrase.mjs';
 
 const maxEncodedLength = 750_000;
 const maxDimension = 1_400;
@@ -65,7 +66,7 @@ function webpDimensions(bytes) {
 }
 
 export function inspectImageCropSource(url) {
-  const invalid = () => new ImageCropError('image_crop_source_invalid', 'Choisissez une image statique PNG ou WebP compatible avec le recadrage.');
+  const invalid = () => new ImageCropError('image_crop_source_invalid', phrase('Choisissez une image statique PNG ou WebP compatible avec le recadrage.'));
   if (typeof url !== 'string' || url.length > maxEncodedLength) throw invalid();
   const match = dataUrl.exec(url);
   if (match?.[0] !== url) throw invalid();
@@ -82,13 +83,13 @@ export function validateCropBitmap(sourceUrl, crop, outputUrl) {
   const { left, top, width, height } = crop ?? {};
   if (![left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0
     || width <= 0 || height <= 0 || left + width > source.width || top + height > source.height) {
-    throw new ImageCropError('image_crop_out_of_bounds', 'Le rectangle de recadrage doit tenir dans l’image.');
+    throw new ImageCropError('image_crop_out_of_bounds', phrase('Le rectangle de recadrage doit tenir dans l’image.'));
   }
   const full = width === source.width && height === source.height;
-  if (full && outputUrl !== sourceUrl) throw new ImageCropError('image_crop_bitmap_mismatch', 'L’image entière doit reprendre son original.');
+  if (full && outputUrl !== sourceUrl) throw new ImageCropError('image_crop_bitmap_mismatch', phrase('L’image entière doit reprendre son original.'));
   const output = full ? source : inspectImageCropSource(outputUrl);
   if (output.width !== width || output.height !== height) {
-    throw new ImageCropError('image_crop_bitmap_mismatch', 'Les dimensions du bitmap ont changé. Recommencez le recadrage.');
+    throw new ImageCropError('image_crop_bitmap_mismatch', phrase('Les dimensions du bitmap ont changé. Recommencez le recadrage.'));
   }
   return { source, output, full };
 }

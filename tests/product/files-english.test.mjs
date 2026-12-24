@@ -68,7 +68,7 @@ test('le type d’un objet dans le CSV suit la langue de la page', () => {
 test('un fichier refusé donne la raison du serveur, mot pour mot en français, traduite en anglais', () => {
   for (const name of ['a.doc', 'a.xls', 'a.ppt', 'a.docm', 'a.dotm', 'a.xlsm', 'a.xltm', 'a.xlsb', 'a.xlam', 'a.pptm', 'a.potm', 'a.ppsm', 'a.ppam', 'a.sldm', 'a.exe', 'a', 'a.pdf']) {
     speak('fr');
-    assert.equal(attachmentRefusal(name), refusedAttachmentName(name));
+    assert.equal(attachmentRefusal(name), refusedAttachmentName(name)?.toString());
     speak('en');
     assert.doesNotMatch(attachmentRefusal(name) ?? '', /[éê]|macros sont|Choisissez/u);
   }

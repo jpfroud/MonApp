@@ -11,6 +11,7 @@ import { validatePrototypeArchive } from './prototype-targets.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 /**
  * Un contenu détaché de son tableau : les mêmes bornes à l’enregistrement et à la pose. Au-delà de 8 Mio, la connexion d’un
@@ -37,7 +38,7 @@ export function portableScene(input) {
   if (Object.keys(scene).some(field => !sceneFields.has(field))) throw invalid('Ce contenu est invalide.');
   if (!Array.isArray(scene.objects) || !scene.objects.length) throw invalid('Un contenu réunit au moins un objet.');
   if (scene.objects.length > portableSceneLimits.objects) {
-    throw new RequestError(413, 'library_item_too_large', `Un contenu réunit jusqu’à ${portableSceneLimits.objects} objets.`);
+    throw new RequestError(413, 'library_item_too_large', phrase('Un contenu réunit jusqu’à {max} objets.', { max: portableSceneLimits.objects }));
   }
   const portable = normalizeImportedObjects(scene.objects);
   if (portable.some(object => object.type === 'video' || object.gridArea !== undefined)) {
@@ -54,7 +55,7 @@ export function portableScene(input) {
   validatePrototypeArchive(objects, { allowMissingBranches: false });
   let tableFields;
   try { tableFields = normalizeTableFieldArchive(scene.tableFields, objects, scene.tableFormulas, scene.tableRowLayouts); }
-  catch (error) { throw invalid(error.message); }
+  catch (error) { throw invalid(error.spoken ?? error.message); }
   return {
     objects,
     textFormats: normalizeNativeRichTextFormats(scene.textFormats ?? [], objects, { shapeLabels: true }),

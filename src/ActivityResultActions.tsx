@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { getApiError } from './model';
 import './activity-result-actions.css';
-import { t } from './i18n/text.ts';
+import { languageHeader, t } from './i18n/text.ts';
 
 interface Props {
   boardId: string;
@@ -99,7 +99,7 @@ function ScopedActivityResultActions({ boardId, accountId, activityId, draftScop
       const path = `/api/boards/${encodeURIComponent(boardId)}/activities/${encodeURIComponent(activityId)}`;
       const response = await fetch(path, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-        headers: { 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
+        headers: { ...languageHeader(), 'Content-Type': 'application/json', 'X-MonApp-Account': accountId },
         body: JSON.stringify(attempt), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
       });
       const data: unknown = await response.json().catch(() => null);

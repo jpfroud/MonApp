@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumWaiting = 2;
 const deadlineMs = 5_000;
@@ -10,7 +11,7 @@ const abortReason = signal => signal.reason instanceof Error ? signal.reason : n
 
 function projectNotes(notes) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   return Array.from(notes, candidate => {
     const note = requireRecord(candidate);
@@ -130,7 +131,7 @@ export function createNoteKeywordExecutor() {
       current.job = job;
       current.worker.ref();
       try {
-        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes });
+        current.worker.postMessage({ type: 'keyword-plan', id: job.id, requestId: job.requestId, notes: job.notes, language: job.language });
       } catch {
         retire(current, unavailable());
       }

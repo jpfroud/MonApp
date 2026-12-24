@@ -1,5 +1,6 @@
 import { canEdit } from './store.mjs';
 import { identifier, invalid, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const focusRequestInterval = 5_000;
 const listedFollowers = 50;
@@ -70,11 +71,12 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   }
 
   // Un mode privé ou un vote laisse à chacun sa navigation jusqu’à sa fin.
-  const pausedBy = ({ room, boardId }) => room.privateRoundActive ? 'du mode privé' : votingOpen(boardId) ? 'du vote' : null;
+  const pausedBy = ({ room, boardId }) => room.privateRoundActive ? phrase('Le suivi de vue reprend à la fin du mode privé.')
+    : votingOpen(boardId) ? phrase('Le suivi de vue reprend à la fin du vote.') : null;
 
   function requireSharedView(client) {
-    const activity = pausedBy(client);
-    if (activity) throw new RequestError(409, 'focus_paused', `Le suivi de vue reprend à la fin ${activity}.`);
+    const pause = pausedBy(client);
+    if (pause) throw new RequestError(409, 'focus_paused', pause);
   }
 
   function release({ follow }, userId) {

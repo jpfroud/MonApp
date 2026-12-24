@@ -4,6 +4,7 @@ import { arrangePlanner, columnTag, isPlanner, isPlannerColumn, movedTags, plann
 import { gridSettleLimit } from './grid-area-writes.mjs';
 import { RequestError } from './validation.mjs';
 import { stickyTagLimit } from './sticky-tags.mjs';
+import { phrase } from './phrase.mjs';
 
 const near = (left, right) => typeof left === 'number' && typeof right === 'number' ? Math.abs(left - right) <= 1e-6 : JSON.stringify(left) === JSON.stringify(right);
 const releasedGap = 40;
@@ -74,7 +75,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
       const before = seen.get(planner.zone.id);
       if (!before || before.x === planner.zone.x && before.y === planner.zone.y) continue;
       if (++movedPlanners > movedPlannerLimit) {
-        throw new RequestError(409, 'grid_area_limit', `Un geste déplace au plus ${movedPlannerLimit} planificateurs.`);
+        throw new RequestError(409, 'grid_area_limit', phrase('Un geste déplace au plus {max} planificateurs.', { max: movedPlannerLimit }));
       }
       const known = new Set(planner.columns);
       const others = planners.filter(other => other !== planner).map(({ zone }) => seen.get(zone.id) ?? zone);
@@ -149,7 +150,7 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
       heights.set(planner.zone.id, plan.zone.h);
       const differs = (object, next) => Object.fromEntries(Object.entries(next).filter(([field, value]) => !near(object[field], value)));
       if (planner.columns.length > plannerLimit && planner.columns.some(({ id }) => seen.has(id) && !seen.get(id))) {
-        throw new RequestError(409, 'grid_area_limit', `Un planificateur compte au plus ${plannerLimit} colonnes.`);
+        throw new RequestError(409, 'grid_area_limit', phrase('Un planificateur compte au plus {max} colonnes.', { max: plannerLimit }));
       }
       // Un verrou retient la place de l’objet, quel que soit le geste ; seule la hauteur commune peut changer autour de lui.
       const still = (object, patch) => {

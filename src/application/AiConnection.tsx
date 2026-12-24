@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from '../admin/shared';
 import { root } from './shared';
-import { plural, t } from '../i18n/text.ts';
+import { plural, serverText, t, type ServerPhrase } from '../i18n/text.ts';
 
 type Connection = { enabled: boolean; models?: { name: string; model: string; host: string; first?: true }[]; limits?: { person: number; space: number; total: number; concurrent: number } };
-type Diagnosis = { state: 'ok' | 'error' | 'off'; steps: { state: 'ok' | 'warning' | 'error'; label: string; detail: string }[] };
+type Diagnosis = { state: 'ok' | 'error' | 'off'; steps: { state: 'ok' | 'warning' | 'error'; label: string; detail: string; labelPhrase?: ServerPhrase; detailPhrase?: ServerPhrase }[] };
 const words = { ok: t('Bon'), warning: t('À vérifier'), error: t('En échec') };
 /** Trois demandes au modèle, chacune dans le délai réglé par l’exploitation. */
 const patience = 10 * 60_000;
@@ -29,7 +29,7 @@ export default function AiConnection({ accountId }: { accountId: string }) {
       </ul> : <p>{t('Le réglage est incomplet : l’IA n’apparaît nulle part. La vérification dit ce qui manque.')}</p>}
       <button type="button" className="button button-secondary workspace-fit" disabled={action.busy} onClick={() => void check()}>{action.busy ? t('Vérification…') : t('Vérifier la connexion')}</button>
       <div role="status">{diagnosis && !action.busy && <ul className="application-ai-steps">
-        {diagnosis.steps.map(({ state, label, detail }, index) => <li key={index} data-state={state}><strong>{t('{name} : {value}', { name: label, value: words[state].toLowerCase() })}</strong><span>{detail}</span></li>)}
+        {diagnosis.steps.map(({ state, label, detail, labelPhrase, detailPhrase }, index) => <li key={index} data-state={state}><strong>{t('{name} : {value}', { name: serverText({ message: label, phrase: labelPhrase }) ?? label, value: words[state].toLowerCase() })}</strong><span>{serverText({ message: detail, phrase: detailPhrase })}</span></li>)}
       </ul>}</div>
       <p className="workspace-help">{t('Les adresses, les modèles et les clés se règlent sur le serveur, par la personne qui exploite Canevif. La vérification n’envoie aucun contenu de tableau. Aucune clé n’est affichée.')}</p>
     </>}

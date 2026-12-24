@@ -1,4 +1,5 @@
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const offerLifetime = 7 * 24 * 60 * 60 * 1000;
 const administratorLimit = 20;
@@ -51,11 +52,11 @@ export function createOrganizationAdministrators(db, {
 
   /** Ce qui empêcherait cette personne de posséder l’espace, ou `null`. */
   function obstacle(organizationId, userId) {
-    if (!accountActive(userId)) return 'Le compte de cette personne est suspendu.';
-    if (organizations.roleOf(organizationId, userId) === 'guest') return 'Cette personne est invitée dans l’espace. Convertissez-la d’abord en membre.';
-    if (!organizations.canOwnAnother(userId)) return 'Cette personne possède déjà autant d’espaces que possible.';
+    if (!accountActive(userId)) return phrase('Le compte de cette personne est suspendu.');
+    if (organizations.roleOf(organizationId, userId) === 'guest') return phrase('Cette personne est invitée dans l’espace. Convertissez-la d’abord en membre.');
+    if (!organizations.canOwnAnother(userId)) return phrase('Cette personne possède déjà autant d’espaces que possible.');
     // Sous connexion obligatoire, un propriétaire non lié laisserait l’espace fermé à la prochaine relance.
-    return ownerReady(organizationId, userId) ? null : 'Cette personne ne s’est pas encore connectée avec le compte de l’organisation.';
+    return ownerReady(organizationId, userId) ? null : phrase('Cette personne ne s’est pas encore connectée avec le compte de l’organisation.');
   }
 
   function requireConvertible(organizationId, actorId, userId) {
@@ -93,7 +94,7 @@ export function createOrganizationAdministrators(db, {
         if (role === 'administrator') {
           if (!accountActive(userId)) throw new RequestError(409, 'organization_member_suspended', 'Le compte de cette personne est suspendu.');
           if (run('SELECT count(*) AS count FROM organization_admins WHERE organization_id = ?').get(organizationId).count >= administratorLimit) {
-            throw new RequestError(409, 'organization_limit', `Un espace compte ${administratorLimit} administrateurs au plus, en plus de son propriétaire.`);
+            throw new RequestError(409, 'organization_limit', phrase('Un espace compte {max} administrateurs au plus, en plus de son propriétaire.', { max: administratorLimit }));
           }
           run('INSERT INTO organization_admins (organization_id, user_id, granted_by, granted_at) VALUES (?, ?, ?, ?)')
             .run(organizationId, userId, principal.accountId, now());

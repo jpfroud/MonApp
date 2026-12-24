@@ -434,7 +434,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../serv
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
 import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, LiveReactionKind, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, DrawnShape, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { LanguageMenu } from './i18n/LanguageChoice';
-import { locale, plural, serverText, t, tc } from './i18n/text.ts';
+import { languageHeader, locale, plural, serverText, t, tc } from './i18n/text.ts';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -532,8 +532,8 @@ class ApiRequestError extends Error {
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void): Promise<T> {
-  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers,
-    ...(body === undefined ? {} : { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  const response = await fetch(`/api${path}`, { method, signal, credentials: 'same-origin', headers: { ...languageHeader(), ...headers },
+    ...(body === undefined ? {} : { headers: { ...languageHeader(), ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
     const messages: Record<number, string> = { 400: t('Vérifiez les informations saisies.'), 401: t('Adresse e-mail ou mot de passe incorrect.'), 403: t('Vous n’avez pas accès à cette action.'), 404: t('Cet élément est introuvable.'), 409: t('Cet élément existe déjà.'), 429: t('Trop de tentatives. Réessayez dans un instant.') };
@@ -7103,7 +7103,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       connection.addEventListener('message', event => {
         if (!alive || socket.current !== connection || !proofCurrent()) return;
         let data: ServerMessage;
-        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error') data.message = serverText(data) ?? data.message; }
+        try { data = JSON.parse(String(event.data)) as ServerMessage; if (data.type === 'error' || data.type === 'batch-error' || data.type === 'call-error') data.message = serverText(data) ?? data.message; }
         catch { return; }
         switch (data.type) {
           case 'sticky-reaction-counts':
@@ -15719,7 +15719,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const file = await module.renderEditableBoardPresentationPptx(slides, controller.signal);
         assertEditableAccess();
         requireConfirmedFormats();
-        downloadBoardContent(epoch, file, board.name + '-modifiable.pptx');
+        downloadBoardContent(epoch, file, t('{name}-modifiable.pptx', { name: board.name }));
         reportExport(objectsOutsideBranches(objects, orderedPresentationFrames(snapshot.objects, snapshot.sequence)).length);
         return;
       }

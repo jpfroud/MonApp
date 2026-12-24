@@ -40,6 +40,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
 import { phrase } from './phrase.mjs';
+import { boardWord } from './board-words.mjs';
 import { columnTag, isPlanner, isPlannerColumn, plannersOf } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
@@ -2372,7 +2373,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               validateTableEditText(operation.patch.text);
             }
           } catch (cause) {
-            throw invalid(cause.message);
+            throw invalid(cause.spoken ?? cause.message);
           }
         }
         if (imageAltPatch) {
@@ -4167,7 +4168,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     } else {
       const stepId = randomUUID();
       const upstreamId = randomUUID();
-      const plan = connectorStepPlan(connector.object, from.object, to.object, stepId, upstreamId);
+      const plan = connectorStepPlan(connector.object, from.object, to.object, stepId, upstreamId, boardWord('step'));
       const { frameParentId } = from.object;
       if (frameParentId && frameParentId === to.object.frameParentId && areaHolds(boardId, frameParentId, plan.step)) {
         plan.step.frameParentId = frameParentId;
@@ -4285,7 +4286,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (anchor.descendants.some(({ id }) => selected.has(id))) throw noteClusterChanged();
       members += anchor.descendants.length;
       if (members > maximumClusterNotes) {
-        throw new RequestError(409, 'frame_hierarchy_limit', `Choisissez jusqu’à ${maximumClusterNotes} objets à la fois.`);
+        throw new RequestError(409, 'frame_hierarchy_limit', phrase('Choisissez jusqu’à {max} objets à la fois.', { max: maximumClusterNotes }));
       }
       for (const child of anchor.descendants) checkMember(child, child.generation);
     }
@@ -4357,7 +4358,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function checkedColorClusterPlan(boardId, selection, { requestId, titles }) {
     const notes = selection.map(({ object }) => object);
-    const requested = titles ?? colorClusterGroups(notes).map(({ color }, index) => ({ color, title: `Groupe ${index + 1}` }));
+    const requested = titles ?? colorClusterGroups(notes).map(({ color }, index) => ({ color, title: boardWord('groupTitle', { number: index + 1 }) }));
     const plan = planNoteColorClusters(notes, { requestId, titles: requested });
     if (plan.groups.some(({ frame }) => statement.objectById.get(boardId, frame.id))) throw noteClusterChanged();
     return plan;
@@ -6161,7 +6162,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (text !== expectedText) {
           rows[cell.row][cell.column] = text;
           try { nextText = serializeTableText(applyTableFormulas(rows, state.fields)); }
-          catch (error) { throw invalid(error.message); }
+          catch (error) { throw invalid(error.spoken ?? error.message); }
           op.patch = { text: nextText, tableFields: state.fields, tableRowLayout: state.rowLayout };
           op.expectedText = object.text;
           op.expectedTableFields = state;
@@ -7175,7 +7176,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const sequence = presentationSequences.editableRootOrder(boardId);
         const { slides, objects: objectLimit, sceneBytes } = editablePresentationLimits;
         if (sequence.frames.length > slides) {
-          throw new RequestError(409, 'editable_presentation_limit', 'Réduisez la présentation à ' + slides + ' zones pour l’export PowerPoint modifiable.');
+          throw new RequestError(409, 'editable_presentation_limit', phrase('Réduisez la présentation à {max} zones pour l’export PowerPoint modifiable.', { max: slides }));
         }
         const objects = [];
         const linkedCopyIds = [];
@@ -7199,14 +7200,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const frame = JSON.parse(row.payload);
           const planner = isPlanner(frame);
           if (planner && !includePlanners) {
-            throw new RequestError(409, 'editable_presentation_object', 'Le planificateur « ' + (frame.text?.trim().slice(0, 160) || 'sans titre')
-              + ' » ne peut pas être exporté en PowerPoint modifiable. Choisissez « Exporter en PowerPoint ».');
+            throw new RequestError(409, 'editable_presentation_object', phrase('Le planificateur « {name} » ne peut pas être exporté en PowerPoint modifiable. Choisissez « Exporter en PowerPoint ».',
+              { name: frame.text?.trim().slice(0, 160) || phrase('sans titre') }));
           }
           const columns = planner ? plannerColumns(id) : [];
           const members = [frame, ...columns.map(column => JSON.parse(column.payload))].flatMap(area => frameHierarchy.publishedDescendants(boardId, area)).sort((a, b) =>
             a.generation - b.generation || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
           if (objects.length + columns.length + members.length + 1 > objectLimit) {
-            throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse ' + objectLimit + ' objets, zones comprises.');
+            throw new RequestError(409, 'editable_presentation_limit', phrase('La présentation dépasse {max} objets, zones comprises.', { max: objectLimit }));
           }
           add(row, frame);
           // Ses colonnes ne lui sont pas rattachées sur le tableau ; sur la diapositive, il les porte.
@@ -7219,10 +7220,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const supported = member.type === 'rect' || member.type === 'ellipse' || member.type === 'text'
               || (includeTextFormats && member.type === 'sticky');
             if (!supported) {
-              const label = frame.text?.trim().slice(0, 160) || 'sans titre';
-              throw new RequestError(409, 'editable_presentation_object', 'La zone « ' + label
-                + ' » ne peut pas être exportée en PowerPoint modifiable : elle contient ' + (member.type === 'image' ? 'une image' : 'un objet')
-                + ' que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».');
+              const name = frame.text?.trim().slice(0, 160) || phrase('sans titre');
+              throw new RequestError(409, 'editable_presentation_object', member.type === 'image'
+                ? phrase('La zone « {name} » ne peut pas être exportée en PowerPoint modifiable : elle contient une image que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».', { name })
+                : phrase('La zone « {name} » ne peut pas être exportée en PowerPoint modifiable : elle contient un objet que ce format ne reprend pas. Choisissez « Exporter en PowerPoint ».', { name }));
             }
             add(statement.objectById.get(boardId, member.id));
           }
@@ -8353,7 +8354,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const { w, h } = JSON.parse(original.payload);
           const op = operationInput({ id, kind: 'create', object: {
-            id, type: 'rect', x, y, w: Math.max(w, 36), h: Math.max(h, 28), text: 'Copie liée', fill: '#e6e2f2', stroke: '#7157a6',
+            id, type: 'rect', x, y, w: Math.max(w, 36), h: Math.max(h, 28), text: boardWord('linkedCopy'), fill: '#e6e2f2', stroke: '#7157a6',
           } });
           const { payload, previous: previousOperation } = operationEntry(boardId, userId, op, draftScope);
           if (previousOperation) {

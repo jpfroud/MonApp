@@ -1116,6 +1116,8 @@
   "{mode}, {duration} au plus.": "{mode}, {duration} at most.",
   "{name} (par défaut) : modèle {model}, sur {host}.": "{name} (default): model {model}, on {host}.",
   "{name} (retiré)": "{name} (removed)",
+  "{name} ({email})": "{name} ({email})",
+  "{name} ({email}) : {reason}": "{name} ({email}): {reason}",
   "{name} : modèle {model}, sur {host}.": "{name}: model {model}, on {host}.",
   "{name} : {before}, puis {after}": "{name}: {before}, then {after}",
   "{name} : {value}": "{name}: {value}",

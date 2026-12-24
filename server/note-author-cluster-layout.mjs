@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { boardWord } from './board-words.mjs';
 import { compareClusterKeys, placeClusterFrames } from './note-cluster-geometry.mjs';
 import { maximumClusterNotes } from './note-cluster-layout.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 const maximumOperations = 200;
 const anonymousTitle = 'Contributions anonymes';
-const unknownTitle = 'Attribution indisponible';
 
 function nameKey(name) {
   return name.toLowerCase().normalize('NFC');
@@ -13,13 +14,13 @@ function nameKey(name) {
 
 function collectAuthors(notes, attributions) {
   if (!Array.isArray(notes) || notes.length < 2 || notes.length > maximumClusterNotes) {
-    throw invalid(`Sélectionnez entre 2 et ${maximumClusterNotes} notes.`);
+    throw invalid(phrase('Sélectionnez entre 2 et {max} notes.', { max: maximumClusterNotes }));
   }
   if (!(attributions instanceof Map)) throw invalid('Les attributions des notes sont invalides.');
   const ids = new Set();
   const active = new Map();
   const anonymous = { kind: 'anonymous', title: anonymousTitle, members: [] };
-  const unknown = { kind: 'unknown', title: unknownTitle, members: [] };
+  const unknown = { kind: 'unknown', title: boardWord('unknownAuthor'), members: [] };
   for (const candidate of notes) {
     const note = requireRecord(candidate);
     if (note.type !== 'sticky' || note.groupId != null) {
@@ -55,7 +56,7 @@ function collectAuthors(notes, attributions) {
   if (anonymous.members.length) groups.push(anonymous);
   if (unknown.members.length) groups.push(unknown);
   if (notes.length + groups.length > maximumOperations) {
-    throw invalid(`Le regroupement dépasse ${maximumOperations} opérations. Réduisez la sélection.`);
+    throw invalid(phrase('Le regroupement dépasse {max} opérations. Réduisez la sélection.', { max: maximumOperations }));
   }
   return { groups, ids };
 }
@@ -70,7 +71,7 @@ function nameGroups(groups, publishNames) {
   }
   return groups.map((group, ordinal) => {
     if (group.kind !== 'active') return { ...group, ordinal };
-    if (!publishNames) return { ...group, ordinal, title: `Auteur ${ordinal + 1}` };
+    if (!publishNames) return { ...group, ordinal, title: boardWord('authorTitle', { number: ordinal + 1 }) };
     const { name, sortedName } = group;
     let title = name;
     if (counts.get(sortedName) > 1 || used.has(sortedName)) {

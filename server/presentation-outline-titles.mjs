@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { invalid, RequestError } from './validation.mjs';
 import { outlineMetadataSchema, outlineMetadataVersion } from './presentation-outline-instructions.mjs';
+import { phrase } from './phrase.mjs';
 
 const titleLimit = 160;
 const nonTitleCharacters = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
@@ -13,7 +14,7 @@ export function outlineTitleInput({ generation, expectedTitleVersion, text }) {
     throw invalid('Version de titre ou d’étape invalide.');
   }
   if (text !== null && (typeof text !== 'string' || text.length > titleLimit || !text.isWellFormed() || nonTitleCharacters.test(text))) {
-    throw invalid(`Le titre accepte jusqu’à ${titleLimit} caractères sur une ligne.`);
+    throw invalid(phrase('Le titre accepte jusqu’à {max} caractères sur une ligne.', { max: titleLimit }));
   }
   return { generation, expectedTitleVersion, text: text?.trim() || null };
 }

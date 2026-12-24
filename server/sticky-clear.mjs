@@ -28,7 +28,7 @@ function contentSide(input) {
   const format = normalizeEditableLabelFormat(textFormat, label, { lists: true, links: true, highlights: true });
   let sketch = null;
   if (stickySketch !== null) {
-    try { sketch = normalizeStickySketch(stickySketch); } catch (error) { throw invalid(error.message); }
+    try { sketch = normalizeStickySketch(stickySketch); } catch (error) { throw invalid(error.spoken ?? error.message); }
   }
   if (Object.keys(input).length !== 3 || signature(format) !== signature(textFormat)) throw invalid('Indiquez le texte et le croquis de ce post-it.');
   return { text: label, textFormat: format, stickySketch: sketch };

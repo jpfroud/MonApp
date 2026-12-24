@@ -11,10 +11,25 @@ export class Phrase {
   toString() {
     return this.template.replace(/\{(\w+)\}/gu, (hole, name) => Object.hasOwn(this.values, name) ? String(this.values[name]) : hole);
   }
+
+  /** Oubliée dans une réponse, elle reste une phrase française et non un objet. */
+  toJSON() { return String(this); }
 }
 
 /** `phrase('{label} doit contenir entre 1 et {max} caractères.', { label: phrase('Le nom'), max })`. */
 export const phrase = (template, values = {}) => template instanceof Phrase ? template : new Phrase(template, values);
+
+/** Le mot reçu en argument, à placer dans une phrase : `phrase('{label} est vide.', { label: named(label) })`. Il se traduit à part. */
+export const named = label => label instanceof Phrase ? label : new Phrase(label, {});
+
+let speak = String;
+/** La page y met sa traduction : un module qu’elle partage avec le serveur parle alors la langue de la personne. Le serveur, lui, reste en français. */
+export const speakWith = translate => { speak = translate; };
+/** Une phrase dite tout de suite, par un module que la page emploie aussi. */
+export const say = message => speak(message);
+
+/** Refus d’un module partagé avec la page : `message` se lit partout, `spoken` garde la phrase et ses valeurs pour la réponse du serveur. */
+export const spokenError = (message, Kind = Error) => Object.assign(new Kind(say(message)), { spoken: message });
 
 /** Champs d’une réponse : `message` pour tous, `phrase` pour une page qui traduit. */
 export const spoken = message => message instanceof Phrase

@@ -1081,6 +1081,7 @@
   "{name} : {boards}": "{name}: {boards}",
   "{name} doit contenir de 1 à {maximum} caractères valides.": "{name} must have 1 to {maximum} valid characters.",
   "{name} reste dans les fichiers. Les pages choisies se posent sur le tableau, chacune dans sa zone. Une seule annulation les retire toutes.": "{name} stays in the files. The pages you choose go on the board, each in its own area. A single undo removes them all.",
+  "{name}-modifiable.pptx": "{name}-editable.pptx",
   "{number} à {last} sur {count}": "{number} to {last} of {count}",
   "{room}, archivé dans Mural": "{room}, archived in Mural",
   "{stopped} Ce qui est importé est gardé : relancer l’import reprend le reste, sans doublon.": "{stopped} What’s been imported is kept: run the import again to bring over the rest, without duplicates.",

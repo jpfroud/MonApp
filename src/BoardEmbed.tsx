@@ -8,6 +8,7 @@ import type { BoardObject, CameraCommand, Presence } from './model';
 import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
+import { languageHeader } from './i18n/text.ts';
 
 keepIconImages();
 
@@ -64,7 +65,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
       try {
         const response = await fetch(path, {
           method: loaded ? 'HEAD' : 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error',
-          headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          headers: { ...languageHeader(), Authorization: `Bearer ${token}` }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
         if (controller.signal.aborted || observed !== connection) return;
         if (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410) {

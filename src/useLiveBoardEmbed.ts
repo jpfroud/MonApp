@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BoardEmbedState, PublishedBoard } from './BoardEmbed';
+import { languageHeader } from './i18n/text.ts';
 
 const readInterval = 4_000;
 const maximumLease = 8_000;
@@ -43,7 +44,7 @@ export function useLiveBoardEmbed(id: string | undefined, token: string, attempt
       const owner = new AbortController();
       request = owner;
       const started = { wall: Date.now(), monotonic: performance.now() };
-      const headers = { Authorization: 'Bearer ' + token, ...(etag && { 'If-None-Match': etag }) };
+      const headers = { ...languageHeader(), Authorization: 'Bearer ' + token, ...(etag && { 'If-None-Match': etag }) };
       const signal = AbortSignal.any([lifetime.signal, owner.signal, AbortSignal.timeout(3_500)]);
       try {
         const response = await fetch(path, { credentials: 'omit', cache: 'no-store', redirect: 'error', headers, signal });

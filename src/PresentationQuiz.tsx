@@ -5,6 +5,7 @@ import { getApiError, type BoardObject } from './model';
 import ActivityAudienceControls from './ActivityAudienceControls';
 import './workshop.css';
 import { locale, plural, t } from './i18n/text.ts';
+import { pseudonymText } from './audience-pseudonym.ts';
 
 interface Score { rank: number; pseudonym: string; points: number }
 interface ScorePage { entries: Score[]; nextAfter: number | null; mine: Score | null }
@@ -491,11 +492,11 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
           accepting={frame.kind === 'round' && frame.status === 'open'} atFinal={frame.kind === 'results'} memberBusy={busy}/>
       </>}
       {scores && <section aria-label={t('Résultats affichés')}>
-        {scores.mine && <p className="presentation-quiz-own"><strong>{t('Votre résultat')}</strong> {plural(scores.mine.points, '{pseudonym}, rang {rank}, {points} points.', '{pseudonym}, rang {rank}, {points} points.', { pseudonym: scores.mine.pseudonym, rank: scores.mine.rank, points: numberFormat.format(scores.mine.points) })}</p>}
+        {scores.mine && <p className="presentation-quiz-own"><strong>{t('Votre résultat')}</strong> {plural(scores.mine.points, '{pseudonym}, rang {rank}, {points} points.', '{pseudonym}, rang {rank}, {points} points.', { pseudonym: pseudonymText(scores.mine.pseudonym), rank: scores.mine.rank, points: numberFormat.format(scores.mine.points) })}</p>}
         {scores.entries.length ? <table className="presentation-quiz-results">
           <thead><tr><th scope="col">{t('Rang')}</th><th scope="col">{t('Pseudonyme')}</th><th scope="col">{t('Points')}</th></tr></thead>
           <tbody>{scores.entries.map(entry => <tr key={entry.pseudonym}>
-            <td>{entry.rank}</td><td>{entry.pseudonym}</td><td>{numberFormat.format(entry.points)}</td></tr>)}</tbody>
+            <td>{entry.rank}</td><td>{pseudonymText(entry.pseudonym)}</td><td>{numberFormat.format(entry.points)}</td></tr>)}</tbody>
         </table> : <p className="workshop-muted">{t('Aucun participant au classement.')}</p>}
         <div className="activity-actions">
           {selectedPage && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void movePage('previous')}>{t('Page précédente')}</button>}

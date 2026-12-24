@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { phrase } from './phrase.mjs';
 
 const callLimit = 32;
 /** Appels qu’une même personne tient ouverts : un seul compte ne prend pas toutes les places du service. */
@@ -20,25 +21,25 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const roles = new Set(['owner', 'editor', 'commenter', 'viewer']);
 const controlTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-screen', 'call-group-screen']);
 const messages = {
-  call_invalid_request: 'La commande d’appel est invalide.',
-  call_unavailable: 'Les appels sont indisponibles sur ce tableau.',
-  call_forbidden: 'L’accès au tableau est requis pour rejoindre l’appel.',
-  call_host_required: 'Un propriétaire ou un éditeur doit ouvrir l’appel.',
-  call_active: 'Un appel est déjà ouvert sur ce tableau.',
-  call_not_active: 'Cet appel est terminé ou indisponible.',
-  call_account_joined: 'Ce compte participe déjà à l’appel dans un autre onglet.',
-  call_full: 'L’appel a atteint le nombre maximum de participants.',
-  call_capacity: 'Le service a atteint sa capacité d’appels simultanés.',
-  call_host_limit: 'Vous tenez déjà trois appels ouverts. Terminez-en un pour en lancer un autre.',
-  call_rate_limited: 'Trop de demandes d’appel. Réessayez dans un instant.',
-  call_screen_invalid: 'La commande de partage d’écran est invalide.',
-  call_screen_unavailable: 'Rejoignez un appel actif pour partager votre écran.',
-  call_screen_busy: 'Un autre participant partage déjà son écran.',
-  call_screen_rate_limited: 'Patientez avant de modifier le partage d’écran.',
-  call_signal_invalid: 'Le message de signalisation est invalide.',
-  call_signal_unavailable: 'L’appel a changé. Rejoignez-le de nouveau.',
-  call_signal_peer_unavailable: 'Ce participant ne peut plus recevoir la signalisation.',
-  call_signal_rate_limited: 'Trop de messages de signalisation. Patientez avant de réessayer.',
+  call_invalid_request: phrase('La commande d’appel est invalide.'),
+  call_unavailable: phrase('Les appels sont indisponibles sur ce tableau.'),
+  call_forbidden: phrase('L’accès au tableau est requis pour rejoindre l’appel.'),
+  call_host_required: phrase('Un propriétaire ou un éditeur doit ouvrir l’appel.'),
+  call_active: phrase('Un appel est déjà ouvert sur ce tableau.'),
+  call_not_active: phrase('Cet appel est terminé ou indisponible.'),
+  call_account_joined: phrase('Ce compte participe déjà à l’appel dans un autre onglet.'),
+  call_full: phrase('L’appel a atteint le nombre maximum de participants.'),
+  call_capacity: phrase('Le service a atteint sa capacité d’appels simultanés.'),
+  call_host_limit: phrase('Vous tenez déjà trois appels ouverts. Terminez-en un pour en lancer un autre.'),
+  call_rate_limited: phrase('Trop de demandes d’appel. Réessayez dans un instant.'),
+  call_screen_invalid: phrase('La commande de partage d’écran est invalide.'),
+  call_screen_unavailable: phrase('Rejoignez un appel actif pour partager votre écran.'),
+  call_screen_busy: phrase('Un autre participant partage déjà son écran.'),
+  call_screen_rate_limited: phrase('Patientez avant de modifier le partage d’écran.'),
+  call_signal_invalid: phrase('Le message de signalisation est invalide.'),
+  call_signal_unavailable: phrase('L’appel a changé. Rejoignez-le de nouveau.'),
+  call_signal_peer_unavailable: phrase('Ce participant ne peut plus recevoir la signalisation.'),
+  call_signal_rate_limited: phrase('Trop de messages de signalisation. Patientez avant de réessayer.'),
 };
 
 function exactKeys(value, keys) {

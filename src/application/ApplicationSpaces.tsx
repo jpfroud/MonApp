@@ -2,12 +2,12 @@ import { useId, useState } from 'react';
 import { adminHref } from '../admin/admin-place';
 import SettingsBlock, { accountRequest, Feedback, useAction, useRead } from '../admin/shared';
 import { dateTime, ListSearch, more, Pages, root, useListPath, visitorModes, type Installation, type Settings, type VisitorMode } from './shared';
-import { locale, plural, t } from '../i18n/text.ts';
+import { locale, plural, serverText, t, type ServerPhrase } from '../i18n/text.ts';
 import { rich } from '../i18n/rich';
 
 type Person = { id: string; name: string; email: string };
 type Space = { id: string; name: string; members: number; boards: number; visitors: VisitorMode; owner: Person | null; state: 'active' | 'owner-suspended' | 'orphan' };
-type SpaceDetails = { id: string; name: string; owner: Person; assignable: boolean; assignableFrom?: number; members: (Person & { role: string; obstacle: string | null })[] };
+type SpaceDetails = { id: string; name: string; owner: Person; assignable: boolean; assignableFrom?: number; members: (Person & { role: string; obstacle: string | null; obstaclePhrase?: ServerPhrase })[] };
 
 /** Confier un espace dont le propriétaire est parti. Le serveur refuse tant que son compte est actif. */
 function Assignment({ space, accountId, done, cancel }: { space: Space; accountId: string; done: (message: string) => void; cancel: () => void }) {
@@ -31,7 +31,7 @@ function Assignment({ space, accountId, done, cancel }: { space: Space; accountI
         : <>
           <label>{t('Nouveau propriétaire')}<select value={heir} disabled={action.busy} onChange={event => setHeir(event.currentTarget.value)}>
             <option value="">{t('Choisir un membre')}</option>
-            {choices.map(({ id, name, email, obstacle }) => <option key={id} value={id} disabled={Boolean(obstacle)}>{name} ({email}){obstacle ? ` : ${obstacle}` : ''}</option>)}</select></label>
+            {choices.map(({ id, name, email, obstacle, obstaclePhrase }) => <option key={id} value={id} disabled={Boolean(obstacle)}>{obstacle ? t('{name} ({email}) : {reason}', { name, email, reason: serverText({ message: obstacle, phrase: obstaclePhrase }) ?? obstacle }) : t('{name} ({email})', { name, email })}</option>)}</select></label>
           <p className="workspace-help">{t('La personne choisie administrera l’espace. L’ancien propriétaire en reste membre et garde ses tableaux. Vous ne pouvez pas vous choisir : ce rôle ne donne accès à aucun contenu.')}</p>
         </>}
       <div className="button-row"><button type="button" className="button button-secondary" disabled={action.busy} onClick={cancel}>{t('Fermer')}</button>

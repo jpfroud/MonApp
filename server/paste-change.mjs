@@ -1,4 +1,5 @@
 import { invalid, operationInput, RequestError } from './validation.mjs';
+import { phrase } from './phrase.mjs';
 
 export const pasteChangeBatchType = 'op-batch-paste-change';
 /** Cent post-it au plus à retirer et cent paragraphes au plus à poser, ou l’inverse. */
@@ -30,7 +31,7 @@ export function pasteChangeInput(input) {
     throw invalid('Indiquez la révision observée pour changer la forme du collage.');
   }
   if (!Array.isArray(sent) || sent.length < 2 || sent.length > pasteChangeLimit) {
-    throw invalid(`Changer la forme d’un collage accepte de 2 à ${pasteChangeLimit} objets.`);
+    throw invalid(phrase('Changer la forme d’un collage accepte de 2 à {max} objets.', { max: pasteChangeLimit }));
   }
   const ids = new Set();
   const objects = new Set();
