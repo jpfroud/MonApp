@@ -2116,7 +2116,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (notes) client.stickyReactionCountsWatch = { ...view, invalidated: false };
         return send(client, JSON.stringify({ type: 'sticky-reaction-counts', watchId: view.watchId, notes: notes ?? [] }));
       }
-      if (input.type === 'laser') return receiveLaser(client, input, raw.length, time);
+      if (input.type === 'laser') return receiveLaser(client, input, raw.length, time, sentAt(client, input));
       if (input.type === 'laser-clear') {
         if (raw.length > laserMessageLimit) throw invalid('Message du pointeur invalide.');
         return clearLaser(client, time);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { clearLaserTrails, laserPointLimit, laserTrailLifetime, laserTrailOpacity, pruneLaserTrails, updateLaserTrails } from '../../src/laser-trail.ts';
 import { account, connectBoard, designate, request, startServer } from './support.mjs';
 
@@ -208,4 +209,19 @@ test('laser display appends independent fragments, fades them and clears only ma
   assert.ok(bounded.length < 1000);
   assert.equal(bounded.at(-1).points[0].x, 2499);
   assert.equal(pruneLaserTrails(bounded, 300 + laserTrailLifetime).length, 0);
+});
+
+test('l’heure du geste suit le tracé du laser, même quand un morceau arrive en retard', { timeout: 15_000 }, async (t) => {
+  const { owner, reader, open } = await laserBoard(t);
+  const [host, viewer] = await Promise.all([open(owner), open(reader)]);
+  host.send({ type: 'laser', points: [{ x: 1, y: 0 }, { x: 2, y: 0 }], at: 5_000 });
+  const first = await trailAt(viewer, 1);
+  // Parti 60 ms après le premier, reçu bien plus tard : un réseau irrégulier.
+  await delay(250);
+  host.send({ type: 'laser', points: [{ x: 2, y: 0 }, { x: 3, y: 0 }], at: 5_060 });
+  const gap = (await trailAt(viewer, 2)).at - first.at;
+  assert.ok(gap >= 60 && gap < 120, `écart de ${gap} ms`);
+  // Une page d’avant n’envoie pas d’heure : le tracé passe sans en inventer une.
+  trace(host, 40);
+  assert.ok(!Object.hasOwn(await trailAt(viewer, 40), 'at'));
 });

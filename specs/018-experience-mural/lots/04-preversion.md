@@ -35,11 +35,10 @@
 
 ### À faire au gel
 
-1. Ajouter au guide, à la page et à la recette ce que le lot 70 livre encore : verrou, Maj+clic. Chercher « cadenas » dans le guide, qui décrit l’état d’aujourd’hui. Les réactions y sont.
-2. Choisir le commit, puis [la marche à suivre](#préversion-suivante--marche-à-suivre). `docs/operations/page-preversion-suivante.md` remplace la page actuelle ; y mettre `@COMMIT@`, `@COURT@` et `@VERIFICATIONS@`.
-3. Installer par `canevif.ps1` depuis les quatre fichiers vraiment remis : installation neuve, mise à jour depuis `c2e490e9` avec et sans Caddy, retour.
-4. Rejouer les retours vers les sept versions, puis remplacer dans le guide les chiffres de bascule, qui sont ceux de `c2e490e9`.
-5. Relecture de sécurité de `c2e490e9` au commit figé, ligne EXC-02 avec le nouveau commit et l’empreinte.
+1. Choisir le commit, puis [la marche à suivre](#préversion-suivante--marche-à-suivre). `docs/operations/page-preversion-suivante.md` remplace la page actuelle ; y mettre `@COMMIT@`, `@COURT@` et `@VERIFICATIONS@`.
+2. Installer par `canevif.ps1` depuis les quatre fichiers vraiment remis : installation neuve, mise à jour depuis `c2e490e9` avec et sans Caddy, retour.
+3. Rejouer les retours vers les sept versions, puis remplacer dans le guide les chiffres de bascule, qui sont ceux de `c2e490e9`.
+4. Relecture de sécurité de `c2e490e9` au commit figé, ligne EXC-02 avec le nouveau commit et l’empreinte.
 
 ### Décisions prises
 

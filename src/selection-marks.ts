@@ -132,13 +132,17 @@ export function drawGroupMember(context: CanvasRenderingContext2D, { x, y, width
   context.restore();
 }
 
-/** Un trait au milieu de chaque intervalle. Celui que l’on tire se remplit ; celui que l’on survole s’épaissit. */
+/** Un pointillé d’un objet à l’autre et un trait court au milieu. L’intervalle que l’on tire se remplit ; le trait que l’on survole s’épaissit. */
 export function drawSpacing(context: CanvasRenderingContext2D, grid: SpacingGrid, camera: Viewport,
   marked?: { axis: SpacingAxis; index: number; pulled: boolean }) {
   context.save();
   context.fillStyle = '#2f66e833';
   context.strokeStyle = selectionColor;
   for (const axis of spacingAxes) {
+    // Dans une grille, le repère se tient dans la rangée du milieu, entre deux objets.
+    const across = grid[axis === 'x' ? 'y' : 'x'];
+    const { start, end } = across[Math.floor((across.length - 1) / 2)];
+    const level = (start + end) / 2 * camera.zoom + (axis === 'x' ? camera.y : camera.x);
     spacingIntervals(grid, axis).forEach((interval, index) => {
       const x = interval.x * camera.zoom + camera.x;
       const y = interval.y * camera.zoom + camera.y;
@@ -146,63 +150,49 @@ export function drawSpacing(context: CanvasRenderingContext2D, grid: SpacingGrid
       const height = interval.height * camera.zoom;
       const active = marked?.axis === axis && marked.index === index;
       if (active && marked.pulled) context.fillRect(x, y, width, height);
-      context.lineWidth = active ? 2.5 : 1;
-      context.beginPath();
-      if (axis === 'x') { context.moveTo(x + width / 2, y); context.lineTo(x + width / 2, y + height); }
-      else { context.moveTo(x, y + height / 2); context.lineTo(x + width, y + height / 2); }
-      context.stroke();
+      const middle = axis === 'x' ? { x: x + width / 2, y: level } : { x: level, y: y + height / 2 };
+      const line = (along: SpacingAxis, length: number) => {
+        const [dx, dy] = along === 'x' ? [length / 2, 0] : [0, length / 2];
+        context.beginPath();
+        context.moveTo(middle.x - dx, middle.y - dy);
+        context.lineTo(middle.x + dx, middle.y + dy);
+        context.stroke();
+      };
+      context.lineCap = 'round';
+      context.lineWidth = 1.5;
+      context.setLineDash([1, 5]);
+      line(axis, axis === 'x' ? width : height);
+      context.setLineDash([]);
+      context.lineWidth = active ? 5 : 3;
+      line(axis === 'x' ? 'y' : 'x', Math.min(18, (end - start) * camera.zoom / 2));
     });
   }
   context.restore();
 }
 
-/** Cadenas posé sur le coin inférieur droit d'un objet verrouillé. */
-export function drawLockBadge(context: CanvasRenderingContext2D, object: BoardObject, camera: Viewport) {
+/** Cadenas blanc sur un carré sombre, à cheval sur le coin inférieur droit d’un objet verrouillé et choisi, ou sur le bout `end` d’une ligne. */
+export function drawLockBadge(context: CanvasRenderingContext2D, object: BoardObject, camera: Viewport, end?: Point) {
   const corner = rotateShapePoint(object, { x: object.x + object.w, y: object.y + object.h });
-  const x = corner.x * camera.zoom + camera.x + 5;
-  const y = corner.y * camera.zoom + camera.y + 5;
+  // De loin, la marque rapetisse pour laisser voir l’objet.
+  const side = end ? 20 : Math.min(20, Math.max(9, Math.max(Math.abs(object.w), Math.abs(object.h)) * camera.zoom * 0.4));
   context.save();
+  context.translate(end?.x ?? corner.x * camera.zoom + camera.x, end?.y ?? corner.y * camera.zoom + camera.y);
+  context.scale(side / 20, side / 20);
+  context.setLineDash([]);
   context.fillStyle = '#1b2733';
-  context.beginPath();
-  context.arc(x, y, 11, 0, Math.PI * 2);
-  context.fill();
   context.strokeStyle = '#fff';
   context.lineWidth = 1.5;
-  context.stroke();
   context.beginPath();
-  context.arc(x, y - 1.5, 2.8, Math.PI, 0);
-  context.stroke();
-  context.fillStyle = '#fff';
-  context.fillRect(x - 4.5, y - 1, 9, 6.5);
-  context.restore();
-}
-
-/**
- * Petit cadenas gris, au bas à droite de tout objet verrouillé qui n’est pas choisi. Le contexte est à l’échelle du tableau ;
- * `lineEnd` est le bout d’une ligne, dont le cadre peut avoir un coin loin du trait.
- */
-export function drawRestingLock(context: CanvasRenderingContext2D, object: BoardObject, zoom: number, lineEnd?: Point) {
-  const width = Math.abs(object.w) * zoom;
-  const height = Math.abs(object.h) * zoom;
-  // De loin, la marque cacherait l’objet.
-  if (Math.max(width, height) < 44 || !lineEnd && object.type !== 'pen' && Math.min(width, height) < 18) return;
-  const inset = object.type === 'pen' ? 0 : 11 / zoom;
-  // Au bout d’une ligne, la marque se tient à côté de la pointe.
-  const { x, y } = lineEnd ? { x: lineEnd.x + 13 / zoom, y: lineEnd.y + 8 / zoom } : rotateShapePoint(object, { x: object.x + object.w - inset, y: object.y + object.h - inset });
-  context.save();
-  context.translate(x, y);
-  context.scale(1 / zoom, 1 / zoom);
-  context.fillStyle = '#fff';
-  context.beginPath();
-  context.arc(0, 0, 8, 0, Math.PI * 2);
+  context.roundRect(-10, -10, 20, 20, 5);
   context.fill();
-  context.strokeStyle = context.fillStyle = '#6b7785';
-  context.lineWidth = 1.4;
-  context.setLineDash([]);
-  context.beginPath();
-  context.arc(0, -1.6, 2.2, Math.PI, 0);
   context.stroke();
-  context.fillRect(-3.6, -1.2, 7.2, 5.2);
+  context.beginPath();
+  context.arc(0, -1.8, 2.8, Math.PI, 0);
+  context.stroke();
+  context.fillStyle = '#fff';
+  context.beginPath();
+  context.roundRect(-4.5, -1.5, 9, 6.8, 1.2);
+  context.fill();
   context.restore();
 }
 

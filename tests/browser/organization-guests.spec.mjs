@@ -13,6 +13,8 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 async function look(page, name) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
+    // Un bouton qui vient de s’activer change de couleur en 120 ms : axe lirait une teinte de passage.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity).map(({ finished }) => finished)));
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(violations.map(({ id }) => id)).toEqual([]);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

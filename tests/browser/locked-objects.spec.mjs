@@ -19,23 +19,104 @@ const colorAt = (page, x, y) => page.getByTestId('board-canvas').evaluate((canva
   return [...canvas.getContext('2d').getImageData((x - box.x) * canvas.width / box.width, (y - box.y) * canvas.height / box.height, 1, 1).data].slice(0, 3);
 }, { x, y });
 
-test('un objet verrouillé porte un petit cadenas gris sans être choisi', async ({ page }) => {
+const dark = [27, 39, 51];
+/** Le carré du cadenas couvre-t-il ce coin ? Lu à gauche et à droite du dessin blanc. */
+const lockAt = async (page, [x, y]) => {
+  const seen = await Promise.all([-7, 7].map(side => colorAt(page, x + side, y - 4)));
+  return seen.every(color => color.every((value, index) => value === dark[index]));
+};
+
+test('au repos, un objet verrouillé ressemble aux autres ; choisi, il porte un cadenas sur son coin', async ({ page }) => {
   await registerByApi(page, 'Camille');
   const from = randomUUID();
   const to = randomUUID();
   const item = (type, x, y, extra = {}) => ({ id: randomUUID(), type, text: 'Objet', x, y, w: 150, h: 120, locked: true, ...extra });
-  await board(page, [
+  await centred(page, [
     item('sticky', -420, -200, { id: from }), item('sticky', -420, 0, { locked: false, id: to }),
     item('rect', -220, -200), item('ellipse', -20, -200), item('text', 180, -200, { h: 50 }),
-    item('frame', -220, 0, { w: 220, h: 160 }), item('rect', 60, 20, { rotation: 30, rotationActive: true }),
+    item('frame', -220, 0, { w: 220, h: 160 }), item('rect', 60, 20, { rotation: 90, rotationActive: true }),
     { id: randomUUID(), type: 'arrow', x: 300, y: 20, w: 120, h: 90, locked: true },
     { id: randomUUID(), type: 'connector', x: 0, y: 0, w: 1, h: 1, fromId: from, toId: to, locked: true },
   ]);
-  // Un gris au milieu du cadenas ; l’objet libre garde sa couleur au même endroit.
-  await expect.poll(() => colorAt(page, 480 - 11, 387 - 9)).toEqual([107, 119, 133]);
-  expect(await colorAt(page, 480 - 11, 587 - 9)).not.toEqual([107, 119, 133]);
-  expect(await colorAt(page, 750 - 11, 628 - 9)).toEqual([107, 119, 133]);
-  await page.screenshot({ path: test.info().outputPath('cadenas.png') });
+  const at = await middle(page);
+  // Une zone se prend par son titre. Où cliquer, puis le coin du cadenas : en bas à droite, tourné avec l’objet, ou au bout du trait.
+  const locked = [
+    [at(-400, -100), at(-270, -80)], [at(-145, -140), at(-70, -80)], [at(55, -140), at(130, -80)], [at(255, -175), at(330, -150)],
+    [at(-195, -13), at(0, 160)], [at(135, 80), at(75, 155)], [at(360, 65), at(420, 110)],
+  ];
+  await expect.poll(async () => (await colorAt(page, ...at(-400, -100)))[2]).toBeLessThan(200);
+  const none = async () => { for (const [, corner] of locked) expect(await lockAt(page, corner)).toBe(false); };
+  await none();
+  await page.screenshot({ path: test.info().outputPath('repos.png') });
+  for (const [press, corner] of locked) {
+    await page.mouse.click(...press);
+    await expect.poll(() => lockAt(page, corner)).toBe(true);
+    // La barre se réduit au cadenas ; son nom dit l’état.
+    const bar = page.getByRole('group', { name: /note verrouillée|Commandes de la sélection/u });
+    await expect(bar.getByRole('button', { name: /^Déverrouiller/u })).toBeVisible();
+    await expect(bar.getByRole('button')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => lockAt(page, corner)).toBe(false);
+  }
+  await page.mouse.click(...at(-345, 60));
+  await none();
+});
+
+test('le cadre prend les objets verrouillés et montre leurs cadenas pendant le tracé ; la barre les libère ensemble', async ({ page }) => {
+  await registerByApi(page, 'Camille');
+  const id = await centred(page, [shape('sticky', 'Un', -300, { locked: true }), shape('sticky', 'Deux', -140, { locked: true }), shape('sticky', 'Trois', 20, { locked: true })]);
+  const at = await middle(page);
+  const corners = [at(-180, 60), at(-20, 60), at(140, 60)];
+  const shown = () => Promise.all(corners.map(corner => lockAt(page, corner)));
+  await expect.poll(async () => (await colorAt(page, ...at(-290, 40)))[2]).toBeLessThan(200);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(...at(-340, -100));
+  await page.mouse.down();
+  await page.mouse.move(...at(-200, 20), { steps: 5 });
+  await expect.poll(shown).toEqual([true, false, false]);
+  await page.mouse.move(...at(-60, 20), { steps: 5 });
+  await expect.poll(shown).toEqual([true, true, false]);
+  await page.mouse.move(...at(100, 20), { steps: 5 });
+  await expect.poll(shown).toEqual([true, true, true]);
+  await page.screenshot({ path: test.info().outputPath('trace.png') });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect.poll(shown).toEqual([true, true, true]);
+  const bar = page.getByRole('group', { name: 'Commandes de la sélection', exact: true });
+  await expect(bar.getByRole('button')).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('trois.png') });
+  await bar.getByRole('button', { name: /^Déverrouiller/u }).click();
+  await expect.poll(() => locks(page, id)).toEqual({ Un: false, Deux: false, Trois: false });
+  await expect(page.getByRole('button', { name: 'Gras', exact: true })).toBeVisible();
+  expect(await shown()).toEqual([false, false, false]);
+  await undo(page);
+  await expect.poll(() => locks(page, id)).toEqual({ Un: true, Deux: true, Trois: true });
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(0, 250));
+  await expect.poll(shown).toEqual([false, false, false]);
+});
+
+test('entourer des objets libres laisse le décor verrouillé ; Ctrl+Maj prend tout', async ({ page }) => {
+  await registerByApi(page, 'Camille');
+  await centred(page, [shape('rect', 'Décor', -320, { y: -120, w: 420, h: 240, locked: true }), shape('sticky', 'Un', -300), shape('sticky', 'Deux', -140)]);
+  const at = await middle(page);
+  await expect.poll(async () => (await colorAt(page, ...at(-290, 40)))[2]).toBeLessThan(200);
+  const surround = async (decor, ...keys) => {
+    for (const key of keys) await page.keyboard.down(key);
+    await page.mouse.move(...at(-360, -160));
+    await page.mouse.down();
+    await page.mouse.move(...at(20, 80), { steps: 6 });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect.poll(() => lockAt(page, at(100, 120))).toBe(decor);
+    await page.mouse.up();
+    for (const key of keys.reverse()) await page.keyboard.up(key);
+  };
+  await surround(false, 'Shift');
+  await expect(page.getByRole('button', { name: 'Aligner la sélection', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filtrer par type', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await surround(true, 'Control', 'Shift');
+  await expect(page.getByRole('button', { name: 'Filtrer par type', exact: true })).toBeVisible();
 });
 
 test('« Dissocier » reste au clic droit après avoir déplacé le groupe', async ({ page }) => {
@@ -126,7 +207,7 @@ test('« Tout déverrouiller » libère tous les types ; un membre laisse les ve
   await expect(page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' })).toHaveAttribute('aria-checked', 'true');
 });
 
-test('à 390 px, le geste refusé s’explique ; un lecteur ne voit ni cadenas ni message', async ({ page, browser }) => {
+test('à 390 px, le geste refusé s’explique ; un lecteur ne voit pas de message, et personne ne voit de cadenas au repos', async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Camille');
   const id = await board(page, [shape('rect', 'Décor', -60, { locked: true })]);
@@ -140,10 +221,15 @@ test('à 390 px, le geste refusé s’explique ; un lecteur ne voit ni cadenas n
   };
   const locksShown = view => view.getByTestId('board-canvas').evaluate(canvas => {
     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-    for (let index = 0; index < data.length; index += 4) if (data[index] === 107 && data[index + 1] === 119 && data[index + 2] === 133) return true;
+    for (let index = 0; index < data.length; index += 4) if (data[index] === 27 && data[index + 1] === 39 && data[index + 2] === 51) return true;
     return false;
   });
-  await expect.poll(() => locksShown(page)).toBe(true);
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('[data-testid="board-canvas"]');
+    const { data } = canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1);
+    return data[0] === 255 && data[1] === 255 && data[2] === 255;
+  });
+  expect(await locksShown(page)).toBe(false);
   await drag(page);
   const unlock = toast(page).getByRole('button', { name: 'Déverrouiller', exact: true });
   await expect(unlock).toBeInViewport({ ratio: 1 });

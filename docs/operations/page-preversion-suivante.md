@@ -18,6 +18,7 @@ Depuis `7d206f3` ou `7fd81ed` : aussi l’anglais, une zone qui emporte tout, et
 - **`Ctrl+D`** pose la copie à droite, à la même hauteur.
 - **Un clic sur un point de liaison** crée le même objet, vide, à côté et relié. Tirer le point donne le choix.
 - **Réactions** : visibles de loin, jusqu’à 30 % d’échelle.
+- **Verrou** : le cadenas ne paraît que lorsqu’on choisit l’objet.
 - **Vote** : chacun revoit les votes terminés, visiteurs compris. Toujours des totaux, jamais des noms.
 - **Visiteur qui peut modifier** : il présente sur son seul écran et commente avec `C`.
 - **Curseurs, objets, laser et vue suivie** : les gestes des autres sont fluides.

@@ -167,7 +167,9 @@ test('the handles sit on the corners of the whole selection and the pulled gap f
   // L’ensemble va de (-250, -150) à (158, 74).
   await painted([[-255, -155], [163, -155], [-255, 79], [163, 79]], 'blanc');
   await painted([[-125, -45], [-111, -45], [-125, -31], [-111, -31]], 'vide');
-  await painted([[-118, -100], [26, -100], [-190, -38], [-46, -38]], 'bleu');
+  await painted([[-118, -100], [26, -100], [-46, -38]], 'bleu');
+  // Le trait est court : il ne traverse plus la sélection.
+  await painted([[-118, -130], [26, -130], [-190, -38]], 'vide');
   const line = await screenPoint(canvas, secondColumnLine.x, secondColumnLine.y);
   await page.mouse.move(line.x, line.y);
   await page.mouse.down();
@@ -175,7 +177,7 @@ test('the handles sit on the corners of the whole selection and the pulled gap f
   await expect(columns(page)).toHaveAttribute('aria-valuenow', '96');
   // Le deuxième intervalle va maintenant de 86 à 182, trait à 134. Lui seul se remplit, sur toute la hauteur de la sélection.
   await painted([[100, -140], [170, -140], [100, 40], [170, 40]], 'bleu clair');
-  await painted([[134, -140], [134, 40]], 'bleu');
+  await painted([[134, -100]], 'bleu');
   await painted([[-110, -140], [-50, -140]], 'vide');
   await painted([[307, -155], [307, 79]], 'blanc');
   await page.keyboard.press('Escape');

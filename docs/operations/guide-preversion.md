@@ -19,6 +19,7 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 - **Un clic sur un point de liaison crée la suite** : le même objet, vide, posé à côté et relié. Tirer le point dans le vide donne le choix de l’objet.
 - **Tout le monde peut revoir les votes terminés**, sans animer : bouton **Vote**, en haut à droite. Un visiteur aussi, même en lecture seule. Ce sont des totaux, jamais des noms.
 - **Les réactions restent visibles de loin**, jusqu’à 30 % d’échelle. Elles sont dans une pastille blanche, à cheval sur le bas du post-it, bordée de bleu quand on a réagi.
+- **Le cadenas ne se voit plus au repos.** Il paraît quand on choisit l’objet verrouillé. Tirer cet objet dit toujours qu’il est verrouillé.
 - **Un visiteur qui peut modifier peut présenter**, sur son seul écran, et poser un commentaire avec la touche `C`.
 - **Les gestes des autres sont fluides** : curseurs, objets déplacés, pointeur laser et vue suivie.
 
@@ -75,7 +76,7 @@ La page se recharge alors dans la nouvelle langue. Si le navigateur ne demande n
 
 **L’animateur peut retenir les vues sur la sienne.** Chacun peut en sortir par **Quitter**, ou en appuyant deux fois sur `Échap`.
 
-**Un objet verrouillé porte un petit cadenas, et tout éditeur peut le déverrouiller**, ou choisir **Tout déverrouiller** au clic droit. Seul le verrou réservé aux animateurs résiste : au clic droit sur l’objet, **Verrouiller › Seuls les animateurs peuvent déverrouiller**.
+**Un objet verrouillé montre un petit cadenas quand on le choisit, et tout éditeur peut le déverrouiller** par la barre, ou choisir **Tout déverrouiller** au clic droit. Seul le verrou réservé aux animateurs résiste : au clic droit sur l’objet, **Verrouiller › Seuls les animateurs peuvent déverrouiller**.
 
 **Déposer un document le partage.** PDF, Word, Excel, PowerPoint et sons deviennent des tuiles que les membres du tableau peuvent ouvrir ou télécharger. Canevif ne cherche pas les virus. Les documents à macros sont refusés. Un visiteur sans compte n’ouvre aucun fichier.
 
@@ -395,7 +396,7 @@ Sur OpenShift, le rendu existe mais n’a jamais tourné sur un vrai cluster, et
 
 ## Quoi essayer, dans l’ordre
 
-Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `c2e490e` ?** Aller droit aux étapes 30 à 37, ce qui est nouveau.
+Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes. **Vous avez déjà essayé `c2e490e` ?** Aller droit aux étapes 30 à 39, ce qui est nouveau.
 
 1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
 2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
@@ -434,6 +435,8 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 35. **Modèles.** À l’accueil, ouvrir les **Modèles**. Choisir un but, puis une façon de travailler, chercher « rétro » ou « risques », créer un tableau et y modifier un texte.
 36. **Recadrer une icône.** Poser une icône, la recadrer, zoomer à 400 % : elle reste nette. Changer sa couleur : le cadrage reste. La recadrer de nouveau, puis **Image entière** : elle revient complète.
 37. **Réactions de loin.** Survoler un post-it, **Ajouter une réaction**, puis dézoomer : la pastille suit l’échelle et reste jusqu’à 30 %. La survoler donne les noms.
+38. **Verrou discret.** Verrouiller deux objets : au repos, aucun cadenas. En choisir un : le cadenas paraît, et sa barre le déverrouille. Tracer un cadre autour des deux seuls : il les prend. Tracer un cadre qui touche aussi un objet libre : il laisse les verrouillés. Avec `Ctrl+Maj`, il prend tout.
+39. **`Maj`+clic sur un tableau.** Choisir un post-it, puis `Maj`+clic sur le bord d’un tableau de cellules : les deux sont choisis. Recommencer : le tableau est retiré.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
@@ -444,6 +447,7 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Dernière vue** : 100 tableaux par compte, dans le navigateur ; pour un visiteur, le temps de sa visite. Rien ne part au serveur. Un lien vers un objet ou un commentaire passe avant.
 - **Dupliquer** : la même place par `Ctrl+D`, par le menu, pour un membre ou un visiteur. Dans une zone, la copie se met dessous si la droite est trop étroite. Dans une grille, elle se range comme avant.
 - **Réactions des post-it** : visibles de plus loin, jusqu’à 480 post-it à l’écran. Celles qui ne tiennent pas passent à la ligne. La lecture est aussi plus rapide sur un grand tableau.
+- **Verrous** : cadenas à la sélection seulement, sur le coin de l’objet. Un cadre qui ne touche que des objets verrouillés les prend ; s’il touche aussi un objet libre, il les laisse. `Ctrl+Maj`+glisser prend tout. Les réactions d’un post-it verrouillé sont au clic droit.
 - **Points de liaison** : un clic crée la suite, sans question. Un glisser dans le vide montre **Même objet**, les post-it et toutes les formes.
 - **Vote** : un menu en haut à droite pour qui n’anime pas ; au téléphone, dans le menu de l’avatar ou **Plus de commandes**. Qui anime garde **Animer › Vote**.
 - **Visiteur** : **Présenter** sur son écran, outil **Commentaire**. Une étape masquée n’y est pas annoncée.
@@ -520,7 +524,7 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Encre lisible** : le texte s’écrit en foncé sur un papier clair, en blanc ou en noir sur un papier foncé, y compris sur les objets déjà créés. Une couleur choisie à la main reste ; **Automatique** revient à ce réglage.
 - **Post-it** : bouton de réaction, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste. **Passer au croquis** remplace le texte, **Revenir au texte** remplace le croquis.
 - **Lecture** : texte jusqu’à la taille 256, opacité dans chaque couleur, texte trop long estompé, zoom sur un post-it, dernier éditeur.
-- **Verrous** : cadenas visible, message quand un objet refuse de bouger, **Tout déverrouiller**.
+- **Verrous** : cadenas à la sélection, message quand un objet refuse de bouger, **Tout déverrouiller**.
 - **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
 - **Recherche** de formes en français, et recherche plus rapide dans les grandes installations.
 - **Administration** : retirer un membre en choisissant qui reçoit ses tableaux, annuler les invitations en attente, **Voir mes espaces**.
@@ -590,7 +594,7 @@ Canevif parle à un serveur compatible OpenAI que vous choisissez. Sans réglage
 node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup <fichier nouveau> --legacy-drained --rollback-ready
 ```
 
-**Conséquence de cette commande : le retour se complique vers `63cd282` ou une version d’avant.** Elle refuse alors de démarrer en mode roulant ; elle ne démarre qu’en mode classique, et ferme ces liens. `c2e490e` et `7d206f3` démarrent dans les deux modes. `7fd81ed` n’a pas été essayée ainsi. Préparation et retour : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
+**Conséquence de cette commande : le retour se complique vers `63cd282` ou une version d’avant.** Elle refuse alors de démarrer en mode roulant ; elle ne démarre qu’en mode classique, et ferme ces liens. `c2e490e`, `7d206f3` et `7fd81ed` démarrent dans les deux modes. Préparation et retour : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
 
 Ce parcours a été joué en entier avec l’image de ce paquet, face à un fournisseur d’identité imité. Qui tient le lien entre alors sans passer par la connexion d’entreprise, sur ce seul tableau.
 
@@ -620,7 +624,7 @@ Pour installer la seconde, arrêter l’instance et sauvegarder la base (étape 
 
 Si un démarrage annonce un contrat abîmé, arrêter l’instance, sauvegarder, lancer `node server/manage-accounts.mjs administrator --repair`, puis redémarrer. Une table perdue demande une sauvegarde saine.
 
-**Le retour se complique ici aussi, vers `63cd282` ou une version d’avant.** Elle démarre en mode classique : la page disparaît, les suspensions et les limites des liens tiennent, mais chacun peut de nouveau créer un espace. En mode roulant, elle refuse de démarrer. `c2e490e` et `7d206f3` démarrent dans les deux modes. [Détail](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-generale.md).
+**Le retour se complique ici aussi, vers `63cd282` ou une version d’avant.** Elle démarre en mode classique : la page disparaît, les suspensions et les limites des liens tiennent, mais chacun peut de nouveau créer un espace. En mode roulant, elle refuse de démarrer. `c2e490e`, `7d206f3` et `7fd81ed` démarrent dans les deux modes. [Détail](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-generale.md).
 
 ## Défauts connus
 
@@ -671,7 +675,7 @@ Il n’est pas utile de les signaler.
 - **IA au téléphone** : montrer un objet ferme le volet. **Plus d’outils › Assistant IA** rend la proposition. Une correction faite après cette réouverture se perd si l’on ferme par la croix.
 - **IA et étape masquée** : une réponse déjà reçue reste lisible si l’animateur masque ensuite l’étape dont elle parle. Ce qu’elle cite ne s’ouvre plus.
 
-**Corrigé depuis `c2e490e`** : la copie posée sur l’original ; les réactions qui disparaissaient trop tôt en dézoomant ; les curseurs saccadés ; l’icône floue et sans couleur une fois recadrée ; le sous-menu qui s’ouvrait seul ; sous Safari, une demande à l’IA qui ne s’arrêtait pas quand on l’annulait ; la première lettre perdue en écrivant très vite dans un objet tout juste créé ; des totaux de vote qui comptaient, chez un visiteur, les voix d’un contenu masqué.
+**Corrigé depuis `c2e490e`** : la copie posée sur l’original ; les réactions qui disparaissaient trop tôt en dézoomant ; `Maj`+clic sur le bord d’un tableau, qui perdait le reste de la sélection ; les curseurs saccadés ; l’icône floue et sans couleur une fois recadrée ; le sous-menu qui s’ouvrait seul ; sous Safari, une demande à l’IA qui ne s’arrêtait pas quand on l’annulait ; la première lettre perdue en écrivant très vite dans un objet tout juste créé ; des totaux de vote qui comptaient, chez un visiteur, les voix d’un contenu masqué.
 
 **Corrigé depuis `7d206f3`** : la zone, puis la grille, qui laissaient une carte mentale sur place ; le menu du navigateur au clic droit sur les traits et les bords d’un tableau ; le clavier perdu sous Safari après un `Échap` donné juste après l’ouverture d’une fenêtre ; le bouton **Plus d’outils** vide chez un visiteur.
 
@@ -727,7 +731,7 @@ Le retour a été essayé avec les vraies images, dans les deux sens, vers `c2e4
 | Icône ou émoji recadré | Une image ordinaire : cadrage et couleur gardés, un peu floue de près, sans bouton de couleur | Net de nouveau, avec sa couleur et **Image entière**. Recadré de nouveau là-bas, il reste une image |
 | Tableau créé depuis un modèle neuf | Des objets ordinaires, tous modifiables | Rien ne change |
 | Endroit où l’on avait quitté un tableau | Le tableau s’ouvre à sa vue de départ | Chacun retrouve sa vue, s’il ne s’est pas déconnecté |
-| Modèle publié dans une catégorie neuve, comme **Agile** | Il reste dans la liste et sert encore | Il retrouve sa catégorie |
+| Modèle publié dans une catégorie neuve, comme **Agile** | Avec `7fd81ed` ou plus récent, il reste dans la liste et sert encore. Plus ancien : absent | Il retrouve sa catégorie |
 | Réaction posée sur un post-it | Gardée, mais cachée sous 55 % d’échelle | Visible de nouveau |
 | Menu **Vote** sans animer, **Présenter** d’un visiteur | Absents | Ils reviennent |
 

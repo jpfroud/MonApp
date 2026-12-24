@@ -1,6 +1,6 @@
 # Recette de Canevif, pour le propriétaire
 
-Comptez 45 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
+Comptez 50 minutes pour le parcours, puis lisez « À décider par vous » au calme. Aucune connaissance technique n’est nécessaire.
 
 **Il vous faut :**
 
@@ -37,7 +37,10 @@ Comptez 45 minutes pour le parcours, puis lisez « À décider par vous » au ca
 | 2.5 | Dans **Tableaux et zones**, prenez **Planificateur**. Glissez un post-it dans « À faire », puis dans « Fait ». | Le post-it porte une étiquette, qui change avec la colonne. |
 | 2.6 | Appuyez plusieurs fois sur `Ctrl+Z`, puis sur `Ctrl+Maj+Z`. | Chaque geste se défait, puis revient. |
 | 2.7 | Posez une **icône**, puis **Recadrer l’image** dans sa barre. Validez avec `Entrée`, zoomez fort, changez sa couleur. **Nouveau.** | Elle reste nette et garde son cadrage. |
-| 2.8 | Zoomez dans un coin, revenez à l’accueil, rouvrez le tableau. **Nouveau.** | Vous revenez au même endroit, au même zoom. |
+| 2.8 | Choisissez un post-it. Tenez `Maj` et cliquez le bord d’un tableau de cellules, pris dans **Tableaux et zones**. **Nouveau.** | Les deux sont choisis. Un second `Maj`+clic retire le tableau. |
+| 2.9 | Au clic droit, verrouillez deux post-it, puis cliquez dans le vide. Tracez un cadre autour des deux seuls. **Nouveau.** | Au repos, aucun cadenas. Le cadre les prend et montre leurs cadenas. |
+| 2.10 | Tracez un cadre qui touche aussi un post-it libre. Recommencez en tenant `Ctrl+Maj`. **Nouveau.** | Le premier cadre laisse les objets verrouillés. Avec `Ctrl+Maj`, il prend tout. |
+| 2.11 | Zoomez dans un coin, revenez à l’accueil, rouvrez le tableau. **Nouveau.** | Vous revenez au même endroit, au même zoom. |
 
 ### 3. Travailler à plusieurs · 6 minutes
 
@@ -91,7 +94,7 @@ Restez sur ce tableau personnel. Dans un espace d’équipe à connexion obligat
 | 7.3 | **Administration de l’espace**, **Journal d’audit**. | La création de l’espace et l’arrivée de Lou y sont écrites. |
 | 7.4 | Revenez à **Tous les espaces**. Menu **…** d’un tableau d’essai, **Archiver**, puis confirmez. Ouvrez **Tableaux archivés**. | Le tableau a quitté la liste et attend ici 90 jours. |
 
-**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-sept essais ; les étapes 30 à 37 sont les nouveautés.
+**S’il vous reste du temps :** les 28 **Modèles** de l’accueil, la bibliothèque de contenu, l’**Historique des versions**, et le même parcours sur un vrai téléphone. La [liste plus longue](../operations/guide-preversion.md#quoi-essayer-dans-lordre) donne trente-neuf essais ; les étapes 30 à 39 sont les nouveautés.
 
 ## À décider par vous
 
@@ -156,6 +159,7 @@ Aucun n’est branché. Chacun demande un fournisseur, souvent un coût, et votr
 11. **Export PowerPoint modifiable : les étapes masquées y figurent.** Seul un membre qui a le droit d’exporter peut le faire, et il reçoit déjà ce contenu avec le tableau. Le PDF par zones, lui, les retire. Faut-il les retirer aussi du PowerPoint ? **Nouveau.**
 12. **Post-it au verrou réservé aux animateurs : réagir reste possible** à tous ceux qui modifient. Est-ce voulu ? **Nouveau.**
 13. **Objet verrouillé supprimé par un animateur** : un membre qui modifie peut le récupérer pendant 30 minutes ; il revient verrouillé. Est-ce voulu ? **Nouveau.**
+14. **Cadre qui touche des objets libres et des objets verrouillés** : il laisse les verrouillés, pour ne pas emporter un décor. `Ctrl+Maj` prend tout. Votre vidéo de Mural ne montre qu’un cadre sur des objets tous verrouillés. Cela vous convient-il ? **Nouveau.**
 
 ### Risques à accepter
 

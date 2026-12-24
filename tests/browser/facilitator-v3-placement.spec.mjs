@@ -70,7 +70,8 @@ test('a V3 owner protects a rectangle from the floating control, context menu an
     await owner.getByRole('menu', { name: 'Options de verrouillage', exact: true })
       .getByRole('menuitemradio', { name: animatorsOnly, exact: true }).click();
     await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
-    expect(calls).toHaveLength(1);
+    // Le serveur peut répondre avant que la requête du navigateur soit signalée à l’essai.
+    await expect.poll(() => calls.length).toBe(1);
     expect(calls[0].mode).toBe('facilitator');
     await open(editor, f.board.id, shape);
     const props = await showObjectProperties(editor);

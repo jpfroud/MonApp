@@ -159,7 +159,7 @@ import { plannerObstacles } from './planner';
 import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { scaledAreaContent, scaledAreaMembers } from './area-scale';
-import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
+import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
 import { boxCorner, scaledFromMiddle, scaledSelection, type SelectionHandle } from './selection-scale';
@@ -1899,10 +1899,12 @@ type KeyboardContainer = { kind: 'frame'; id: string }
   | { kind: 'group'; id: string; parentId: string | null; anchorId: string };
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
+type MarqueeCandidates = { free: BoardObject[]; all: BoardObject[] };
+
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; add?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
-  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; includeLocked: boolean }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; everything: boolean; candidates: MarqueeCandidates }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
@@ -3127,7 +3129,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     images.startDrawing();
     const { width, height, ratio } = dimensions.current;
     const { shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
-      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds, hideLocks } = current.current;
+      reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
@@ -3227,9 +3229,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const pointed = litLine && !movedByOthers.has(litLine) ? objects.get(litLine) : undefined;
       if (pointed) paintObject(context, pointed, hoveredLine(pointed, camera.zoom), camera.zoom, 1);
-      if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
-        if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
-      }
       // Les tuiles ne gardent que les objets : les pastilles se posent par-dessus.
       if (reactionCandidates && camera.zoom >= pillMinimumZoom) {
         const shown = orderedObjects.current.map(original => movedByOthers.has(original.id) ? objects.get(original.id) ?? original : original)
@@ -3275,9 +3274,6 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (placed.opacity !== 0 && isAiObject(placed.id)) drawAiMark(context, placed, camera.zoom);
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
-        if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
-          drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
-        }
         drawReactions(placed);
       }
       context.globalAlpha = 1;
@@ -3509,7 +3505,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           }
         }
         if (!sketch && !action && selected.size === 1 && canStartConnector(object)) drawConnectionPoints(context, shownFrame(object), camera);
-        if (object.locked && !sketch) drawLockBadge(context, object, camera);
+        if (object.locked && !sketch) drawLockBadge(context, object, camera, lineObject(object) ? lineScreenEnds(object, objects, camera)[1] : undefined);
         if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
           const x = paintedBounds.x + paintedBounds.width;
           const y = paintedBounds.y + paintedBounds.height / 2;
@@ -3626,6 +3622,23 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       context.lineWidth = 1;
       context.fillRect(box.x, box.y, box.width, box.height);
       context.strokeRect(box.x, box.y, box.width, box.height);
+      // Pendant le tracé, chaque objet pris montre son filet, et son cadenas s’il est verrouillé.
+      const area = dragBox(action.start, action.end);
+      if (distance(action.start, action.end) * camera.zoom > 4) for (const { id } of marqueeMatches(action.candidates, area, action.everything)) {
+        const object = selected.has(id) ? undefined : objects.get(id);
+        if (!object || !objectIsVisible(object, view, objects, camera.zoom)) continue;
+        const ends = lineObject(object) ? lineScreenEnds(object, objects, camera) : undefined;
+        if (ends) drawLineEnds(context, ends, false, [Boolean(object.fromId), Boolean(object.toId)]);
+        else {
+          const { x, y } = toScreen(object, camera);
+          const [width, height] = [object.w * camera.zoom, object.h * camera.zoom];
+          context.save();
+          rotateContext(context, x + width / 2, y + height / 2, shapeRotationDegrees(object));
+          drawGroupMember(context, { x, y, width, height });
+          context.restore();
+        }
+        if (object.locked) drawLockBadge(context, object, camera, ends?.[1]);
+      }
     }
     const written = tableLayer.current && current.current.tableCells?.selection;
     const toolsId = tableToolsLayer.current?.dataset.table;
@@ -5816,6 +5829,25 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!area) return true;
     const box = objectBounds(object, index, viewport.current.zoom);
     return canvasBoundsContainPoint(area, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  }
+
+  /** Ce qu’un cadre de sélection peut prendre : `free` d’abord ; `locked` s’il ne touche rien d’autre, ou avec Ctrl+Maj. */
+  function marqueeCandidates(): MarqueeCandidates {
+    const free = selectableCanvasObjects(orderedObjects.current, false, false, true);
+    // Un visiteur ne prend que ce qu’il peut modifier : pour lui, le reste compte comme verrouillé.
+    return { free, all: current.current.selectAllIncludesLocked ? selectableCanvasObjects(orderedObjects.current, true, false, true) : free };
+  }
+
+  /** Un décor verrouillé reste en place sous les objets libres que l’on entoure. */
+  function marqueeMatches({ free, all }: MarqueeCandidates, area: Box, everything: boolean) {
+    const matching = everything ? [] : free.filter(object => insideMarquee(area, object));
+    return matching.length || all === free && !everything ? matching : all.filter(object => insideMarquee(area, object));
+  }
+
+  /** Une zone se prend entière, un autre objet dès que le cadre le touche. */
+  function insideMarquee(area: Box, object: BoardObject) {
+    const box = objectBounds(object, objectsById.current, viewport.current.zoom);
+    return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
   }
 
   function selectableCanvasObjects(objects: readonly BoardObject[], includeLocked: boolean, includeFoldedGroups = false, includeOutside = false) {
@@ -9415,7 +9447,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         else onSelection([]);
       }
       interaction.current = { kind: 'marquee', start, end: start, add, areaId: add && !event.altKey ? areaAt(start)?.id : undefined,
-        includeLocked: Boolean(extend && event.shiftKey && current.current.selectAllIncludesLocked) };
+        everything: Boolean(extend && event.shiftKey), candidates: marqueeCandidates() };
     }
     requestDraw();
   }
@@ -10008,10 +10040,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action.kind === 'marquee') {
       if (distance(action.start, action.end) * viewport.current.zoom > 4) {
         const area = dragBox(action.start, action.end);
-        const matching = selectableCanvasObjects(orderedObjects.current, action.includeLocked, false, true).filter(object => {
-          const box = objectBounds(object, objectsById.current, viewport.current.zoom);
-          return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
-        });
+        const matching = marqueeMatches(marqueeCandidates(), area, action.everything);
         onSelection(expandGroups(matching, action.add ? selectedIds : []));
       } else {
         backgroundClick.current = !action.add;
@@ -11286,7 +11315,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
-          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }} menu={tableMenu} context={tableContext}/>}
+          select={(id, add) => {
+            const table = add ? objectsById.current.get(id) : undefined;
+            props.onSelection(table ? selectTarget(table, current.current.selectedIds, true) : [id]);
+            surface.current?.focus({ preventScroll: true });
+          }} menu={tableMenu} context={tableContext}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
         backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text, changed) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '', changed }) : props.typing?.finish()}
