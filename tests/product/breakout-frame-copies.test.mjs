@@ -94,8 +94,9 @@ test('rejects missing and nested sources and bounds the complete atomic object c
   const child = { ...left, frameParentId: root.id };
   assert.equal(buildBreakoutFrameCopies([root, child], root.id, 100).objects.length, 200);
   assert.throws(() => buildBreakoutFrameCopies([root, nested, left], root.id, 67), /200 objets.*66 groupes/u);
-  const crowded = Array.from({ length: 100 }, (_, index) => ({ ...child, id: `note-${index}` }));
-  assert.throws(() => buildBreakoutFrameCopies([root, ...crowded], root.id, 2), /Allégez le contenu/u);
+  const crowd = length => Array.from({ length }, (_, index) => ({ ...child, id: `note-${index}` }));
+  // 101 objets n’admettent qu’un groupe, 201 aucun : le conseil est le même.
+  for (const size of [100, 200]) assert.throws(() => buildBreakoutFrameCopies([root, ...crowd(size)], root.id, 2), /Allégez le contenu/u);
 });
 
 test('refuses when the board leaves no clear grid or a crossing connection is too long', () => {

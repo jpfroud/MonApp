@@ -166,9 +166,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
 
   for (const name of ['code', 'document', 'chart']) test(`the editor of a ${name} reads in English`, async ({ page }) => {
     await open(page, samples[name]);
-    // Le nom de ce bouton vient de src/App.tsx, encore en français.
     await command(page, 'Object properties');
-    await page.getByRole('complementary', { name: 'Properties', exact: true }).getByRole('button', { name: /^(Modifier|Edit) (le|the) /u }).first().click();
+    await page.getByRole('complementary', { name: 'Properties', exact: true }).getByRole('button', { name: `Edit ${name}`, exact: true }).first().click();
     await expect(page.getByRole('dialog').first()).toBeVisible();
     await reads(page, `${name} editor`);
   });

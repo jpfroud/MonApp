@@ -87,8 +87,8 @@ for (const width of [1440, 390]) test.describe(`${width} px`, () => {
     await english(page);
     await page.goto(`/?board=${await createBoardByApi(page, 'Roadmap')}`);
     await expect(page.locator('#connection-status')).toContainText('Live');
-    // Ces panneaux restent en français, et l’avis le dit : chacun quitte cette liste avec sa tranche. « Actions » attend les noms d’alignement écrits dans App.tsx.
-    const later = /^(Actions|Comments|Photo)\b/u;
+    // Ces panneaux restent en français, et l’avis le dit : chacun quitte cette liste avec sa tranche.
+    const later = /^(Comments|Photo)\b/u;
     const openers = page.locator('button[aria-haspopup]:visible, button[aria-expanded="false"]:visible');
     const names = (await openers.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? button.textContent.trim()))).filter(name => name && !later.test(name));
     expect(names.length).toBeGreaterThan(5);

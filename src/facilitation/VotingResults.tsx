@@ -75,7 +75,8 @@ export default function VotingResults({ access, changes, initialId, canManage, v
     if (failed) setFailure(several ? plural(failed, '{count} vote n’a pas pu être supprimé. Réessayez.', '{count} votes n’ont pas pu être supprimés. Réessayez.', { count: failed }) : t('Ce vote n’a pas pu être supprimé. Réessayez.'));
   }
   const removeLabel = several ? t('Supprimer {count} votes', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché') : t('Supprimer ce vote');
-  const confirmation = <span className="voting-results__confirm" role="group" aria-label={t('{action} ?', { action: removeLabel })}>
+  const removeQuestion = several ? t('Supprimer {count} votes ?', { count: doomed.length }) : checked.size ? t('Supprimer le vote coché ?') : t('Supprimer ce vote ?');
+  const confirmation = <span className="voting-results__confirm" role="group" aria-label={removeQuestion}>
     <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>{t('Annuler')}</button>
     <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>{removeLabel}</button></span>;
 
@@ -121,7 +122,7 @@ export default function VotingResults({ access, changes, initialId, canManage, v
                       : <span className="voting-results__object">{entry.label}<em>{t('Objet supprimé')}</em></span>}
                     <span className="voting-results__bar" aria-hidden="true" style={{ width: `${Math.max(2, 100 * entry.count / highest)}%` }}/></td>
                   <td><strong>{entry.count}</strong></td><td>{entry.voters}</td></tr>)}</tbody></table>}
-            {results.omitted > 0 && <p className="field-hint">{t('Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', { omitted: results.omitted })}</p>}
+            {results.omitted > 0 && <p className="field-hint">{plural(results.omitted, 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', 'Les 100 premiers objets sont classés ; {omitted} autres ont reçu des votes.', { omitted: results.omitted })}</p>}
           </>}
         </section>
       </div>}
