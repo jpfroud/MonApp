@@ -22,7 +22,7 @@ export async function startServer(dbPath, options = {}) {
   const app = createMonAppServer({ dbPath, authRateLimit: false, ...options });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close, server: app.server };
 }
 
 export async function request(url, path, { cookie, method = 'GET', body, headers: extraHeaders } = {}) {

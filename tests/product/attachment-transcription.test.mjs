@@ -21,7 +21,15 @@ function startFixture(dbPath, worker) {
 async function fixture(t, worker, people = []) {
   const database = await temporaryDatabase();
   let app;
-  t.after(async () => { try { await app?.close(); } finally { await database.close(); } });
+  t.after(async () => {
+    try {
+      const closed = app?.close();
+      // Comme à l’arrêt réel. Après une demande abandonnée, le client de Node 24.22 et 24.23 ouvre une connexion de rechange
+      // où rien ne passe : Node ne la compte pas comme inactive, et la fermeture l’attendait cinq minutes.
+      app?.server.closeAllConnections();
+      await closed;
+    } finally { await database.close(); }
+  });
   app = await startFixture(database.path, worker);
   const [owner, ...members] = await Promise.all(['Propriétaire', ...people].map(name => account(app.url, name)));
   const call = (path, actor = owner, method = 'GET', body) => request(app.url, path, { cookie: actor.cookie, method, body });
