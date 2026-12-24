@@ -91,6 +91,8 @@ export interface VisitorSnapshot {
     drawingChoices?: true;
     /** Tracé d’un connecteur façonné à la main. */
     handRoutes?: true;
+    /** Une zone libre emporte les grilles posées dedans. */
+    areaGrids?: true;
     /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
     edits?: { writable: boolean; appearance: boolean;
       /** Bords du tableau blanc ; absents, il n’en a pas. */

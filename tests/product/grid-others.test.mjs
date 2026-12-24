@@ -229,3 +229,28 @@ test('a wide map aligned as a whole leaves its grid', () => {
   const { objects } = gridWith(2, [node('sujet', 20, 200, null), node('loin', 700, 200, 'sujet')]);
   assert.deepEqual([...placedMembers(areaScene(objects, blocks), new Map([['sujet', { y: 3000 }], ['loin', { y: 3000 }]])).parents], [['sujet', null], ['loin', null]]);
 });
+
+test('the order of the selection never pulls an object out of a grid that moves', () => {
+  const inner = [frame('libre', 20, 180, 260, 400), text('dessus', 50, 240, { w: 60, frameParentId: 'grille' })];
+  const { objects } = gridWith(2, inner, { h: 700 });
+  const around = [frame('atelier', -100, -100, 1200, 1200), ...objects];
+  for (const ids of [['atelier'], ['atelier', 'libre'], ['libre', 'atelier']]) {
+    const { drag } = prepareAreaDrag(areaScene(around, blocks), ids);
+    assert.deepEqual([[...drag.picked.keys()].filter(id => id !== 'grille'), [...resolveAreaDrag(drag, 40, 0).parents]], [[], []], ids.join());
+  }
+  // Un premier nœud resté sans zone ne fait pas oublier la grille des autres.
+  const map = [node('sujet', 50, 240, null, { w: 60 }), node('idee', 150, 240, 'sujet', { w: 60 })];
+  const mapped = [around[0], ...gridWith(2, [inner[0], ...map], { h: 700 }).objects].map(object => {
+    if (object.id !== 'sujet') return object;
+    const { frameParentId, ...free } = object;
+    return free;
+  });
+  assert.deepEqual([...prepareAreaDrag(areaScene(mapped, blocks), ['atelier']).drag.picked.keys()].filter(id => id !== 'grille'), []);
+});
+
+test('an area drawn where a grid is leaving ignores it', () => {
+  const { objects } = gridWith(2, [frame('libre', 20, 180, 260, 400)], { h: 700 });
+  const laid = { ...frame('posee', 60, 400, 128, 80), gridArea: { version: 1, noteIds: [] } };
+  const drawn = moving => createArea(areaScene([...objects, laid], blocks), frame('neuve', 40, 380, 180, 120), [], moving).parentId;
+  assert.deepEqual([drawn(), drawn(new Set(['posee']))], [null, 'libre']);
+});
